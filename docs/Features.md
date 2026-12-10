@@ -71,7 +71,8 @@ owns the state, the random numbers and the clock; Luau says what Osaka decides.
   memory. A rule can only draw from the game's own generator, so a game replays exactly, and a broken rule is stopped
   with an error.
 - A mod can ship rule files of its own, so a mod can change how the game plays: the draws, the choices, the scripts, the
-  items, the wardrobe and the shop and ending timing. The other rules are not open to mods yet.
+  items, the wardrobe, the shop and ending timing, the sound cues, the lighting and the clock. The catalogs of the scene
+  and the menu are not open to mods yet.
 
 ## Comfort and accessibility
 

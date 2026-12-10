@@ -2,7 +2,8 @@
 
 A mod with `api = 3` can change what the actor decides to do: the odds of a gate, which scripts a choice may pick and with
 what weight, what a script queues, and which script replaces another. It can also change what the shop sells and the
-wardrobe holds, and the TV shop's and the ending's timing. Rules are Luau text files in the `rules/` folder of the mod.
+wardrobe holds, the TV shop's and the ending's timing, the sound cues, the lighting and the clock. Rules are Luau text
+files in the `rules/` folder of the mod.
 
 ```text
 my-mod/
@@ -43,8 +44,8 @@ an error that names the file.
 ## Types a mod may use
 
 The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`, `choice`, `choice_stage`, `choice_record`,
-`replace`, `script`, `command`, `item`, `accessory`, `garment`, `shop` and `ending`) with each of their fields. The game
-checks these limits when the rules load:
+`replace`, `script`, `command`, `item`, `accessory`, `garment`, `shop`, `ending`, `cue`, `sound_cue`, `sound_element`,
+`palette`, `time_fade` and `world`) with each of their fields. The game checks these limits when the rules load:
 
 - A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
 - Every stage keeps one record of the original layer with no `when` and a fixed weight, so a pick always has an answer.
@@ -53,8 +54,8 @@ checks these limits when the rules load:
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
 - A record's `key` and a replacement's `from` and `to` must name scripts that exist.
 
-Other types of rules (sound cues, lighting, the catalogs of the scene and so on) are not open to mods: a file that declares,
-changes or removes one is refused, and the message lists the types it may use.
+Other types of rules (the catalogs of the scene, the models it finds by role, the overlay lighting and the menu) are not
+open to mods: a file that declares, changes or removes one is refused, and the message lists the types it may use.
 
 ## Layers
 
@@ -107,6 +108,28 @@ not find, and says which field. A mod can bring the node in a model it replaces 
 
 A save keeps what the game cannot place: a mod's item that is owned stays in the save while the mod is off, and comes back
 when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned.
+
+## Sound, lighting and the clock
+
+Six more types are open: `cue`, `sound_cue`, `sound_element`, `palette`, `time_fade` and `world`.
+
+```lua
+data:modify { type = "world", name = "world", start_seconds = 21600, start_ratio = 60 }  -- start at 06:00
+data:modify { type = "cue", name = "shop_open", key = "chime" }                          -- another jingle
+data:modify { type = "palette", name = "night", vectors = {
+  { 0.4, 0.4, 0.6, 1 }, { 0.2, 0.2, 0.3, 1 }, { 0.5, 0.5, 0.5, 1 }, { 0.4, 0.4, 0.4, 1 } } }
+```
+
+- `world`, `cue` and the lighting come in fixed numbers: one `world`, one `cue` for each of `shop_open`, `shop_pay` and
+  `doorbell`, five `palette` in the order dawn, noon, evening, night and the night of a sleeping actor, and six
+  `time_fade`. Change them with `data:modify`; a file that leaves another count is refused.
+- A cue key is one of the keys of the game's audio dispatch, which the [Rules reference](Rules-Reference.md) lists. A mod
+  changes which of the game's sounds plays, and can replace a sound with the sound files of the mod ([Sounds](Sounds.md)).
+- A `sound_cue` names a scene node that fires a cue while its gate is open. It can be added and removed, and each cue key
+  belongs to one node. A node no model has never fires, so a name that matches nothing does nothing.
+- A `sound_element` is a scene element the sound walker visits. Its place in the list is the order simultaneous cues play in.
+  The actor's `osaka_mdl_root` must stay.
+- The colours change only the picture. The clock's start changes `f.hour`, so it changes what the actor picks too.
 
 ## What a file can use
 

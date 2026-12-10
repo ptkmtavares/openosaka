@@ -44,6 +44,7 @@ mod cannot prevent the game from starting.
 | Tune how hair and cloth react to the body and the room | `extras.openosaka.physics` in a model | [Secondary-Physics](Secondary-Physics.md) |
 | Change the odds of a draw, or what the actor picks and does | `rules/<name>.luau` (API 3) | [Rules](Rules.md) |
 | Add or change an item, a piece of clothing, the TV shop or the ending | `rules/<name>.luau` (API 3) | [Rules](Rules.md) |
+| Change the sound cues, the lighting palettes or the clock's start | `rules/<name>.luau` (API 3) | [Rules](Rules.md) |
 
 ## What a mod cannot do
 
