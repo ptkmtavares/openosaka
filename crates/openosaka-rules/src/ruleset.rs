@@ -160,6 +160,11 @@ impl Ruleset {
         &self.tables
     }
 
+    /// The files of the rules, the built-in ones first, as the data stage runs them.
+    pub(crate) fn sources(&self) -> Vec<SourceFile<'_>> {
+        sources(&self.files)
+    }
+
     /// What the mods' files did to the store, in the order they ran.
     pub fn touches(&self) -> &[Touch] {
         &self.touches

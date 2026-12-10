@@ -3,13 +3,14 @@
 
 use super::{Declared, check_name};
 use crate::read::only_fields;
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
 use std::sync::Arc;
 
 impl Declared {
     pub(super) fn declare_command(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name"], what)?;
+        only_fields(prototype, &registry::accepted("command"), what)?;
         check_name(what, name, true)?;
         self.commands.insert(Arc::from(name));
         Ok(())

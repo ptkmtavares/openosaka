@@ -8,8 +8,10 @@
 //! crate.
 
 pub mod declared;
+mod dump;
 pub mod layer;
 pub mod read;
+pub mod reference;
 mod registry;
 mod resolve;
 mod ruleset;
@@ -17,6 +19,7 @@ pub mod stage;
 pub mod tables;
 mod vm;
 
+pub use dump::{Difference, PrototypeView, diff};
 pub use resolve::{Resolution, ResolveError, resolve};
 pub use ruleset::{ModRulesError, Ruleset};
 pub use vm::{ScriptError, Vm};

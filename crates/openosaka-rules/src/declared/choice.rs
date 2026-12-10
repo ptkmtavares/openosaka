@@ -13,6 +13,7 @@
 use super::{Declared, check_name, layer_of, require_source};
 use crate::layer::Layer;
 use crate::read::{self, only_fields, required_text};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::{Function, Table, Value};
 
@@ -82,7 +83,7 @@ pub(super) struct PendingRecord {
 
 impl Declared {
     pub(super) fn declare_choice(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "source"], what)?;
+        only_fields(prototype, &registry::accepted("choice"), what)?;
         check_name(what, name, false)?;
         require_source(prototype, what)?;
         self.choice_names.push(name.to_owned());
@@ -95,7 +96,7 @@ impl Declared {
         name: &str,
         what: &str,
     ) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "choice", "when", "draw"], what)?;
+        only_fields(prototype, &registry::accepted("choice_stage"), what)?;
         check_name(what, name, true)?;
         self.stages.push(PendingStage {
             name: name.to_owned(),
@@ -112,7 +113,7 @@ impl Declared {
         name: &str,
         what: &str,
     ) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "stage", "key", "weight", "when", "layer"], what)?;
+        only_fields(prototype, &registry::accepted("choice_record"), what)?;
         check_name(what, name, true)?;
         let weight = match prototype.get::<Value>("weight").map_err(|e| ScriptError::lua(what, e))? {
             Value::Function(function) => WeightDef::Computed(function),

@@ -3,6 +3,7 @@
 
 use super::{Declared, check_name};
 use crate::read::{self, only_fields};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::{Function, Table};
 use std::sync::Arc;
@@ -64,7 +65,7 @@ pub struct ScriptDef {
 
 impl Declared {
     pub(super) fn declare_script(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "run", "effect"], what)?;
+        only_fields(prototype, &registry::accepted("script"), what)?;
         check_name(what, name, true)?;
         let Some(run) = read::function(prototype, "run", what)? else {
             return Err(ScriptError::invalid(format!("{what}: `run` is missing")));

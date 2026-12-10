@@ -63,6 +63,8 @@ pub struct Touch {
     pub kind: String,
     /// Its name.
     pub name: String,
+    /// The fields a `data:modify` set or removed, in the order the call gave them; empty for an add or a remove.
+    pub fields: Vec<String>,
 }
 
 /// A prototype of the store, as the readers receive it.
@@ -134,13 +136,14 @@ impl Store {
     }
 
     /// Records a call of a mod's file; the game's own files leave no record.
-    fn record(&mut self, operation: Operation, kind: &str, name: &str) {
+    fn record(&mut self, operation: Operation, kind: &str, name: &str, fields: Vec<String>) {
         if let Some(owner) = &self.owner {
             self.touches.push(Touch {
                 owner: owner.to_string(),
                 operation,
                 kind: kind.to_owned(),
                 name: name.to_owned(),
+                fields,
             });
         }
     }
@@ -179,7 +182,7 @@ impl Store {
                 self.position(slot)
             }
         };
-        self.record(Operation::Add, &kind, &name);
+        self.record(Operation::Add, &kind, &name, Vec::new());
         let slot = self.slots.len();
         self.index.insert((kind.clone(), name.clone()), slot);
         self.order.insert(at, slot);
@@ -198,6 +201,7 @@ impl Store {
         };
         let target = prototype.table.clone();
         let mut unset = Vec::new();
+        let mut changed = Vec::new();
         for pair in change.pairs::<Value, Value>() {
             let (key, value) = pair?;
             let Value::String(field) = &key else {
@@ -219,16 +223,20 @@ impl Store {
                         unset.push(field?);
                     }
                 }
-                _ => target.set(field, value)?,
+                _ => {
+                    changed.push(field.clone());
+                    target.set(field, value)?;
+                }
             }
         }
         for field in unset {
             if matches!(field.as_str(), "type" | "name") {
                 return Err(mlua::Error::runtime(format!("{what}: `{field}` identifies the prototype and stays")));
             }
+            changed.push(field.clone());
             target.set(field, Value::Nil)?;
         }
-        self.record(Operation::Modify, &kind, &name);
+        self.record(Operation::Modify, &kind, &name, changed);
         Ok(())
     }
 
@@ -243,7 +251,7 @@ impl Store {
             .ok_or_else(|| self.missing("data:remove", &kind, &name))?;
         self.slots[slot] = None;
         self.order.retain(|&placed| placed != slot);
-        self.record(Operation::Remove, &kind, &name);
+        self.record(Operation::Remove, &kind, &name, Vec::new());
         Ok(())
     }
 }

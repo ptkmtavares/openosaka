@@ -1,0 +1,288 @@
+//! What a mod author reads about the rules, written from the registry: the reference page of the modding guide and the
+//! definitions a Luau language server loads. Both come from the same documented types, facts and actor members, so
+//! neither can name a field the readers refuse.
+
+use crate::registry::{Field, KINDS, Kind, Shape};
+use std::fmt::Write;
+
+/// One member of `f` or `a`: its name, its Luau type and what it means.
+#[derive(Debug, Clone, Copy)]
+pub struct Member {
+    /// The name the table holds it under.
+    pub name: &'static str,
+    /// Its Luau type.
+    pub luau: &'static str,
+    /// What it means.
+    pub doc: &'static str,
+}
+
+const fn member(name: &'static str, luau: &'static str, doc: &'static str) -> Member {
+    Member { name, luau, doc }
+}
+
+/// The facts `f` that a condition, a weight or a stage receives.
+pub const FACTS: &[Member] = &[
+    member("hour", "number", "The hour of the game day."),
+    member("hunger", "number", "The hunger of the actor, which eating resets."),
+    member("sleepiness", "number", "The sleepiness of the actor."),
+    member("restlessness", "number", "The restlessness of the actor, which waking up resets and grooming lowers."),
+    member("sleeping", "boolean", "The actor is asleep."),
+    member("in_nightwear", "boolean", "The actor wears nightwear."),
+    member("context_flag", "boolean", "The context flag of the session, which the original never sets."),
+    member("offers_suppressed", "boolean", "A shop offer was shown since the actor last woke up."),
+    member(
+        "offline",
+        "boolean",
+        "The pick is made while catching up offline: the original makes some draws only for a live session.",
+    ),
+    member("chiyo_mimi_worn", "boolean", "The accessory `chiyoMimi` is worn."),
+    member("active", "(key: string) -> boolean", "Whether the registry entry `key` is active, for example `kotatsu`."),
+    member(
+        "repetition",
+        "(key: string) -> number",
+        "`1` for a script that has not run since the actor last woke up, `0` for the latest one, and `0.1`, `0.05` or `0.02` for one that ran once, twice or more.",
+    ),
+    member("repeated", "(key: string, factor: number) -> number", "`repetition(key)` times `factor`, truncated."),
+    member("latest_is", "(key: string) -> boolean", "Whether the latest script was `key`."),
+    member(
+        "shop_offer",
+        "() -> string?",
+        "The kind of offer the shop would make, `\"regular\"` or `\"ending\"`, or `nil`. It is drawn once per pick.",
+    ),
+    member(
+        "draw",
+        "(stream: string) -> number",
+        "A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick uses at most 16 streams.",
+    ),
+];
+
+/// The actor `a` that the `run` function of a script receives.
+pub const ACTOR: &[Member] = &[
+    member("sleeping", "boolean", "The actor is asleep."),
+    member("in_nightwear", "boolean", "The actor wears nightwear."),
+    member("kotatsu_active", "boolean", "The kotatsu is active."),
+    member("layer", "(name: Layer) -> boolean", "Whether the layer `\"original\"` or `\"openosaka\"` is played."),
+    member(
+        "emit",
+        "(name: string, ...(string | number)) -> ()",
+        "Queues the command `name` with parameters, which are strings or numbers.",
+    ),
+    member("cue", "(name: string) -> ()", "Queues the command `name` without parameters."),
+    member(
+        "walk",
+        "(x: number, z: number, blend: Blend) -> ()",
+        "Queues a walk to the room position `x`, `z`. `blend` is `\"both\"`, `\"before\"`, `\"after\"` or `\"neither\"`.",
+    ),
+    member("walk_drawn", "(blend: Blend) -> ()", "Queues a walk to a position drawn from the random stream."),
+    member(
+        "walk_to",
+        "(object: string, blend: Blend) -> ()",
+        "Queues a walk to the stored origin of the action object `object`.",
+    ),
+    member(
+        "at_origin",
+        "(command: string, object: string) -> ()",
+        "Queues `command` with the stored origin of the action object `object` as its `x` and `z`.",
+    ),
+    member("draw", "() -> number", "A draw from 0 to 1 from the random stream."),
+    member("rand", "() -> number", "A raw 15-bit draw from the random stream."),
+    member(
+        "rolled",
+        "(command: string, modulus: number, offset: number) -> ()",
+        "Queues `command` with a draw modulo `modulus`, plus `offset`, as its parameter. `modulus` is not zero.",
+    ),
+];
+
+/// The type of a field as the reference prints it.
+fn describe(shape: Shape) -> String {
+    match shape {
+        Shape::Text => "string".to_owned(),
+        Shape::Number => "number".to_owned(),
+        Shape::Boolean => "boolean".to_owned(),
+        Shape::Layer => "`\"original\"` or `\"openosaka\"`".to_owned(),
+        Shape::Name(kind) => format!("the name of a `{kind}`"),
+        Shape::Weight => "whole number, or `(f: Facts) -> number`".to_owned(),
+        Shape::Function(signature) => format!("`{signature}`"),
+        Shape::OneOf(values) => values.iter().map(|value| format!("`\"{value}\"`")).collect::<Vec<_>>().join(", "),
+    }
+}
+
+/// The type of a field as Luau writes it, without the `?` of an optional one.
+fn luau_type(shape: Shape) -> String {
+    match shape {
+        Shape::Text | Shape::Name(_) => "string".to_owned(),
+        Shape::Number => "number".to_owned(),
+        Shape::Boolean => "boolean".to_owned(),
+        Shape::Layer => "Layer".to_owned(),
+        Shape::Weight => "number | ((f: Facts) -> number)".to_owned(),
+        Shape::Function(signature) => format!("({signature})"),
+        Shape::OneOf(values) => values.iter().map(|value| format!("\"{value}\"")).collect::<Vec<_>>().join(" | "),
+    }
+}
+
+/// The Luau type of a table with these fields, each optional unless `required` and it is not a change.
+fn luau_table(kind: &Kind, extra: &[(&str, &str)], change: bool) -> String {
+    let mut fields = vec![format!("type: \"{}\"", kind.name), "name: string".to_owned()];
+    for Field { name, shape, required, .. } in kind.fields {
+        let optional = if *required && !change { "" } else { "?" };
+        let ty = luau_type(*shape);
+        // An optional union needs parentheses: `(number | string)?`.
+        let ty = if optional.is_empty() || !ty.contains(" | ") { ty } else { format!("({ty})") };
+        fields.push(format!("{name}: {ty}{optional}"));
+    }
+    fields.extend(extra.iter().map(|(name, ty)| format!("{name}: {ty}")));
+    format!("{{ {} }}", fields.join(", "))
+}
+
+/// `choice_record` as `ChoiceRecord`.
+fn pascal(name: &str) -> String {
+    name.split('_')
+        .map(|word| {
+            let mut letters = word.chars();
+            letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+        })
+        .collect()
+}
+
+fn open_kinds() -> impl Iterator<Item = &'static Kind> {
+    KINDS.iter().filter(|kind| kind.moddable)
+}
+
+/// The reference page: the types a mod may use, the facts and the actor.
+pub fn markdown() -> String {
+    let mut page = String::new();
+    let out = &mut page;
+    let _ = writeln!(out, "# Rules reference\n");
+    let _ = writeln!(
+        out,
+        "The types of rules a mod may declare, change and remove, and what a rule function sees. `openosaka debug rules \
+         reference` prints this page from the game's own tables, and [Rules](Rules.md) explains how the files work.\n"
+    );
+    let _ = writeln!(out, "## Types\n");
+    let _ = writeln!(
+        out,
+        "Every rule has a `type` and a `name`. `data:extend` also takes `after` or `before`, the name of a rule of the same type \
+         to place the new one next to, and `data:modify` takes `unset`, a list of the fields to remove.\n"
+    );
+    for kind in open_kinds() {
+        let _ = writeln!(out, "### `{}`\n\n{}\n", kind.name, kind.summary);
+        if kind.fields.is_empty() {
+            let _ = writeln!(out, "It has no fields besides `type` and `name`.\n");
+            continue;
+        }
+        let _ = writeln!(out, "| Field | Holds | Required | Meaning |\n|---|---|---|---|");
+        for field in kind.fields {
+            let required = if field.required { "yes" } else { "no" };
+            let _ = writeln!(out, "| `{}` | {} | {required} | {} |", field.name, describe(field.shape), field.doc);
+        }
+        out.push('\n');
+    }
+    for (title, intro, members) in [
+        ("Facts", "A condition, a weight and a stage receive the facts `f`.", FACTS),
+        ("Actor", "The `run` function of a script receives the actor `a`.", ACTOR),
+    ] {
+        let _ = writeln!(out, "## {title}\n\n{intro}\n");
+        let _ = writeln!(out, "| Member | Type | Meaning |\n|---|---|---|");
+        for member in members {
+            let _ = writeln!(out, "| `{}` | `{}` | {} |", member.name, member.luau, member.doc);
+        }
+        out.push('\n');
+    }
+    page.truncate(page.trim_end().len());
+    page.push('\n');
+    page
+}
+
+/// The definitions of the rule files for a Luau language server: the globals a file sees and the shape of every rule.
+pub fn luau_definitions() -> String {
+    let mut text = String::new();
+    let out = &mut text;
+    let _ = writeln!(
+        out,
+        "-- Definitions of the globals of an OpenOsaka rule file, for a Luau language server.\n\
+         -- Written by `openosaka debug rules types`; the guide page `Rules reference` documents each type.\n"
+    );
+    let _ = writeln!(out, "type Layer = \"original\" | \"openosaka\"");
+    let _ = writeln!(out, "type Blend = \"both\" | \"before\" | \"after\" | \"neither\"\n");
+    for (name, members) in [("Facts", FACTS), ("Actor", ACTOR)] {
+        let _ = writeln!(out, "type {name} = {{");
+        for member in members {
+            let _ = writeln!(out, "\t-- {}\n\t{}: {},", member.doc, member.name, member.luau);
+        }
+        let _ = writeln!(out, "}}\n");
+    }
+    let mut prototypes = Vec::new();
+    let mut changes = Vec::new();
+    for kind in open_kinds() {
+        let name = pascal(kind.name);
+        let _ = writeln!(out, "-- {}", kind.summary);
+        let _ =
+            writeln!(out, "type {name} = {}", luau_table(kind, &[("after", "string?"), ("before", "string?")], false));
+        let _ = writeln!(out, "type {name}Change = {}\n", luau_table(kind, &[("unset", "{ string }?")], true));
+        prototypes.push(name.clone());
+        changes.push(format!("{name}Change"));
+    }
+    let kinds = open_kinds().map(|kind| format!("\"{}\"", kind.name)).collect::<Vec<_>>().join(" | ");
+    let _ = writeln!(out, "type Prototype = {}", prototypes.join(" | "));
+    let _ = writeln!(out, "type PrototypeChange = {}", changes.join(" | "));
+    let _ = writeln!(out, "type PrototypeRemoval = {{ type: {kinds}, name: string }}\n");
+    let _ = writeln!(out, "type DataStage = {{");
+    let _ = writeln!(out, "\textend: (self: DataStage, prototypes: {{ Prototype }}) -> (),");
+    let _ = writeln!(out, "\tmodify: (self: DataStage, change: PrototypeChange) -> (),");
+    let _ = writeln!(out, "\tremove: (self: DataStage, prototype: PrototypeRemoval) -> (),");
+    let _ = writeln!(out, "}}\n");
+    let _ = writeln!(out, "declare data: DataStage");
+    let _ = writeln!(
+        out,
+        "-- The bound of each gate, as a draw is compared with it. Reading a gate nobody declared is an error."
+    );
+    let _ = writeln!(out, "declare gates: {{ [string]: number }}");
+    let _ = writeln!(out, "-- `x` rounded to a 32-bit float.");
+    let _ = writeln!(out, "declare function f32(x: number): number");
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names of the facts and of the actor are listed once each.
+    #[test]
+    fn a_member_is_documented_once() {
+        for members in [FACTS, ACTOR] {
+            for (at, member) in members.iter().enumerate() {
+                assert!(!members[..at].iter().any(|earlier| earlier.name == member.name), "{} twice", member.name);
+                assert!(!member.doc.is_empty(), "{} has no documentation", member.name);
+            }
+        }
+    }
+
+    /// The definitions name every type a mod may use, and the reference documents every field of each.
+    #[test]
+    fn the_definitions_and_the_reference_cover_every_open_type() {
+        let types = luau_definitions();
+        let page = markdown();
+        for kind in open_kinds() {
+            assert!(types.contains(&format!("type {} = ", pascal(kind.name))), "{}", kind.name);
+            assert!(page.contains(&format!("### `{}`", kind.name)), "{}", kind.name);
+            for field in kind.fields {
+                assert!(types.contains(&format!("{}: ", field.name)), "{}.{}", kind.name, field.name);
+                assert!(page.contains(&format!("| `{}` |", field.name)), "{}.{}", kind.name, field.name);
+            }
+        }
+        for closed in KINDS.iter().filter(|kind| !kind.moddable) {
+            assert!(!page.contains(&format!("### `{}`", closed.name)), "{} is closed", closed.name);
+        }
+    }
+
+    /// The committed reference page is the generated one.
+    #[test]
+    fn the_reference_page_of_the_guide_is_the_generated_one() {
+        let committed = include_str!("../../../docs/modding/Rules-Reference.md");
+        assert_eq!(
+            committed,
+            markdown(),
+            "docs/modding/Rules-Reference.md is out of date: write the output of `openosaka debug rules reference` to it"
+        );
+    }
+}

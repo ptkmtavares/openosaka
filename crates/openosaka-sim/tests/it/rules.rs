@@ -224,3 +224,17 @@ fn a_pick_gives_the_scan_its_draw_after_the_conditions_made_theirs() {
     expected.next_u15();
     assert_eq!(rng.state(), expected.state());
 }
+
+/// Every member the reference documents for the facts `f` and the actor `a` exists in the table a rule function receives.
+#[test]
+fn the_documented_facts_and_actor_members_exist() {
+    for member in openosaka_rules::reference::FACTS {
+        let body = format!("if f.{} == nil then error(\"missing\") end return true", member.name);
+        let rules = load(&probe(&body)).expect("the rules load");
+        picked(&rules).unwrap_or_else(|error| panic!("f.{} is documented but missing: {error}", member.name));
+    }
+    for member in openosaka_rules::reference::ACTOR {
+        let body = format!("if a.{} == nil then error(\"missing\") end", member.name);
+        run_script(&body).unwrap_or_else(|error| panic!("a.{} is documented but missing: {error}", member.name));
+    }
+}

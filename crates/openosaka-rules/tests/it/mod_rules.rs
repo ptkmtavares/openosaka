@@ -2,7 +2,7 @@
 //! breaks the rules is named.
 use openosaka_content::{ModRules, RuleFile};
 use openosaka_rules::stage::Operation;
-use openosaka_rules::{ModRulesError, Ruleset};
+use openosaka_rules::{Difference, ModRulesError, Ruleset, diff};
 
 fn mod_rules(id: &str, files: &[(&str, &str)]) -> ModRules {
     ModRules {
@@ -143,4 +143,36 @@ fn the_calls_of_the_mods_are_recorded_and_the_games_own_are_not() {
         [("a", Operation::Modify, "gate", "dance_monkey"), ("b", Operation::Remove, "gate", "dance_monkey")]
     );
     assert!(Ruleset::builtin().touches().is_empty());
+}
+
+#[test]
+fn the_diff_against_the_built_in_rules_names_what_a_mod_did() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "tuner",
+        &[(
+            "tune",
+            r#"
+            data:modify { type = "gate", name = "dance_monkey", chance = 0.75 }
+            data:modify { type = "choice_record", name = "fallback_chair", when = function(f) return true end }
+            data:extend { { type = "gate", name = "tuner_extra", chance = 0.25, layer = "original", source = "A new draw." } }
+            data:remove { type = "gate", name = "milk_split" }
+            "#,
+        )],
+    )])
+    .expect("the rules load");
+    let differences =
+        diff(&Ruleset::builtin().prototypes().unwrap(), &ruleset.prototypes().unwrap(), ruleset.touches());
+    let removed = differences.iter().any(|d| matches!(d, Difference::Removed(view) if view.name == "milk_split"));
+    let added = differences.iter().any(
+        |d| matches!(d, Difference::Added(view) if view.name == "tuner_extra" && view.origin == "tuner/tune.luau"),
+    );
+    let chance = differences.iter().any(|d| matches!(d, Difference::Changed { name, fields, .. }
+        if name == "dance_monkey" && fields.iter().any(|(field, _, after)| field == "chance" && after.as_deref() == Some("0.75"))));
+    let function = differences.iter().any(|d| {
+        matches!(d, Difference::Changed { name, functions, .. }
+        if name == "fallback_chair" && *functions == [("when".to_owned(), "tuner".to_owned())])
+    });
+    assert!(removed && added && chance && function, "{differences:?}");
+    assert_eq!(differences.len(), 4, "{differences:?}");
+    assert!(diff(&Ruleset::builtin().prototypes().unwrap(), &Ruleset::builtin().prototypes().unwrap(), &[]).is_empty());
 }

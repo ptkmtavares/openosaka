@@ -3,6 +3,7 @@
 
 use super::{Declared, check_name};
 use crate::read::{self, only_fields, required_text};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::{Function, Table};
 
@@ -19,7 +20,7 @@ pub struct ReplaceDef {
 
 impl Declared {
     pub(super) fn declare_replace(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "group", "from", "to", "when"], what)?;
+        only_fields(prototype, &registry::accepted("replace"), what)?;
         check_name(what, name, false)?;
         let group = required_text(prototype, "group", what)?;
         check_name(what, &group, false)?;

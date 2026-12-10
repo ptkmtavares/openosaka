@@ -3,6 +3,7 @@
 
 use super::{Declared, check_name, layer_of, require_source};
 use crate::read::{self, only_fields, required_text};
+use crate::registry;
 use crate::vm::{ScriptError, Vm};
 use mlua::{Table, Value};
 
@@ -44,7 +45,7 @@ impl Declared {
         name: &str,
         what: &str,
     ) -> Result<(), ScriptError> {
-        only_fields(prototype, &["type", "name", "source", "layer", "chance", "chance_f64"], what)?;
+        only_fields(prototype, &registry::accepted("gate"), what)?;
         check_name(what, name, false)?;
         require_source(prototype, what)?;
         // The layer is required: a gate says whose draw it is.
