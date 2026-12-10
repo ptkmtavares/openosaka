@@ -320,7 +320,7 @@ pub struct WorldSpec<'a> {
 
 /// The ruleset of a session: the built-in rules. This is the one place the runtime chooses a ruleset; the session's
 /// [`Tables`] and [`Catalog`] are built from it once and passed down by reference.
-fn session_ruleset() -> &'static Ruleset {
+pub(crate) fn session_ruleset() -> &'static Ruleset {
     Ruleset::builtin()
 }
 

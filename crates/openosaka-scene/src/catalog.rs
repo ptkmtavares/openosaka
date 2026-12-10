@@ -99,11 +99,6 @@ impl<'r> Catalog<'r> {
         &self.menu
     }
 
-    /// The plain tables the catalogs derive from.
-    pub fn defs(&self) -> &'r TableDefs {
-        self.defs
-    }
-
     /// Models the reference (fixture replay) scene loads.
     pub fn selected_models(&self) -> &[&'r str] {
         &self.selected

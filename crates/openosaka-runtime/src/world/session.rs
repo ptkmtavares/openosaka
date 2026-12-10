@@ -13,7 +13,7 @@
 //!   session.state()            -> WorldState, a typed snapshot of everything a command can change
 //!   session.command(cmd)       -> Result<(), CommandError>; takes effect at the next tick
 //!   session.drain_events()     -> the events since the last drain, in order, as an iterator over the log
-//!   actions(), items()         -> the names a command accepts
+//!   actions(&tables), items(&tables) -> the names a command accepts
 //! ```
 //!
 //! * **Scoped constructor.** The world borrows the loaded content, so a `Session` cannot own it without
@@ -64,7 +64,7 @@ use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
 use openosaka_sim::{
     Tables,
-    action::{Name, Params},
+    action::Params,
     ending::Phase,
     shop::{Shop, ShopStage, ShopView},
 };
@@ -374,7 +374,12 @@ impl<'s> Session<'s> {
             // of sliding the body across the room (and dragging the garments behind it).
             self.world.transition.request_cut(FORCED_CUT_UPDATES);
         }
-        let queued = self.world.sim.push_command(&openosaka_sim::action::Command { name: Name::shared(name), params });
+        // The registry's own name: cloning it costs a reference count, not an allocation.
+        let Some(shared) = self.world.sim.objects().shared_name(name) else {
+            debug_assert!(false, "{name} was validated against the registry");
+            return;
+        };
+        let queued = self.world.sim.push_command(&openosaka_sim::action::Command { name: shared, params });
         debug_assert!(queued, "{name} was validated against the registry");
     }
 

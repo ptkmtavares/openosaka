@@ -373,6 +373,10 @@ impl<'a> Objects<'a> {
     pub fn name(&self, index: usize) -> &str {
         self.entries[index].0.as_str()
     }
+    /// The registered name `name` as a command name, shared with the registry; `None` when no object has it.
+    pub fn shared_name(&self, name: &str) -> Option<Name> {
+        self.indices.get(name).map(|&index| self.command_name(index))
+    }
     /// Name of the registered object at `index` as a command name; cloning it allocates nothing.
     pub fn command_name(&self, index: usize) -> Name {
         self.entries[index].0.clone()

@@ -2,7 +2,6 @@
 
 use std::sync::LazyLock;
 
-use openosaka_rules::Ruleset;
 use openosaka_sim::{Tables, registry::Entry};
 
 mod audit;
@@ -11,10 +10,10 @@ mod transition_audit;
 
 pub use audit::{AuditError, AuditOutput, DressAuditOptions, TransitionAuditOptions, dress_audit, transition_audit};
 
-/// The rows of the built-in rules, which the audits work on: their pair lists and gates are written for the original's
-/// registry, not for a session's ruleset.
+/// The rows of the ruleset the audits build their worlds with: their pair lists and gates are written for the original's
+/// registry, which the built-in rules declare.
 fn builtin_tables() -> &'static Tables<'static> {
-    static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| Tables::of(Ruleset::builtin()));
+    static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| Tables::of(crate::world::session_ruleset()));
     &TABLES
 }
 
