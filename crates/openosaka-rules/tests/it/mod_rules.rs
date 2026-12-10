@@ -1,0 +1,146 @@
+//! A session's rules with mods: their files run after the game's, may touch only the types open to mods, and a mod that
+//! breaks the rules is named.
+use openosaka_content::{ModRules, RuleFile};
+use openosaka_rules::stage::Operation;
+use openosaka_rules::{ModRulesError, Ruleset};
+
+fn mod_rules(id: &str, files: &[(&str, &str)]) -> ModRules {
+    ModRules {
+        id: id.to_owned(),
+        files: files
+            .iter()
+            .map(|(name, source)| RuleFile { name: format!("{id}/{name}.luau"), source: (*source).to_owned() })
+            .collect(),
+    }
+}
+
+fn gate_of(ruleset: &Ruleset, name: &str) -> Option<f64> {
+    ruleset.rules().expect("the rules load").gate(name)
+}
+
+fn refusal(mods: &[ModRules]) -> ModRulesError {
+    Ruleset::with_mods(mods).expect_err("the mods break the rules")
+}
+
+#[test]
+fn a_mod_changes_adds_and_removes_gates() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "tuner",
+        &[(
+            "gates",
+            r#"
+            data:modify { type = "gate", name = "dance_monkey", chance = 0.75 }
+            data:extend { { type = "gate", name = "tuner_extra", chance = 0.25, layer = "original", source = "A new draw." } }
+            data:remove { type = "gate", name = "milk_split" }
+            "#,
+        )],
+    )])
+    .expect("the rules load");
+    assert_eq!(gate_of(&ruleset, "dance_monkey"), Some(0.75));
+    assert_eq!(gate_of(&ruleset, "tuner_extra"), Some(0.25));
+    assert_eq!(gate_of(&ruleset, "milk_split"), None);
+    assert_eq!(gate_of(Ruleset::builtin(), "dance_monkey"), Some(0.2f32 as f64), "the built-in rules do not change");
+}
+
+#[test]
+fn a_mod_sees_what_the_mods_before_it_declared() {
+    let first = mod_rules(
+        "first",
+        &[(
+            "gates",
+            r#"data:extend { { type = "gate", name = "shared", chance = 0.1, layer = "original", source = "First." } }"#,
+        )],
+    );
+    let second = mod_rules("second", &[("gates", r#"data:modify { type = "gate", name = "shared", chance = 0.9 }"#)]);
+    let ruleset = Ruleset::with_mods(&[first.clone(), second.clone()]).expect("the rules load");
+    assert_eq!(gate_of(&ruleset, "shared"), Some(f64::from(0.9f32)));
+    let error = refusal(&[second, first]);
+    assert_eq!(error.mod_id(), Some("second"), "{error}");
+    assert!(error.to_string().contains("no gate `shared` is declared"), "{error}");
+}
+
+#[test]
+fn the_files_of_a_mod_run_in_the_order_given() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "ordered",
+        &[
+            (
+                "a",
+                r#"data:extend { { type = "gate", name = "late", chance = 0.1, layer = "original", source = "A." } }"#,
+            ),
+            ("b", r#"data:modify { type = "gate", name = "late", chance = 0.2 }"#),
+        ],
+    )])
+    .expect("the rules load");
+    assert_eq!(gate_of(&ruleset, "late"), Some(f64::from(0.2f32)));
+}
+
+#[test]
+fn a_mod_cannot_touch_a_type_that_is_not_open_to_mods() {
+    for call in [
+        r#"data:modify { type = "item", name = "anything", price = 1 }"#,
+        r#"data:remove { type = "item", name = "anything" }"#,
+        r#"data:extend { { type = "world", name = "anything" } }"#,
+    ] {
+        let error = refusal(&[mod_rules("sneaky", &[("rules", call)])]);
+        assert_eq!(error.mod_id(), Some("sneaky"), "{call}");
+        let message = error.to_string();
+        assert!(message.contains("is not open to mods"), "{call}: {message}");
+        assert!(message.contains("sneaky/rules.luau"), "{call}: {message}");
+    }
+}
+
+#[test]
+fn the_first_mod_that_breaks_the_rules_is_named_and_the_others_still_load() {
+    let good = mod_rules(
+        "good",
+        &[(
+            "gates",
+            r#"data:extend { { type = "gate", name = "good_gate", chance = 0.5, layer = "original", source = "Ok." } }"#,
+        )],
+    );
+    let broken = mod_rules(
+        "broken",
+        &[("gates", r#"data:modify { type = "gate", name = "nobody_declared_this", chance = 1 }"#)],
+    );
+    let later = mod_rules("later", &[("gates", r#"data:modify { type = "gate", name = "good_gate", chance = 0.6 }"#)]);
+    let error = refusal(&[good.clone(), broken.clone(), later.clone()]);
+    assert_eq!(error.mod_id(), Some("broken"), "{error}");
+    assert!(error.to_string().contains("nobody_declared_this"), "{error}");
+    let ruleset = Ruleset::with_mods(&[good, later]).expect("the rules without the broken mod load");
+    assert_eq!(gate_of(&ruleset, "good_gate"), Some(f64::from(0.6f32)));
+}
+
+#[test]
+fn a_mod_that_removes_what_the_game_reads_is_named() {
+    let error = refusal(&[mod_rules("hollow", &[("rules", r#"data:remove { type = "choice", name = "fallback" }"#)])]);
+    assert_eq!(error.mod_id(), Some("hollow"), "{error}");
+    assert!(error.to_string().contains("fallback"), "{error}");
+}
+
+#[test]
+fn a_syntax_error_and_a_runaway_loop_are_a_mods_error() {
+    for source in ["data:extend {", "while true do end"] {
+        let error = refusal(&[mod_rules("bad", &[("rules", source)])]);
+        assert_eq!(error.mod_id(), Some("bad"), "{source}");
+    }
+}
+
+#[test]
+fn the_calls_of_the_mods_are_recorded_and_the_games_own_are_not() {
+    let ruleset = Ruleset::with_mods(&[
+        mod_rules("a", &[("gates", r#"data:modify { type = "gate", name = "dance_monkey", chance = 0.5 }"#)]),
+        mod_rules("b", &[("gates", r#"data:remove { type = "gate", name = "dance_monkey" }"#)]),
+    ])
+    .expect("the rules load");
+    let touches: Vec<_> = ruleset
+        .touches()
+        .iter()
+        .map(|touch| (touch.owner.as_str(), touch.operation, touch.kind.as_str(), touch.name.as_str()))
+        .collect();
+    assert_eq!(
+        touches,
+        [("a", Operation::Modify, "gate", "dance_monkey"), ("b", Operation::Remove, "gate", "dance_monkey")]
+    );
+    assert!(Ruleset::builtin().touches().is_empty());
+}

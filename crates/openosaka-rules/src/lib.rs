@@ -11,10 +11,12 @@ pub mod declared;
 pub mod layer;
 pub mod read;
 mod registry;
+mod resolve;
 mod ruleset;
 pub mod stage;
 pub mod tables;
 mod vm;
 
-pub use ruleset::Ruleset;
+pub use resolve::{Resolution, ResolveError, resolve};
+pub use ruleset::{ModRulesError, Ruleset};
 pub use vm::{ScriptError, Vm};

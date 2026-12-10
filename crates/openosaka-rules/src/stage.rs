@@ -22,6 +22,49 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// A file of the rules: the game's or a mod's.
+#[derive(Debug, Clone, Copy)]
+pub struct SourceFile<'a> {
+    /// The mod that owns the file, `None` for the game's own rules. A mod may only touch the types that are open to mods.
+    pub owner: Option<&'a str>,
+    /// The name errors give the file.
+    pub name: &'a str,
+    /// The Luau text.
+    pub source: &'a str,
+}
+
+impl<'a> SourceFile<'a> {
+    /// A file of the game's own rules.
+    pub const fn builtin(name: &'a str, source: &'a str) -> Self {
+        Self { owner: None, name, source }
+    }
+}
+
+/// What a call did to a prototype.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    /// `data:extend` added it.
+    Add,
+    /// `data:modify` changed it.
+    Modify,
+    /// `data:remove` removed it.
+    Remove,
+}
+
+/// One call of a mod's file on a prototype: the record `mod list` reads to tell what a mod changes and where two mods
+/// meet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Touch {
+    /// The mod that made the call.
+    pub owner: String,
+    /// What it did.
+    pub operation: Operation,
+    /// The type of the prototype.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+}
+
 /// A prototype of the store, as the readers receive it.
 #[derive(Debug, Clone)]
 pub struct Prototype {
@@ -35,16 +78,22 @@ pub struct Prototype {
     pub origin: Rc<str>,
 }
 
-/// The prototypes that survived the stage, in declaration order.
+/// The prototypes that survived the stage, in declaration order, and what the mods did to the store.
 #[derive(Debug, Default)]
 pub struct Prototypes {
     list: Vec<Prototype>,
+    touches: Vec<Touch>,
 }
 
 impl Prototypes {
     /// Every prototype in order.
     pub fn iter(&self) -> impl Iterator<Item = &Prototype> {
         self.list.iter()
+    }
+
+    /// The calls the mods' files made, in the order they ran.
+    pub fn touches(&self) -> &[Touch] {
+        &self.touches
     }
 }
 
@@ -55,6 +104,9 @@ struct Store {
     order: Vec<usize>,
     index: HashMap<(String, String), usize>,
     file: Rc<str>,
+    /// The mod whose file is running, `None` while the game's own files run.
+    owner: Option<Rc<str>>,
+    touches: Vec<Touch>,
 }
 
 impl Store {
@@ -70,9 +122,33 @@ impl Store {
         mlua::Error::runtime(format!("{what}: no {kind} `{name}` is declared"))
     }
 
+    /// Refuses a type a mod may not use, while a mod's file runs.
+    fn admit(&self, what: &str, kind: &str) -> mlua::Result<()> {
+        match &self.owner {
+            Some(owner) if !registry::is_moddable(kind) => Err(mlua::Error::runtime(format!(
+                "{what}: the type `{kind}` is not open to mods (mod `{owner}` may use {})",
+                registry::moddable_names()
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    /// Records a call of a mod's file; the game's own files leave no record.
+    fn record(&mut self, operation: Operation, kind: &str, name: &str) {
+        if let Some(owner) = &self.owner {
+            self.touches.push(Touch {
+                owner: owner.to_string(),
+                operation,
+                kind: kind.to_owned(),
+                name: name.to_owned(),
+            });
+        }
+    }
+
     fn extend(&mut self, prototype: &Table) -> mlua::Result<()> {
         let invalid = |e: ScriptError| mlua::Error::runtime(e.to_string());
         let (kind, name) = identity(prototype).map_err(invalid)?;
+        self.admit("data:extend", &kind)?;
         let after = text(prototype, "after", "a prototype").map_err(invalid)?;
         let before = text(prototype, "before", "a prototype").map_err(invalid)?;
         // The position words are the store's, not a field of the type.
@@ -103,6 +179,7 @@ impl Store {
                 self.position(slot)
             }
         };
+        self.record(Operation::Add, &kind, &name);
         let slot = self.slots.len();
         self.index.insert((kind.clone(), name.clone()), slot);
         self.order.insert(at, slot);
@@ -113,12 +190,13 @@ impl Store {
     fn modify(&mut self, change: &Table) -> mlua::Result<()> {
         let invalid = |e: ScriptError| mlua::Error::runtime(e.to_string());
         let (kind, name) = identity(change).map_err(invalid)?;
+        self.admit("data:modify", &kind)?;
         let what = format!("data:modify of the {kind} `{name}`");
         let slot = self.find(&kind, &name).ok_or_else(|| self.missing(&what, &kind, &name))?;
         let Some(prototype) = self.slots[slot].as_ref() else {
             return Err(self.missing(&what, &kind, &name));
         };
-        let target = &prototype.table;
+        let target = prototype.table.clone();
         let mut unset = Vec::new();
         for pair in change.pairs::<Value, Value>() {
             let (key, value) = pair?;
@@ -150,6 +228,7 @@ impl Store {
             }
             target.set(field, Value::Nil)?;
         }
+        self.record(Operation::Modify, &kind, &name);
         Ok(())
     }
 
@@ -157,12 +236,14 @@ impl Store {
         let invalid = |e: ScriptError| mlua::Error::runtime(e.to_string());
         only_fields(which, &["type", "name"], "data:remove").map_err(invalid)?;
         let (kind, name) = identity(which).map_err(invalid)?;
+        self.admit("data:remove", &kind)?;
         let slot = self
             .index
             .remove(&(kind.clone(), name.clone()))
             .ok_or_else(|| self.missing("data:remove", &kind, &name))?;
         self.slots[slot] = None;
         self.order.retain(|&placed| placed != slot);
+        self.record(Operation::Remove, &kind, &name);
         Ok(())
     }
 }
@@ -233,16 +314,20 @@ impl DataStage {
     /// Runs `files` in order, each one seeing what the files before it declared, then ends the stage: `data` leaves the
     /// environment, its functions refuse any further call, and the prototypes that survived are handed over in order.
     /// The caller freezes the VM once it has read them.
-    pub fn run(&self, vm: &Vm, files: &[(&str, &str)]) -> Result<Prototypes, ScriptError> {
-        for (name, source) in files {
-            self.store.borrow_mut().file = Rc::from(*name);
-            vm.run_file(name, source)?;
+    pub fn run(&self, vm: &Vm, files: &[SourceFile<'_>]) -> Result<Prototypes, ScriptError> {
+        for file in files {
+            {
+                let mut store = self.store.borrow_mut();
+                store.file = Rc::from(file.name);
+                store.owner = file.owner.map(Rc::from);
+            }
+            vm.run_file(file.name, file.source)?;
         }
         self.ended.set(true);
         vm.env().set("data", Value::Nil).map_err(|e| ScriptError::lua("ending the data stage", e))?;
         let store = self.store.take();
         let mut slots = store.slots;
         let list = store.order.into_iter().filter_map(|slot| slots[slot].take()).collect();
-        Ok(Prototypes { list })
+        Ok(Prototypes { list, touches: store.touches })
     }
 }

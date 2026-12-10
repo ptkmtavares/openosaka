@@ -3,11 +3,16 @@
 //! A [`Ruleset`] holds what the data stage declared for a session: the plain tables every crate reads, and the means to
 //! load the VM of the rules that carry Luau functions. It is built once and shared by reference; the rows the simulation
 //! and the scene derive from it borrow it, and no crate reads rules from a process-wide global. [`Ruleset::builtin`] is
-//! the built-in rules, declared once per process and the only ruleset there is.
+//! the built-in rules, declared once per process. [`Ruleset::with_mods`] runs the files of the mods after the built-in
+//! ones, so a session with mods owns its own ruleset.
 
 use crate::declared::Rules;
+use crate::stage::{SourceFile, Touch};
 use crate::tables::{self, TableDefs};
 use crate::vm::ScriptError;
+use openosaka_content::ModRules;
+use std::borrow::Cow;
+use std::fmt;
 use std::sync::LazyLock;
 
 /// The files of the built-in rules, in the order the data stage runs them: the rules that carry Luau functions, then the
@@ -29,18 +34,103 @@ pub(crate) const BUILTIN_FILES: [(&str, &str); 14] = [
     ("overlay.luau", include_str!("../rules/overlay.luau")),
 ];
 
+/// A file of a ruleset: the game's, which is static text, or a mod's.
+#[derive(Debug)]
+struct OwnedFile {
+    owner: Option<String>,
+    name: Cow<'static, str>,
+    source: Cow<'static, str>,
+}
+
 /// The rules of a session: the plain tables, and the files of the rules that carry Luau functions.
 #[derive(Debug)]
 pub struct Ruleset {
     tables: TableDefs,
-    files: &'static [(&'static str, &'static str)],
+    files: Vec<OwnedFile>,
+    touches: Vec<Touch>,
+}
+
+/// Why the rules with the mods' files do not load.
+#[derive(Debug)]
+pub enum ModRulesError {
+    /// The first mod, in load order, with which the rules no longer load, given the mods before it.
+    Mod {
+        /// The mod.
+        id: String,
+        /// What went wrong.
+        error: ScriptError,
+    },
+    /// The rules do not load and no single mod is to blame.
+    Rules(ScriptError),
+}
+
+impl ModRulesError {
+    /// The mod to blame, if there is one.
+    pub fn mod_id(&self) -> Option<&str> {
+        match self {
+            Self::Mod { id, .. } => Some(id),
+            Self::Rules(_) => None,
+        }
+    }
+
+    /// What went wrong.
+    pub fn script_error(&self) -> &ScriptError {
+        match self {
+            Self::Mod { error, .. } | Self::Rules(error) => error,
+        }
+    }
+}
+
+impl fmt::Display for ModRulesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Mod { id, error } => write!(f, "the rules of mod `{id}` do not load: {error}"),
+            Self::Rules(error) => write!(f, "the rules do not load: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ModRulesError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.script_error())
+    }
 }
 
 static BUILTIN: LazyLock<Ruleset> = LazyLock::new(builtin);
 
 #[expect(clippy::expect_used, reason = "the embedded files are checked by every run that reads them")]
 fn builtin() -> Ruleset {
-    Ruleset { tables: tables::load(&BUILTIN_FILES).expect("the built-in tables load"), files: &BUILTIN_FILES }
+    assemble(&[]).expect("the built-in rules load")
+}
+
+/// The ruleset the built-in files and the files of `mods` declare, in that order, checked as a whole: the tables, and
+/// the rules that carry functions.
+fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
+    let mut files: Vec<OwnedFile> = BUILTIN_FILES
+        .iter()
+        .map(|&(name, source)| OwnedFile { owner: None, name: Cow::Borrowed(name), source: Cow::Borrowed(source) })
+        .collect();
+    for rules in mods {
+        for file in &rules.files {
+            files.push(OwnedFile {
+                owner: Some(rules.id.clone()),
+                name: Cow::Owned(file.name.clone()),
+                source: Cow::Owned(file.source.clone()),
+            });
+        }
+    }
+    let (tables, touches) = tables::load_files(&sources(&files))?;
+    let ruleset = Ruleset { tables, files, touches };
+    // The rules that carry functions are read from the same files by every world; a mod that breaks them is found here.
+    ruleset.rules()?;
+    Ok(ruleset)
+}
+
+fn sources(files: &[OwnedFile]) -> Vec<SourceFile<'_>> {
+    files
+        .iter()
+        .map(|file| SourceFile { owner: file.owner.as_deref(), name: &file.name, source: &file.source })
+        .collect()
 }
 
 impl Ruleset {
@@ -49,14 +139,35 @@ impl Ruleset {
         &BUILTIN
     }
 
+    /// The built-in rules followed by the rule files of `mods`, which run in the order given, each seeing what the files
+    /// before it declared. When they do not load, the error names the first mod that breaks them given the mods
+    /// before it, so a caller can leave that mod out and try again.
+    pub fn with_mods(mods: &[ModRules]) -> Result<Self, ModRulesError> {
+        let error = match assemble(mods) {
+            Ok(ruleset) => return Ok(ruleset),
+            Err(error) => error,
+        };
+        for (at, rules) in mods.iter().enumerate() {
+            if let Err(error) = assemble(&mods[..=at]) {
+                return Err(ModRulesError::Mod { id: rules.id.clone(), error });
+            }
+        }
+        Err(ModRulesError::Rules(error))
+    }
+
     /// The plain tables: items, wardrobe, registered actions, sound cues, shop and ending tuning, catalogs, lighting.
     pub fn tables(&self) -> &TableDefs {
         &self.tables
     }
 
+    /// What the mods' files did to the store, in the order they ran.
+    pub fn touches(&self) -> &[Touch] {
+        &self.touches
+    }
+
     /// A VM with the rules that carry Luau functions (gates, choices, replacements, scripts). Each world has its own: a
     /// VM stays on the thread that built it.
     pub fn rules(&self) -> Result<Rules, ScriptError> {
-        Rules::load(self.files)
+        Rules::load_files(&sources(&self.files))
     }
 }

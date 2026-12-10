@@ -25,7 +25,7 @@ pub use shop::{EndingTuning, ShopTuning};
 pub use world::{FADES, FadeDef, PALETTES, PaletteDef, WorldDef};
 
 use crate::registry::{Family, family_of};
-use crate::stage::DataStage;
+use crate::stage::{DataStage, SourceFile, Touch};
 use crate::vm::{ScriptError, Vm};
 use mlua::Table;
 
@@ -195,9 +195,17 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
     }
 }
 
-/// Runs `files` in order in a fresh VM and answers the plain tables they declared, checked. The prototypes of the rules
-/// that carry functions stay in the store and are left to [`declared`](crate::declared).
+/// [`load_files`] for the game's own files, which have no owner.
+#[cfg(test)]
 pub(crate) fn load(files: &[(&str, &str)]) -> Result<TableDefs, ScriptError> {
+    let files: Vec<SourceFile<'_>> = files.iter().map(|&(name, source)| SourceFile::builtin(name, source)).collect();
+    load_files(&files).map(|(defs, _)| defs)
+}
+
+/// Runs `files` in order in a fresh VM and answers the plain tables they declared, checked, and what the mods' files
+/// did to the store. The prototypes of the rules that carry functions stay in the store and are left to
+/// [`declared`](crate::declared).
+pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Touch>), ScriptError> {
     let vm = Vm::new()?;
     let stage = DataStage::install(&vm)?;
     let prototypes = stage.run(&vm, files)?;
@@ -209,7 +217,7 @@ pub(crate) fn load(files: &[(&str, &str)]) -> Result<TableDefs, ScriptError> {
             .map_err(|e| e.declared_in(&prototype.origin))?;
     }
     defs.check()?;
-    Ok(defs)
+    Ok((defs, prototypes.touches().to_vec()))
 }
 
 #[cfg(test)]

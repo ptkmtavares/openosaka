@@ -1,7 +1,7 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
 use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
-use crate::stage::DataStage;
+use crate::stage::{DataStage, SourceFile};
 use crate::vm::{ScriptError, Vm};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,10 +29,17 @@ pub struct Rules {
 }
 
 impl Rules {
+    /// [`load_files`](Self::load_files) for the game's own files, which have no owner.
+    pub fn load(files: &[(&str, &str)]) -> Result<Self, ScriptError> {
+        let files: Vec<SourceFile<'_>> =
+            files.iter().map(|&(name, source)| SourceFile::builtin(name, source)).collect();
+        Self::load_files(&files)
+    }
+
     /// The rules the data stage declares by running `files` in order, which must hold the choices and the gate the
     /// simulation always reads. The prototypes of the plain tables the files declare stay in the store and are left to
     /// [`tables`](crate::tables).
-    pub fn load(files: &[(&str, &str)]) -> Result<Self, ScriptError> {
+    pub fn load_files(files: &[SourceFile<'_>]) -> Result<Self, ScriptError> {
         let vm = Vm::new()?;
         let gates = Declared::install(&vm)?;
         let stage = DataStage::install(&vm)?;
