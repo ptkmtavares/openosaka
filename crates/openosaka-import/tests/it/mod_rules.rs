@@ -96,7 +96,7 @@ fn the_build_refuses_rules_that_cannot_run_and_names_the_file() {
             "a type not open to mods",
             3,
             "a.luau",
-            br#"data:modify { type = "shop_card", name = "x", texture = "T" }"#.as_slice(),
+            br#"data:modify { type = "model_role", name = "tv", model = "T" }"#.as_slice(),
             "is not open to mods",
         ),
         (

@@ -3,6 +3,7 @@
 
 use super::TableDefs;
 use crate::read::{only_fields, required_floats, required_number, required_strings, required_text, required_whole};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -10,6 +11,8 @@ use mlua::Table;
 const STARS: usize = 16;
 /// Digit glyph nodes of the menu: `0` to `9`.
 const DIGITS: usize = 10;
+/// The name of the room's light owner, the scene root the point light hangs under. Source: `00452d30`.
+const LIGHT_OWNER: &str = "renderPntLightTransRoom";
 
 /// The constants every overlay draw carries.
 #[derive(Debug, Clone, Copy)]
@@ -177,7 +180,7 @@ fn finite_vectors(what: &str, vectors: &[&[f32]]) -> Result<(), ScriptError> {
 }
 
 pub(super) fn declare_overlay_light(defs: &mut TableDefs, prototype: &Table, what: &str) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "ambient", "diffuse", "direction", "balloon_anchor"], what)?;
+    only_fields(prototype, &registry::accepted("overlay_light"), what)?;
     let light = OverlayLightDef {
         ambient: required_floats(prototype, "ambient", what)?,
         diffuse: required_floats(prototype, "diffuse", what)?,
@@ -197,9 +200,15 @@ pub(super) fn declare_light_owner(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "root_scalars"], what)?;
+    only_fields(prototype, &registry::accepted("light_owner"), what)?;
+    if name != LIGHT_OWNER {
+        return Err(ScriptError::invalid(format!("{what}: the light owner is named `{LIGHT_OWNER}`")));
+    }
     let root_scalars = required_floats(prototype, "root_scalars", what)?;
     finite_vectors(what, &[&root_scalars])?;
+    if root_scalars[6..].iter().any(|scale| *scale <= 0.0) {
+        return Err(ScriptError::invalid(format!("{what}: the scale of the root must be above zero")));
+    }
     let owner = LightOwnerDef { transform: name.to_owned(), root_scalars };
     if defs.overlay.light_owner.replace(owner).is_some() {
         return Err(declared_twice(what));

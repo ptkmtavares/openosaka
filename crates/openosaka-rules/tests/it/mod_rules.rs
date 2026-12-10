@@ -78,9 +78,9 @@ fn the_files_of_a_mod_run_in_the_order_given() {
 #[test]
 fn a_mod_cannot_touch_a_type_that_is_not_open_to_mods() {
     for call in [
-        r#"data:modify { type = "item_model", name = "anything", element = "x" }"#,
-        r#"data:remove { type = "shop_card", name = "anything" }"#,
-        r#"data:extend { { type = "model_set", name = "anything" } }"#,
+        r#"data:modify { type = "model_set", name = "autonomous", models = { "X" } }"#,
+        r#"data:remove { type = "model_role", name = "tv" }"#,
+        r#"data:extend { { type = "action", name = "anything" } }"#,
     ] {
         let error = refusal(&[mod_rules("sneaky", &[("rules", call)])]);
         assert_eq!(error.mod_id(), Some("sneaky"), "{call}");
@@ -313,6 +313,118 @@ fn a_mod_cannot_break_what_the_clock_the_lighting_and_the_sound_walker_need() {
         (r#"data:remove { type = "world", name = "world" }"#, "the world is missing"),
     ] {
         let error = refusal(&[mod_rules("bad", &[("bad", source)])]);
+        assert_eq!(error.mod_id(), Some("bad"), "{source}: {error}");
+        assert!(error.to_string().contains(named), "{source}: {error}");
+    }
+}
+
+#[test]
+fn a_mod_adds_an_item_with_its_model_card_and_sprite_and_changes_the_overlay() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "toys",
+        &[(
+            "toys",
+            r#"
+            data:extend {
+              { type = "item", name = "toyBox", class = "room", price = 500 },
+              { type = "item_model", name = "toyBox", model = "TOYBOX", element = "toyBox_root" },
+              { type = "item_handle", name = "TOYBOX", group = "toyBoxHandle" },
+              { type = "shop_card", name = "toyBox", texture = "TV_ITEM_TOYBOX" },
+              { type = "item", name = "toyDress", class = "clothing", price = 1 },
+              { type = "garment", name = "toyDress", ordinary_excluded = false, alternative = 0 },
+              { type = "clothing_sprite", name = "toyDress", sprite = "CLOTHR_TOYDRESS" },
+              { type = "end_texture", name = "END_TOY" },
+              { type = "end_material", name = "STAFFC", texture = "END_TOY" },
+            }
+            data:modify { type = "overlay_light", name = "overlay", direction = { 0, 1, 0 } }
+            data:modify { type = "light_owner", name = "renderPntLightTransRoom", root_scalars = { 0, 100, 0, 0, 0, 0, 1, 1, 1 } }
+            "#,
+        )],
+    )])
+    .expect("the rules load");
+    let tables = ruleset.tables();
+    let catalog = &tables.catalog;
+    let item = catalog.item_models.last().expect("the item model");
+    assert_eq!((item.name.as_str(), item.model.as_str(), item.element.as_str()), ("toyBox", "TOYBOX", "toyBox_root"));
+    let autonomous = |tables: &openosaka_rules::tables::TableDefs| {
+        tables.catalog.model_sets.iter().find(|set| set.name == "autonomous").expect("the set").models.clone()
+    };
+    let models = autonomous(tables);
+    assert_eq!(models.last().map(String::as_str), Some("TOYBOX"), "the scene loads what its items show");
+    assert_eq!(models.len(), autonomous(Ruleset::builtin().tables()).len() + 1);
+    assert_eq!(catalog.item_handles.last().map(|pair| pair.value.as_str()), Some("toyBoxHandle"));
+    assert_eq!(catalog.shop_cards.last().map(|pair| pair.value.as_str()), Some("TV_ITEM_TOYBOX"));
+    assert_eq!(catalog.clothing_sprites.last().map(|pair| pair.value.as_str()), Some("CLOTHR_TOYDRESS"));
+    assert_eq!(catalog.end_textures.last().map(String::as_str), Some("END_TOY"));
+    assert!(catalog.end_materials.iter().any(|pair| pair.name == "STAFFC" && pair.value == "END_TOY"));
+    assert_eq!(tables.overlay_light().direction, [0.0, 1.0, 0.0]);
+    assert_eq!(tables.light_owner().root_scalars[1], 100.0);
+}
+
+#[test]
+fn removing_an_item_takes_its_model_card_and_sprite_with_it() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "tidy",
+        &[(
+            "tidy",
+            r#"data:remove { type = "item", name = "milk" }
+               data:remove { type = "item", name = "swim" }
+               data:remove { type = "garment", name = "swim" }"#,
+        )],
+    )])
+    .expect("the rules load");
+    let catalog = &ruleset.tables().catalog;
+    assert!(catalog.item_models.iter().all(|item| item.name != "milk"));
+    assert!(catalog.shop_cards.iter().all(|card| card.name != "milk" && card.name != "swim"));
+    assert!(catalog.clothing_sprites.iter().all(|sprite| sprite.name != "swim"));
+}
+
+#[test]
+fn a_mod_cannot_break_what_the_scene_needs_of_its_catalogs() {
+    let toy = |model: &str, element: &str| {
+        format!(
+            r#"data:extend {{
+                {{ type = "item", name = "toyBox", class = "room", price = 1 }},
+                {{ type = "item_model", name = "toyBox", model = "{model}", element = "{element}" }},
+            }}"#
+        )
+    };
+    for (source, named) in [
+        (toy("BODYBLADE", "toy_root"), "share the model"),
+        (toy("bodyblade", "toy_root"), "share the model"),
+        (toy("TSU_HANTV", "toy_root"), "uses for something else"),
+        (toy("OSAKA", "toy_root"), "uses for something else"),
+        (toy("CLOTH", "toy_root"), "uses for something else"),
+        (toy("TOYBOX", "door_root"), "share the element"),
+        (toy("TOYBOX", "room_root"), "taken by the scene"),
+        (toy("TOYBOX", "renderPntLightTransRoom"), "taken by the scene"),
+        (toy("", "toy_root"), "names a model and an element"),
+        (
+            r#"data:extend { { type = "item_model", name = "clothDefault", model = "M", element = "e" } }"#.to_owned(),
+            "not for a room item receiver",
+        ),
+        (
+            r#"data:extend { { type = "item_handle", name = "NOBODY", group = "g" } }"#.to_owned(),
+            "not the model of an item",
+        ),
+        (
+            r#"data:extend { { type = "clothing_sprite", name = "chair", sprite = "S" } }"#.to_owned(),
+            "not for a clothing receiver",
+        ),
+        (r#"data:extend { { type = "shop_card", name = "nothing", texture = "T" } }"#.to_owned(), "not for a receiver"),
+        (
+            r#"data:extend { { type = "end_material", name = "x", texture = "END_NONE" } }"#.to_owned(),
+            "not an end image",
+        ),
+        (r#"data:remove { type = "end_texture", name = "END_STAFF1" }"#.to_owned(), "not an end image"),
+        (
+            r#"data:extend { { type = "light_owner", name = "other", root_scalars = { 0, 0, 0, 0, 0, 0, 1, 1, 1 } } }"#
+                .to_owned(),
+            "is named",
+        ),
+        (r#"data:modify { type = "overlay_light", name = "overlay", ambient = { 0, 0, 0 } }"#.to_owned(), "exactly 4"),
+    ] {
+        let error = refusal(&[mod_rules("bad", &[("bad", &source)])]);
         assert_eq!(error.mod_id(), Some("bad"), "{source}: {error}");
         assert!(error.to_string().contains(named), "{source}: {error}");
     }

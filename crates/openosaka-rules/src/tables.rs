@@ -270,6 +270,7 @@ pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Tou
         .filter(|name| !defs.items.iter().any(|item| item.name == *name))
         .collect();
     defs.forget_removed_items(&removed);
+    defs.load_item_models();
     // The item map is ordered by key bytes, which the candidate scan follows: a declaration's place does not matter.
     defs.items.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
     defs.check()?;
@@ -333,7 +334,15 @@ mod tests {
             ),
             (
                 "data:extend { { type = \"light_owner\", name = \"l\", root_scalars = { 0, 0, 0, 0, 0, 0, 1, 1, 1 } } }",
-                "twice",
+                "is named",
+            ),
+            (
+                "data:modify { type = \"light_owner\", name = \"renderPntLightTransRoom\", root_scalars = { 0, 0, 0, 0, 0, 0, 0, 1, 1 } }",
+                "above zero",
+            ),
+            (
+                "data:extend { { type = \"item_model\", name = \"clothDefault\", model = \"M\", element = \"e\" } }",
+                "not for a room item receiver",
             ),
             (
                 "data:extend { { type = \"menu_star\", name = \"s\", setting = \"volume\", value = 1, centre = { 0, 0 } } }",

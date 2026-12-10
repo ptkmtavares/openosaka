@@ -15,10 +15,16 @@ use std::collections::HashSet;
 pub trait Assets {
     /// Whether a scene node of this name exists in the models the scene loads.
     fn has_node(&self, name: &str) -> bool;
-    /// Whether the content holds the image of this wardrobe texture file, such as `osaka_armEtona.tga`.
-    fn has_texture(&self, file: &str) -> bool;
+    /// Whether the content holds the image of this catalog name, such as `TV_ITEM57_BLUECLOTH`.
+    fn has_catalog_texture(&self, name: &str) -> bool;
+    /// Whether the content holds this model.
+    fn has_model(&self, name: &str) -> bool;
     /// Whether the content holds this clip group.
     fn has_clip_group(&self, group: &str) -> bool;
+    /// Whether the content holds the image of this wardrobe texture file, such as `osaka_armEtona.tga`.
+    fn has_texture(&self, file: &str) -> bool {
+        texture_logical_name(file).is_some_and(|name| self.has_catalog_texture(&name))
+    }
 }
 
 /// A reference a mod's prototype makes to an asset the content does not hold.
@@ -57,7 +63,11 @@ pub fn scene_node_names(model: &ModelAsset) -> impl Iterator<Item = &str> {
 /// One reference of a prototype: the field that holds it and the asset it names.
 enum Reference<'a> {
     Node(&'a str),
+    /// A wardrobe texture file, such as `osaka_armEtona.tga`.
     Texture(&'a str),
+    /// An image by its catalog name, such as `TV_ITEM57_BLUECLOTH`.
+    CatalogTexture(&'a str),
+    Model(&'a str),
     ClipGroup(&'a str),
 }
 
@@ -78,7 +88,9 @@ impl Ruleset {
             for (field, reference) in self.references_of(target.0, target.1) {
                 let found = match reference {
                     Reference::Node(name) => assets.has_node(node_lookup_name(name)),
-                    Reference::Texture(file) => texture_logical_name(file).is_some_and(|_| assets.has_texture(file)),
+                    Reference::Texture(file) => assets.has_texture(file),
+                    Reference::CatalogTexture(name) => assets.has_catalog_texture(name),
+                    Reference::Model(name) => assets.has_model(name),
                     Reference::ClipGroup(group) => assets.has_clip_group(group),
                 };
                 if found {
@@ -86,7 +98,8 @@ impl Ruleset {
                 }
                 let (what, value) = match reference {
                     Reference::Node(value) => ("scene node", value),
-                    Reference::Texture(value) => ("texture", value),
+                    Reference::Texture(value) | Reference::CatalogTexture(value) => ("texture", value),
+                    Reference::Model(value) => ("model", value),
                     Reference::ClipGroup(value) => ("clip group", value),
                 };
                 let owner = touches
@@ -145,6 +158,31 @@ impl Ruleset {
                     references.push(("roll_group", Reference::ClipGroup(&ending.roll_group)));
                 }
             }
+            "item_model" => {
+                if let Some(item) = tables.catalog.item_models.iter().find(|item| item.name == name) {
+                    references.push(("model", Reference::Model(&item.model)));
+                }
+            }
+            "item_handle" => {
+                if let Some(handle) = tables.catalog.item_handles.iter().find(|handle| handle.name == name) {
+                    references.push(("group", Reference::ClipGroup(&handle.value)));
+                }
+            }
+            "shop_card" => {
+                if let Some(card) = tables.catalog.shop_cards.iter().find(|card| card.name == name) {
+                    references.push(("texture", Reference::CatalogTexture(&card.value)));
+                }
+            }
+            "clothing_sprite" => {
+                if let Some(sprite) = tables.catalog.clothing_sprites.iter().find(|sprite| sprite.name == name) {
+                    references.push(("sprite", Reference::CatalogTexture(&sprite.value)));
+                }
+            }
+            "end_texture" => {
+                if let Some(texture) = tables.catalog.end_textures.iter().find(|texture| texture.as_str() == name) {
+                    references.push(("name", Reference::CatalogTexture(texture)));
+                }
+            }
             _ => {}
         }
         references
@@ -189,8 +227,12 @@ impl Assets for ContentAssets<'_> {
             .contains(name)
     }
 
-    fn has_texture(&self, file: &str) -> bool {
-        texture_logical_name(file).is_some_and(|key| self.store.origin(&format!("textures/{key}")).is_some())
+    fn has_catalog_texture(&self, name: &str) -> bool {
+        self.store.origin(&format!("textures/{name}")).is_some()
+    }
+
+    fn has_model(&self, name: &str) -> bool {
+        self.store.model_origin(&format!("models/{name}")).is_some()
     }
 
     fn has_clip_group(&self, group: &str) -> bool {
@@ -207,6 +249,7 @@ mod tests {
     struct Listed {
         nodes: &'static [&'static str],
         textures: &'static [&'static str],
+        models: &'static [&'static str],
         groups: &'static [&'static str],
     }
 
@@ -214,8 +257,11 @@ mod tests {
         fn has_node(&self, name: &str) -> bool {
             self.nodes.contains(&name)
         }
-        fn has_texture(&self, file: &str) -> bool {
-            self.textures.contains(&file)
+        fn has_catalog_texture(&self, name: &str) -> bool {
+            self.textures.contains(&name)
+        }
+        fn has_model(&self, name: &str) -> bool {
+            self.models.contains(&name)
         }
         fn has_clip_group(&self, group: &str) -> bool {
             self.groups.contains(&group)
@@ -239,7 +285,7 @@ mod tests {
 
     #[test]
     fn only_what_a_mod_wrote_is_checked_and_the_mod_that_wrote_it_is_named() {
-        let empty = Listed { nodes: &[], textures: &[], groups: &[] };
+        let empty = Listed { nodes: &[], textures: &[], models: &[], groups: &[] };
         assert!(Ruleset::builtin().missing_assets(&empty).is_empty(), "the built-in rules are not checked");
         let first = mod_with(
             "first",
@@ -254,14 +300,19 @@ mod tests {
                data:modify { type = "shop", name = "shop", animate_clip = "noSuchClip" }"#,
         );
         let ruleset = Ruleset::with_mods(&[first, second]).expect("the rules load");
-        let assets = Listed { nodes: &["hatNode"], textures: &[], groups: &["tsu_hanTV", "tsu_hanTVEnding"] };
+        let assets =
+            Listed { nodes: &["hatNode"], textures: &[], models: &[], groups: &["tsu_hanTV", "tsu_hanTVEnding"] };
         let missing = ruleset.missing_assets(&assets);
         let owners: Vec<(&str, bool)> =
             missing.iter().map(|m| (m.owner.as_str(), m.what.contains("otherNode"))).collect();
         assert_eq!(owners, [("second", true), ("second", false)], "{missing:?}");
         assert!(missing[1].what.contains("noSuchClip") && missing[1].what.contains("`animate_clip`"), "{missing:?}");
-        let kept =
-            Listed { nodes: &["otherNode"], textures: &[], groups: &["tsu_hanTV", "tsu_hanTVEnding", "noSuchClip"] };
+        let kept = Listed {
+            nodes: &["otherNode"],
+            textures: &[],
+            models: &[],
+            groups: &["tsu_hanTV", "tsu_hanTVEnding", "noSuchClip"],
+        };
         assert!(ruleset.missing_assets(&kept).is_empty());
     }
 
@@ -272,9 +323,33 @@ mod tests {
             r#"data:modify { type = "garment", name = "swim", pairs = { { "osaka2003E_m1", "mine.tga" }, { "osaka2003E_m4", "mine.png" } } }"#,
         )])
         .expect("the rules load");
-        let assets = Listed { nodes: &[], textures: &["mine.tga", "mine.png"], groups: &[] };
+        let assets = Listed { nodes: &[], textures: &["MINE"], models: &[], groups: &[] };
         let missing = ruleset.missing_assets(&assets);
         assert_eq!(missing.len(), 1, "{missing:?}");
         assert!(missing[0].what.contains("mine.png"), "{missing:?}");
+    }
+
+    #[test]
+    fn a_model_a_card_an_end_image_and_a_handle_clip_must_be_in_the_content() {
+        let ruleset = Ruleset::with_mods(&[mod_with(
+            "toys",
+            r#"data:extend {
+                { type = "item", name = "toy", class = "room", price = 1 },
+                { type = "item_model", name = "toy", model = "TOYMODEL", element = "toy_root" },
+                { type = "item_handle", name = "TOYMODEL", group = "toyHandle" },
+                { type = "shop_card", name = "toy", texture = "TV_ITEM_TOY" },
+                { type = "end_texture", name = "END_TOY" },
+            }"#,
+        )])
+        .expect("the rules load");
+        let bare = Listed { nodes: &[], textures: &[], models: &[], groups: &[] };
+        let missing = ruleset.missing_assets(&bare);
+        let named = |what: &str| missing.iter().any(|m| m.owner == "toys" && m.what.contains(what));
+        assert!(named("model `TOYMODEL`") && named("clip group `toyHandle`"), "{missing:?}");
+        assert!(named("texture `TV_ITEM_TOY`") && named("texture `END_TOY`"), "{missing:?}");
+        assert_eq!(missing.len(), 4, "{missing:?}");
+        let full =
+            Listed { nodes: &[], textures: &["TV_ITEM_TOY", "END_TOY"], models: &["TOYMODEL"], groups: &["toyHandle"] };
+        assert!(ruleset.missing_assets(&full).is_empty());
     }
 }

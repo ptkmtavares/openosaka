@@ -2,6 +2,7 @@
 
 use super::TableDefs;
 use crate::read::{only_fields, required_strings, required_text, text};
+use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -78,13 +79,14 @@ fn declared_twice(what: &str) -> ScriptError {
 }
 
 fn paired(
+    kind: &str,
     list: &mut Vec<PairedName>,
     prototype: &Table,
     name: &str,
     what: &str,
     field: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", field], what)?;
+    only_fields(prototype, &registry::accepted(kind), what)?;
     let value = required_text(prototype, field, what)?;
     if list.iter().any(|pair| pair.name == name) {
         return Err(declared_twice(what));
@@ -145,9 +147,12 @@ pub(super) fn declare_item_model(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name", "model", "element"], what)?;
+    only_fields(prototype, &registry::accepted("item_model"), what)?;
     let model = required_text(prototype, "model", what)?;
     let element = required_text(prototype, "element", what)?;
+    if model.is_empty() || element.is_empty() {
+        return Err(ScriptError::invalid(format!("{what}: an item names a model and an element")));
+    }
     if defs.catalog.item_models.iter().any(|item| item.name == name) {
         return Err(declared_twice(what));
     }
@@ -161,7 +166,7 @@ pub(super) fn declare_item_handle(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    paired(&mut defs.catalog.item_handles, prototype, name, what, "group")
+    paired("item_handle", &mut defs.catalog.item_handles, prototype, name, what, "group")
 }
 
 pub(super) fn declare_shop_card(
@@ -170,7 +175,7 @@ pub(super) fn declare_shop_card(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    paired(&mut defs.catalog.shop_cards, prototype, name, what, "texture")
+    paired("shop_card", &mut defs.catalog.shop_cards, prototype, name, what, "texture")
 }
 
 pub(super) fn declare_clothing_sprite(
@@ -179,7 +184,7 @@ pub(super) fn declare_clothing_sprite(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    paired(&mut defs.catalog.clothing_sprites, prototype, name, what, "sprite")
+    paired("clothing_sprite", &mut defs.catalog.clothing_sprites, prototype, name, what, "sprite")
 }
 
 pub(super) fn declare_end_texture(
@@ -188,7 +193,7 @@ pub(super) fn declare_end_texture(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    only_fields(prototype, &["type", "name"], what)?;
+    only_fields(prototype, &registry::accepted("end_texture"), what)?;
     if defs.catalog.end_textures.iter().any(|texture| texture == name) {
         return Err(declared_twice(what));
     }
@@ -202,13 +207,12 @@ pub(super) fn declare_end_material(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    paired(&mut defs.catalog.end_materials, prototype, name, what, "texture")
+    paired("end_material", &mut defs.catalog.end_materials, prototype, name, what, "texture")
 }
 
 impl TableDefs {
     /// Drops what the catalogs hold for the items a mod removed: its model, its card and its sprite, and the handle clips
-    /// of a model no item owns any more. The catalogs name items by key and a mod cannot change them yet, so a removed
-    /// item takes its entries with it.
+    /// of a model no item owns any more. The catalogs name items by key, so a removed item takes its entries with it.
     pub(super) fn forget_removed_items(&mut self, removed: &[&str]) {
         let catalog = &mut self.catalog;
         let gone: Vec<String> = catalog
@@ -226,10 +230,22 @@ impl TableDefs {
             .retain(|handle| !gone.contains(&handle.name) || models.iter().any(|item| item.model == handle.name));
     }
 
+    /// Adds the model of every item to the autonomous set, after the models the set lists: a scene loads what its items
+    /// show, so an item needs no entry in the set.
+    pub(super) fn load_item_models(&mut self) {
+        let catalog = &mut self.catalog;
+        let Some(set) = catalog.model_sets.iter_mut().find(|set| set.name == "autonomous") else { return };
+        for item in &catalog.item_models {
+            if !set.models.iter().any(|model| model.eq_ignore_ascii_case(&item.model)) {
+                set.models.push(item.model.clone());
+            }
+        }
+    }
+
     /// Fails on a catalog that names what the rest of the tables does not have: a model set missing, an item model for a
-    /// receiver that is no room item, a card for a key that is no receiver, a sprite for a receiver that is no garment, a
-    /// handle for a model no item owns, a model of an item the autonomous set does not load, and a credits material bound
-    /// to an end image that is not loaded.
+    /// receiver that is no room item, a model or an element two items share or that the scene uses for something else, a
+    /// card for a key that is no receiver, a sprite for a receiver that is no garment, a handle for a model no item owns,
+    /// and a credits material bound to an end image that is not loaded.
     pub(super) fn check_catalog(&self) -> Result<(), ScriptError> {
         use super::ItemClass;
         let invalid = |message: String| Err(ScriptError::invalid(message));
@@ -255,13 +271,37 @@ impl TableDefs {
             return invalid("the model role `room` names the element its instance hangs under".to_owned());
         }
         let class_of = |key: &str| self.items.iter().find(|item| item.name == key).map(|item| item.class);
-        let autonomous = catalog.model_sets.iter().find(|set| set.name == "autonomous").map(|set| &set.models);
-        for item in &catalog.item_models {
+        let garments = set_of("garments");
+        let light = self.overlay.light_owner.as_ref().map(|owner| owner.transform.as_str());
+        for (at, item) in catalog.item_models.iter().enumerate() {
             if class_of(&item.name) != Some(ItemClass::RoomItem) {
                 return invalid(format!("the item model `{}` is not for a room item receiver", item.name));
             }
-            if !autonomous.is_some_and(|models| models.contains(&item.model)) {
-                return invalid(format!("the model `{}` of `{}` is not in the autonomous set", item.model, item.name));
+            let same = |other: &str| other.eq_ignore_ascii_case(&item.model);
+            if catalog.model_roles.iter().any(|role| same(&role.model))
+                || garments.is_some_and(|models| models.iter().any(|model| same(model)))
+            {
+                return invalid(format!(
+                    "the model `{}` of `{}` is one the scene uses for something else",
+                    item.model, item.name
+                ));
+            }
+            let before = &catalog.item_models[..at];
+            if let Some(earlier) = before.iter().find(|earlier| same(&earlier.model)) {
+                return invalid(format!(
+                    "the items `{}` and `{}` share the model `{}`",
+                    earlier.name, item.name, item.model
+                ));
+            }
+            if let Some(earlier) = before.iter().find(|earlier| earlier.element == item.element) {
+                return invalid(format!(
+                    "the items `{}` and `{}` share the element `{}`",
+                    earlier.name, item.name, item.element
+                ));
+            }
+            let taken_by_role = catalog.model_roles.iter().any(|role| role.element.as_deref() == Some(&item.element));
+            if taken_by_role || light == Some(item.element.as_str()) {
+                return invalid(format!("the element `{}` of `{}` is taken by the scene", item.element, item.name));
             }
         }
         for card in &catalog.shop_cards {

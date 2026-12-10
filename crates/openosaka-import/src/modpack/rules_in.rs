@@ -7,7 +7,7 @@ use crate::Result;
 use openosaka_content::{
     ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RULES_MANIFEST_API, RuleFile, is_valid_slug,
 };
-use openosaka_rules::{Assets, Ruleset, scene_node_names, texture_logical_name};
+use openosaka_rules::{Assets, Ruleset, scene_node_names};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
@@ -108,8 +108,12 @@ impl Assets for Staged<'_> {
             .contains(name)
     }
 
-    fn has_texture(&self, file: &str) -> bool {
-        texture_logical_name(file).is_some_and(|key| self.holds(&format!("textures/{key}")))
+    fn has_catalog_texture(&self, name: &str) -> bool {
+        self.holds(&format!("textures/{name}"))
+    }
+
+    fn has_model(&self, name: &str) -> bool {
+        self.holds(&format!("models/{name}"))
     }
 
     fn has_clip_group(&self, group: &str) -> bool {

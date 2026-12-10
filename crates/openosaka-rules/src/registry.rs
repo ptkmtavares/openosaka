@@ -49,6 +49,10 @@ pub(crate) enum Shape {
     Rows(usize, usize),
     /// A list of this many strings.
     Texts(usize),
+    /// The name of a model of the content.
+    Model,
+    /// The catalog name of an image of the content, in upper case.
+    CatalogTexture,
 }
 
 /// One field of a type, as a mod author reads it.
@@ -425,18 +429,110 @@ pub(crate) const KINDS: &[Kind] = &[
                   one fade only.",
         fields: &[field("materials", Shape::Texts(2), true, "The names of the two materials the fade colours.")],
     },
+    Kind {
+        name: "item_model",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The model of a room item and the scene element it hangs under: `name` is the item, which must be of the \
+                  class `room`. The model joins the models the scene loads, after the ones the game lists. A model \
+                  belongs to one item, and it may not be one the scene already uses for something else, such as the \
+                  actor, the room, the shop, the ending or a garment. Removing an item removes its model, card and sprite \
+                  as well.",
+        fields: &[
+            field("model", Shape::Model, true, "The model the item shows in the room."),
+            field(
+                "element",
+                Shape::Text,
+                true,
+                "The scene element the model's root hangs under, such as `bodyBlade_root`. Each item has its own, and \
+                 the room's `room_root` is taken.",
+            ),
+        ],
+    },
+    Kind {
+        name: "item_handle",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A clip the shop holds at its first frame while it shows an item: `name` is the model of an item model \
+                  and the clip poses it.",
+        fields: &[field("group", Shape::ClipGroup, true, "The clip group posed.")],
+    },
+    Kind {
+        name: "shop_card",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The card image on the shop's plate: `name` is the item. An item with no card shows no card image.",
+        fields: &[field(
+            "texture",
+            Shape::CatalogTexture,
+            true,
+            "The catalog name of the image, such as `TV_ITEM57_BLUECLOTH`.",
+        )],
+    },
+    Kind {
+        name: "clothing_sprite",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The sprite the shop shows for a piece of clothing: `name` is the item, which must be of the class \
+                  `clothing`. A garment with no sprite shows its card.",
+        fields: &[field(
+            "sprite",
+            Shape::CatalogTexture,
+            true,
+            "The catalog name of the image, such as `CLOTHR_CLOTHBLUE`.",
+        )],
+    },
+    Kind {
+        name: "end_texture",
+        family: Family::Tables,
+        moddable: true,
+        summary: "An image the ending loads: `name` is its catalog name, such as `END_STAFF1`. The ending loads them in \
+                  declaration order.",
+        fields: &[],
+    },
+    Kind {
+        name: "end_material",
+        family: Family::Tables,
+        moddable: true,
+        summary: "Binds a material of the credits to an end image: `name` is the material. A material the credits do not \
+                  have does nothing, and a material not listed keeps the image of its model.",
+        fields: &[field("texture", Shape::Name("end_texture"), true, "The end image the material shows.")],
+    },
+    Kind {
+        name: "overlay_light",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The light every overlay draw carries and the point the speech balloon's tip is projected from. There \
+                  is one, named `overlay`; change it with `data:modify`.",
+        fields: &[
+            field("ambient", Shape::Numbers(4), true, "The ambient light, four numbers."),
+            field("diffuse", Shape::Numbers(4), true, "The diffuse light, four numbers."),
+            field("direction", Shape::Numbers(3), true, "The direction the light comes from, in the world."),
+            field(
+                "balloon_anchor",
+                Shape::Numbers(3),
+                true,
+                "The point, in world units, that the tip of the speech balloon is projected from.",
+            ),
+        ],
+    },
+    Kind {
+        name: "light_owner",
+        family: Family::Tables,
+        moddable: true,
+        summary: "The scene root that carries the room's point light. There is one, named `renderPntLightTransRoom`; \
+                  change it with `data:modify`.",
+        fields: &[field(
+            "root_scalars",
+            Shape::Numbers(9),
+            true,
+            "The root's translation, rotation and scale, three numbers each, in that order.",
+        )],
+    },
     closed("action"),
     closed("alternative"),
     closed("model_set"),
-    closed("item_model"),
-    closed("item_handle"),
-    closed("shop_card"),
-    closed("clothing_sprite"),
-    closed("end_texture"),
-    closed("end_material"),
     closed("model_role"),
-    closed("overlay_light"),
-    closed("light_owner"),
     closed("menu_layout"),
     closed("menu_star"),
     closed("menu_button"),

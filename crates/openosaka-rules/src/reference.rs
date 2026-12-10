@@ -109,6 +109,8 @@ fn describe(shape: Shape) -> String {
         Shape::Pairs => "list of `{ material, texture }` pairs".to_owned(),
         Shape::Node => "name of a scene node".to_owned(),
         Shape::ClipGroup => "name of a clip group".to_owned(),
+        Shape::Model => "name of a model".to_owned(),
+        Shape::CatalogTexture => "catalog name of an image".to_owned(),
         Shape::CueKey => {
             format!(
                 "cue key: {}",
@@ -123,7 +125,9 @@ fn describe(shape: Shape) -> String {
 /// The type of a field as Luau writes it, without the `?` of an optional one.
 fn luau_type(shape: Shape) -> String {
     match shape {
-        Shape::Text | Shape::Name(_) | Shape::Node | Shape::ClipGroup => "string".to_owned(),
+        Shape::Text | Shape::Name(_) | Shape::Node | Shape::ClipGroup | Shape::Model | Shape::CatalogTexture => {
+            "string".to_owned()
+        }
         Shape::Number | Shape::Whole => "number".to_owned(),
         Shape::Numbers(_) => "{ number }".to_owned(),
         Shape::Pairs => "{ { string } }".to_owned(),

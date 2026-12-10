@@ -190,6 +190,72 @@ A scene node gate and two materials that the hour fades: `name` is the node. The
 |---|---|---|---|
 | `materials` | list of 2 strings | yes | The names of the two materials the fade colours. |
 
+### `item_model`
+
+The model of a room item and the scene element it hangs under: `name` is the item, which must be of the class `room`. The model joins the models the scene loads, after the ones the game lists. A model belongs to one item, and it may not be one the scene already uses for something else, such as the actor, the room, the shop, the ending or a garment. Removing an item removes its model, card and sprite as well.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `model` | name of a model | yes | The model the item shows in the room. |
+| `element` | string | yes | The scene element the model's root hangs under, such as `bodyBlade_root`. Each item has its own, and the room's `room_root` is taken. |
+
+### `item_handle`
+
+A clip the shop holds at its first frame while it shows an item: `name` is the model of an item model and the clip poses it.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `group` | name of a clip group | yes | The clip group posed. |
+
+### `shop_card`
+
+The card image on the shop's plate: `name` is the item. An item with no card shows no card image.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `texture` | catalog name of an image | yes | The catalog name of the image, such as `TV_ITEM57_BLUECLOTH`. |
+
+### `clothing_sprite`
+
+The sprite the shop shows for a piece of clothing: `name` is the item, which must be of the class `clothing`. A garment with no sprite shows its card.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `sprite` | catalog name of an image | yes | The catalog name of the image, such as `CLOTHR_CLOTHBLUE`. |
+
+### `end_texture`
+
+An image the ending loads: `name` is its catalog name, such as `END_STAFF1`. The ending loads them in declaration order.
+
+It has no fields besides `type` and `name`.
+
+### `end_material`
+
+Binds a material of the credits to an end image: `name` is the material. A material the credits do not have does nothing, and a material not listed keeps the image of its model.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `texture` | the name of a `end_texture` | yes | The end image the material shows. |
+
+### `overlay_light`
+
+The light every overlay draw carries and the point the speech balloon's tip is projected from. There is one, named `overlay`; change it with `data:modify`.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `ambient` | list of 4 numbers | yes | The ambient light, four numbers. |
+| `diffuse` | list of 4 numbers | yes | The diffuse light, four numbers. |
+| `direction` | list of 3 numbers | yes | The direction the light comes from, in the world. |
+| `balloon_anchor` | list of 3 numbers | yes | The point, in world units, that the tip of the speech balloon is projected from. |
+
+### `light_owner`
+
+The scene root that carries the room's point light. There is one, named `renderPntLightTransRoom`; change it with `data:modify`.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `root_scalars` | list of 9 numbers | yes | The root's translation, rotation and scale, three numbers each, in that order. |
+
 ## Facts
 
 A condition, a weight and a stage receive the facts `f`.
