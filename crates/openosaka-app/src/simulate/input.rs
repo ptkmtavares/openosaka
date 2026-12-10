@@ -60,7 +60,8 @@ impl App<'_, '_> {
             return;
         }
         if self.hud.as_ref().is_some_and(|hud| hud.menu.accepts_input()) {
-            let outcome = self.hud.as_mut().map(|hud| hud.menu.key(key)).unwrap_or_default();
+            let catalog = self.catalog;
+            let outcome = self.hud.as_mut().map(|hud| hud.menu.key(catalog, key)).unwrap_or_default();
             self.handle(outcome);
         }
     }

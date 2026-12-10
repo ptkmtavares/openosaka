@@ -5,17 +5,13 @@ use openosaka_content::{
     ContentStore, Origin,
     mods::{SoundEventBinding, SoundEventSelector, animation_ticket},
 };
-use openosaka_sim::{
-    items::{ItemKind, receivers},
-    registry::{Kind, base_entries},
-    simulation::Simulation,
-};
+use openosaka_sim::{Tables, items::ItemKind, registry::Kind, simulation::Simulation};
 
 /// Maximum duration of a mod event sound, in seconds. Source: `docs/modding/Sounds.md`.
 const MAX_MOD_SOUND_SECONDS: usize = 10;
 
-/// The simulation condition that plays a mod's sound. Indices are positions in `base_entries()` (actions) or `receivers()`
-/// (items).
+/// The simulation condition that plays a mod's sound. Indices are positions in `Tables::base_entries()` (actions) or
+/// `Tables::receivers()` (items).
 #[derive(Clone)]
 enum Trigger {
     /// The action starts.
@@ -62,7 +58,9 @@ struct Binding {
 }
 
 /// The mod sound bindings of a world and the state that detects their edges between updates.
-pub(super) struct SoundEvents {
+pub(super) struct SoundEvents<'r> {
+    /// The rows of the rules the indices of the bindings refer to.
+    tables: &'r Tables<'r>,
     /// The bindings, ordered by id.
     bindings: Vec<Binding>,
     /// The item the shop offered at the previous dispatch.
@@ -99,11 +97,11 @@ impl Rejection {
     }
 }
 
-impl SoundEvents {
+impl<'r> SoundEvents<'r> {
     /// Resolves the bindings the mods declared; `None` when there are none or none is admitted. A rejected binding
     /// warns on stderr. Of two bindings with one selector the later wins. Without mods nothing here runs, and a trial
     /// world never builds this (it would decode every sound and warn a second time).
-    pub(super) fn new(content: &ContentStore, sim: &mut Simulation<'_>) -> Option<Self> {
+    pub(super) fn new(tables: &'r Tables<'r>, content: &ContentStore, sim: &mut Simulation<'_>) -> Option<Self> {
         let sources = content.sound_events();
         if sources.is_empty() {
             return None;
@@ -113,14 +111,14 @@ impl SoundEvents {
             if sources[position + 1..].iter().any(|later| later.selector == source.selector) {
                 continue;
             }
-            let trigger = match resolve(content, source) {
+            let trigger = match resolve(tables, content, source) {
                 Ok(trigger) => trigger,
                 Err(rejection) => {
                     eprintln!("warning: sound-events/{}: {}", source.id.replace(':', "/"), rejection.reason());
                     continue;
                 }
             };
-            let latched = gate(&trigger, sim);
+            let latched = gate(tables, &trigger, sim);
             bindings.push(Binding { id: source.id.clone(), member: source.member.clone(), trigger, latched });
         }
         if bindings.is_empty() {
@@ -131,8 +129,15 @@ impl SoundEvents {
         {
             sim.enable_action_witnesses(true);
         }
-        let offer = offered(sim);
-        Some(Self { pending: Vec::with_capacity(bindings.len()), bindings, offer, sampled_tick: None, recorded: None })
+        let offer = offered(tables, sim);
+        Some(Self {
+            tables,
+            pending: Vec::with_capacity(bindings.len()),
+            bindings,
+            offer,
+            sampled_tick: None,
+            recorded: None,
+        })
     }
 
     /// Fires the bindings whose condition this update made true and plays their sounds on `audio`, in the order of
@@ -167,15 +172,15 @@ impl SoundEvents {
                 }
             }
         }
-        let offer = offered(sim);
-        let charge = sim.take_shop_charge().and_then(receiver);
+        let offer = offered(self.tables, sim);
+        let charge = sim.take_shop_charge().and_then(|key| receiver(self.tables, key));
         for (index, binding) in self.bindings.iter_mut().enumerate() {
             let fire = match &binding.trigger {
                 Trigger::ActionStart(_) | Trigger::ActionFrame(..) => false,
                 Trigger::Offer(item) => offer == Some(*item) && offer != self.offer,
                 Trigger::Purchase(item) => charge == Some(*item),
                 Trigger::Worn(_) | Trigger::Shown(_) => {
-                    let current = gate(&binding.trigger, sim);
+                    let current = gate(self.tables, &binding.trigger, sim);
                     let rising = current && !binding.latched;
                     binding.latched = current;
                     rising
@@ -219,29 +224,29 @@ fn cycle_boundary(previous: Option<u64>, tick: u64, ticks: u32) -> bool {
         && previous.map_or(tick == 0, |previous| previous.checked_add(1) == Some(tick))
 }
 
-/// The position of the item `key` in `receivers()`.
-fn receiver(key: &str) -> Option<usize> {
-    receivers().iter().position(|&(name, _, _)| name == key)
+/// The position of the item `key` in `Tables::receivers()`.
+fn receiver(tables: &Tables<'_>, key: &str) -> Option<usize> {
+    tables.receivers().iter().position(|&(name, _, _)| name == key)
 }
 
 /// The item the open shop offer shows, if any.
-fn offered(sim: &Simulation<'_>) -> Option<usize> {
+fn offered(tables: &Tables<'_>, sim: &Simulation<'_>) -> Option<usize> {
     let shop = sim.shop();
-    shop.candidate.filter(|_| shop.open).and_then(|candidate| receiver(candidate.key))
+    shop.candidate.filter(|_| shop.open).and_then(|candidate| receiver(tables, candidate.key))
 }
 
 /// The condition a `Worn` or `Shown` trigger watches; every other trigger has none.
-fn gate(trigger: &Trigger, sim: &Simulation<'_>) -> bool {
+fn gate(tables: &Tables<'_>, trigger: &Trigger, sim: &Simulation<'_>) -> bool {
     match *trigger {
         Trigger::Worn(index) => {
-            let (key, kind, _) = receivers()[index];
+            let (key, kind, _) = tables.receivers()[index];
             match kind {
                 ItemKind::Clothing => sim.clothing() == key,
                 ItemKind::Accessory => sim.items().is_worn(key),
                 _ => false,
             }
         }
-        Trigger::Shown(index) => sim.items().scene_gate(receivers()[index].0),
+        Trigger::Shown(index) => sim.items().scene_gate(tables.receivers()[index].0),
         _ => false,
     }
 }
@@ -253,7 +258,7 @@ fn exceeds_limit(frames: usize, sample_rate: u32) -> bool {
 
 /// Resolves one binding of a mod: the sound must belong to the layer that declares it, decode and stay short, and the
 /// selector must name something this game has.
-fn resolve(content: &ContentStore, source: &SoundEventBinding) -> Result<Trigger, Rejection> {
+fn resolve(tables: &Tables<'_>, content: &ContentStore, source: &SoundEventBinding) -> Result<Trigger, Rejection> {
     let owner = source.id.split_once(':').ok_or(Rejection::Selector)?.0;
     if content.origin(&format!("sounds/{}", source.member)) != Some(Origin::Mod(owner)) {
         return Err(Rejection::ForeignMember);
@@ -263,30 +268,30 @@ fn resolve(content: &ContentStore, source: &SoundEventBinding) -> Result<Trigger
     if exceeds_limit(frames, sound.sample_rate) {
         return Err(Rejection::TooLong);
     }
-    trigger_of(content, &source.selector).ok_or(Rejection::Selector)
+    trigger_of(tables, content, &source.selector).ok_or(Rejection::Selector)
 }
 
 /// The trigger a selector names, or `None` when this game has no such action, item or cycle clip.
-fn trigger_of(content: &ContentStore, selector: &SoundEventSelector) -> Option<Trigger> {
-    let action = |name: &str| base_entries().iter().position(|entry| entry.action == name);
+fn trigger_of(tables: &Tables<'_>, content: &ContentStore, selector: &SoundEventSelector) -> Option<Trigger> {
+    let action = |name: &str| tables.base_entries().iter().position(|entry| entry.action == name);
     match selector {
         SoundEventSelector::ActionStart { action: name } => action(name).map(Trigger::ActionStart),
         SoundEventSelector::ActionFrame { action: name, frame } => {
             let index = action(name)?;
-            let entry = &base_entries()[index];
+            let entry = &tables.base_entries()[index];
             if !matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper) || *frame == 0 {
                 return None;
             }
             let period = openosaka_sim::controller::content_clip_period(content, entry.group).ok()?;
             ((*frame as f32) < period.trunc()).then_some(Trigger::ActionFrame(index, *frame))
         }
-        SoundEventSelector::ShopOffer { item } => receiver(item).map(Trigger::Offer),
-        SoundEventSelector::ShopPurchase { item } => receiver(item).map(Trigger::Purchase),
-        SoundEventSelector::ItemWorn { item } => receiver(item)
-            .filter(|&i| matches!(receivers()[i].1, ItemKind::Accessory | ItemKind::Clothing))
+        SoundEventSelector::ShopOffer { item } => receiver(tables, item).map(Trigger::Offer),
+        SoundEventSelector::ShopPurchase { item } => receiver(tables, item).map(Trigger::Purchase),
+        SoundEventSelector::ItemWorn { item } => receiver(tables, item)
+            .filter(|&i| matches!(tables.receivers()[i].1, ItemKind::Accessory | ItemKind::Clothing))
             .map(Trigger::Worn),
         SoundEventSelector::ItemShown { item } => {
-            receiver(item).filter(|&i| receivers()[i].1 == ItemKind::RoomItem).map(Trigger::Shown)
+            receiver(tables, item).filter(|&i| tables.receivers()[i].1 == ItemKind::RoomItem).map(Trigger::Shown)
         }
         SoundEventSelector::DecorCycle { decor, clip } => {
             let decoration = content.room_decorations().iter().find(|entry| entry.id == *decor)?;
@@ -334,7 +339,8 @@ mod tests {
             member: "TAP".into(),
             selector: SoundEventSelector::ActionStart { action: "unused".into() },
         };
-        assert!(matches!(resolve(&store, &binding), Err(Rejection::ForeignMember)));
+        let tables = Tables::of(openosaka_rules::Ruleset::builtin());
+        assert!(matches!(resolve(&tables, &store, &binding), Err(Rejection::ForeignMember)));
     }
 
     #[test]

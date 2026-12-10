@@ -1,7 +1,8 @@
 use super::{
     ContentError, ContentStore, GeometryDef, HashMap, ModelAsset, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
-    PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, menu, shop,
+    PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, shop,
 };
+use crate::Catalog;
 use openosaka_content::{Origin, anim::ClipGroup, model::NO_TEXTURE, mods::RoomDecoration};
 
 pub(crate) struct DecorationAsset {
@@ -9,7 +10,6 @@ pub(crate) struct DecorationAsset {
     pub(crate) clips: Vec<ClipGroup>,
 }
 
-pub use crate::catalog::{actor_model, autonomous_garment_models, autonomous_models, item_models, selected_models};
 /// Frames of the numbered face texture (`osaka_face_1` .. `osaka_face_12`) the original loads for the face selector.
 const FACE_FRAMES: usize = 12;
 /// One texture record of a model (`ModelAsset::textures`) bound to its loaded frames (`SceneAssets::textures`).
@@ -80,6 +80,8 @@ pub struct SceneAssets {
     pub(crate) texture_name_indices: HashMap<String, usize>,
     pub(crate) decorations: Vec<DecorationAsset>,
     pub(crate) source_asset_count: usize,
+    /// Index of the actor's model in [`assets`](Self::assets), when it is loaded.
+    pub(crate) actor_asset: Option<usize>,
 }
 
 /// Triangle-list (`4`) or strip (`5`) D3D primitive type and primitive count of one geometry's index span.
@@ -201,13 +203,14 @@ impl SceneAssets {
     }
 
     /// Loads `names` (`models/<name>.glb`) and their textures from `store`.
-    pub fn resolve(store: &ContentStore, names: &[&str]) -> Result<Self, SceneError> {
-        Self::resolve_with_texture04_files(store, names, &[], &[])
+    pub fn resolve(store: &ContentStore, catalog: &Catalog<'_>, names: &[&str]) -> Result<Self, SceneError> {
+        Self::resolve_with_texture04_files(store, catalog, names, &[], &[])
     }
 
     /// [`resolve`](Self::resolve) plus the named wardrobe images (source texture filenames, `texture04`).
     pub fn resolve_with_texture04_files(
         store: &ContentStore,
+        catalog: &Catalog<'_>,
         names: &[&str],
         texture_files: &[&str],
         decor: &[RoomDecoration],
@@ -247,7 +250,7 @@ impl SceneAssets {
             Err(ContentError::Missing(_)) => Ok(None),
             Err(source) => Err(SceneError::content("texture", name, source)),
         };
-        let mut result = Self::build(models, &mut fetch, texture_files, names.len())?;
+        let mut result = Self::build(catalog, models, &mut fetch, texture_files, names.len())?;
         result.decorations = decorations;
         Ok(result)
     }
@@ -256,6 +259,7 @@ impl SceneAssets {
     /// model resolve against OSAKA) and the shop and ending textures. The models come from
     /// `ContentStore::load_model`, which enforces the model contract and OSAKA's contract.
     pub(super) fn build(
+        catalog: &Catalog<'_>,
         models: Vec<(ModelAsset, Origin<String>)>,
         fetch: &mut TextureFetch<'_>,
         texture_files: &[&str],
@@ -314,17 +318,17 @@ impl SceneAssets {
             textures.load("WHITETEX")?;
         }
         textures.ui_scope = true;
-        if assets.iter().any(|asset| asset.name == crate::catalog::tv_model()) {
-            shop::load_shop_textures(&mut textures)?;
+        if assets.iter().any(|asset| asset.name == catalog.tv_model()) {
+            shop::load_shop_textures(catalog, &mut textures)?;
         }
-        if assets.iter().any(|asset| asset.name == crate::catalog::roll_model()) {
-            ending::load_end_textures(&mut textures)?;
+        if assets.iter().any(|asset| asset.name == catalog.roll_model()) {
+            ending::load_end_textures(catalog, &mut textures)?;
         }
         textures.ui_scope = false;
         // The overlay models' own textures and the white mask/`__NOTEX__` image stay level 0 too.
         for asset in &assets {
-            let menu = menu::menu_models().contains(&asset.name.as_str());
-            if menu || shop::shop_models().iter().chain(ending::ending_models()).any(|&name| name == asset.name) {
+            let menu = catalog.menu_models().contains(&asset.name.as_str());
+            if menu || catalog.shop_models().iter().chain(catalog.ending_models()).any(|&name| name == asset.name) {
                 for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                     textures.list[frame].ui = true;
                     textures.list[frame].edge_clamped |= menu;
@@ -334,7 +338,7 @@ impl SceneAssets {
         if let Some(&white) = textures.index.get("WHITETEX") {
             textures.list[white].ui = true;
         }
-        let osaka_asset = assets.iter().position(|asset| asset.name == crate::catalog::actor_model());
+        let osaka_asset = assets.iter().position(|asset| asset.name == catalog.actor_model());
         for asset in &assets {
             for (material, own) in asset.model.materials.iter().zip(&asset.material_resources) {
                 if own.is_none() && material.source_resource != NO_TEXTURE {
@@ -395,6 +399,7 @@ impl SceneAssets {
             texture_name_indices,
             decorations: Vec::new(),
             source_asset_count,
+            actor_asset: osaka_asset,
         })
     }
 
@@ -451,13 +456,12 @@ impl SceneAssets {
         if material.source_resource == NO_TEXTURE {
             return Ok(None);
         }
-        let osaka =
-            self.assets.iter().position(|asset| asset.name == crate::catalog::actor_model()).ok_or_else(|| {
-                contract(format!(
-                    "{}/{}: imported material texture {:?} requires OSAKA",
-                    asset.name, material.name, material.source_resource
-                ))
-            })?;
+        let osaka = self.actor_asset.ok_or_else(|| {
+            contract(format!(
+                "{}/{}: imported material texture {:?} requires OSAKA",
+                asset.name, material.name, material.source_resource
+            ))
+        })?;
         let resource = self.assets[osaka]
             .resources
             .iter()

@@ -1,4 +1,4 @@
-use crate::support::synthetic;
+use crate::support::{synthetic, tables};
 use openosaka_sim::{
     items,
     shop::{Shop, ShopInput},
@@ -141,8 +141,8 @@ fn hit_region_is_the_drawn_tv_at_any_viewport() {
 #[test]
 fn purchase_applies_receiver_class_side_effects() {
     let store = synthetic::world_store();
-    let mut accessory_shop = Shop::new(&store).unwrap();
-    let mut accessory = items::from_save(&[]);
+    let mut accessory_shop = Shop::new(&store, &tables()).unwrap();
+    let mut accessory = items::from_save(&tables(), &[]);
     accessory.set_worn("greenCap", true);
     let mut balance = openosaka_sim::Money::new(7940);
     accessory_shop.open("greenCap", 5600, false, balance.get());
@@ -154,8 +154,8 @@ fn purchase_applies_receiver_class_side_effects() {
     assert!(accessory.active("greenCap"));
     assert!(!accessory.is_worn("greenCap"));
 
-    let mut item_shop = Shop::new(&store).unwrap();
-    let mut item = items::from_save(&[]);
+    let mut item_shop = Shop::new(&store, &tables()).unwrap();
+    let mut item = items::from_save(&tables(), &[]);
     let mut balance = openosaka_sim::Money::new(0);
     item_shop.open("chair", 0, false, balance.get());
     assert_eq!(item_shop.update(16.666666, click, &mut balance, &mut item), openosaka_sim::shop::ShopTick::Active);
@@ -167,8 +167,8 @@ fn purchase_applies_receiver_class_side_effects() {
 #[test]
 fn buying_reduces_the_balance_and_the_display_settles_on_it() {
     let store = synthetic::world_store();
-    let mut shop = Shop::new(&store).unwrap();
-    let mut items = items::from_save(&[]);
+    let mut shop = Shop::new(&store, &tables()).unwrap();
+    let mut items = items::from_save(&tables(), &[]);
     let mut balance = openosaka_sim::Money::new(7940);
     let price = 5600;
     shop.open("greenCap", price, false, balance.get());

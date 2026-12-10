@@ -8,7 +8,8 @@ use openosaka_content::{
     native_save::encode_native_save,
     save::{ItemKey, ProgressView, SavedItem},
 };
-use openosaka_sim::items::{from_save, receivers};
+use openosaka_rules::Ruleset;
+use openosaka_sim::{Tables, items::from_save};
 
 use crate::{ImportError, Result};
 
@@ -52,21 +53,23 @@ pub fn to_native_image_with_dropped(legacy: &[u8]) -> Result<(Vec<u8>, usize)> {
         )));
     }
     let progress = save.progress();
-    let state = from_save(progress.items);
+    // A legacy save is read against the built-in rules.
+    let tables = Tables::of(Ruleset::builtin());
+    let state = from_save(&tables, progress.items);
     let items = state.saved_items();
     let view = ProgressView { camera_words: progress.camera_words, balance: progress.balance, items: &items };
     let image = encode_native_save(&view).map_err(|error| ImportError::Encode(format!("native save: {error:?}")))?;
-    Ok((image, dropped_unknown_records(progress.items, &state.unknown_saved)))
+    Ok((image, dropped_unknown_records(&tables, progress.items, &state.unknown_saved)))
 }
 
 /// Highest status `from_save` keeps for an unknown mod item (its `status <= 2` rule, openosaka-sim `items.rs`); a record
 /// above it is dropped even when its key is printable ASCII.
 const PRESERVED_MAX_STATUS: u32 = 2;
 
-fn dropped_unknown_records(items: &[SavedItem<'_>], preserved: &[(String, u32)]) -> usize {
+fn dropped_unknown_records(tables: &Tables<'_>, items: &[SavedItem<'_>], preserved: &[(String, u32)]) -> usize {
     items
         .iter()
-        .filter(|item| !receivers().iter().any(|&(key, _, _)| item.key.matches_ansi_cstr(key.as_bytes())))
+        .filter(|item| !tables.receivers().iter().any(|&(key, _, _)| item.key.matches_ansi_cstr(key.as_bytes())))
         .filter(|item| {
             item.status > PRESERVED_MAX_STATUS
                 || !preserved.iter().any(|(key, _)| item.key.matches_ansi_cstr(key.as_bytes()))
@@ -80,10 +83,11 @@ mod tests {
 
     #[test]
     fn only_records_that_are_not_preserved_count_as_dropped() {
+        let tables = Tables::of(Ruleset::builtin());
         let item = |key: &'static [u8], status| SavedItem { key: ItemKey::Ansi(key), status };
         let items =
             [item(b"houchou", 1), item(b"futureModDress", 2), item(b"tooHighStatus", 3), item(b"bad\x01key", 1)];
-        assert_eq!(dropped_unknown_records(&items, &from_save(&items).unknown_saved), 2);
-        assert_eq!(dropped_unknown_records(&items[..2], &from_save(&items[..2]).unknown_saved), 0);
+        assert_eq!(dropped_unknown_records(&tables, &items, &from_save(&tables, &items).unknown_saved), 2);
+        assert_eq!(dropped_unknown_records(&tables, &items[..2], &from_save(&tables, &items[..2]).unknown_saved), 0);
     }
 }

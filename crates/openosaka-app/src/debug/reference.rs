@@ -16,8 +16,10 @@ use std::{
 use openosaka_config::{Backend, Fit};
 use openosaka_content::ContentStore;
 use openosaka_render::{GpuContext, GpuProfile, Presenter, SceneQuality};
+use openosaka_rules::Ruleset;
+use openosaka_scene::Catalog;
 use openosaka_scene::debug::{ReferenceInputs, SceneState, load_reference_clips, prepare_reference};
-use openosaka_scene::scene::{SceneAssets, selected_models};
+use openosaka_scene::scene::SceneAssets;
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::{
     application::ApplicationHandler,
@@ -51,6 +53,8 @@ impl SkippedFrames {
 
 pub(crate) use sample::Sample;
 
+/// Replays a fixture sample in a native window. It works on the catalog of the built-in rules; a later phase resolves
+/// it from the installed mods.
 pub(crate) fn run(
     content_directory: &Path,
     sample: Sample,
@@ -60,12 +64,13 @@ pub(crate) fn run(
     let content = ContentStore::open(content_directory)
         .map_err(|error| format!("content at {}: {error}", content_directory.display()))?;
     let fixture_directory = sample.fixture_path()?;
-    let assets = SceneAssets::resolve(&content, selected_models())?;
+    let catalog = Catalog::of(Ruleset::builtin());
+    let assets = SceneAssets::resolve(&content, &catalog, catalog.selected_models())?;
     let inputs = ReferenceInputs::load(&fixture_directory)?;
     let source_observation_path = inputs.source_observation_path().to_owned();
     let source_capture_sha256 = inputs.source_capture_sha256().to_owned();
     let clips = load_reference_clips(&content)?;
-    let mut state = SceneState::new(&clips, &assets, &inputs)?;
+    let mut state = SceneState::new(&catalog, &clips, &assets, &inputs)?;
     for phase in sample.prepare_before_loop() {
         prepare_reference(&mut state, &inputs, phase)?;
     }

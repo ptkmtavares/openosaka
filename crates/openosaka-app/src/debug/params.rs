@@ -2,10 +2,12 @@
 //! `into_request` per tool, called by the MCP server and by the scenario dispatcher alike).
 use std::path::{Path, PathBuf};
 
+use openosaka_rules::Ruleset;
 use openosaka_runtime::{
     MenuCommand,
     session::{self, Canvas, Command, Needs, Setting, Timing, WorldState},
 };
+use openosaka_sim::Tables;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -229,19 +231,20 @@ pub(super) fn just(command: Command) -> Request {
     commands(move |_| vec![command])
 }
 
-/// `list_actions`: every registry action.
+/// `list_actions`: every registry action. The lists work on the tables of the built-in rules; a later phase resolves
+/// them from the installed mods.
 pub(super) fn list_actions() -> Request {
-    Request::Static(view::actions(&session::actions(), false))
+    Request::Static(view::actions(&session::actions(&Tables::of(Ruleset::builtin())), false))
 }
 
-/// `list_animations`: the clip and wrapper actions.
+/// `list_animations`: the clip and wrapper actions, on the built-in rules like [`list_actions`].
 pub(super) fn list_animations() -> Request {
-    Request::Static(view::actions(&session::actions(), true))
+    Request::Static(view::actions(&session::actions(&Tables::of(Ruleset::builtin())), true))
 }
 
-/// `list_items`: every receiver.
+/// `list_items`: every receiver, on the built-in rules like [`list_actions`].
 pub(super) fn list_items() -> Request {
-    Request::Static(view::items(&session::items()))
+    Request::Static(view::items(&session::items(&Tables::of(Ruleset::builtin()))))
 }
 
 impl WorldStart {

@@ -2,6 +2,7 @@ use super::{
     AtomicU64, CLOTH_TYPE6, CLOTH_TYPE7, CameraMatrices, FrameVec, GeometryDef, Mat4, MaterialDef, MeshDef,
     OverlayCamera, PreparedCloth, PrimitiveMode, Range, SceneError, SubmeshDef, contract, ending, math, shop,
 };
+use openosaka_rules::tables::OverlayLightDef;
 
 /// Vertex-shader constant register of the transform matrix for unskinned families (`c0`).
 const MATRIX_REGISTER_PLAIN: usize = 0;
@@ -332,6 +333,8 @@ pub struct Reprojection {
     pub(super) aspect: f32,
     pub(super) revision: u64,
     pub(super) ui: UiLayout,
+    /// The overlay constants of the rules the frame was drawn under.
+    pub(super) overlay: OverlayLightDef,
 }
 
 /// `math::projection` with a new aspect and the same FOV, near and far: only `P[0] = cot / aspect` depends on it.
@@ -407,8 +410,12 @@ impl PreparedScene<'_, '_> {
                 if let Some(main) = balloon_camera {
                     main.projection = retarget_aspect(&main.projection, to.aspect);
                     let balloon_root = if *balloon_live { layout.tv_live } else { layout.tv_open };
-                    let tip =
-                        shop::balloon_tip(layout.viewport, balloon_root, &math::multiply(&main.view, &main.projection));
+                    let tip = shop::balloon_tip(
+                        &to.overlay,
+                        layout.viewport,
+                        balloon_root,
+                        &math::multiply(&main.view, &main.projection),
+                    );
                     if let Some(draw) =
                         self.draws.make_mut()[ui.draw_start..].iter_mut().find(|draw| draw.balloon_tip.is_some())
                     {
@@ -427,7 +434,7 @@ impl PreparedScene<'_, '_> {
                             draw.world[row * 4 + 1] *= scale;
                         }
                         // Scaling a finite non-zero amount keeps an invertible world invertible.
-                        if let Ok(light) = shop::object_light(&draw.world) {
+                        if let Ok(light) = shop::object_light(&to.overlay, &draw.world) {
                             draw.object_light_position = light;
                         }
                     }

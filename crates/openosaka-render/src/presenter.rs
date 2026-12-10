@@ -614,7 +614,8 @@ mod tests {
 
     use super::*;
 
-    use openosaka_scene::overlay::menu::{MenuScene, MenuView, menu_models, source_scale as menu_source_scale};
+    use crate::tests::catalog;
+    use openosaka_scene::overlay::menu::{MenuScene, MenuView, source_scale as menu_source_scale};
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
     use crate::GpuContext;
@@ -1039,10 +1040,10 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
     fn scene_and_menu_brightness_are_independent() {
-        let menu_assets = SceneAssets::resolve(content(), menu_models()).unwrap();
+        let menu_assets = SceneAssets::resolve(content(), catalog(), catalog().menu_models()).unwrap();
         with_prepared_scene(false, |assets, scene| {
             let size = (1024, 768);
-            let mut menu = MenuScene::new(&menu_assets).unwrap();
+            let mut menu = MenuScene::new(catalog(), &menu_assets).unwrap();
             let view = MenuView {
                 viewport: size,
                 resolution: 2,
@@ -1057,7 +1058,7 @@ mod tests {
                 hover: None,
                 keyboard_focus: false,
                 dialog: None,
-                scale: menu_source_scale(size),
+                scale: menu_source_scale(catalog(), size),
                 offset_x: 0.0,
             };
             let panel = menu.prepare(&view).unwrap();

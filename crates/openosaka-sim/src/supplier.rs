@@ -179,6 +179,13 @@ pub struct RegistryCandidate<'a> {
     pub present: bool,
 }
 
+impl RegistryCandidate<'_> {
+    /// A `004e550c` receiver: neither an accessory, clothing nor the ending.
+    pub(crate) fn is_room_item(&self) -> bool {
+        !self.is_accessory && !self.is_clothing && !self.is_ending
+    }
+}
+
 /// Registry candidate picker `004452f0` (`00445620` thunk): the resolved receiver, if any.
 /// Primary entries need `+18`/`+0c` false and `balance >= +04`, with four copies when both
 /// `+04/+08` are false; a sole secondary entry (`+20` false) with `+0c` true resolves without RNG.

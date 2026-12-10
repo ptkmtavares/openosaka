@@ -12,8 +12,8 @@ use crate::action::{Params, Token};
 use crate::actor::ActorState;
 use crate::clothing::change_clothing;
 use crate::controller::Action;
-use crate::items::accessory_bucket;
 use crate::simulation::{Brain, Items};
+use crate::tables::Tables;
 
 /// Callback identity fixed by the constructor's name literal and callback function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

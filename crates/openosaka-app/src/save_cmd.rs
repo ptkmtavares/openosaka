@@ -8,7 +8,9 @@ use std::{
 };
 
 use openosaka_config::{Change, SaveName, cli::SettingsArgs};
+use openosaka_rules::Ruleset;
 use openosaka_runtime::saves::{Condition, SaveInfo, Saves};
+use openosaka_sim::Tables;
 use serde_json::{Value as Json, json};
 
 use crate::{AppError, cli::SaveCommand, config_cmd};
@@ -22,11 +24,13 @@ const SECONDS_PER_HOUR: u64 = 60 * SECONDS_PER_MINUTE;
 /// Seconds in a day, for save age display.
 const SECONDS_PER_DAY: u64 = 24 * SECONDS_PER_HOUR;
 
-/// Runs one `save` subcommand.
+/// Runs one `save` subcommand. It works on the tables of the built-in rules; a later phase resolves them from the
+/// installed mods.
 pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppError> {
     let settings = args.load_existing(None)?;
     let dir = settings.saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
-    let saves = Saves::open(&dir)?;
+    let tables = Tables::of(Ruleset::builtin());
+    let saves = Saves::open(&dir, &tables)?;
     let playing = &settings.game.save;
     match command {
         SaveCommand::List { json } => list(&saves, playing, json),

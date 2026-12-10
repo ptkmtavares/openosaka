@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 
 use openosaka_content::ContentStore;
 use openosaka_import::modpack;
-use openosaka_runtime::session::{Command, Event, EventKind, Session, SessionConfig, Timing, WorldState};
+use openosaka_runtime::session::{Command, EventKind, Session, SessionConfig, Timing};
 use openosaka_testkit::Scratch;
 
 fn declaration(root: &Path, name: &str, body: &str) {
@@ -71,13 +71,46 @@ fn an_overridden_event_sound_is_warned_once() {
     assert_eq!(stderr.lines().filter(|line| line.contains(warning)).count(), 1, "{stderr}");
 }
 
+/// A supplementary sound request of one update.
+struct ModSound {
+    update: u64,
+    binding: String,
+    member: String,
+}
+
+/// What the test reads of the session between two phases, owned so that it outlives the session.
 struct Observation {
-    state: WorldState,
-    events: Vec<Event>,
+    updates: u64,
+    rng: u32,
+    pose_digest: u64,
+    money: u32,
+    items: Vec<String>,
+    mod_sounds: Vec<ModSound>,
+    /// The stock cues, by their debug text.
+    cues: Vec<String>,
 }
 
 fn observe(session: &mut Session<'_>) -> Observation {
-    Observation { state: session.state(), events: session.drain_events().collect() }
+    let state = session.state();
+    let mut observation = Observation {
+        updates: state.updates,
+        rng: state.rng,
+        pose_digest: state.pose_digest,
+        money: state.money,
+        items: state.items.iter().map(|&item| item.to_owned()).collect(),
+        mod_sounds: Vec::new(),
+        cues: Vec::new(),
+    };
+    for event in session.drain_events() {
+        match event.kind {
+            EventKind::ModSound { binding, member } => {
+                observation.mod_sounds.push(ModSound { update: event.update, binding, member });
+            }
+            EventKind::Audio(cue) => observation.cues.push(format!("{cue:?}")),
+            _ => {}
+        }
+    }
+    observation
 }
 
 fn run(store: &ContentStore) -> Vec<Observation> {
@@ -153,22 +186,20 @@ fn mod_platform_world_sound_events_follow_real_dispatches() {
     for (phase, (observation, expected)) in observations.iter().zip(expected).enumerate() {
         let mut actual = Vec::new();
         let mut cycles = Vec::new();
-        for event in &observation.events {
-            if let EventKind::ModSound { binding, member } = &event.kind {
-                let owner = binding.split(':').next().expect("qualified binding");
-                assert_eq!(member, &format!("openosaka-mod/{owner}/tap"), "compiled member in phase {phase}");
-                if binding == "effects:cycle" {
-                    cycles.push(event.update);
-                } else {
-                    actual.push(binding.as_str());
-                }
+        for ModSound { update, binding, member } in &observation.mod_sounds {
+            let owner = binding.split(':').next().expect("qualified binding");
+            assert_eq!(member, &format!("openosaka-mod/{owner}/tap"), "compiled member in phase {phase}");
+            if binding == "effects:cycle" {
+                cycles.push(*update);
+            } else {
+                actual.push(binding.as_str());
             }
         }
         assert_eq!(actual.as_slice(), *expected, "sound requests at transition {phase}");
         let expected_cycles: Vec<_> =
-            (previous_update + 1..=observation.state.updates).filter(|update| (update - 1) % 120 == 0).collect();
+            (previous_update + 1..=observation.updates).filter(|update| (update - 1) % 120 == 0).collect();
         assert_eq!(cycles, expected_cycles, "exact animation boundaries in phase {phase}");
-        previous_update = observation.state.updates;
+        previous_update = observation.updates;
     }
 
     modpack::set_enabled(&mods, "effects", false).expect("disable effects");
@@ -177,28 +208,12 @@ fn mod_platform_world_sound_events_follow_real_dispatches() {
     let stock = run(&disabled);
     assert_eq!(observations.len(), stock.len());
     for (phase, (modified, base)) in observations.iter().zip(&stock).enumerate() {
-        assert!(
-            !base.events.iter().any(|event| matches!(&event.kind, EventKind::ModSound { .. })),
-            "disabled packs dispatch nothing in phase {phase}"
-        );
+        assert!(base.mod_sounds.is_empty(), "disabled packs dispatch nothing in phase {phase}");
         assert_eq!(
-            (modified.state.rng, modified.state.pose_digest, modified.state.money, &modified.state.items),
-            (base.state.rng, base.state.pose_digest, base.state.money, &base.state.items),
+            (modified.rng, modified.pose_digest, modified.money, &modified.items),
+            (base.rng, base.pose_digest, base.money, &base.items),
             "presentation packs do not change stock state in phase {phase}"
         );
-        let stock_cues = |events: &[Event]| {
-            events
-                .iter()
-                .filter_map(|event| match &event.kind {
-                    EventKind::Audio(cue) => Some(*cue),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            stock_cues(&modified.events),
-            stock_cues(&base.events),
-            "supplementary events leave stock cues unchanged in phase {phase}"
-        );
+        assert_eq!(modified.cues, base.cues, "supplementary events leave stock cues unchanged in phase {phase}");
     }
 }

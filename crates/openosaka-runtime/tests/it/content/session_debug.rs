@@ -11,11 +11,11 @@ fn session_run<R>(run: impl FnOnce(&mut Session<'_>) -> Result<R, SessionError>)
     Session::with(content(), &SessionConfig::new(7), run).expect("the session runs")
 }
 
-fn step_until(
-    session: &mut Session<'_>,
+fn step_until<'s>(
+    session: &mut Session<'s>,
     limit: u32,
-    done: impl Fn(&WorldState) -> bool,
-) -> Result<WorldState, SessionError> {
+    done: impl Fn(&WorldState<'_>) -> bool,
+) -> Result<WorldState<'s>, SessionError> {
     for _ in 0..limit {
         session.step(1)?;
         let state = session.state();
@@ -26,7 +26,7 @@ fn step_until(
     panic!("not reached in {limit} ticks: {:?}", session.state());
 }
 
-fn kinds(session: &mut Session<'_>) -> Vec<EventKind> {
+fn kinds<'s>(session: &mut Session<'s>) -> Vec<EventKind<'s>> {
     session.drain_events().map(|event| event.kind).collect()
 }
 
@@ -77,7 +77,7 @@ fn a_forced_action_runs_now_or_behind_the_queue() {
         session.drain_events();
         let running = step_until(session, 10, |state| state.action.as_deref() == Some("sleep"))?;
         assert!(running.queue.is_empty());
-        assert!(kinds(session).contains(&EventKind::ActionStarted("sleep")));
+        assert!(kinds(session).contains(&EventKind::ActionStarted("sleep".into())));
 
         session
             .command(Command::ForceAction { action: "wait".into(), params: vec!["600t".into()], timing: Timing::Next })
@@ -100,12 +100,12 @@ fn unknown_names_are_refused_with_the_valid_ones_listed() {
             session.command(Command::ForceAction { action: "dance".into(), params: vec![], timing: Timing::Now });
         let Err(CommandError::UnknownAction { name, valid }) = unknown else { panic!("{unknown:?}") };
         assert_eq!(name, "dance");
-        assert!(valid.contains(&"stand") && valid.contains(&"walk"));
+        assert!(valid.iter().any(|name| name == "stand") && valid.iter().any(|name| name == "walk"));
         let walk = session.command(Command::PlayClip { clip: "walk".into(), duration_ms: 100, timing: Timing::Now });
         assert!(matches!(walk, Err(CommandError::NotAClip { .. })), "{walk:?}");
         let item = session.command(Command::GrantItem("sword".into()));
         let Err(CommandError::UnknownItem { valid, .. }) = item else { panic!("{item:?}") };
-        assert!(valid.contains(&"greenCap"));
+        assert!(valid.iter().any(|name| name == "greenCap"));
         for (case, command) in [
             ("buy without an offer", Command::BuyOffer),
             ("unknown offer", Command::ForceOffer("sword".into())),
@@ -257,7 +257,8 @@ fn the_same_debug_commands_give_the_same_states() {
                 .expect("clip");
             session.command(Command::SetMoney(7)).expect("money");
             session.step(200)?;
-            Ok((session.state(), session.drain_events().collect::<Vec<_>>()))
+            let state = session.state();
+            Ok(format!("{state:?} {:?}", session.drain_events().collect::<Vec<_>>()))
         })
     };
     assert_eq!(run(), run());

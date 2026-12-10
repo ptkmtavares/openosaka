@@ -1,12 +1,12 @@
 //! Shared scene setup and preparation for TV overlay tests.
 use super::imported::store;
+use super::scene_catalog;
 use openosaka_content::ContentStore;
+use openosaka_scene::Catalog;
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::shop::{CandidateDisplay, ShopClips, ShopOverlay, shop_models, tv_item_texture},
-    scene::{
-        AutonomousScene, CameraProjection, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily, autonomous_models,
-    },
+    overlay::shop::{CandidateDisplay, ShopClips, ShopOverlay, tv_item_texture},
+    scene::{AutonomousScene, CameraProjection, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily},
 };
 use openosaka_sim::shop::ShopRoots;
 /// Main camera projection of the autonomous scene (`PROJECTION` in openosaka-app).
@@ -21,23 +21,23 @@ pub(crate) fn load_source() -> &'static ContentStore {
     store()
 }
 
-pub(crate) fn shop_clips(store: &ContentStore) -> ShopClips {
-    ShopClips::load(store).unwrap()
+pub(crate) fn shop_clips<'r>(store: &ContentStore, catalog: &Catalog<'r>) -> ShopClips<'r> {
+    ShopClips::load(store, catalog).unwrap()
 }
 
-pub(crate) fn overlay(
+pub(crate) fn overlay<'r>(
     viewport: (u32, u32),
     card: &str,
-    display: CandidateDisplay,
+    display: CandidateDisplay<'r>,
     updates: u32,
     tv: f32,
     animate: f32,
-) -> ShopOverlay {
+) -> ShopOverlay<'r> {
     ShopOverlay {
         viewport,
         tv_root: ShopRoots::new(viewport).tv(updates),
         balloon_root: ShopRoots::new(viewport).balloon(updates),
-        card: tv_item_texture(card),
+        card: tv_item_texture(&scene_catalog(), card),
         ending_offer: false,
         display,
         dial_positions: [0.0; 8],
@@ -54,11 +54,12 @@ pub(crate) fn is_overlay(draw: &PreparedDraw<'_, '_>) -> bool {
 }
 pub(crate) fn scene_overlay_draws(overlay: ShopOverlay) -> Vec<(String, String, [f32; 16])> {
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
-    let clips = shop_clips(source);
+    let catalog = scene_catalog();
+    let names: Vec<&str> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
+    let clips = shop_clips(source, &catalog);
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     scene.set_shop(Some(overlay)).unwrap();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let pose = osaka.transforms.iter().map(|transform| {

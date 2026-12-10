@@ -7,10 +7,10 @@ use super::{
     PoseState, PoseWrite, PreparedCloth, PreparedDraw, PreparedLight, PreparedScene, QueuePass, QueuedSceneEntry,
     Reprojection, ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError, SceneSetup, SecondaryStats, ShaderFamily,
     ShopClips, ShopScene, StrandClearance, SubmeshDef, UiKind, UiLayout, Vec3, VertexSource, append_actor_scene_queues,
-    append_asset_scene_queues, argb_rgba, autonomous_garment_models, camera_chain, contract, depth_bucket,
-    derive_strand_clearance, item_models, math, primitive, resolve_pose_node, resolve_time_of_day_gate, room_instance,
-    shader_family, shader_rows, shop, strip_instance_suffix,
+    append_asset_scene_queues, argb_rgba, camera_chain, contract, depth_bucket, derive_strand_clearance, math,
+    primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family, shader_rows, shop, strip_instance_suffix,
 };
+use crate::Catalog;
 use openosaka_rules::tables::FADES;
 
 use crate::physics::wind::Wind;
@@ -189,6 +189,7 @@ impl AutonomousScene<'_> {
 /// builds repeatable draw data without advancing those solvers. Call
 /// [`finish_pass`](Self::finish_pass) only after all catch-up callbacks.
 pub struct AutonomousScene<'source> {
+    pub(crate) catalog: &'source Catalog<'source>,
     pub(crate) assets: &'source SceneAssets,
     producer_id: u64,
     revision: u64,
@@ -210,9 +211,9 @@ pub struct AutonomousScene<'source> {
     /// What `prepare` keeps between passes; see [`PrepareCache`].
     cache: PrepareCache<'source>,
     /// The pose nodes each wardrobe gate name of [`Self::set_appearance`] resolves to, in the order the gates arrive, with the
-    /// name they were resolved for: the names are `'static`, so a gate comes as the same slice every update and is looked up
+    /// name they were resolved for: the names are stable slices, so a gate comes as the same slice every update and is looked up
     /// by name (a hash of the string in every asset) once.
-    appearance_nodes: Vec<(&'static str, Vec<PoseNodeId>)>,
+    appearance_nodes: Vec<(&'source str, Vec<PoseNodeId>)>,
     pub(crate) current_camera: Option<CameraMatrices>,
     has_update: bool,
     pub(crate) queue: Vec<ResolvedSceneQueue<'source>>,
@@ -461,8 +462,8 @@ impl<'source> AutonomousScene<'source> {
     /// Applies name-based wardrobe node gates and material texture assignments.
     pub fn set_appearance(
         &mut self,
-        node_gates: impl IntoIterator<Item = (&'static str, f32)>,
-        texture_overrides: impl IntoIterator<Item = (&'static str, &'static str)>,
+        node_gates: impl IntoIterator<Item = (&'source str, f32)>,
+        texture_overrides: impl IntoIterator<Item = (&'source str, &'source str)>,
     ) -> Result<(), SceneError> {
         for (slot, (name, gate)) in node_gates.into_iter().enumerate() {
             if !self.appearance_nodes.get(slot).is_some_and(|(known, _)| std::ptr::eq(*known, name)) {
@@ -504,7 +505,7 @@ impl<'source> AutonomousScene<'source> {
     /// subtree at 0.0. A receiver whose model is not loaded has no element and changes nothing.
     pub fn set_item_gates<'k>(&mut self, gates: impl IntoIterator<Item = (&'k str, bool)>) -> Result<(), SceneError> {
         for (key, owned) in gates {
-            let Some(index) = item_models().iter().position(|(name, _, _)| *name == key) else {
+            let Some(index) = self.catalog.item_models().iter().position(|(name, _, _)| *name == key) else {
                 continue;
             };
             if let Some(node) = self.gates.item_gate_nodes[index] {
@@ -950,7 +951,7 @@ impl<'source> AutonomousScene<'source> {
             return Err(contract(format!("reprojection aspect {aspect} is not a positive finite ratio")));
         }
         self.revision = self.revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
-        Ok(Reprojection { aspect, revision: self.revision, ui })
+        Ok(Reprojection { aspect, revision: self.revision, ui, overlay: self.catalog.overlay_constants() })
     }
 }
 

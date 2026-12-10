@@ -3,11 +3,11 @@
 //! quad's vertex and primitive counts at FadeOut.
 use super::support::reverse_json;
 use crate::support::ending::{PROJECTION, ending_clips, ending_source};
+use crate::support::{scene_catalog, tables};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::ending::{EndingOverlay, SmokePuff, ending_models},
-    overlay::shop::shop_models,
-    scene::{AutonomousScene, QueuePass, SceneAssets, SceneSetup, ShaderFamily, autonomous_models},
+    overlay::ending::{EndingOverlay, SmokePuff},
+    scene::{AutonomousScene, QueuePass, SceneAssets, SceneSetup, ShaderFamily},
 };
 use openosaka_sim::{
     Rng,
@@ -49,11 +49,18 @@ fn captured_smoke_and_mask_draw_structure_matches_the_live_receipt() {
     let frame = |update: u64| frames.iter().find(|f| f["update"].as_u64() == Some(update)).unwrap();
 
     let source = ending_source();
-    let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
+    let catalog = scene_catalog();
+    let clips = ending_clips(source, &catalog);
+    let names: Vec<&str> = catalog
+        .autonomous_models()
+        .iter()
+        .chain(catalog.shop_models())
+        .chain(catalog.ending_models())
+        .copied()
+        .collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let pose = |scene: &mut AutonomousScene<'_>| {
         let pose = osaka.transforms.iter().map(|transform| {
@@ -222,11 +229,18 @@ fn credit_draws_match_the_live_receipt_at_the_sampled_cursors() {
     let float = |word: &Value| f32_word(word.as_u64().unwrap());
 
     let source = ending_source();
-    let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
+    let catalog = scene_catalog();
+    let clips = ending_clips(source, &catalog);
+    let names: Vec<&str> = catalog
+        .autonomous_models()
+        .iter()
+        .chain(catalog.shop_models())
+        .chain(catalog.ending_models())
+        .copied()
+        .collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let pose = osaka.transforms.iter().map(|transform| {
         openosaka_scene::scene::PoseWrite::written(transform.scalars, transform.attribute as i32 as f32)
@@ -243,7 +257,7 @@ fn credit_draws_match_the_live_receipt_at_the_sampled_cursors() {
         .unwrap();
     // The captured scroll matrix at 5714 matches cursor 4297, while its sampled controller cursor is 4301.0229;
     // the queue record is callback one. The captured c78 alpha at 2062 instead matches the pass-end cursor 225.4316.
-    let mut endroll = EndingScene::new(roll_period(source).unwrap());
+    let mut endroll = EndingScene::new(&tables(), roll_period(&tables(), source).unwrap());
     let mut rng = Rng::new(1_791_478_514);
     let mut simulated_update = 0;
 
@@ -388,11 +402,18 @@ fn endroll_start_draw_presence_matches_the_live_receipt() {
     let expected: &[(u64, u64, (usize, usize))] = &[(1862, 1859, (0, 0)), (1866, 1863, (1, 2)), (1870, 1867, (0, 49))];
 
     let source = ending_source();
-    let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
+    let catalog = scene_catalog();
+    let clips = ending_clips(source, &catalog);
+    let names: Vec<&str> = catalog
+        .autonomous_models()
+        .iter()
+        .chain(catalog.shop_models())
+        .chain(catalog.ending_models())
+        .copied()
+        .collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
     let setup = SceneSetup::source();
-    let mut rendered = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut rendered = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     rendered
         .update(
@@ -406,7 +427,7 @@ fn endroll_start_draw_presence_matches_the_live_receipt() {
             static_source!(osaka),
         )
         .unwrap();
-    let mut ending = EndingScene::new(roll_period(source).unwrap());
+    let mut ending = EndingScene::new(&tables(), roll_period(&tables(), source).unwrap());
     let mut rng = Rng::new(1_791_478_514);
     let roll_asset = assets.assets.iter().position(|asset| asset.name == "ENDROLL").unwrap();
     let mut prepared = None;

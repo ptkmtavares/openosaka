@@ -16,6 +16,7 @@ use crate::sound::SoundGraph;
 use crate::supplier::{
     ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, hour_of_day, second_supplier,
 };
+use crate::tables::Tables;
 use crate::world::{Lighting, WorldClock};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
@@ -219,16 +220,16 @@ fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
 /// Immutable balance and item states captured at a source save request: the canonical receiver states in
 /// registry order, plus the preserved unknown (mod) item records in key-byte order.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct SavedProgress {
+pub struct SavedProgress<'r> {
     /// Money balance.
     pub balance: u32,
     /// Saved item records.
-    pub items: Vec<SavedItem<'static>>,
+    pub items: Vec<SavedItem<'r>>,
     /// Preserved records for unknown keys.
     pub unknown: Vec<(String, u32)>,
 }
 
-impl SavedProgress {
+impl SavedProgress<'_> {
     /// Every record the save writes: the receivers, then the preserved unknown items.
     pub fn all_items(&self) -> Vec<SavedItem<'_>> {
         let unknown =
@@ -250,7 +251,7 @@ pub struct Items<'a> {
     pub unknown_saved: Vec<(String, u32)>,
 }
 
-impl Items<'_> {
+impl<'a> Items<'a> {
     /// Canonical writer states (`00422ba0`), one per receiver in registry order: virtual `+20`
     /// false is 0, else `+18` true is 1 and false is 2. Only `004e550c` receivers hold a `+20`
     /// independent of `+18`; the other classes dispatch `+20` to `+18`.
@@ -265,14 +266,14 @@ impl Items<'_> {
         out
     }
 
-    pub(crate) fn known_saved_items(&self) -> Vec<SavedItem<'static>> {
+    pub(crate) fn known_saved_items(&self) -> Vec<SavedItem<'a>> {
         self.known_saved_records().collect()
     }
 
     /// The writer state of every known receiver in registry order: what [`Self::known_saved_items`] collects.
-    fn known_saved_records(&self) -> impl Iterator<Item = SavedItem<'static>> + '_ {
-        crate::items::receivers().iter().zip(&self.candidates).map(|(&(key, class, _), candidate)| {
-            let present = if class == crate::items::ItemKind::RoomItem { candidate.present } else { candidate.owned };
+    fn known_saved_records(&self) -> impl Iterator<Item = SavedItem<'a>> + '_ {
+        self.candidates.iter().map(|candidate| {
+            let present = if candidate.is_room_item() { candidate.present } else { candidate.owned };
             let status = if !present {
                 0
             } else if candidate.owned {
@@ -280,7 +281,7 @@ impl Items<'_> {
             } else {
                 2
             };
-            SavedItem { key: ItemKey::Ansi(key.as_bytes()), status }
+            SavedItem { key: ItemKey::Ansi(candidate.key.as_bytes()), status }
         })
     }
 
@@ -418,6 +419,7 @@ pub struct Start {
 
 /// Autonomous actor simulation: one [`step`](Self::step) per engine update callback.
 pub struct Simulation<'a> {
+    tables: &'a Tables<'a>,
     rng: Rng,
     timing: StartupTiming,
     clock: WorldClock,
@@ -432,28 +434,32 @@ pub struct Simulation<'a> {
     origins: Vec<ActionOrigin<'a>>,
     items: Items<'a>,
     shop: Shop<'a>,
+    /// The accessories' positions in the item registry, in constructor order: the slots `worn` is read at.
+    accessory_slots: Vec<Option<usize>>,
+    /// Worn flags of the accessories before the update, in constructor order.
+    worn_before: Vec<bool>,
     /// Number of `0045a2f0` save-writer calls observed at shop close (counted even when suppressed).
     save_writer_calls: u64,
     /// Progression captured at the latest source save request, awaiting the frontend's writer.
-    pending_save: Option<SavedProgress>,
+    pending_save: Option<SavedProgress<'a>>,
     /// Storage for the next capture while no request is pending, sized for every receiver when the world starts: the
     /// first shop close fills it, and a request nobody took is refilled in place.
-    save_spare: SavedProgress,
+    save_spare: SavedProgress<'a>,
     /// `endRoll` clip period read from the ENDROLL member once at startup.
     ending_roll_period: f32,
     /// Ending scene while it runs (`engine+0x230`); built by the actor update that consumed `ending`.
-    ending: Option<EndingScene>,
-    clothing: &'static str,
-    appearance: AppearanceState,
+    ending: Option<EndingScene<'a>>,
+    clothing: &'a str,
+    appearance: AppearanceState<'a>,
     /// `cfg HirahiraMode` wardrobe filter, used by the `changeCloth` selector (`0044d510`).
     hirahira: bool,
     updates: u64,
     last_dt: f32,
     /// Ordered audio events not yet drained; output only, never read by simulation logic.
-    audio: Vec<AudioEvent>,
+    audio: Vec<AudioEvent<'a>>,
     action_witnesses: Option<Vec<ActionWitness>>,
     /// Sound property nodes of the scene models (`props`), walked after every update callback.
-    sound: SoundGraph,
+    sound: SoundGraph<'a>,
     /// Audit hook: root preparation (the autonomous script chooser) is skipped; only queued commands run.
     scripted_only: bool,
 }
@@ -464,20 +470,22 @@ impl<'a> Simulation<'a> {
     /// (clips) and the `model` (OSAKA) and `props`, the scene models whose transforms actor groups animate
     /// (CONGA, CHAIR, ...).
     pub fn new(
+        tables: &'a Tables<'a>,
         store: &openosaka_content::ContentStore,
         model: &'a openosaka_content::ModelAsset,
         props: &[&'a openosaka_content::ModelAsset],
         progress: &ProgressView<'_>,
         start: Start,
     ) -> Result<Self, RegistryError> {
-        let registry = registry::build(store, model, props, start.layers)?;
-        let shop = Shop::new(store)?;
-        let ending_roll_period = ending::roll_period(store)?;
-        let rules = Rules::load_builtin().map_err(RegistryError::Rules)?;
-        Ok(Self::from_parts(registry, shop, ending_roll_period, rules, progress, start))
+        let registry = registry::build(tables, store, model, props, start.layers)?;
+        let shop = Shop::new(store, tables)?;
+        let ending_roll_period = ending::roll_period(tables, store)?;
+        let rules = tables.ruleset().rules().map_err(RegistryError::Rules)?;
+        Ok(Self::from_parts(tables, registry, shop, ending_roll_period, rules, progress, start))
     }
 
     fn from_parts(
+        tables: &'a Tables<'a>,
         mut registry: registry::Registry<'a>,
         shop: Shop<'a>,
         ending_roll_period: f32,
@@ -487,25 +495,31 @@ impl<'a> Simulation<'a> {
     ) -> Self {
         registry.construction_pose.clear_prop_gate_written();
         let mut rng = Rng::new(start.seed);
-        let clothing = choose_startup_clothing(progress.items, start.hirahira, &mut rng);
-        let appearance = AppearanceState::new(clothing);
+        let clothing = choose_startup_clothing(tables, progress.items, start.hirahira, &mut rng);
+        let appearance = AppearanceState::new(tables, clothing);
         let mut controller = Controller::with_queue_capacity(COMMANDS_HINT);
         controller.push(&Command { name: Name::fixed("stand"), params: Params::words(&["1t"]) }, &registry.objects);
         let mut brain = Brain::new();
         brain.history = History::with_capacity(rules.script_count());
         brain.balance = crate::Money::new(progress.balance);
-        let items = crate::items::from_save(progress.items);
+        let items = crate::items::from_save(tables, progress.items);
         let save_spare = SavedProgress {
             balance: 0,
-            items: Vec::with_capacity(crate::items::receivers().len()),
+            items: Vec::with_capacity(tables.receivers().len()),
             unknown: Vec::with_capacity(items.unknown_saved.len()),
         };
-        let sound = SoundGraph::new(&registry.construction_pose);
+        let sound = SoundGraph::new(tables, &registry.construction_pose);
+        let accessory_slots: Vec<Option<usize>> = tables
+            .accessory_nodes()
+            .iter()
+            .map(|&(name, _)| tables.receivers().iter().position(|&(key, _, _)| key == name))
+            .collect();
         let mut simulation = Self {
+            tables,
             rng,
             timing: StartupTiming::new(),
             clock: start.clock,
-            lighting: start.clock.lighting(),
+            lighting: start.clock.lighting(tables),
             context_flag: start.context_flag,
             layers: start.layers,
             rules,
@@ -516,6 +530,8 @@ impl<'a> Simulation<'a> {
             origins: registry.origins,
             items,
             shop,
+            worn_before: Vec::with_capacity(accessory_slots.len()),
+            accessory_slots,
             save_writer_calls: 0,
             pending_save: None,
             save_spare,
@@ -537,7 +553,7 @@ impl<'a> Simulation<'a> {
         let owned = simulation.items.active("ending");
         simulation.actor.pose.set_gate("Tv", if owned { 0.0 } else { 1.0 });
         simulation.actor.pose.set_gate("tv2003lcdvc", if owned { 1.0 } else { 0.0 });
-        for (key, node) in crate::items::accessory_nodes() {
+        for (key, node) in tables.accessory_nodes() {
             simulation.actor.pose.set_gate(node, if simulation.items.is_worn(key) { 1.0 } else { 0.0 });
         }
         simulation
@@ -552,16 +568,12 @@ impl<'a> Simulation<'a> {
         }
     }
 
-    fn accessories_worn(&self) -> [bool; 39] {
-        // Candidates are built in receivers() order, so a receivers() position indexes `worn`.
-        static INDICES: std::sync::LazyLock<[Option<usize>; 39]> = std::sync::LazyLock::new(|| {
-            std::array::from_fn(|index| {
-                let name = crate::items::accessory_nodes()[index].0;
-                crate::items::receivers().iter().position(|&(key, _, _)| key == name)
-            })
-        });
-        std::array::from_fn(|index| INDICES[index].is_some_and(|slot| self.items.worn[slot]))
+    /// Whether the accessory at `index` in constructor order is worn. Candidates are built in receiver order, so a receiver
+    /// position indexes `worn`.
+    fn accessory_worn(&self, index: usize) -> bool {
+        self.accessory_slots[index].is_some_and(|slot| self.items.worn[slot])
     }
+
     /// Enables or disables presentation-only action observations.
     pub fn enable_action_witnesses(&mut self, enabled: bool) {
         if enabled {
@@ -631,8 +643,10 @@ impl<'a> Simulation<'a> {
             Some(SceneStep::Finished) => self.ending = None,
             Some(SceneStep::Running) | None => {}
         }
-        self.lighting = self.clock.tick(dt);
-        let worn_before = self.accessories_worn();
+        self.lighting = self.clock.tick(self.tables, dt);
+        let mut worn_before = std::mem::take(&mut self.worn_before);
+        worn_before.clear();
+        worn_before.extend((0..self.accessory_slots.len()).map(|index| self.accessory_worn(index)));
 
         let was_open = self.shop.is_open();
         let shop_al = !offline
@@ -674,7 +688,7 @@ impl<'a> Simulation<'a> {
             self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;
         }
         if std::mem::take(&mut self.brain.doorbell_rung) && !offline {
-            self.audio.push(AudioEvent::Cue(crate::tables::tables().cues.doorbell));
+            self.audio.push(AudioEvent::Cue(self.tables.cues.doorbell));
         }
         if let Some(flag) = self.brain.world_flag_write.take() {
             self.clock.flag = flag;
@@ -704,13 +718,15 @@ impl<'a> Simulation<'a> {
             }
         }
         self.actor.callbacks.clear();
-        for (index, worn) in self.accessories_worn().into_iter().enumerate() {
-            if worn != worn_before[index] {
-                self.actor.pose.set_gate(crate::items::accessory_nodes()[index].1, if worn { 1.0 } else { 0.0 });
+        for (index, &before) in worn_before.iter().enumerate() {
+            let worn = self.accessory_worn(index);
+            if worn != before {
+                self.actor.pose.set_gate(self.tables.accessory_nodes()[index].1, if worn { 1.0 } else { 0.0 });
             }
         }
+        self.worn_before = worn_before;
         if !offline && ending_requested {
-            self.ending = Some(EndingScene::new(self.ending_roll_period));
+            self.ending = Some(EndingScene::new(self.tables, self.ending_roll_period));
         }
         self.updates += 1;
         Ok(StepOutcome { frozen: false })
@@ -725,11 +741,14 @@ impl<'a> Simulation<'a> {
             CallbackKind::Eaten => callbacks::eaten(&mut self.items, &event.params),
             CallbackKind::RoomOut => callbacks::room_out(&mut self.actor, &event.params),
             CallbackKind::ChangeCloth => {
-                self.clothing = callbacks::change_cloth(&self.items, self.hirahira, &event.params, &mut self.rng);
-                self.appearance.install(self.clothing);
+                self.clothing =
+                    callbacks::change_cloth(self.tables, &self.items, self.hirahira, &event.params, &mut self.rng);
+                self.appearance.install(self.tables, self.clothing);
                 self.apply_appearance_gates();
             }
-            CallbackKind::ChangeAcce => callbacks::change_acce(&mut self.items, &event.params, &mut self.rng),
+            CallbackKind::ChangeAcce => {
+                callbacks::change_acce(self.tables, &mut self.items, &event.params, &mut self.rng)
+            }
         }
     }
 
@@ -746,7 +765,7 @@ impl<'a> Simulation<'a> {
 
     /// Audio calls made by the callbacks since the previous [`Self::clear_audio_events`], in source order. Presentation
     /// output only: draining never affects simulation state or digests.
-    pub fn audio_events(&self) -> &[AudioEvent] {
+    pub fn audio_events(&self) -> &[AudioEvent<'a>] {
         &self.audio
     }
 
@@ -817,7 +836,7 @@ impl<'a> Simulation<'a> {
     /// Seconds of the game day (wrapped into one day); the lighting follows at once.
     pub fn set_world_seconds(&mut self, seconds: f32) {
         self.clock.seconds = seconds.rem_euclid(crate::original::DAY_SECONDS);
-        self.lighting = self.clock.lighting();
+        self.lighting = self.clock.lighting(self.tables);
     }
     /// Game seconds per real second (the clock's ratio, constructor default 120).
     pub fn set_time_ratio(&mut self, ratio: f32) {
@@ -863,7 +882,7 @@ impl<'a> Simulation<'a> {
         self.shop.view()
     }
     /// Ending scene while it runs (`engine+0x230`).
-    pub fn ending(&self) -> Option<&EndingScene> {
+    pub fn ending(&self) -> Option<&EndingScene<'a>> {
         self.ending.as_ref()
     }
     /// Camera override written by the ending scene (`cam+0x37c`): forced vector and scalar.
@@ -881,12 +900,12 @@ impl<'a> Simulation<'a> {
     /// The immutable progression captured by the latest source save request (`0045a2f0` after a
     /// shop close), if not yet taken. Never captured while `context_flag` suppresses saves
     /// (`0045a30b..0045a310`); a newer request replaces an untaken older one.
-    pub fn take_save_request(&mut self) -> Option<SavedProgress> {
+    pub fn take_save_request(&mut self) -> Option<SavedProgress<'a>> {
         self.pending_save.take()
     }
     /// Gives back a snapshot taken by [`take_save_request`](Self::take_save_request) once it is written, so that the next
     /// close refills its storage instead of allocating.
-    pub fn recycle_save_request(&mut self, snapshot: SavedProgress) {
+    pub fn recycle_save_request(&mut self, snapshot: SavedProgress<'a>) {
         self.save_spare = snapshot;
     }
     /// Captures the progression for the frontend's writer at a shop close, in the storage of the request it replaces (or
@@ -908,7 +927,7 @@ impl<'a> Simulation<'a> {
         self.pending_save = Some(snapshot);
     }
     /// Current progression for the graceful-shutdown save; `None` while `context_flag` suppresses saves.
-    pub fn saved_progress(&self) -> Option<SavedProgress> {
+    pub fn saved_progress(&self) -> Option<SavedProgress<'a>> {
         (!self.context_flag).then(|| SavedProgress {
             balance: self.brain.balance.get(),
             items: self.items.known_saved_items(),
@@ -927,12 +946,11 @@ impl<'a> Simulation<'a> {
     /// is true over all priced receivers, both counted as integers and divided in f32. The caller scales by 100.
     pub fn completion_ratio(&self) -> f32 {
         let (mut owned, mut priced) = (0_i32, 0_i32);
-        for (&(_, class, price), candidate) in crate::items::receivers().iter().zip(&self.items.candidates) {
-            if price == 0 {
+        for candidate in &self.items.candidates {
+            if candidate.price == 0 {
                 continue;
             }
-            owned +=
-                i32::from(if class == crate::items::ItemKind::RoomItem { candidate.present } else { candidate.owned });
+            owned += i32::from(if candidate.is_room_item() { candidate.present } else { candidate.owned });
             priced += 1;
         }
         owned as f32 / priced as f32
@@ -950,11 +968,11 @@ impl<'a> Simulation<'a> {
         &self.lighting
     }
     /// Installed clothing name.
-    pub fn clothing(&self) -> &'static str {
+    pub fn clothing(&self) -> &'a str {
         self.clothing
     }
     /// Installed actor node gates and material texture names for the autonomous scene.
-    pub fn appearance(&self) -> &AppearanceState {
+    pub fn appearance(&self) -> &AppearanceState<'a> {
         &self.appearance
     }
     /// RNG state word.

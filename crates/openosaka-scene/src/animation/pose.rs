@@ -90,8 +90,11 @@ impl<'a> PoseState<'a> {
         actor_root_scalars: [f32; 9],
         osaka_instance_scale: [f32; 3],
     ) -> Result<Self, SceneError> {
+        // Without an actor the name matches no model, which `validate_models` refuses.
+        let actor = assets.actor_asset.map_or("", |index| assets.assets[index].name.as_str());
         Self::from_models(
             assets.assets.iter().enumerate().map(|(index, asset)| (index, asset.name.as_str(), &asset.model)),
+            actor,
             actor_root_scalars,
             osaka_instance_scale,
         )
@@ -99,14 +102,15 @@ impl<'a> PoseState<'a> {
 
     fn from_models(
         models: impl IntoIterator<Item = (usize, &'a str, &'a ModelAsset)>,
+        actor: &'a str,
         actor_root_scalars: [f32; 9],
         osaka_instance_scale: [f32; 3],
     ) -> Result<Self, SceneError> {
         let models: Vec<_> = models.into_iter().collect();
-        let actor_asset = Self::validate_models(&models)?;
+        let actor_asset = Self::validate_models(&models, actor)?;
         let mut pose = Self::empty_for_models(&models);
         let mut scene_nodes = pose.push_imported_transforms(&models);
-        let external_root = pose.push_actor_roots(actor_asset, actor_root_scalars)?;
+        let external_root = pose.push_actor_roots(actor_asset, actor, actor_root_scalars)?;
         pose.link_scene_nodes(&models, &mut scene_nodes)?;
         pose.attach_actor(actor_asset, models[actor_asset].2, external_root, osaka_instance_scale)?;
         pose.scene_node_ids = scene_nodes;
@@ -114,7 +118,7 @@ impl<'a> PoseState<'a> {
         Ok(pose)
     }
 
-    fn validate_models(models: &[(usize, &'a str, &'a ModelAsset)]) -> Result<usize, SceneError> {
+    fn validate_models(models: &[(usize, &'a str, &'a ModelAsset)], actor: &str) -> Result<usize, SceneError> {
         if models.is_empty() {
             return Err(contract("pose state requires at least one source model".into()));
         }
@@ -125,7 +129,7 @@ impl<'a> PoseState<'a> {
                 )));
             }
         }
-        let mut actor_assets = models.iter().filter(|(_, name, _)| *name == crate::catalog::actor_model());
+        let mut actor_assets = models.iter().filter(|(_, name, _)| *name == actor);
         let actor_asset = actor_assets
             .next()
             .map(|(index, _, _)| *index)
@@ -184,7 +188,12 @@ impl<'a> PoseState<'a> {
     }
 
     /// Adds the three actor roots before connecting the imported attachment. Source: SDK getters 471–475.
-    fn push_actor_roots(&mut self, actor_asset: usize, actor_root_scalars: [f32; 9]) -> Result<usize, SceneError> {
+    fn push_actor_roots(
+        &mut self,
+        actor_asset: usize,
+        actor: &'a str,
+        actor_root_scalars: [f32; 9],
+    ) -> Result<usize, SceneError> {
         for name in ["rootTrans", "renderRootMain", "osaka_mdl_root"] {
             if self.transform_nodes[actor_asset].iter().any(|id| self.nodes[*id].name == name) {
                 return Err(contract(format!(
@@ -196,7 +205,7 @@ impl<'a> PoseState<'a> {
         let external_root = self.nodes.len();
         self.nodes.push(PoseNode {
             asset: actor_asset,
-            asset_name: crate::catalog::actor_model(),
+            asset_name: actor,
             name: "osaka_mdl_root",
             kind: NodeKind::ActorRoot,
             scalars: actor_root_scalars,
@@ -212,7 +221,7 @@ impl<'a> PoseState<'a> {
         for name in ["rootTrans", "renderRootMain"] {
             self.nodes.push(PoseNode {
                 asset: actor_asset,
-                asset_name: crate::catalog::actor_model(),
+                asset_name: actor,
                 name,
                 kind: NodeKind::IdentityRoot,
                 scalars: identity_scalars,
@@ -821,8 +830,13 @@ mod tests {
     }
 
     fn source_state(model: &ModelAsset) -> PoseState<'_> {
-        PoseState::from_models([(0, "OSAKA", model)], [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [2.0, 3.0, 4.0])
-            .unwrap()
+        PoseState::from_models(
+            [(0, "OSAKA", model)],
+            "OSAKA",
+            [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            [2.0, 3.0, 4.0],
+        )
+        .unwrap()
     }
 
     /// One clip group `ordered` of constant tracks `(curve, target, target_type, component, value)`, applied in
@@ -861,6 +875,7 @@ mod tests {
             texture_name_indices: Default::default(),
             decorations: Vec::new(),
             source_asset_count: 1,
+            actor_asset: Some(0),
         }
     }
 
@@ -878,6 +893,7 @@ mod tests {
         let model = osaka_model();
         let mut pose = PoseState::from_models(
             [(0, "OSAKA", &model)],
+            "OSAKA",
             [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
             [2.0, 3.0, 4.0],
         )
@@ -948,9 +964,13 @@ mod tests {
     #[test]
     fn clip_applies_group_controls_in_source_order_and_retains_unsupported_targets() {
         let model = osaka_model();
-        let mut pose =
-            PoseState::from_models([(0, "OSAKA", &model)], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0; 3])
-                .unwrap();
+        let mut pose = PoseState::from_models(
+            [(0, "OSAKA", &model)],
+            "OSAKA",
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            [1.0; 3],
+        )
+        .unwrap();
         let ordered = clip(&[("secondCurve", "osaka2002", 11, 0, 20.0), ("firstCurve", "osaka2002", 11, 0, 10.0)]);
         let cached = CachedClip::new(&ordered, &pose, 0).unwrap();
 
@@ -987,9 +1007,13 @@ mod tests {
         let root_node = model.nodes.iter().position(|node| node.name == "osakaRoot").unwrap();
         let extra_node = model.nodes.iter().position(|node| node.name == "extra").unwrap();
         model.nodes[extra_node].parent = Some(root_node);
-        let mut pose =
-            PoseState::from_models([(0, "OSAKA", &model)], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0; 3])
-                .unwrap();
+        let mut pose = PoseState::from_models(
+            [(0, "OSAKA", &model)],
+            "OSAKA",
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            [1.0; 3],
+        )
+        .unwrap();
         let root = pose.find_node(0, "osakaRoot").unwrap();
         let child = pose.find_node(0, "extra").unwrap();
         let consumed = pose.global_at(child, 7).unwrap();

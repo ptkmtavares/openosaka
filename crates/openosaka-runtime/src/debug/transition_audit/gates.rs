@@ -1,6 +1,6 @@
 //! The gates of the groups and the accepted exceptions: which failing rows fail the audit, and why a row is excused.
 
-use openosaka_sim::registry::base_entries;
+use crate::debug::builtin_tables;
 
 use super::{Gate, Group, POSITION_FLOOR, Scored, Shape, Verdict};
 
@@ -29,7 +29,7 @@ const ACCEPTED_SOURCE_SNAPS: [(&str, &str); 4] =
     [("sleepOut09", "box00"), ("sleepOut09", "stand"), ("wait", "chairDown00"), ("wait", "doorIn00")];
 
 /// Real-teleport rows: Osaka leaving through the door, coming back in, or using the teleporter item
-/// (`openosaka_sim::registry::Entry::teleports`: the transition's from or to action is one of them). When such a transition relocates
+/// (`openosaka_sim::Tables::teleports`: the transition's from or to action is one of them). When such a transition relocates
 /// the body (the instance steps more than [`RELOCATION_MIN`], or koshi pops out of the room, [`OFF_STAGE_MIN`]) the layer cuts every
 /// bone, prop and the instance where koshi's world position jumps (`transition::TELEPORT_JUMP_MIN`), so the presented pose is the
 /// authoritative one at that update and its pops are the source's own; the door's handoff of the instance to koshi moves no
@@ -113,11 +113,9 @@ impl Scored {
             }
         })
     }
-    /// The transition's from or to action really teleports Osaka (`openosaka_sim::registry::Entry::teleports`).
+    /// The transition's from or to action really teleports Osaka (`openosaka_sim::Tables::teleports`).
     fn teleports(&self) -> bool {
-        [&self.from, &self.to]
-            .into_iter()
-            .any(|name| base_entries().iter().any(|entry| entry.action == name.as_str() && entry.teleports()))
+        [&self.from, &self.to].into_iter().any(|name| builtin_tables().teleports(name))
     }
     /// Why the row is an accepted exception ([`ACCEPTED_SOURCE_SNAPS`], [`TELEPORT_REASON`], the instance handoff of
     /// [`ARRIVAL_SOURCES`], the glides of [`GLIDE_PAIRS`], the bed entry of [`BED_ENTRY_FROM`]), if it is.

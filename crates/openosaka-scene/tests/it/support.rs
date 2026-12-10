@@ -1,7 +1,8 @@
 use std::sync::LazyLock;
 
 use openosaka_content::ContentStore;
-use openosaka_scene::scene::item_models;
+use openosaka_rules::Ruleset;
+use openosaka_scene::Catalog;
 
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
 pub(crate) fn store() -> &'static ContentStore {
@@ -13,6 +14,11 @@ pub(crate) fn store() -> &'static ContentStore {
     &STORE
 }
 
+/// The catalogs of the built-in rules.
+pub(crate) fn builtin_catalog() -> Catalog<'static> {
+    Catalog::of(Ruleset::builtin())
+}
+
 pub(crate) fn item_assets() -> (&'static ContentStore, Vec<&'static str>) {
-    (store(), item_models().iter().map(|&(_, model, _)| model).collect())
+    (store(), builtin_catalog().item_models().iter().map(|&(_, model, _)| model).collect())
 }

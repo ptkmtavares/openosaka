@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 
-use openosaka_sim::registry::{Kind, base_entries};
+use crate::debug::builtin_entries;
+use openosaka_sim::registry::Kind;
 
 use super::{Cfg, Class, Cluster, Raw, RefStore, Scope, Trace, clip_name};
 
@@ -77,7 +78,7 @@ pub(super) fn analyze(
         // A running walk (`Kind::Walk`, state 2; the controller reports it as blending) is ordinary motion at walking
         // speed even though its start and end events merge into one cluster: only frames near an event are excluded.
         let walking = i.state == 2
-            && i.current.is_some_and(|c| matches!(base_entries()[c].kind, Kind::Walk { .. }))
+            && i.current.is_some_and(|c| matches!(builtin_entries()[c].kind, Kind::Walk { .. }))
             && !(f - 3..=f).any(|g| trace.info[g].event);
         if !walking && (covered[f] || i.event || i.state != 1 || i.blending) {
             continue;

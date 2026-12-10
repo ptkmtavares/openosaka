@@ -5,7 +5,21 @@ use std::sync::LazyLock;
 
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_content::{ContentStore, ModelAsset};
-use openosaka_sim::items::receivers;
+use openosaka_rules::Ruleset;
+use openosaka_scene::Catalog;
+use openosaka_sim::Tables;
+
+/// The rows of the built-in rules, which every test plays.
+pub(crate) fn tables() -> &'static Tables<'static> {
+    static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| Tables::of(Ruleset::builtin()));
+    &TABLES
+}
+
+/// The catalogs of the built-in rules.
+pub(crate) fn catalog() -> &'static Catalog<'static> {
+    static CATALOG: LazyLock<Catalog<'static>> = LazyLock::new(|| Catalog::of(Ruleset::builtin()));
+    &CATALOG
+}
 
 /// The imported content directory (tier 2), read once.
 pub(crate) fn base_content() -> &'static Path {
@@ -66,7 +80,8 @@ pub(crate) struct Progression {
 
 impl Progression {
     fn of(owned: impl Fn(&str) -> bool) -> Self {
-        let items = receivers()
+        let items = tables()
+            .receivers()
             .iter()
             .map(|&(key, _, _)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
             .collect();

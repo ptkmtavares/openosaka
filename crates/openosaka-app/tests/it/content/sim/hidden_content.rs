@@ -1,6 +1,6 @@
 //! `game.hidden_content` through the production simulation on the imported content.
 
-use crate::support::sim::{Progression, osaka, store};
+use crate::support::sim::{Progression, osaka, store, tables};
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::simulation::{Simulation, Start};
@@ -8,8 +8,8 @@ use openosaka_sim::world::WorldClock;
 
 fn simulation(hidden_content: bool, progression: &Progression) -> Simulation<'static> {
     let layers = Layers::with_openosaka(hidden_content);
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, layers };
-    let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
+    let start = Start { seed: 1, clock: WorldClock::of(tables()), hirahira: true, context_flag: false, layers };
+    let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     sim.set_scripted_only(true);
     sim
 }

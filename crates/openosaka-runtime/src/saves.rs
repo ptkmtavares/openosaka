@@ -17,6 +17,7 @@ use std::time::SystemTime;
 use openosaka_config::{SaveName, SavesDir};
 use openosaka_content::native_save::{MAX_FILE_SIZE, parse_native_save};
 use openosaka_scene::scene::SceneSetup;
+use openosaka_sim::Tables;
 
 use crate::persistence::{BACKUP, Inspection, PRIMARY, Slot, StoreError, ValidationError, inspect, lease, rename_new};
 use crate::world::{ProfileError, fresh_image, install_profile_image, validate_image};
@@ -153,21 +154,22 @@ impl From<ProfileError> for SavesError {
     }
 }
 
-/// The saves directory.
+/// The saves directory, validating images against the item tables of `tables`.
 #[derive(Debug, Clone)]
-pub struct Saves {
+pub struct Saves<'t> {
     root: PathBuf,
+    tables: &'t Tables<'t>,
 }
 
-impl Saves {
+impl<'t> Saves<'t> {
     /// The saves in `root`; nothing is read or created.
-    pub fn at(root: &Path) -> Self {
-        Self { root: root.to_owned() }
+    pub fn at(root: &Path, tables: &'t Tables<'t>) -> Self {
+        Self { root: root.to_owned(), tables }
     }
 
     /// The saves directory of `dir`, after adopting the profile that sits directly in the folder `dir.legacy` names, if any.
-    pub fn open(dir: &SavesDir) -> Result<Self, SavesError> {
-        let saves = Self::at(&dir.root);
+    pub fn open(dir: &SavesDir, tables: &'t Tables<'t>) -> Result<Self, SavesError> {
+        let saves = Self::at(&dir.root, tables);
         if let Some(legacy) = &dir.legacy {
             saves.adopt(legacy)?;
         }
@@ -231,8 +233,8 @@ impl Saves {
     /// Makes the save `name` from the original's fresh state.
     pub fn create(&self, name: &SaveName) -> Result<(), SavesError> {
         self.vacate(name)?;
-        let image = fresh_image(&SceneSetup::source())?;
-        install_profile_image(&self.dir_of(name), &image)?;
+        let image = fresh_image(self.tables, &SceneSetup::source())?;
+        install_profile_image(self.tables, &self.dir_of(name), &image)?;
         Ok(())
     }
 
@@ -240,7 +242,7 @@ impl Saves {
     pub fn copy(&self, from: &SaveName, to: &SaveName) -> Result<(), SavesError> {
         let image = self.image(from)?;
         self.vacate(to)?;
-        install_profile_image(&self.dir_of(to), &image)?;
+        install_profile_image(self.tables, &self.dir_of(to), &image)?;
         Ok(())
     }
 
@@ -306,11 +308,11 @@ impl Saves {
         let checked = if bytes.len() > MAX_FILE_SIZE {
             Err(ValidationError::too_large("file", MAX_FILE_SIZE))
         } else {
-            validate_image(&bytes, &SceneSetup::source())
+            validate_image(self.tables, &bytes, &SceneSetup::source())
         };
         checked.map_err(|error| SavesError::Image { path: file.to_owned(), error })?;
         self.vacate(name)?;
-        install_profile_image(&self.dir_of(name), &bytes)?;
+        install_profile_image(self.tables, &self.dir_of(name), &bytes)?;
         Ok(())
     }
 
@@ -341,7 +343,7 @@ impl Saves {
         self.require(name)?;
         let dir = self.dir_of(name);
         let setup = SceneSetup::source();
-        let Inspection { primary, .. } = inspect(&dir, |bytes| validate_image(bytes, &setup))?;
+        let Inspection { primary, .. } = inspect(&dir, |bytes| validate_image(self.tables, bytes, &setup))?;
         match primary {
             Slot::Valid { image, .. } => Ok(image),
             Slot::Rejected { error, .. } => Err(StoreError::Validation { path: dir.join(PRIMARY), error }.into()),
@@ -352,7 +354,7 @@ impl Saves {
     fn describe(&self, name: SaveName) -> SaveInfo {
         let dir = self.dir_of(&name);
         let setup = SceneSetup::source();
-        let inspection = match inspect(&dir, |bytes| validate_image(bytes, &setup)) {
+        let inspection = match inspect(&dir, |bytes| validate_image(self.tables, bytes, &setup)) {
             Ok(inspection) => inspection,
             Err(error) => {
                 let condition = Condition::Unreadable(error.to_string());
@@ -397,13 +399,20 @@ mod tests {
     use crate::persistence::{LOCK, ProfileStore};
     use openosaka_content::native_save::encode_native_save;
     use openosaka_content::save::ProgressView;
+    use openosaka_rules::Ruleset;
     use openosaka_sim::items::from_save;
     use openosaka_testkit::Scratch;
+
+    fn tables() -> &'static Tables<'static> {
+        static TABLES: std::sync::LazyLock<Tables<'static>> =
+            std::sync::LazyLock::new(|| Tables::of(Ruleset::builtin()));
+        &TABLES
+    }
 
     const STOCK: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
 
     fn image(balance: u32) -> Vec<u8> {
-        let state = from_save(&[]);
+        let state = from_save(tables(), &[]);
         let items = state.saved_items();
         encode_native_save(&ProgressView { camera_words: STOCK, balance, items: &items }).unwrap()
     }
@@ -413,25 +422,25 @@ mod tests {
     }
 
     /// An empty saves directory.
-    fn saves(tag: &str) -> (Scratch, Saves) {
+    fn saves(tag: &str) -> (Scratch, Saves<'static>) {
         let scratch = Scratch::new(tag);
-        let saves = Saves::at(&scratch.join("saves"));
+        let saves = Saves::at(&scratch.join("saves"), tables());
         (scratch, saves)
     }
 
     /// A save of `balance`, made the way a session's first write makes it.
-    fn seed(saves: &Saves, save: &str, balance: u32) {
-        install_profile_image(&saves.dir_of(&name(save)), &image(balance)).unwrap();
+    fn seed(saves: &Saves<'_>, save: &str, balance: u32) {
+        install_profile_image(tables(), &saves.dir_of(&name(save)), &image(balance)).unwrap();
     }
 
-    fn balance(saves: &Saves, save: &str) -> u32 {
+    fn balance(saves: &Saves<'_>, save: &str) -> u32 {
         match saves.info(&name(save)).unwrap().condition {
             Condition::Ready(progress) => progress.balance,
             other => panic!("`{save}` is not a ready save: {other:?}"),
         }
     }
 
-    fn names(saves: &Saves) -> Vec<String> {
+    fn names(saves: &Saves<'_>) -> Vec<String> {
         saves.names().unwrap().iter().map(|save| save.as_str().to_owned()).collect()
     }
 
@@ -485,7 +494,8 @@ mod tests {
         seed(&saves, "a", 100);
         let setup = SceneSetup::source();
         let held =
-            ProfileStore::open(&saves.dir_of(&name("a")), &[], false, |bytes| validate_image(bytes, &setup)).unwrap();
+            ProfileStore::open(&saves.dir_of(&name("a")), &[], false, |bytes| validate_image(tables(), bytes, &setup))
+                .unwrap();
 
         assert!(saves.info(&name("a")).unwrap().in_use);
         saves.copy(&name("a"), &name("b")).expect("reading the open save is safe: the primary is replaced atomically");
@@ -631,7 +641,7 @@ mod tests {
     /// One profile directly in the state directory, the single profile a player of an older build has.
     fn legacy_profile(scratch: &Scratch, balance: u32) -> PathBuf {
         let state = scratch.join("state");
-        install_profile_image(&state, &image(balance)).unwrap();
+        install_profile_image(tables(), &state, &image(balance)).unwrap();
         state
     }
 
@@ -665,7 +675,7 @@ mod tests {
         assert_eq!(balance(&saves, "default"), 5);
         assert!(state.join(PRIMARY).exists(), "neither profile is lost");
 
-        let empty = Saves::at(&scratch.join("saves-without-a-profile"));
+        let empty = Saves::at(&scratch.join("saves-without-a-profile"), tables());
         empty.adopt(&scratch.join("no-such-dir")).expect("nothing to adopt is not an error");
     }
 
@@ -690,7 +700,7 @@ mod tests {
         let (scratch, saves) = saves("saves-adopt-busy");
         let state = legacy_profile(&scratch, 777);
         let setup = SceneSetup::source();
-        let _held = ProfileStore::open(&state, &[], false, |bytes| validate_image(bytes, &setup)).unwrap();
+        let _held = ProfileStore::open(&state, &[], false, |bytes| validate_image(tables(), bytes, &setup)).unwrap();
         assert!(matches!(saves.adopt(&state), Err(ProfileError::Adopt { source: StoreError::Busy { .. }, .. })));
         assert!(state.join(PRIMARY).exists());
     }

@@ -25,9 +25,9 @@ use openosaka_core::math::{Mat4, inverse, length, local_matrix, multiply, transf
 use openosaka_scene::physics::BodyEvent;
 use openosaka_scene::scene::PoseWrite;
 use openosaka_sim::{
+    Tables,
     actor::{ActorState, ChainPose},
     controller::ControllerMode,
-    registry,
     simulation::Simulation,
 };
 
@@ -78,12 +78,12 @@ pub(crate) struct PoseBoundary {
     /// The walk target of the current action and whether the walk has stopped.
     pub(crate) walk: Option<([f32; 3], bool)>,
     /// The current or pending action is one that really teleports Osaka (a door or teleporter clip, see
-    /// [`openosaka_sim::registry::teleports`]).
+    /// [`Tables::teleports`]).
     pub(crate) teleports: bool,
 }
 
 impl PoseBoundary {
-    pub(crate) fn read(sim: &Simulation<'_>) -> Self {
+    pub(crate) fn read(tables: &Tables<'_>, sim: &Simulation<'_>) -> Self {
         let controller = sim.controller();
         Self {
             current: controller.current(),
@@ -97,7 +97,7 @@ impl PoseBoundary {
             teleports: [controller.current(), controller.pending()]
                 .into_iter()
                 .flatten()
-                .any(|index| registry::teleports(sim.objects().name(index))),
+                .any(|index| tables.teleports(sim.objects().name(index))),
         }
     }
 }
@@ -751,18 +751,17 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn a_repeated_clip_is_seen_as_a_boundary_with_and_without_a_blend_marker() {
-        use openosaka_sim::{
-            action::Params,
-            registry::{Kind, base_entries},
-        };
+        use openosaka_sim::{action::Params, registry::Kind};
         let scratch = Scratch::new("repeated-clip");
-        let entry = base_entries().iter().position(|e| matches!(e.kind, Kind::Clip { .. })).expect("a clip entry");
+        let tables = Tables::of(openosaka_rules::Ruleset::builtin());
+        let entries = tables.base_entries();
+        let entry = entries.iter().position(|e| matches!(e.kind, Kind::Clip { .. })).expect("a clip entry");
         for blend in [false, true] {
             let pointer = CameraPointer::default();
             with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
                 let mut world = input.build()?;
                 world.sim.set_scripted_only(true);
-                let name = base_entries()[entry].action;
+                let name = entries[entry].action;
                 let play = Params::words(&["300t"]);
                 assert!(world.sim.push_command(&Command { name: name.into(), params: play }));
                 if blend {
@@ -773,7 +772,7 @@ mod tests {
                 assert!(world.sim.push_command(&Command { name: name.into(), params: play }));
                 let (mut starts, mut restart_boundary, mut gap) = (0, false, false);
                 for _ in 0..600 {
-                    let before = PoseBoundary::read(&world.sim);
+                    let before = PoseBoundary::read(world.tables, &world.sim);
                     world.pass(1, false)?;
                     let c = world.sim.controller();
                     if c.state() == openosaka_sim::controller::ControllerMode::Idle {
@@ -785,7 +784,7 @@ mod tests {
                     {
                         starts += 1;
                         if starts == 2 {
-                            restart_boundary = before != PoseBoundary::read(&world.sim);
+                            restart_boundary = before != PoseBoundary::read(world.tables, &world.sim);
                             break;
                         }
                         gap = false;

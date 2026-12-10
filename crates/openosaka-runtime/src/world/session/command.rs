@@ -1,11 +1,7 @@
 //! The inputs of a session: [`Command`] and the names and limits it accepts (registry actions, item receivers, speed and
 //! time ratio).
 
-use openosaka_sim::{
-    items::{ItemKind, receivers},
-    layer::Layers,
-    registry::{Kind, base_entries, entries},
-};
+use openosaka_sim::{Tables, items::ItemKind, layer::Layers, registry::Kind};
 
 use super::Needs;
 use super::error::{CommandError, Limit};
@@ -142,18 +138,19 @@ pub enum ActionKind {
 
 /// One registry action a command can name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ActionInfo {
+pub struct ActionInfo<'r> {
     /// Registry action name, as a command spells it.
-    pub name: &'static str,
+    pub name: &'r str,
     /// What kind of action it is.
     pub kind: ActionKind,
     /// The animation group it plays (empty for waits, fades and callbacks).
-    pub group: &'static str,
+    pub group: &'r str,
 }
 
-/// Every registry action, in registry order.
-pub fn actions() -> Vec<ActionInfo> {
-    base_entries()
+/// Every registry action of the original layer, in registry order.
+pub fn actions<'r>(tables: &Tables<'r>) -> Vec<ActionInfo<'r>> {
+    tables
+        .base_entries()
         .iter()
         .map(|entry| ActionInfo {
             name: entry.action,
@@ -172,9 +169,9 @@ pub fn actions() -> Vec<ActionInfo> {
 
 /// One item receiver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ItemInfo {
+pub struct ItemInfo<'r> {
     /// Receiver key (`greenCap`, `ending`, ...), as a command spells it.
-    pub key: &'static str,
+    pub key: &'r str,
     /// The least money the shop needs before it offers this item, which is its price.
     pub price: u32,
     /// An accessory the actor wears.
@@ -184,8 +181,9 @@ pub struct ItemInfo {
 }
 
 /// Every item receiver, sorted by key.
-pub fn items() -> Vec<ItemInfo> {
-    receivers()
+pub fn items<'r>(tables: &Tables<'r>) -> Vec<ItemInfo<'r>> {
+    tables
+        .receivers()
         .iter()
         .map(|&(key, class, price)| ItemInfo {
             key,
@@ -197,36 +195,37 @@ pub fn items() -> Vec<ItemInfo> {
 }
 
 /// Whether the registry action `name` is an animation clip (a clip, or a wrapper that plays one).
-pub(super) fn is_clip(name: &str, layers: Layers) -> bool {
-    entries(layers).any(|entry| entry.action == name && matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
+pub(super) fn is_clip(tables: &Tables<'_>, name: &str, layers: Layers) -> bool {
+    tables.entries(layers).any(|entry| entry.action == name && matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
 }
 
 /// Every clip action name, for the error that lists the valid ones.
-pub(super) fn clip_names(layers: Layers) -> Vec<&'static str> {
-    entries(layers)
+pub(super) fn clip_names(tables: &Tables<'_>, layers: Layers) -> Vec<String> {
+    tables
+        .entries(layers)
         .filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
-        .map(|entry| entry.action)
+        .map(|entry| entry.action.to_owned())
         .collect()
 }
 
 /// The registry's own spelling of the action `name`, or the error that lists every valid action.
-pub(super) fn known_action(name: &str, layers: Layers) -> Result<&'static str, CommandError> {
-    entries(layers).find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
+pub(super) fn known_action<'r>(tables: &Tables<'r>, name: &str, layers: Layers) -> Result<&'r str, CommandError> {
+    tables.entries(layers).find(|entry| entry.action == name).map(|entry| entry.action).ok_or_else(|| {
         CommandError::UnknownAction {
             name: name.to_owned(),
-            valid: entries(layers).map(|entry| entry.action).collect(),
+            valid: tables.entries(layers).map(|entry| entry.action.to_owned()).collect(),
         }
     })
 }
 
 /// The registry's own spelling of the receiver `key`, or the error that lists every valid receiver.
-pub(super) fn known_item(key: &str) -> Result<&'static str, CommandError> {
-    receivers().iter().find(|&&(candidate, ..)| candidate == key).map(|&(candidate, ..)| candidate).ok_or_else(|| {
-        CommandError::UnknownItem {
+pub(super) fn known_item<'r>(tables: &Tables<'r>, key: &str) -> Result<&'r str, CommandError> {
+    tables.receivers().iter().find(|&&(candidate, ..)| candidate == key).map(|&(candidate, ..)| candidate).ok_or_else(
+        || CommandError::UnknownItem {
             key: key.to_owned(),
-            valid: receivers().iter().map(|&(candidate, ..)| candidate).collect(),
-        }
-    })
+            valid: tables.receivers().iter().map(|&(candidate, ..)| candidate.to_owned()).collect(),
+        },
+    )
 }
 
 /// Refuses a non-finite number for the argument `what`.

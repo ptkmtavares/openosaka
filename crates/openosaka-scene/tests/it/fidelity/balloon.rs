@@ -1,5 +1,6 @@
 //! Balloon projection against the captured callback view-projection matrices.
 
+use crate::support::builtin_catalog;
 use openosaka_core::math;
 use openosaka_scene::camera::{CameraController, CameraFsm, CameraInitialState, CameraMode};
 use openosaka_scene::overlay::shop::{CandidateDisplay, ShopOverlay};
@@ -29,6 +30,7 @@ fn balloon_projection_matches_captured_callback_tips() {
         tv_query: 0.0,
         animate_query: 0.0,
     };
+    let catalog = builtin_catalog();
     let mut tips = Vec::new();
     for line in fixture.lines().filter(|line| !line.starts_with('#') && !line.is_empty()) {
         let mut fields = line.split('\t');
@@ -38,7 +40,12 @@ fn balloon_projection_matches_captured_callback_tips() {
         let expected = words::<2>(fields.next().unwrap());
         let product = words::<16>(fields.next().unwrap()).map(f32::from_bits);
         assert!(fields.next().is_none());
-        assert_eq!(overlay.projected_balloon_tip(&product).map(f32::to_bits), expected, "callback {}", overlay.updates);
+        assert_eq!(
+            overlay.projected_balloon_tip(&catalog, &product).map(f32::to_bits),
+            expected,
+            "callback {}",
+            overlay.updates
+        );
         let initial = CameraInitialState {
             scalar: f32::from_bits(scalar),
             timer: 0.0,
@@ -53,7 +60,7 @@ fn balloon_projection_matches_captured_callback_tips() {
         let matrices = camera.committed_matrices().unwrap();
         let derived = math::multiply(&matrices.view, &matrices.projection);
         assert_eq!(
-            overlay.projected_balloon_tip(&derived).map(f32::to_bits),
+            overlay.projected_balloon_tip(&catalog, &derived).map(f32::to_bits),
             expected,
             "callback {} from committed camera words",
             overlay.updates

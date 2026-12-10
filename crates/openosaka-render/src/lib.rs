@@ -162,10 +162,12 @@ mod tests {
     use std::sync::{LazyLock, mpsc};
 
     use openosaka_content::ContentStore;
+    use openosaka_rules::Ruleset;
     use openosaka_scene::{
+        Catalog,
         camera::CameraInput,
-        overlay::shop::{CandidateDisplay, ShopClips, ShopOverlay, shop_models},
-        scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, autonomous_models},
+        overlay::shop::{CandidateDisplay, ShopClips, ShopOverlay},
+        scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily},
     };
 
     use crate::{
@@ -187,6 +189,11 @@ mod tests {
         &STORE
     }
 
+    /// The scene catalog of the built-in rules.
+    pub(crate) fn catalog() -> &'static Catalog<'static> {
+        static CATALOG: LazyLock<Catalog<'static>> = LazyLock::new(|| Catalog::of(Ruleset::builtin()));
+        &CATALOG
+    }
     fn vertex_readback(device: &wgpu::Device, queue: &wgpu::Queue, bound: &wgpu::Buffer) -> Vec<u8> {
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("balloon bound-VB regression readback"),
@@ -662,22 +669,23 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn ui_and_mask_textures_are_flagged_level_zero_and_scene_textures_are_not() {
-        let names: Vec<_> = autonomous_models()
+        let catalog = catalog();
+        let names: Vec<_> = catalog
+            .autonomous_models()
             .iter()
-            .chain(shop_models())
-            .chain(openosaka_scene::overlay::ending::ending_models())
+            .chain(catalog.shop_models())
+            .chain(catalog.ending_models())
             .copied()
             .collect();
-        let assets = SceneAssets::resolve(content(), &names).unwrap();
+        let assets = SceneAssets::resolve(content(), catalog, &names).unwrap();
         let flagged =
             |name: &str| assets.textures.iter().find(|texture| texture.name == name).map(|texture| texture.ui);
         assert_eq!(flagged("WHITETEX"), Some(true));
-        for asset in assets.assets.iter().filter(|asset| {
-            shop_models()
-                .iter()
-                .chain(openosaka_scene::overlay::ending::ending_models())
-                .any(|name| *name == asset.name)
-        }) {
+        for asset in assets
+            .assets
+            .iter()
+            .filter(|asset| catalog.shop_models().iter().chain(catalog.ending_models()).any(|name| *name == asset.name))
+        {
             for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                 assert!(assets.textures[frame].ui, "{}: {}", asset.name, assets.textures[frame].name);
             }
@@ -702,16 +710,18 @@ mod tests {
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn only_the_menu_textures_are_flagged_edge_clamped() {
-        let names: Vec<_> = autonomous_models()
+        let catalog = catalog();
+        let names: Vec<_> = catalog
+            .autonomous_models()
             .iter()
-            .chain(shop_models())
-            .chain(openosaka_scene::overlay::ending::ending_models())
-            .chain(openosaka_scene::overlay::menu::menu_models())
+            .chain(catalog.shop_models())
+            .chain(catalog.ending_models())
+            .chain(catalog.menu_models())
             .copied()
             .collect();
-        let assets = SceneAssets::resolve(content(), &names).unwrap();
+        let assets = SceneAssets::resolve(content(), catalog, &names).unwrap();
         for asset in &assets.assets {
-            let menu = openosaka_scene::overlay::menu::menu_models().contains(&asset.name.as_str());
+            let menu = catalog.menu_models().contains(&asset.name.as_str());
             for &frame in asset.resources.iter().flat_map(|resource| &resource.frames) {
                 assert_eq!(
                     assets.textures[frame].edge_clamped, menu,
@@ -729,11 +739,12 @@ mod tests {
         shop: bool,
         run: impl FnOnce(&SceneAssets, &mut openosaka_scene::scene::PreparedScene<'_, '_>) -> R,
     ) -> R {
-        let names: Vec<_> = autonomous_models().iter().chain(shop_models()).copied().collect();
-        let assets = SceneAssets::resolve(content(), &names).unwrap();
-        let clips = ShopClips::load(content()).unwrap();
+        let catalog = catalog();
+        let names: Vec<_> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+        let assets = SceneAssets::resolve(content(), catalog, &names).unwrap();
+        let clips = ShopClips::load(content(), catalog).unwrap();
         let setup = SceneSetup::source();
-        let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+        let mut scene = AutonomousScene::new_with_shop(catalog, &assets, &setup, &clips).unwrap();
         if shop {
             scene
                 .set_shop(Some(ShopOverlay {

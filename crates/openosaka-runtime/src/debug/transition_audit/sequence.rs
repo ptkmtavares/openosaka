@@ -1,11 +1,11 @@
 //! The natural-sequence group: the queues the action builders produce, driven whole.
 
-use openosaka_sim::declared::Rules;
-use openosaka_sim::layer::Layers;
-use std::collections::HashMap;
-
+use crate::debug::builtin_entries;
+use openosaka_sim::Tables;
 use openosaka_sim::action::{Command, Name, Params};
-use openosaka_sim::registry::{Kind, base_entries};
+use openosaka_sim::layer::Layers;
+use openosaka_sim::registry::Kind;
+use std::collections::HashMap;
 
 use super::analysis::analyze;
 use super::drivers::{bone_names, spec};
@@ -75,22 +75,25 @@ const SEQUENCE_LEAD_FRAMES: usize = 4;
 const SEQUENCE_MAX_FRAMES: usize = 60_000;
 
 fn entry_of(name: &str) -> Option<usize> {
-    base_entries().iter().position(|entry| entry.action == name)
+    builtin_entries().iter().position(|entry| entry.action == name)
 }
 
 /// Registry entries that carry or hold the actor's pose: the ones a transition is judged between.
 fn pose_bearing(entry: usize) -> bool {
-    matches!(base_entries()[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper | Kind::Wait)
+    matches!(builtin_entries()[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper | Kind::Wait)
 }
 
 /// The builders' own queues, every branch they take within [`SEQUENCE_DRAWS`] draws. A script that does not start with a walk gets
 /// a walk to the origin of its first action first (the way the builders bring the actor to every action they queue; a sleeping
 /// script starts where the actor lies and gets none).
 pub(in crate::debug) fn scripts(
+    tables: &Tables<'_>,
     origins: &[openosaka_sim::action::ActionOrigin<'_>],
     only: Option<&str>,
 ) -> Result<Vec<Script>, AuditError> {
-    let rules = Rules::load_builtin()
+    let rules = tables
+        .ruleset()
+        .rules()
         .map_err(|error| AuditError::World { context: "loading the rules".to_owned(), cause: error.to_string() })?;
     let mut out = vec![];
     for &key in SCRIPT_KEYS.iter().filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == **key))) {
@@ -115,7 +118,7 @@ pub(in crate::debug) fn scripts(
                     .iter()
                     .map(|c| {
                         let walk =
-                            entry_of(&c.name).is_some_and(|i| matches!(base_entries()[i].kind, Kind::Walk { .. }));
+                            entry_of(&c.name).is_some_and(|i| matches!(builtin_entries()[i].kind, Kind::Walk { .. }));
                         let params = if walk { Vec::new() } else { c.params.iter().map(ToString::to_string).collect() };
                         (c.name.clone(), params)
                     })
@@ -128,7 +131,7 @@ pub(in crate::debug) fn scripts(
                 let first = commands.iter().find(|c| entry_of(&c.name).is_some_and(pose_bearing));
                 if let Some(first) = first
                     && !sleeping
-                    && !entry_of(&first.name).is_some_and(|i| matches!(base_entries()[i].kind, Kind::Walk { .. }))
+                    && !entry_of(&first.name).is_some_and(|i| matches!(builtin_entries()[i].kind, Kind::Walk { .. }))
                     && let Some(origin) = origins.iter().find(|o| first.name == o.action_name)
                 {
                     let [x, _, z] = origin.stored_origin;
@@ -202,7 +205,7 @@ pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usiz
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
         let bones = bone_names(&world, cfg);
-        let all = scripts(world.sim.action_origins(), cfg.scripts())?;
+        let all = scripts(world.tables, world.sim.action_origins(), cfg.scripts())?;
         let (mut trace, mut capturer) = (Trace::new(bones.len(), cfg), Capturer::new(bones.len()));
         let (mut refs, mut raws, mut missing, mut designated) = (RefStore::default(), vec![], 0, 0);
         for script in all.iter().skip(worker).step_by(workers.max(1)) {
@@ -227,7 +230,8 @@ mod tests {
 
     #[test]
     fn missing_script_origin_fails_instead_of_reducing_coverage() {
-        let error = scripts(&[], Some("roll")).err().expect("roll needs its action origin");
+        let tables = Tables::of(openosaka_rules::Ruleset::builtin());
+        let error = scripts(&tables, &[], Some("roll")).err().expect("roll needs its action origin");
         assert!(error.to_string().contains("roll"), "{error}");
     }
 }

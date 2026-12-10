@@ -4,7 +4,7 @@
 use crate::action::{Command, FACE_COMMAND, Name, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
-use crate::tables::tables;
+use crate::tables::Tables;
 use openosaka_content::{ClipGroup, ContentStore, ScalarTrack};
 use std::collections::{HashMap, VecDeque};
 
@@ -14,12 +14,13 @@ pub(crate) const INFINITE_MULTIPLIER: f32 = 1000.0;
 /// Whether a game-controlled clip has tracks whose accumulated frame periods differ.
 ///
 /// Action, shop and ending controllers require matching periods; other clips have their own playback rules.
-pub fn has_inconsistent_game_clip_periods(clip: &ClipGroup) -> bool {
+pub fn has_inconsistent_game_clip_periods(tables: &Tables<'_>, clip: &ClipGroup) -> bool {
     let group = &clip.name;
-    let required = crate::registry::entries(crate::layer::Layers::ALL)
+    let required = tables
+        .entries(crate::layer::Layers::ALL)
         .any(|entry| !entry.group.is_empty() && entry.group.eq_ignore_ascii_case(group))
         || {
-            let (shop, ending) = (&tables().shop, &tables().ending);
+            let (shop, ending) = (tables.shop, tables.ending);
             [&shop.normal_clip, &shop.ending_clip, &shop.animate_clip, &ending.roll_group]
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(group))
@@ -346,17 +347,18 @@ impl From<crate::actor::AttachError> for ControllerError {
 
 /// Registered objects by original command name.
 pub struct Objects<'a> {
-    entries: Vec<(&'static str, Box<dyn Action + 'a>)>,
-    indices: HashMap<&'static str, usize>,
+    entries: Vec<(Name, Box<dyn Action + 'a>)>,
+    indices: HashMap<&'a str, usize>,
 }
 
 impl<'a> Objects<'a> {
     /// Wraps the registered action objects in registry order.
-    pub fn new(entries: Vec<(&'static str, Box<dyn Action + 'a>)>) -> Self {
+    pub fn new(entries: Vec<(&'a str, Box<dyn Action + 'a>)>) -> Self {
         let mut indices = HashMap::with_capacity(entries.len());
         for (index, &(name, _)) in entries.iter().enumerate() {
             indices.entry(name).or_insert(index);
         }
+        let entries = entries.into_iter().map(|(name, object)| (Name::shared(name), object)).collect();
         Self { entries, indices }
     }
     /// Index of the registered action object named `name`.
@@ -368,8 +370,12 @@ impl<'a> Objects<'a> {
         self.indices.contains_key(name)
     }
     /// Name of the registered object at `index`.
-    pub fn name(&self, index: usize) -> &'static str {
-        self.entries[index].0
+    pub fn name(&self, index: usize) -> &str {
+        self.entries[index].0.as_str()
+    }
+    /// Name of the registered object at `index` as a command name; cloning it allocates nothing.
+    pub fn command_name(&self, index: usize) -> Name {
+        self.entries[index].0.clone()
     }
     /// Mutable access to the object at `index`.
     pub fn get_mut(&mut self, index: usize) -> &mut (dyn Action + 'a) {
@@ -556,7 +562,7 @@ impl Controller {
             }
             let object = objects.index(&self.queue[index].name)?;
             let context = self.deferred.map_or("", |deferred| objects.name(deferred));
-            let command = Command { name: Name::fixed(objects.name(object)), params: self.queue[index].params };
+            let command = Command { name: objects.command_name(object), params: self.queue[index].params };
             match predicate(actor, context, &command) {
                 Predicate::Replace(output) => {
                     self.queue[index] = output;
@@ -752,7 +758,7 @@ impl Controller {
             return Err(RoutineError::Invalid);
         }
         for (name, object) in &mut objects.entries {
-            if input.text(256)? != *name {
+            if *name != input.text(256)? {
                 return Err(RoutineError::Invalid);
             }
             let mut state = [0; 16];
@@ -798,12 +804,12 @@ impl Controller {
                 return Err(RoutineError::UnsafeChain);
             }
             let name = match name {
-                "blend" => "blend",
-                FACE_COMMAND => FACE_COMMAND,
-                _ => objects.name(objects.index(name).map_err(|_| RoutineError::Invalid)?),
+                "blend" => Name::fixed("blend"),
+                FACE_COMMAND => Name::fixed(FACE_COMMAND),
+                _ => objects.command_name(objects.index(name).map_err(|_| RoutineError::Invalid)?),
             };
             let params = input.params()?;
-            queue.push_back(Command { name: Name::fixed(name), params });
+            queue.push_back(Command { name, params });
         }
         let restored = Self {
             queue,

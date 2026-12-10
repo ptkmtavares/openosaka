@@ -1,5 +1,11 @@
 use openosaka_content::save::{ItemKey, SavedItem};
-use openosaka_sim::{Rng, choose_startup_clothing};
+use openosaka_sim::{Rng, choose_startup_clothing as choose};
+
+use crate::support::tables;
+
+fn choose_startup_clothing(items: &[SavedItem<'_>], hirahira: bool, rng: &mut Rng) -> &'static str {
+    choose(&tables(), items, hirahira, rng)
+}
 
 #[test]
 fn source_mode_filter_and_order_select_original_startup_clothing() {

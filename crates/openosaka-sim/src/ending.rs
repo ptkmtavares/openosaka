@@ -11,8 +11,9 @@ use crate::Rng;
 use crate::audio_event::AudioEvent;
 use crate::controller::{Clip, content_clip_period};
 use crate::registry::RegistryError;
-use crate::tables::tables;
+use crate::tables::Tables;
 use openosaka_core::math::Vec3;
+use openosaka_rules::tables::EndingTuning;
 
 /// Smoke particles (`+0x44`, 64 × `0x28` bytes).
 const PARTICLES: usize = 64;
@@ -153,7 +154,8 @@ impl RollController {
 
 /// Ending scene object (factory `0041b4f0`). Owned by the simulation while it runs.
 #[derive(Debug, Clone)]
-pub struct EndingScene {
+pub struct EndingScene<'r> {
+    tuning: &'r EndingTuning,
     /// State currently entered, or none before entry and after completion. Source: FSM index `+8`.
     current: Option<Phase>,
     /// State requested by the update, or none for completion. Source: FSM index `+4`.
@@ -173,11 +175,12 @@ pub struct EndingScene {
     camera_override: Option<(Vec3, f32)>,
 }
 
-impl EndingScene {
+impl<'r> EndingScene<'r> {
     /// Factory state: ENTRYPOINT requested, nothing entered yet. `roll_period` is the `endRoll` clip
     /// period from [`roll_period`].
-    pub fn new(roll_period: f32) -> Self {
+    pub fn new(tables: &Tables<'r>, roll_period: f32) -> Self {
         Self {
+            tuning: tables.ending,
             current: None,
             requested: Some(Phase::Entrypoint),
             dt_ms: 0.0,
@@ -237,7 +240,7 @@ impl EndingScene {
     /// One scene update (`0041d150`) with the engine dt in ms. Draws from `rng` only in Init and
     /// FadeOut (smoke), in the same order as the original. The audio calls the update makes are appended to `audio`, in
     /// call order.
-    pub fn update(&mut self, dt_ms: f32, rng: &mut Rng, audio: &mut Vec<AudioEvent>) -> SceneStep {
+    pub fn update(&mut self, dt_ms: f32, rng: &mut Rng, audio: &mut Vec<AudioEvent<'_>>) -> SceneStep {
         self.dt_ms = dt_ms;
         self.frozen = false;
         if self.run_fsm(rng, audio) {
@@ -251,7 +254,7 @@ impl EndingScene {
     /// FSM update (`0041dd80`): transitions and state updates until a state keeps running. A state
     /// that returns false is replaced in the same call; the result is whether the requested state
     /// is still live.
-    fn run_fsm(&mut self, rng: &mut Rng, audio: &mut Vec<AudioEvent>) -> bool {
+    fn run_fsm(&mut self, rng: &mut Rng, audio: &mut Vec<AudioEvent<'_>>) -> bool {
         loop {
             if self.current != self.requested {
                 if let Some(phase) = self.current {
@@ -271,7 +274,7 @@ impl EndingScene {
     }
 
     /// Finish (`0040e320`): exits the current state and clears both indices.
-    fn finish(&mut self, audio: &mut Vec<AudioEvent>) {
+    fn finish(&mut self, audio: &mut Vec<AudioEvent<'_>>) {
         if let Some(phase) = self.current {
             self.exit(phase, audio);
         }
@@ -283,11 +286,11 @@ impl EndingScene {
         self.requested = self.requested.and_then(Phase::next);
     }
 
-    fn enter(&mut self, phase: Phase, audio: &mut Vec<AudioEvent>) {
+    fn enter(&mut self, phase: Phase, audio: &mut Vec<AudioEvent<'_>>) {
         match phase {
             Phase::Entrypoint => {}
             Phase::Init => {
-                self.camera_override = Some((tables().ending.camera_eye, tables().ending.camera_distance));
+                self.camera_override = Some((self.tuning.camera_eye, self.tuning.camera_distance));
                 audio.push(AudioEvent::LoadMusic);
                 for particle in &mut self.smoke {
                     particle.age = SPAWN_AGE;
@@ -315,7 +318,7 @@ impl EndingScene {
         }
     }
 
-    fn exit(&mut self, phase: Phase, audio: &mut Vec<AudioEvent>) {
+    fn exit(&mut self, phase: Phase, audio: &mut Vec<AudioEvent<'_>>) {
         match phase {
             Phase::Entrypoint | Phase::Init => {}
             Phase::FadeOut => self.mask_alpha = 1.0,
@@ -331,7 +334,7 @@ impl EndingScene {
 
     /// State update (`vt+0c`): `true` keeps this state; `false` requests the next one.
     fn update_phase(&mut self, phase: Phase, rng: &mut Rng) -> bool {
-        let ending = &tables().ending;
+        let ending = self.tuning;
         match phase {
             Phase::Entrypoint => {
                 self.request_next();
@@ -399,14 +402,14 @@ impl EndingScene {
     /// Smoke update of one Init or FadeOut update (`0041d220`): each particle in index order.
     fn update_smoke(&mut self, rng: &mut Rng) {
         for particle in &mut self.smoke {
-            update_particle(particle, rng);
+            update_particle(self.tuning, particle, rng);
         }
     }
 }
 
 /// Period of the end-roll clip (`anims/endRoll.glb`) loaded from `store`.
-pub fn roll_period(store: &openosaka_content::ContentStore) -> Result<f32, RegistryError> {
-    content_clip_period(store, &tables().ending.roll_group)
+pub fn roll_period(tables: &Tables<'_>, store: &openosaka_content::ContentStore) -> Result<f32, RegistryError> {
+    content_clip_period(store, &tables.ending.roll_group)
 }
 
 /// `(time - start) / (end - start)`. The x87 control word of the original is `007f` (single precision),
@@ -417,10 +420,9 @@ fn ramp(time: f32, start: f32, end: f32) -> f32 {
 
 /// Particle update (`00457540`): respawn above `LIFETIME`, then age and rotation steps, the mesh
 /// values, and the move for particles that have started.
-fn update_particle(particle: &mut Particle, rng: &mut Rng) {
-    let ending = &tables().ending;
+fn update_particle(ending: &EndingTuning, particle: &mut Particle, rng: &mut Rng) {
     if particle.age > LIFETIME {
-        respawn(particle, rng);
+        respawn(ending, particle, rng);
     }
     particle.age += particle.age_rate;
     particle.rotation += particle.rotation_rate;
@@ -439,10 +441,10 @@ fn update_particle(particle: &mut Particle, rng: &mut Rng) {
 
 /// Respawn (`00457230`): eleven draws from the shared LCG, in this order. The first draw is
 /// discarded by the original.
-fn respawn(particle: &mut Particle, rng: &mut Rng) {
+fn respawn(ending: &EndingTuning, particle: &mut Particle, rng: &mut Rng) {
     rng.next_u15();
     let fraction = unsigned_10(rng) * UNIT_1024;
-    let (start, end) = (tables().ending.emission_start, tables().ending.emission_end);
+    let (start, end) = (ending.emission_start, ending.emission_end);
     for axis in 0..3 {
         let span = end[axis] - start[axis];
         particle.position[axis] = start[axis] + span * fraction;

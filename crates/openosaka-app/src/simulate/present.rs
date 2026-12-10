@@ -295,10 +295,11 @@ impl App<'_, '_> {
         let overlay = if self.hud.as_ref().is_some_and(|hud| hud.menu.shows()) {
             let layout = self.layout();
             let pointer = self.pointer_canvas();
+            let catalog = self.catalog;
             self.hud
                 .as_mut()
                 .and_then(|hud| {
-                    let view = hud.menu.view(layout, pointer, Instant::now())?;
+                    let view = hud.menu.view(catalog, layout, pointer, Instant::now())?;
                     sliding = view.offset_x != 0.0;
                     Some(hud.scene.prepare(&view).map(|scene| (hud.assets, scene)))
                 })

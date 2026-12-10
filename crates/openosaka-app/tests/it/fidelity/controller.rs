@@ -1,14 +1,13 @@
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::ActorState;
 use openosaka_sim::controller::Controller;
-use openosaka_sim::declared::Rules;
 use openosaka_sim::layer::Layers;
 use openosaka_sim::registry;
 use openosaka_sim::simulation::{Brain, World};
 use openosaka_sim::supplier::hour_of_day;
 use openosaka_sim::{Rng, StartupTiming, advance_day_seconds_pc24};
 
-use crate::support::sim::{Progression, osaka, store};
+use crate::support::sim::{Progression, osaka, store, tables};
 
 /// Commands inserted by the original's root preparation (update, name, tokens).
 const INSERTED: [(usize, &str, &[&str]); 15] = [
@@ -48,7 +47,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
     let active = |key: &str| progression.owns(key);
     // All 177 registry objects in construction order on one running pose; the final pose is the
     // cold-start pose and each object's stored `+18` origin feeds `0044c840`.
-    let built = registry::build(store(), osaka(), &[], Layers::ORIGINAL).unwrap();
+    let built = registry::build(tables(), store(), osaka(), &[], Layers::ORIGINAL).unwrap();
     let mut objects = built.objects;
     let origins = built.origins;
     let mut actor = ActorState::cold_start(built.construction_pose);
@@ -57,7 +56,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
     let mut rng = Rng::new(1_791_478_514);
     rng.next_u15(); // startup clothing draw (openosaka-sim/tests/it/clothing.rs)
     let mut brain = Brain::new();
-    let rules = Rules::load_builtin().expect("the built-in rules load");
+    let rules = tables().ruleset().rules().expect("the built-in rules load");
     let mut timing = StartupTiming::new();
     let mut seconds = f32::from_bits(0x477d_2000);
     let mut inserted = Vec::new();

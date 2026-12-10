@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use openosaka_content::ContentStore;
 use openosaka_sim::{
+    Tables,
     original::DAY_SECONDS,
     scheduler::INTERVAL_MS,
     simulation::{RoutineError, Simulation},
@@ -117,6 +118,7 @@ impl Launch {
     /// [`MAX_SECONDS`] of game time before the target clock and stepped up to it without presenting.
     pub(super) fn start<'a, E>(
         &self,
+        tables: &Tables<'_>,
         mut build: impl FnMut(Option<f32>) -> Result<Simulation<'a>, E>,
     ) -> Result<Simulation<'a>, E>
     where
@@ -139,10 +141,10 @@ impl Launch {
             Some(sim) => (sim, elapsed),
             None => (build(Some(add_seconds(target, -MAX_SECONDS)))?, MAX_SECONDS),
         };
-        // One update advances the clock by `WorldClock::default().ratio` game seconds at normal speed, which is the
+        // One update advances the clock by `WorldClock::of(tables).ratio` game seconds at normal speed, which is the
         // `quantum` here. Advance whole callbacks, then align the sub-callback remainder without running a truncated
         // actor update or changing the supplier phase.
-        let quantum = f64::from(WorldClock::default().ratio) * f64::from(INTERVAL_MS) / 1000.0;
+        let quantum = f64::from(WorldClock::of(tables).ratio) * f64::from(INTERVAL_MS) / 1000.0;
         for _ in 0..(seconds / quantum).floor() as u32 {
             sim.step_routine(INTERVAL_MS)?;
         }

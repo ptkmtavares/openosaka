@@ -45,8 +45,12 @@ fn embedded_and_neighbouring_images_become_textures_of_the_mod() {
     let green = store.load_texture("Green_Wall").expect("texture");
     assert_eq!((green.width, green.height), (8, 8));
     // The scene binds both textures.
-    let assets =
-        openosaka_scene::scene::SceneAssets::resolve(&store, &["PROP"]).unwrap_or_else(|e| panic!("SceneAssets: {e}"));
+    let assets = openosaka_scene::scene::SceneAssets::resolve(
+        &store,
+        &openosaka_scene::Catalog::of(openosaka_rules::Ruleset::builtin()),
+        &["PROP"],
+    )
+    .unwrap_or_else(|e| panic!("SceneAssets: {e}"));
     assert!(assets.textures.iter().any(|t| t.name == "Green_Wall"));
     assert!(assets.textures.iter().any(|t| t.name == "side" && t.image.alpha), "alpha survives the conversion");
 }

@@ -8,10 +8,17 @@ use openosaka_config::{Pacing, Persistence, SaveName, VisualOptions};
 use openosaka_content::ContentStore;
 use openosaka_content::native_save::encode_native_save;
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
+use openosaka_rules::Ruleset;
 use openosaka_runtime::background::{Background, Level};
 use openosaka_runtime::{CameraPointer, Console, WorldSpec, install_profile_image};
-use openosaka_sim::items::receivers;
+use openosaka_sim::Tables;
 use openosaka_testkit::Scratch;
+
+/// The rows of the built-in rules, which every test session plays.
+pub(crate) fn tables() -> &'static Tables<'static> {
+    static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| Tables::of(Ruleset::builtin()));
+    &TABLES
+}
 
 /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
 pub(crate) fn content() -> &'static ContentStore {
@@ -53,7 +60,8 @@ const REFERENCE_OWNED: [&str; 19] = [
 
 /// A native profile image with the camera `camera_words`, the `balance` and every receiver `owned` accepts owned.
 pub(crate) fn native_image(camera_words: [u32; 4], balance: u32, owned: impl Fn(&str) -> bool) -> Vec<u8> {
-    let items: Vec<SavedItem<'_>> = receivers()
+    let items: Vec<SavedItem<'_>> = tables()
+        .receivers()
         .iter()
         .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
         .collect();
@@ -69,7 +77,7 @@ pub(crate) fn reference_image() -> Vec<u8> {
 /// progression a run starts from.
 pub(crate) fn seeded(root: PathBuf, image: &[u8]) -> Persistence {
     let persistence = Persistence::new(root, SaveName::default());
-    install_profile_image(&persistence.dir(), image).expect("install the profile image");
+    install_profile_image(tables(), &persistence.dir(), image).expect("install the profile image");
     persistence
 }
 

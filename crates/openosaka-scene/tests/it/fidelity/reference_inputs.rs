@@ -1,5 +1,5 @@
 use super::fixtures::source_fixtures;
-use crate::support::store;
+use crate::support::{builtin_catalog, store};
 use openosaka_content::{OSAKA_ROOT_SCALE, contract::HAIR_NAMES};
 use openosaka_core::{
     curve::CachedCurve,
@@ -9,7 +9,7 @@ use openosaka_scene::{
     animation::PoseState,
     debug::{ReferenceInputs, SceneState, load_reference_clips, prepare_reference},
     physics::{ClothFrame, ColliderParents, DynamicCloth, Hair},
-    scene::{PreparedScene, QueuePass, SceneAssets, ShaderFamily, VertexSource, selected_models},
+    scene::{PreparedScene, QueuePass, SceneAssets, ShaderFamily, VertexSource},
 };
 use openosaka_testkit::Layout;
 use std::collections::HashMap;
@@ -76,7 +76,8 @@ fn run_profile(profile: &str) {
             ((fields[0], fields[1].parse().unwrap()), fields)
         })
         .collect();
-    let scene = SceneAssets::resolve(store(), selected_models()).unwrap();
+    let catalog = builtin_catalog();
+    let scene = SceneAssets::resolve(store(), &catalog, catalog.selected_models()).unwrap();
     let osaka = scene.assets.iter().position(|asset| asset.name == "OSAKA").unwrap();
     let garment = &scene.assets.iter().find(|asset| asset.name == "DYNAMICSCLOTHPINK").unwrap().model;
     let material_index = garment.materials.iter().position(|material| material.source_type == 7).unwrap();
@@ -823,10 +824,11 @@ fn run_queue_scene_profile(profile: &str) {
     assert_eq!(byte_span_rows.len(), 122, "{profile} byte-span coverage");
     assert!(byte_span_rows.iter().all(|row| row.len() == 8), "{profile} byte-span schema");
 
-    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
+    let catalog = builtin_catalog();
+    let assets = SceneAssets::resolve(store(), &catalog, catalog.selected_models()).unwrap();
     let inputs = ReferenceInputs::load(&fixtures).unwrap();
     let clips = load_reference_clips(store()).unwrap();
-    let mut state = SceneState::new(&clips, &assets, &inputs).unwrap();
+    let mut state = SceneState::new(&builtin_catalog(), &clips, &assets, &inputs).unwrap();
     for phase in ["marker", "reference"] {
         let captured_buffers = std::fs::read(fixtures.join(phase).join("buffers.bin"))
             .expect("assertion-only captured source/staging/index bytes are required");

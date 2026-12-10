@@ -25,7 +25,7 @@ fn actor_groups_drive_scene_prop_transforms() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn accessory_nodes_exist_in_osaka() {
     let mut pose = ChainPose::rest(osaka()).unwrap();
-    for (key, node) in openosaka_sim::items::accessory_nodes() {
+    for (key, node) in crate::support::tables().accessory_nodes() {
         assert!(pose.set_gate(node, 0.0), "{key}: {node}");
     }
 }

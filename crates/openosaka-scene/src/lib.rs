@@ -24,4 +24,5 @@ pub mod overlay;
 pub mod physics;
 /// Asset ownership, scene assembly, setup, the draw queue and prepared draws.
 pub mod scene;
+pub use catalog::Catalog;
 pub use error::SceneError;

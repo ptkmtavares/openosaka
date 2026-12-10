@@ -1,6 +1,6 @@
 //! Compare idle furniture visibility with the captured room frame.
 
-use crate::support::item_assets;
+use crate::support::{builtin_catalog, item_assets};
 use openosaka_content::{ModelAsset, NodeReference};
 use openosaka_scene::scene::SceneAssets;
 
@@ -36,7 +36,7 @@ fn idle_visible_meshes(model: &ModelAsset) -> Vec<String> {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn idle_visible_meshes_are_the_captured_furniture_draws() {
     let (source, names) = item_assets();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
+    let assets = SceneAssets::resolve(source, &builtin_catalog(), &names).unwrap();
     let model = |name: &str| &assets.assets.iter().find(|asset| asset.name == name).unwrap().model;
     // Furniture with a room instance: the captured frame draws exactly these meshes (controlled-06).
     assert_eq!(idle_visible_meshes(model("DOOR")), ["doorFrameShape", "doorRotShape"]);

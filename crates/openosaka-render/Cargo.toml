@@ -13,6 +13,8 @@ openosaka-scene.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+# Tier-2 tests resolve the scene catalog from the built-in rules.
+openosaka-rules.workspace = true
 openosaka-testkit.workspace = true
 
 [lints]

@@ -800,7 +800,7 @@ impl Action for ClipAction<'_> {
 /// Item wrapper action (`00403e90`, vtable `004e3698`): the clip path plus `AddChild(parent=+7c, child=+80)`
 /// (`00462fe0`). Byte `+0x78` (argument 7) selects the moment: `0` re-parents in the setter (`00404060`), nonzero in
 /// the retire hook `vt+0c` (`004040d0`), which the controller calls on the retired action (`00402403`). The
-/// `+7c/+80` nodes are the constructor's resolved names (`registry::wrappers()`, observed live); `None` when a name
+/// `+7c/+80` nodes are the constructor's resolved names (`Tables::wrappers`, observed live); `None` when a name
 /// is not an HGM transform of the loaded scene (e.g. the instance element `osaka_mdl_root`): the child's TRS zeroing
 /// still runs, the unmodelled parent only skips the list move.
 pub struct WrapperAction<'a> {

@@ -13,7 +13,7 @@ fn balloon_tip_tracks_the_projected_anchor() {
     let pixel_y = ((1.0 - projection[13]) * viewport.1 as f32 / 2.0).trunc();
     for updates in [1, 2, 3] {
         let shop = overlay(viewport, "bodyBlade", CandidateDisplay::Item("BODYBLADE"), updates, 0.0, 0.0);
-        let tip = shop.projected_balloon_tip(&projection);
+        let tip = shop.projected_balloon_tip(&crate::support::scene_catalog(), &projection);
         let x = (tip[0] + shop.balloon_root[0]) / 100.0 + viewport.0 as f32 / 2.0;
         let y = viewport.1 as f32 / 2.0 - (tip[1] + shop.balloon_root[1]) / 100.0;
         assert!((x - pixel_x).abs() < 0.001 && (y - pixel_y).abs() < 0.001, "update {updates}: {x}, {y}");

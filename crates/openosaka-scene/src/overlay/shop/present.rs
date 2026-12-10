@@ -8,8 +8,7 @@ use super::stage::{
 use super::{
     ALWAYS_HIDDEN_NODES, AutonomousScene, CLOTH_SHADOW_NODE, CLOTH_SPRITE_NODE, CandidateDisplay, DIAL_WHEELS,
     ITEM_NUMERATOR, ITEM_PLATE_NODE, MONEY_BOX_NODE, Mat4, NodeReference, OverlayCamera, PreparedDraw, PreparedLight,
-    SceneError, ShaderFamily, ShopFrame, ShopOverlay, ShopWorkspace, UiKind, animate_group, ending_group, math,
-    shader_rows, tv_group,
+    SceneError, ShaderFamily, ShopFrame, ShopOverlay, ShopWorkspace, UiKind, math, shader_rows,
 };
 use crate::error::contract;
 use crate::scene::BlendQueueId;
@@ -24,7 +23,7 @@ struct ShopAssets {
 
 impl<'source> AutonomousScene<'source> {
     /// Installs the shop presentation for the next pass; `None` hides the overlay (shop closed).
-    pub fn set_shop(&mut self, overlay: Option<ShopOverlay>) -> Result<(), SceneError> {
+    pub fn set_shop(&mut self, overlay: Option<ShopOverlay<'source>>) -> Result<(), SceneError> {
         match (self.overlays.shop.as_mut(), overlay) {
             (Some(shop), overlay) => {
                 shop.overlay = overlay;
@@ -51,7 +50,8 @@ impl<'source> AutonomousScene<'source> {
         let draw = &mut presentation.draws.make_mut()[index];
         self.camera.set()?;
         let camera = self.camera.provider_matrices()?;
-        draw.balloon_tip = Some(overlay.projected_balloon_tip(&math::multiply(&camera.view, &camera.projection)));
+        draw.balloon_tip =
+            Some(overlay.projected_balloon_tip(self.catalog, &math::multiply(&camera.view, &camera.projection)));
         refresh_balloon_ui(presentation, overlay.updates, camera);
         Ok(())
     }
@@ -62,11 +62,11 @@ impl<'source> AutonomousScene<'source> {
         let Some(shop) = self.overlays.shop.as_ref() else { return Ok(()) };
         let Some(overlay) = shop.overlay.as_ref() else { return Ok(()) };
         if overlay.ending_offer {
-            shop.ending.apply_group(&mut self.pose, ending_group(), overlay.tv_query)?;
+            shop.ending.apply_group(&mut self.pose, self.catalog.ending_group(), overlay.tv_query)?;
         } else if overlay.updates == 0 {
-            shop.ending.apply_group(&mut self.pose, ending_group(), 0.0)?;
+            shop.ending.apply_group(&mut self.pose, self.catalog.ending_group(), 0.0)?;
         } else {
-            shop.tv.apply_group(&mut self.pose, tv_group(), overlay.tv_query)?;
+            shop.tv.apply_group(&mut self.pose, self.catalog.tv_group(), overlay.tv_query)?;
         }
         if let CandidateDisplay::Item(model) = overlay.display {
             // The item's `*HANDLE` clip at its first hold (cursor 0): the captured shop frame is inside the hold
@@ -75,7 +75,7 @@ impl<'source> AutonomousScene<'source> {
                 clip.apply_supported_group(&mut self.pose, group_name, 0.0)?;
             }
         }
-        shop.animate.apply_supported_group(&mut self.pose, animate_group(), overlay.animate_query)
+        shop.animate.apply_supported_group(&mut self.pose, self.catalog.animate_group(), overlay.animate_query)
     }
 
     /// World matrix of a scene node under `root`, or `None` when the node is gated off.
@@ -112,7 +112,8 @@ impl<'source> AutonomousScene<'source> {
             dial: shop.dial_asset,
             osaka: shop.osaka_asset,
         };
-        let sampled = shop.animate.texture_channels_into(animate_group(), overlay.animate_query, &mut work.samples);
+        let sampled =
+            shop.animate.texture_channels_into(self.catalog.animate_group(), overlay.animate_query, &mut work.samples);
         let frame = sampled.and_then(|()| self.shop_frame_in(main_light, &overlay, assets, &mut work));
         if let Some(shop) = self.overlays.shop.as_mut() {
             shop.work = work;
@@ -125,7 +126,7 @@ impl<'source> AutonomousScene<'source> {
     fn shop_frame_in(
         &mut self,
         main_light: &PreparedLight<'source>,
-        overlay: &ShopOverlay,
+        overlay: &ShopOverlay<'source>,
         shop_assets: ShopAssets,
         work: &mut ShopWorkspace<'source>,
     ) -> Result<ShopFrame<'source>, SceneError> {
@@ -134,6 +135,7 @@ impl<'source> AutonomousScene<'source> {
         work.palette_rows.clear();
         uv_channels_into(&work.samples, &mut work.channels);
         let assets = self.assets;
+        let catalog = self.catalog;
         let epoch = self.epoch;
         let view = overlay_view();
         let projection = overlay_projection(overlay.viewport);
@@ -176,6 +178,7 @@ impl<'source> AutonomousScene<'source> {
             }
             let Some(world) = self.node_world(tv_asset, scene_index, &root_translation, epoch)? else { continue };
             push_mesh_draws(
+                catalog,
                 assets,
                 tv_asset,
                 mesh,
@@ -201,6 +204,7 @@ impl<'source> AutonomousScene<'source> {
                 let world = math::multiply(&dial_global, &wheel_transform(root, k, position));
                 let start = work.draws.len();
                 push_mesh_draws(
+                    catalog,
                     assets,
                     dial_asset,
                     dial_mesh,
@@ -241,6 +245,7 @@ impl<'source> AutonomousScene<'source> {
                         let item = item_world(ITEM_NUMERATOR / w, centre, overlay.spin, root);
                         for &(mesh, node_name, chain) in &work.pieces {
                             push_mesh_draws(
+                                catalog,
                                 assets,
                                 osaka_asset,
                                 mesh,
@@ -281,6 +286,7 @@ impl<'source> AutonomousScene<'source> {
                         for &(mesh, node_name, chain) in &work.pieces {
                             let start = work.draws.len();
                             push_mesh_draws(
+                                catalog,
                                 assets,
                                 asset,
                                 mesh,
@@ -332,20 +338,34 @@ impl<'source> AutonomousScene<'source> {
         // Money box (its digits are drawn over the wheels), then the balloon.
         for &(scene_index, name, mesh) in work.tv_nodes.iter().filter(|(_, name, _)| *name == MONEY_BOX_NODE) {
             let Some(world) = self.node_world(tv_asset, scene_index, &root_translation, epoch)? else { continue };
-            push_mesh_draws(assets, tv_asset, mesh, name, world, &view, &projection, None, &[], true, &mut work.draws)?;
+            push_mesh_draws(
+                catalog,
+                assets,
+                tv_asset,
+                mesh,
+                name,
+                world,
+                &view,
+                &projection,
+                None,
+                &[],
+                true,
+                &mut work.draws,
+            )?;
         }
         let (tip, balloon_camera) = if overlay.updates == 0 {
             (None, None)
         } else {
             let main = self.current_camera.ok_or_else(|| contract("shop balloon requires the main camera".into()))?;
-            (Some(overlay.projected_balloon_tip(&math::multiply(&main.view, &main.projection))), Some(main))
+            (Some(overlay.projected_balloon_tip(catalog, &math::multiply(&main.view, &main.projection))), Some(main))
         };
-        push_balloon(assets, root_translation, &view, &projection, &mut work.draws, tip)?;
+        push_balloon(catalog, assets, root_translation, &view, &projection, &mut work.draws, tip)?;
 
         // Sale board planes: ZWrite off, UV channels from the TVAnimateTexture clip.
         for &(scene_index, name, mesh) in &work.animate_nodes {
             let Some(world) = self.node_world(animate_asset, scene_index, &root_translation, epoch)? else { continue };
             push_mesh_draws(
+                catalog,
                 assets,
                 animate_asset,
                 mesh,
@@ -390,7 +410,7 @@ impl<'source> AutonomousScene<'source> {
             balloon_live: overlay.updates > 1,
             balloon_camera,
         };
-        Ok(ShopFrame { camera, light: overlay_light(), skin_light, viewport: overlay.viewport, ui })
+        Ok(ShopFrame { camera, light: overlay_light(catalog), skin_light, viewport: overlay.viewport, ui })
     }
 }
 

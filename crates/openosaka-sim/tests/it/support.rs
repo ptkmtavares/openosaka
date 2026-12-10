@@ -2,15 +2,25 @@
 //! 2, the directory named by `OPENOSAKA_CONTENT`).
 pub(crate) mod tv_overlay;
 
-/// The built-in rules, loaded once per thread and kept: a world's VM is not `Sync`, and a test needs one that lives as long
-/// as the actor that reads it.
+/// The VM of the built-in rules, loaded once per thread and kept: a world's VM is not `Sync`, and a test needs one that
+/// lives as long as the actor that reads it.
 pub(crate) fn rules() -> &'static openosaka_sim::declared::Rules {
     thread_local! {
         static RULES: &'static openosaka_sim::declared::Rules = Box::leak(Box::new(
-            openosaka_sim::declared::Rules::load_builtin().expect("the built-in rules load"),
+            openosaka_rules::Ruleset::builtin().rules().expect("the built-in rules load"),
         ));
     }
     RULES.with(|rules| *rules)
+}
+
+/// The tables of the built-in rules, built for one test: the rows borrow the built-in ruleset, so they outlive the test.
+pub(crate) fn tables() -> openosaka_sim::Tables<'static> {
+    openosaka_sim::Tables::of(openosaka_rules::Ruleset::builtin())
+}
+
+/// The scene's catalogs of the built-in rules, built for one test.
+pub(crate) fn scene_catalog() -> openosaka_scene::Catalog<'static> {
+    openosaka_scene::Catalog::of(openosaka_rules::Ruleset::builtin())
 }
 
 /// The imported content. Only the tier-2 suites (`content/`, `fidelity/`) use it.
@@ -47,13 +57,12 @@ pub(crate) mod synthetic {
     use std::ops::Deref;
 
     use openosaka_content::{ContentStore, ModelAsset, SceneNode, TransformNode};
-    use openosaka_sim::registry::base_entries;
     use openosaka_testkit::Scratch;
     use serde_json::json;
 
     /// Clip groups the TV shop and the ending roll load besides the registry's own.
     fn extra_groups() -> [&'static str; 4] {
-        let tables = openosaka_rules::tables::tables();
+        let tables = openosaka_rules::Ruleset::builtin().tables();
         let (shop, ending) = (tables.shop(), tables.ending());
         [&shop.normal_clip, &shop.ending_clip, &shop.animate_clip, &ending.roll_group].map(String::as_str)
     }
@@ -171,7 +180,14 @@ pub(crate) mod synthetic {
 
     /// Every clip group a world loads (the pose-free `wait`, `fade` and callback entries have none).
     pub(crate) fn all_groups() -> BTreeSet<&'static str> {
-        base_entries().iter().map(|entry| entry.group).filter(|group| !group.is_empty()).chain(extra_groups()).collect()
+        let tables = super::tables();
+        tables
+            .base_entries()
+            .iter()
+            .map(|entry| entry.group)
+            .filter(|group| !group.is_empty())
+            .chain(extra_groups())
+            .collect()
     }
 
     /// The store of [`all_groups`].
@@ -183,6 +199,7 @@ pub(crate) mod synthetic {
 /// Shared inputs for ending overlay tests.
 pub(crate) mod ending {
     use openosaka_content::ContentStore;
+    use openosaka_scene::Catalog;
     use openosaka_scene::overlay::shop::ShopClips;
     use openosaka_scene::scene::CameraProjection;
 
@@ -197,7 +214,7 @@ pub(crate) mod ending {
         super::imported::store()
     }
 
-    pub(crate) fn ending_clips(store: &ContentStore) -> ShopClips {
-        ShopClips::load(store).unwrap()
+    pub(crate) fn ending_clips<'r>(store: &ContentStore, catalog: &Catalog<'r>) -> ShopClips<'r> {
+        ShopClips::load(store, catalog).unwrap()
     }
 }

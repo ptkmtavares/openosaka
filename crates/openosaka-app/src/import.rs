@@ -15,7 +15,9 @@ use openosaka_config::{
     cli::{PersistenceArgs, SettingsArgs},
     defined_keys,
 };
+use openosaka_rules::Ruleset;
 use openosaka_runtime::{persistence::PRIMARY, saves::Saves};
+use openosaka_sim::Tables;
 
 use openosaka_import::GameSource;
 
@@ -240,12 +242,14 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
     run_carrying(args, settings_args, Carry::ALL).map(drop)
 }
 
-/// [`run`], bringing over only what `carry` says, and telling what became of the saved game.
+/// [`run`], bringing over only what `carry` says, and telling what became of the saved game. It works on the tables of
+/// the built-in rules; a later phase resolves them from the installed mods.
 pub(crate) fn run_carrying(
     args: &ImportArgs,
     settings_args: &SettingsArgs,
     carry: Carry,
 ) -> Result<SaveImport, Box<dyn Error>> {
+    let tables = Tables::of(Ruleset::builtin());
     if args.game.is_none() && args.save.is_none() {
         return Err("import requires --game DIR or --save FILE".into());
     }
@@ -277,7 +281,7 @@ pub(crate) fn run_carrying(
         }
         // An earlier profile becomes the `default` save first, so that "already has a save" is told truthfully; a save
         // other than `default` must exist, as for a run, so that a mistyped `game.save` makes nothing.
-        let saves = Saves::open(&p.saves)?;
+        let saves = Saves::open(&p.saves, &tables)?;
         if p.save.as_str() != SaveName::DEFAULT && !saves.exists(&p.save) {
             return Err(openosaka_runtime::ProfileError::UnknownSave(p.save.clone()).into());
         }
@@ -336,7 +340,7 @@ pub(crate) fn run_carrying(
         }
         (Some(_), Some(persistence)) => {
             let image = native.ok_or("internal error: the legacy save was not converted")?;
-            openosaka_runtime::install_profile_image(&persistence.dir(), &image)?;
+            openosaka_runtime::install_profile_image(&tables, &persistence.dir(), &image)?;
             println!("save: legacy save imported into {}", persistence.dir().display());
             SaveImport::Installed
         }

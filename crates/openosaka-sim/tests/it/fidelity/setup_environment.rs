@@ -1,5 +1,4 @@
 use crate::support::imported::{model, osaka, store};
-use openosaka_scene::scene::{autonomous_garment_models, selected_models};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::registry;
 use openosaka_testkit::runtime;
@@ -9,13 +8,15 @@ use openosaka_testkit::runtime;
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn construction_pose_props_equal_every_captured_environment_row() {
-    let prop_models: Vec<_> = selected_models()
+    let catalog = crate::support::scene_catalog();
+    let prop_models: Vec<_> = catalog
+        .selected_models()
         .iter()
-        .filter(|name| **name != "OSAKA" && !autonomous_garment_models().contains(name))
+        .filter(|name| **name != "OSAKA" && !catalog.autonomous_garment_models().contains(name))
         .map(|name| model(name))
         .collect();
     let props: Vec<_> = prop_models.iter().collect();
-    let mut registry = registry::build(store(), osaka(), &props, Layers::ORIGINAL).unwrap();
+    let mut registry = registry::build(&crate::support::tables(), store(), osaka(), &props, Layers::ORIGINAL).unwrap();
     registry.construction_pose.clear_prop_gate_written();
 
     for profile in ["queue-v34", "queue-v35"] {

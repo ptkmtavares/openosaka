@@ -2,9 +2,10 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use crate::debug::builtin_entries;
 use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
-use openosaka_sim::registry::{Kind, base_entries};
+use openosaka_sim::registry::Kind;
 
 use super::{Cfg, Group, Mode, Observer, RunOut, Setup};
 use crate::debug::audit::{AuditError, with_world};
@@ -85,7 +86,7 @@ fn sequence(
     with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
-        let all: Vec<Script> = scripts(world.sim.action_origins(), transition.scripts())?;
+        let all: Vec<Script> = scripts(world.tables, world.sim.action_origins(), transition.scripts())?;
         let mut observer = Observer::new(setup, cfg, mode, Group::Sequence, worker as u32);
         for script in all.iter().skip(worker).step_by(cfg.threads.max(1)) {
             drive_script(&mut world, &mut |world| observed_pass(world, &mut observer), script, transition)?;
@@ -106,8 +107,8 @@ fn forced(
     worker: usize,
 ) -> Result<RunOut, AuditError> {
     let pointer = CameraPointer::default();
-    let pose_entries: Vec<usize> = (0..base_entries().len())
-        .filter(|&i| matches!(base_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
+    let pose_entries: Vec<usize> = (0..builtin_entries().len())
+        .filter(|&i| matches!(builtin_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
         .collect();
     let all = cycles(&pose_entries, cfg.forced_stride);
     with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {

@@ -1,10 +1,11 @@
 //! TV overlay comparisons with captured original frames.
 use super::support::reverse_json;
+use crate::support::scene_catalog;
 use crate::support::tv_overlay::{PROJECTION, is_overlay, load_source, overlay, scene_overlay_draws, shop_clips};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::shop::{CandidateDisplay, ShopOverlay, shop_models},
-    scene::{AutonomousScene, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily, autonomous_models},
+    overlay::shop::{CandidateDisplay, ShopOverlay},
+    scene::{AutonomousScene, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily},
 };
 use openosaka_sim::shop::{Shop, ShopInput, ShopRoots};
 use serde_json::Value;
@@ -41,11 +42,12 @@ fn assert_vec(native: [f32; 4], captured: &Value, context: &str) {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_REVERSE)"]
 fn open_frame_reproduces_the_captured_overlay_draws() {
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
-    let clips = shop_clips(source);
+    let catalog = scene_catalog();
+    let names: Vec<&str> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
+    let clips = shop_clips(source, &catalog);
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     // The open frame: before the first update, candidate lightSaber (card only), no wheels.
     scene.set_shop(Some(overlay((640, 480), "lightSaber", CandidateDisplay::Card, 0, 0.0, 0.0))).unwrap();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
@@ -115,11 +117,12 @@ fn open_frame_reproduces_the_captured_overlay_draws() {
 fn sale_board_uv_channels_match_the_captured_update_eight() {
     // The captured UV sample has TVAnimateTexture time floor(0.96 * 8) = 7; it is independent of wheel/controller pairing.
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
-    let clips = shop_clips(source);
+    let catalog = scene_catalog();
+    let names: Vec<&str> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
+    let clips = shop_clips(source, &catalog);
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     scene.set_shop(Some(overlay((800, 600), "lightSaber", CandidateDisplay::Card, 8, 4.0, 7.0))).unwrap();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let pose = osaka.transforms.iter().map(|transform| {
@@ -173,16 +176,17 @@ fn sale_board_uv_channels_match_the_captured_update_eight() {
 fn bodyblade_secondary_group_matches_live_skinned_draws_across_the_advertisement() {
     let evidence = reverse_json("bodyblade-visual-live");
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
-    let clips = shop_clips(source);
+    let catalog = scene_catalog();
+    let names: Vec<&str> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
+    let clips = shop_clips(source, &catalog);
     let setup = SceneSetup::source();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let frames = evidence["draw_frames"].as_array().unwrap();
     assert!(!frames.is_empty(), "captured bodyBlade frames");
     for frame in frames {
         let update = frame["first_callback_update"].as_u64().unwrap() as u32;
-        let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+        let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
         let mut shop = overlay((640, 480), "bodyBlade", CandidateDisplay::Item("BODYBLADE"), update, 0.0, 0.0);
         shop.spin = f32::from_bits(frame["spin_word"].as_u64().unwrap() as u32);
         scene.set_shop(Some(shop)).unwrap();
@@ -242,7 +246,7 @@ fn balloon_projected_tip_matches_live_upload_words_not_the_immutable_source() {
             std::array::from_fn(|lane| f32::from_bits(sample["root_words"][lane].as_u64().unwrap() as u32));
         let projection: [f32; 16] =
             std::array::from_fn(|lane| f32::from_bits(sample["product_words"][lane].as_u64().unwrap() as u32));
-        let tip = shop.projected_balloon_tip(&projection);
+        let tip = shop.projected_balloon_tip(&scene_catalog(), &projection);
         for (lane, value) in tip.iter().enumerate() {
             assert_eq!(value.to_bits(), sample["uploaded_words"][10 + lane].as_u64().unwrap() as u32);
         }
@@ -256,8 +260,8 @@ fn balloon_projected_tip_matches_live_upload_words_not_the_immutable_source() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_REVERSE)"]
 fn eased_wheel_three_matrix_matches_the_batched_capture() {
     let source = load_source();
-    let mut shop = Shop::new(source).unwrap();
-    let mut items = openosaka_sim::items::from_save(&[]);
+    let mut shop = Shop::new(source, &crate::support::tables()).unwrap();
+    let mut items = openosaka_sim::items::from_save(&crate::support::tables(), &[]);
     let mut balance = openosaka_sim::Money::new(7940);
     shop.open("lightSaber", 7800, false, balance.get());
     // Original frame 32 ends the batch whose draw record began at callback update 29.

@@ -19,6 +19,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
             "openosaka-import",
             "openosaka-input",
             "openosaka-render",
+            "openosaka-rules",
             "openosaka-runtime",
             "openosaka-scene",
             "openosaka-sim",
@@ -29,7 +30,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-content", &["openosaka-core"]),
     ("openosaka-core", &[]),
     ("openosaka-desktop", &[]),
-    ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-sim"]),
+    ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-rules", "openosaka-sim"]),
     ("openosaka-input", &["openosaka-config", "openosaka-render", "openosaka-runtime"]),
     ("openosaka-render", &["openosaka-config", "openosaka-content", "openosaka-scene"]),
     (
@@ -39,6 +40,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
             "openosaka-config",
             "openosaka-content",
             "openosaka-core",
+            "openosaka-rules",
             "openosaka-scene",
             "openosaka-sim",
         ],
@@ -65,8 +67,9 @@ const INTERNAL: &[(&str, &[&str])] = &[
 /// The workspace crates other than `openosaka-testkit` that each crate may use as a dev-dependency. Cargo allows a
 /// dev-dependency cycle, so the edges are recorded: a crate that must stay free of platform types gains none silently.
 const DEV_INTERNAL: &[(&str, &[&str])] = &[
-    ("openosaka-app", &["openosaka-audio", "openosaka-import", "openosaka-scene", "openosaka-sim"]),
+    ("openosaka-app", &["openosaka-audio", "openosaka-import", "openosaka-scene"]),
     ("openosaka-import", &["openosaka-scene"]),
+    ("openosaka-render", &["openosaka-rules"]),
     ("openosaka-runtime", &["openosaka-audio", "openosaka-import"]),
     ("openosaka-sim", &["openosaka-scene"]),
 ];

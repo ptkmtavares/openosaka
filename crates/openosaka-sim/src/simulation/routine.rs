@@ -165,7 +165,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-impl Simulation<'_> {
+impl<'a> Simulation<'a> {
     /// Encodes renderer-independent routine state, without the authoritative wallet or inventory.
     ///
     /// # Errors
@@ -254,11 +254,11 @@ impl Simulation<'_> {
         self.clock.flag = input.bool()?;
         if !self.clock.seconds.is_finite()
             || !(0.0..crate::original::DAY_SECONDS).contains(&self.clock.seconds)
-            || self.clock.ratio != crate::world::WorldClock::default().ratio
+            || self.clock.ratio != self.tables.world.start_ratio
         {
             return Err(RoutineError::Invalid);
         }
-        self.lighting = self.clock.lighting();
+        self.lighting = self.clock.lighting(self.tables);
         if input.bool()? != self.context_flag || input.bool()? != self.hirahira {
             return Err(RoutineError::Invalid);
         }
@@ -299,8 +299,8 @@ impl Simulation<'_> {
         };
         self.brain.shop_shown = false;
         self.brain.ending_started = false;
-        self.clothing = crate::clothing::routine_clothing(input.text(256)?).ok_or(RoutineError::Invalid)?;
-        self.appearance.read_routine(&mut input)?;
+        self.clothing = self.tables.clothing(input.text(256)?).ok_or(RoutineError::Invalid)?;
+        self.appearance.read_routine(self.tables, &mut input)?;
         if input.len(self.items.worn.len())? != self.items.worn.len() {
             return Err(RoutineError::Invalid);
         }

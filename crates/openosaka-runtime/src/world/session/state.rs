@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use openosaka_sim::{AudioEvent, ending::Phase, shop::ShopStage};
+use openosaka_sim::{AudioEvent, action::Name, ending::Phase, shop::ShopStage};
 
 use super::{Canvas, Needs};
 
@@ -113,9 +113,9 @@ pub struct Options {
     pub clip: bool,
 }
 
-/// A typed snapshot of the world between two updates.
+/// A typed snapshot of the world between two updates. The names borrow the ruleset the session plays.
 #[derive(Clone, Debug, PartialEq)]
-pub struct WorldState {
+pub struct WorldState<'r> {
     /// Engine updates since the start.
     pub updates: u64,
     /// Time of the game day and its speed.
@@ -133,7 +133,7 @@ pub struct WorldState {
     /// Actions queued behind it (the blend marker included).
     pub queue: Vec<String>,
     /// Name of the actor's current clothing set.
-    pub clothing: &'static str,
+    pub clothing: &'r str,
     /// The actor instance's translation (`x, y, z`): where the gameplay places her. A clip moves her relative to it.
     pub position: [f32; 3],
     /// The actor instance's rotation about the vertical axis, radians.
@@ -143,9 +143,9 @@ pub struct WorldState {
     /// The three needs (sleepiness, hunger, restlessness) the supplier reads.
     pub needs: Needs,
     /// Receiver keys that are owned (active), in registry order.
-    pub items: Vec<&'static str>,
+    pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.
-    pub worn: Vec<&'static str>,
+    pub worn: Vec<&'r str>,
     /// Menu completion percent (owned priced receivers over priced receivers).
     pub completion_percent: f32,
     /// The open shop offer; `None` while the shop is closed.
@@ -166,19 +166,19 @@ pub struct WorldState {
 
 /// What happened, and when.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Event {
+pub struct Event<'r> {
     /// The update count after the update that produced it.
     pub update: u64,
     /// What happened.
-    pub kind: EventKind,
+    pub kind: EventKind<'r>,
 }
 
 /// The kinds of [`Event`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum EventKind {
+pub enum EventKind<'r> {
     /// A sound event of the simulation (cue, music load/play/unload), whether or not a device plays it.
-    Audio(AudioEvent),
+    Audio(AudioEvent<'r>),
     /// A dispatched supplementary sound binding, independently of audio-device availability.
     ModSound {
         /// Qualified binding identity.
@@ -186,28 +186,28 @@ pub enum EventKind {
         /// Direct compiled sound member.
         member: String,
     },
-    /// The controller started an action: its registry name.
-    ActionStarted(&'static str),
+    /// The controller started an action: its registry name, shared with the registry (cloning it allocates nothing).
+    ActionStarted(Name),
     /// The TV shop opened an offer.
     ShopOpened {
         /// Receiver key of the offered item.
-        item: &'static str,
+        item: &'r str,
         /// The offer's price.
         price: u32,
     },
     /// The open offer was bought (a click inside it).
     Purchased {
         /// Receiver key of the bought item.
-        item: &'static str,
+        item: &'r str,
         /// The price paid.
         price: u32,
     },
     /// The TV shop closed.
     ShopClosed,
     /// The receiver became owned (a purchase, a callback or [`super::Command::GrantItem`]).
-    ItemGained(&'static str),
+    ItemGained(&'r str),
     /// The receiver stopped being owned.
-    ItemLost(&'static str),
+    ItemLost(&'r str),
     /// The balance changed.
     MoneyChanged {
         /// Balance before the update.

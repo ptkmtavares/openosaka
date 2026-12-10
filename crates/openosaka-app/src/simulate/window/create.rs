@@ -1,8 +1,8 @@
 use crate::simulate::identity;
 
 use super::{
-    ActiveEventLoop, Controls, Error, Fullscreen, Hud, Menu, MenuScene, Options, PhysicalSize, SceneAssets, Size,
-    Window, WinitFullscreen, WorldInput,
+    ActiveEventLoop, Catalog, Controls, Error, Fullscreen, Hud, Menu, MenuScene, Options, PhysicalSize, SceneAssets,
+    Size, Window, WinitFullscreen, WorldInput,
 };
 
 pub(super) fn controls(input: &WorldInput<'_>, options: &Options) -> Controls {
@@ -23,11 +23,15 @@ pub(super) fn controls(input: &WorldInput<'_>, options: &Options) -> Controls {
     }
 }
 
-pub(super) fn hud<'s>(assets: Option<&'s SceneAssets>, controls: Controls) -> Result<Option<Hud<'s>>, Box<dyn Error>> {
+pub(super) fn hud<'s>(
+    catalog: &'s Catalog<'s>,
+    assets: Option<&'s SceneAssets>,
+    controls: Controls,
+) -> Result<Option<Hud<'s>>, Box<dyn Error>> {
     let Some(assets) = assets else { return Ok(None) };
     let menu = Menu::new(controls, false);
     Ok(Some(Hud {
-        scene: MenuScene::new(assets)?,
+        scene: MenuScene::new(catalog, assets)?,
         assets,
         menu,
         pause_request: None,

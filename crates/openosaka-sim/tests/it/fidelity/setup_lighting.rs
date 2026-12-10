@@ -10,7 +10,8 @@ fn words(raw: &str) -> [u32; 4] {
 #[test]
 #[ignore = "needs local fixtures (OPENOSAKA_RUNTIME)"]
 fn constructor_clock_lighting_equals_every_captured_light_callback() {
-    let lighting = WorldClock::default().lighting();
+    let tables = crate::support::tables();
+    let lighting = WorldClock::of(&tables).lighting(&tables);
     for profile in ["queue-v34", "queue-v35"] {
         let path = runtime().join("source-fixtures").join(profile).join("light-inputs.tsv");
         let text = std::fs::read_to_string(&path).unwrap();

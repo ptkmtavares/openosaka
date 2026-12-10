@@ -1,8 +1,8 @@
 //! HGA `Sound` property cues through the production `Simulation`. Expected values are NOT produced by this crate: they
 //! are cue-handle Fire calls (`458290`) counted per update callback in the copied original under WineDbg (seed, clock and
 //! click controlled, everything else natural game code), kept as receipts under `OPENOSAKA_REVERSE`.
+use crate::support::sim::tables;
 use crate::support::sound::{run, with_world};
-use openosaka_sim::registry;
 
 /// The parsed reverse-evidence receipt `$OPENOSAKA_REVERSE/verification/<name>.json`.
 fn reverse_json(name: &str) -> serde_json::Value {
@@ -55,11 +55,11 @@ fn every_original_cue_trace_is_reproduced_exactly() {
 fn bindings_and_rest_tree_match_the_live_startup_records() {
     let receipt = receipt();
     let records = receipt["wrapper_lifecycle"]["ctor_records"].as_array().unwrap();
-    assert_eq!(records.len(), registry::wrappers().len());
+    assert_eq!(records.len(), tables().wrappers().len());
     with_world(|w| {
         for record in records {
             let action = record["action"].as_str().unwrap();
-            let binding = registry::wrappers().iter().find(|binding| binding.action == action).unwrap();
+            let binding = tables().wrappers().iter().find(|binding| binding.action == action).unwrap();
             assert_eq!(binding.parent, record["parent_node"].as_str().unwrap(), "{action} parent");
             assert_eq!(binding.child, record["child_node"].as_str().unwrap(), "{action} child");
             assert_eq!(binding.at_set, record["arg7_flag"].as_u64().unwrap() == 0, "{action} arg7");

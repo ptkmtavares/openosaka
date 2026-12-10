@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use openosaka_content::{native_save::encode_native_save, save::ProgressView};
+use openosaka_scene::Catalog;
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::overlay::ending::{EndingOverlay, SmokePuff};
 use openosaka_scene::overlay::shop::{ShopOverlay, candidate_display, tv_item_texture};
@@ -9,8 +10,7 @@ use openosaka_scene::scene::{
     AuthoritativePose, AutonomousScene, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout,
 };
 use openosaka_sim::{
-    AudioEvent,
-    items::accessory_nodes,
+    AudioEvent, Tables,
     scheduler::INTERVAL_MS,
     shop::{Shop, ShopRoots, ShopStage, ShopView},
     simulation::{Items, SavedProgress, Simulation},
@@ -44,26 +44,28 @@ pub(super) fn autobuy_windup_updates(windup_ms: u32) -> u32 {
 }
 
 /// Shop presentation for one update: `None` while the TV shop is closed.
-pub(super) fn shop_overlay(
+pub(super) fn shop_overlay<'r>(
+    catalog: &Catalog<'r>,
+    tables: &Tables<'r>,
     shop: ShopView<'_>,
     items: &Items<'_>,
     viewport: (u32, u32),
     roots: &ShopRoots,
-) -> Option<ShopOverlay> {
+) -> Option<ShopOverlay<'r>> {
     if !shop.open {
         return None;
     }
     let candidate = shop.candidate?;
     let receiver = items.candidates.iter().find(|item| item.key == candidate.key);
     let clothing = receiver.is_some_and(|item| item.is_clothing);
-    let accessory_node = accessory_nodes().iter().find(|(key, _)| *key == candidate.key).map(|(_, node)| *node);
+    let accessory_node = tables.accessory_node(candidate.key);
     Some(ShopOverlay {
         viewport,
         tv_root: roots.tv(shop.updates),
         balloon_root: roots.balloon(shop.updates),
-        card: tv_item_texture(candidate.key),
+        card: tv_item_texture(catalog, candidate.key),
         ending_offer: candidate.ending,
-        display: candidate_display(candidate.key, clothing, accessory_node),
+        display: candidate_display(catalog, candidate.key, clothing, accessory_node),
         dial_positions: shop.dial_positions,
         updates: shop.updates,
         spin: shop.spin,
@@ -135,13 +137,17 @@ pub(super) struct Audio<'s> {
     #[cfg(feature = "audio")]
     pub(super) ending_music: bool,
     /// Every audio event the simulation raised, when a test or audit asked to see them.
-    pub(super) recorded: Option<Vec<AudioEvent>>,
+    pub(super) recorded: Option<Vec<AudioEvent<'s>>>,
     #[cfg(not(feature = "audio"))]
     pub(super) lifetime: std::marker::PhantomData<&'s ()>,
 }
 
 /// Simulation, scene and the engine pass they share.
 pub struct Autonomous<'s> {
+    /// The rows of the session's rules as the simulation reads them.
+    pub(crate) tables: &'s Tables<'s>,
+    /// The rows of the session's rules as the scene reads them.
+    pub(super) catalog: &'s Catalog<'s>,
     /// The game simulation: actor, brain, shop, items, ending and clock.
     pub sim: Simulation<'s>,
     /// The scene the simulation's state is presented in.
@@ -162,7 +168,7 @@ pub struct Autonomous<'s> {
     /// What the last pass presented.
     pub(crate) presentation: Presentation<'s>,
     /// The mod sound events bound to simulation conditions; `None` without mods.
-    pub(super) sound_events: Option<super::sound_events::SoundEvents>,
+    pub(super) sound_events: Option<super::sound_events::SoundEvents<'s>>,
     /// The audio engine and its bookkeeping.
     pub(super) audio: Audio<'s>,
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
@@ -206,7 +212,7 @@ fn request_music(audio: &mut openosaka_audio::Audio, content: Option<&openosaka_
 
 /// Plays the audio events of one callback on `audio`'s engine (nothing without one).
 #[cfg(feature = "audio")]
-fn play_audio_events(audio: &mut Audio<'_>, events: &[AudioEvent]) {
+fn play_audio_events(audio: &mut Audio<'_>, events: &[AudioEvent<'_>]) {
     let Some(engine) = audio.engine.as_mut() else { return };
     for &event in events {
         match event {
@@ -231,7 +237,7 @@ fn play_audio_events(audio: &mut Audio<'_>, events: &[AudioEvent]) {
 
 /// Without the `audio` feature there is no engine to play the events.
 #[cfg(not(feature = "audio"))]
-fn play_audio_events(_audio: &mut Audio<'_>, _events: &[AudioEvent]) {}
+fn play_audio_events(_audio: &mut Audio<'_>, _events: &[AudioEvent<'_>]) {}
 
 impl Autonomous<'_> {
     #[cfg(feature = "audio")]
@@ -370,6 +376,8 @@ impl Autonomous<'_> {
         self.overlays.ui_viewport = self.visual.ui_viewport(viewport);
         self.overlays.shop_roots = ShopRoots::new(self.overlays.ui_viewport);
         self.scene.set_shop(shop_overlay(
+            self.catalog,
+            self.tables,
             self.sim.shop(),
             self.sim.items(),
             self.overlays.ui_viewport,
@@ -438,7 +446,7 @@ impl Autonomous<'_> {
 
     /// Encodes and commits one progression snapshot (consumed by the encoder's output buffer). The image keeps the
     /// preserved unknown (mod) records after the receivers.
-    fn write(&mut self, progress: &SavedProgress) -> Result<(), ProfileError> {
+    fn write(&mut self, progress: &SavedProgress<'_>) -> Result<(), ProfileError> {
         let Some(store) = self.store.as_mut() else { return Ok(()) };
         let items = progress.all_items();
         let view = ProgressView {
@@ -448,7 +456,8 @@ impl Autonomous<'_> {
         };
         let image = encode_native_save(&view).map_err(ProfileError::Encode)?;
         let setup = self.setup;
-        store.commit(image, |bytes| profile::validate_image(bytes, setup))?;
+        let tables = self.tables;
+        store.commit(image, |bytes| profile::validate_image(tables, bytes, setup))?;
         Ok(())
     }
 
@@ -478,7 +487,7 @@ impl Autonomous<'_> {
         // `00459bf0` is class 0 while the camera override is set: manual camera input is read as none.
         let manual_camera = self.sim.camera_override().is_none();
         self.apply_scripted_clicks();
-        let before = PoseBoundary::read(&self.sim);
+        let before = PoseBoundary::read(self.tables, &self.sim);
         let previous_clothing = self.sim.clothing();
         let light_flag = self.sim.clock().flag;
         let mut shop_input = self.pointer.take_shop_input(self.overlays.ui_viewport);
@@ -494,7 +503,7 @@ impl Autonomous<'_> {
             // A frozen update reads no camera input.
             Self::journal_pointer(self.journal.as_ref(), u, click_ui, None);
         }
-        let after = PoseBoundary::read(&self.sim);
+        let after = PoseBoundary::read(self.tables, &self.sim);
         let boundary = before != after;
         // A door or teleporter action is current or pending around this update: a jump of the body now is a real teleport.
         let teleport = before.teleports || after.teleports;
@@ -506,6 +515,8 @@ impl Autonomous<'_> {
         self.save_requested_progress()?;
         self.drain_audio();
         self.scene.set_shop(shop_overlay(
+            self.catalog,
+            self.tables,
             self.sim.shop(),
             self.sim.items(),
             self.overlays.ui_viewport,
@@ -624,7 +635,7 @@ impl Autonomous<'_> {
     /// Presents the wardrobe, the item gates and the lamp-blended time of day.
     fn update_appearance(&mut self, light_flag: bool) -> Result<(), WorldError> {
         self.sync_appearance()?;
-        let lighting = self.lamp.present(&self.sim, light_flag, self.visual.smooth_lighting);
+        let lighting = self.lamp.present(self.tables, &self.sim, light_flag, self.visual.smooth_lighting);
         self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;
         Ok(())
     }
@@ -717,7 +728,6 @@ mod tests {
     #[cfg(feature = "audio")]
     mod audio {
         use openosaka_audio::{Audio, VoicePolicy};
-        use openosaka_sim::AudioEvent;
 
         use super::*;
 
@@ -732,7 +742,7 @@ mod tests {
 
         /// What a run leaves: the simulation's state line, every audio event the simulation raised, and the engine's
         /// voices playing and stream running (`None` without an engine).
-        type Outcome = (String, Vec<AudioEvent>, Option<(usize, bool)>);
+        type Outcome = (String, Vec<String>, Option<(usize, bool)>);
 
         /// A world on the real content, `UPDATES` updates in batches, shown or hidden, with
         /// `audio` (when given) as its engine and `audio.mute_when_hidden` on.
@@ -751,7 +761,8 @@ mod tests {
                     world.pass(callbacks, false)?;
                     remaining -= callbacks;
                 }
-                let events = world.audio.recorded.take().unwrap_or_default();
+                let events =
+                    world.audio.recorded.take().unwrap_or_default().iter().map(|event| format!("{event:?}")).collect();
                 Ok((
                     state_line(&world.sim),
                     events,
@@ -1544,15 +1555,21 @@ mod tests {
 
     /// The shop overlay the world builds from the shop's state.
     mod shop {
+        use openosaka_rules::Ruleset;
         use openosaka_sim::Money;
         use openosaka_sim::shop::{ShopInput, ShopTick};
 
         use super::*;
 
         /// A shop with `key` on offer at `price` and the fresh start's items, with 7940 money.
-        fn open_shop(key: &'static str, price: u32, ending: bool) -> (Shop<'static>, Items<'static>, Money) {
-            let mut shop = Shop::new(content()).unwrap();
-            let items = openosaka_sim::items::from_save(&[]);
+        fn open_shop<'a>(
+            tables: &'a Tables<'a>,
+            key: &'static str,
+            price: u32,
+            ending: bool,
+        ) -> (Shop<'a>, Items<'a>, Money) {
+            let mut shop = Shop::new(content(), tables).unwrap();
+            let items = openosaka_sim::items::from_save(tables, &[]);
             let balance = Money::new(7940);
             shop.open(key, price, ending, balance.get());
             (shop, items, balance)
@@ -1566,12 +1583,15 @@ mod tests {
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn shop_update_conversion_uses_current_presentation() {
-            let (mut shop, mut items, mut balance) = open_shop("greenCap", 5600, false);
+            let ruleset = Ruleset::builtin();
+            let (tables, catalog) = (Tables::of(ruleset), Catalog::of(ruleset));
+            let (mut shop, mut items, mut balance) = open_shop(&tables, "greenCap", 5600, false);
             for _ in 0..8 {
                 tick(&mut shop, &mut items, &mut balance);
             }
             let view = shop.view();
-            let overlay = shop_overlay(view, &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
+            let overlay =
+                shop_overlay(&catalog, &tables, view, &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
             assert_eq!(overlay.updates, 8);
             assert_eq!(overlay.tv_query, (overlay.updates - 1) as f32, "the TV clip is at the frame of this update");
             assert_eq!(overlay.spin, view.spin);
@@ -1583,7 +1603,9 @@ mod tests {
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn default_autobuy_windup_ends_before_the_normal_offer_clip_does() {
-            let (mut shop, mut items, mut balance) = open_shop("greenCap", 5600, false);
+            let ruleset = Ruleset::builtin();
+            let tables = Tables::of(ruleset);
+            let (mut shop, mut items, mut balance) = open_shop(&tables, "greenCap", 5600, false);
             while shop.view().state == ShopStage::Offering {
                 tick(&mut shop, &mut items, &mut balance);
             }
@@ -1599,22 +1621,24 @@ mod tests {
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn shop_overlay_roots_follow_the_first_pass_chronology() {
-            let (mut shop, mut items, mut balance) = open_shop("greenCap", 5600, false);
+            let ruleset = Ruleset::builtin();
+            let (tables, catalog) = (Tables::of(ruleset), Catalog::of(ruleset));
+            let (mut shop, mut items, mut balance) = open_shop(&tables, "greenCap", 5600, false);
             let viewport = (800, 600);
             let bits = |root: [f32; 2]| root.map(f32::to_bits);
             let open_words = [(-4300.0f32).to_bits(), 2350.0f32.to_bits()];
             let live_words = [0xc586_5ffe, 2350.0f32.to_bits()];
             let roots = ShopRoots::new(viewport);
-            let open_frame = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
+            let open_frame = shop_overlay(&catalog, &tables, shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!(open_frame.updates, 0);
             assert_eq!((bits(open_frame.tv_root), bits(open_frame.balloon_root)), (open_words, open_words));
             tick(&mut shop, &mut items, &mut balance);
-            let first = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
+            let first = shop_overlay(&catalog, &tables, shop.view(), &items, viewport, &roots).unwrap();
             assert_eq!(first.updates, 1);
             openosaka_testkit::assert_words_close_to_original(&bits(first.tv_root), &live_words, "first live tv root");
             assert_eq!(bits(first.balloon_root), open_words);
             tick(&mut shop, &mut items, &mut balance);
-            let second = shop_overlay(shop.view(), &items, viewport, &roots).unwrap();
+            let second = shop_overlay(&catalog, &tables, shop.view(), &items, viewport, &roots).unwrap();
             openosaka_testkit::assert_words_close_to_original(&bits(second.tv_root), &live_words, "tv root");
             openosaka_testkit::assert_words_close_to_original(&bits(second.balloon_root), &live_words, "balloon root");
         }
@@ -1622,9 +1646,12 @@ mod tests {
         #[test]
         #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
         fn ending_offer_variant_reaches_the_shop_overlay() {
-            let (mut shop, mut items, mut balance) = open_shop("ending", 0, true);
+            let ruleset = Ruleset::builtin();
+            let (tables, catalog) = (Tables::of(ruleset), Catalog::of(ruleset));
+            let (mut shop, mut items, mut balance) = open_shop(&tables, "ending", 0, true);
             tick(&mut shop, &mut items, &mut balance);
-            let overlay = shop_overlay(shop.view(), &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
+            let overlay =
+                shop_overlay(&catalog, &tables, shop.view(), &items, (640, 480), &ShopRoots::new((640, 480))).unwrap();
             assert!(overlay.ending_offer);
             assert_eq!(overlay.updates, 1);
         }

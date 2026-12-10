@@ -4,13 +4,17 @@ use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::ActorState;
 use openosaka_sim::callbacks::{self, CallbackAction, CallbackEvent, CallbackKind, FadeAction};
 use openosaka_sim::controller::{Action, Controller};
-use openosaka_sim::items::from_save;
 use openosaka_sim::layer::Layers;
 use openosaka_sim::predicate::command_predicate;
 use openosaka_sim::registry;
 use openosaka_sim::simulation::Brain;
 
-use crate::support::synthetic;
+use crate::support::{synthetic, tables};
+
+/// The items of a save of the built-in rules.
+fn from_save(items: &[SavedItem<'_>]) -> openosaka_sim::simulation::Items<'static> {
+    openosaka_sim::items::from_save(&tables(), items)
+}
 
 fn tokens(values: &[&str]) -> Params {
     Params::copy_of(values).unwrap()
@@ -27,7 +31,7 @@ fn content() -> (synthetic::Store, openosaka_content::ModelAsset) {
 
 #[test]
 fn registry_inserts_fade_and_six_callbacks_between_wait_and_stand() {
-    let actions: Vec<&str> = registry::base_entries().iter().map(|entry| entry.action).collect();
+    let actions: Vec<&str> = tables().base_entries().iter().map(|entry| entry.action).collect();
     assert_eq!(
         &actions[..9],
         &["wait", "fadeColor", "changeAcce", "changeCloth", "roomOut", "eaten", "japanet", "ending", "stand"]
@@ -37,7 +41,7 @@ fn registry_inserts_fade_and_six_callbacks_between_wait_and_stand() {
 #[test]
 fn fade_set_needs_seven_tokens_and_is_not_applied_when_short() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
+    let built = registry::build(&tables(), &store, &model, &[], Layers::ORIGINAL).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "4"]), &mut actor).unwrap();
@@ -53,7 +57,7 @@ fn fade_set_needs_seven_tokens_and_is_not_applied_when_short() {
 #[test]
 fn fade_lifecycle_set_update_finish_boundaries() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
+    let built = registry::build(&tables(), &store, &model, &[], Layers::ORIGINAL).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "2"]), &mut actor).unwrap();
@@ -71,7 +75,7 @@ fn fade_lifecycle_set_update_finish_boundaries() {
 #[test]
 fn fade_negative_elapsed_clamps_to_start_and_finishes() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
+    let built = registry::build(&tables(), &store, &model, &[], Layers::ORIGINAL).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut fade = FadeAction::new();
     fade.set(&tokens(&["0", "0", "0", "1", "1", "1", "2"]), &mut actor).unwrap();
@@ -83,7 +87,7 @@ fn fade_negative_elapsed_clamps_to_start_and_finishes() {
 #[test]
 fn callback_set_queues_each_call_and_update_finishes_at_once() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
+    let built = registry::build(&tables(), &store, &model, &[], Layers::ORIGINAL).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut callback = CallbackAction::new(CallbackKind::Japanet);
     callback.set(&Params::NONE, &mut actor).unwrap();
@@ -104,7 +108,7 @@ fn callback_set_queues_each_call_and_update_finishes_at_once() {
 #[test]
 fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
     let (store, model) = content();
-    let mut built = registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
+    let mut built = registry::build(&tables(), &store, &model, &[], Layers::ORIGINAL).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut controller = Controller::default();
     assert!(controller.push(&Command { name: "japanet".into(), params: Params::NONE }, &built.objects));
@@ -148,7 +152,7 @@ fn eaten_clears_only_the_named_receiver_status() {
 #[test]
 fn room_out_sets_the_model_gate_or_moves_the_instance_out_of_the_room() {
     let (store, model) = content();
-    let built = registry::build(&store, &model, &[], Layers::ORIGINAL).unwrap();
+    let built = registry::build(&tables(), &store, &model, &[], Layers::ORIGINAL).unwrap();
     let mut actor = ActorState::cold_start(built.construction_pose);
     callbacks::room_out(&mut actor, &Params::NONE);
     assert_eq!(
@@ -178,7 +182,7 @@ fn change_acce_without_select_unwears_active_and_draws_chiyo_mimi_once() {
         items.set_worn("kumaMimi", true);
         items.set_worn("witchCap", true);
         let mut rng = Rng::new(seed);
-        callbacks::change_acce(&mut items, &Params::NONE, &mut rng);
+        callbacks::change_acce(&tables(), &mut items, &Params::NONE, &mut rng);
         assert_eq!(worn(&items), expected, "seed {seed}");
         let mut one = Rng::new(seed);
         one.next_u15();
@@ -208,7 +212,7 @@ fn change_acce_select_wears_sets_and_bucket_picks_in_draw_order() {
     {
         let mut items = from_save(&active);
         let mut rng = Rng::new(seed);
-        callbacks::change_acce(&mut items, &tokens(&["select"]), &mut rng);
+        callbacks::change_acce(&tables(), &mut items, &tokens(&["select"]), &mut rng);
         assert_eq!(worn(&items), expected, "seed {seed}");
         let mut consumed = Rng::new(seed);
         (0..draws).for_each(|_| {
@@ -220,10 +224,11 @@ fn change_acce_select_wears_sets_and_bucket_picks_in_draw_order() {
 
 #[test]
 fn every_accessory_receiver_has_a_bucket() {
-    for (key, class, _) in openosaka_sim::items::receivers() {
+    let tables = tables();
+    for (key, class, _) in tables.receivers() {
         assert_eq!(
             *class == openosaka_sim::items::ItemKind::Accessory,
-            openosaka_sim::items::accessory_bucket(key).is_some(),
+            tables.accessory_bucket(key).is_some(),
             "{key}"
         );
     }
@@ -238,23 +243,23 @@ fn change_cloth_draws_once_only_when_no_eligible_name_matches() {
     let mut expected = Rng::new(4242);
     let rank = u32::from(expected.next_u15()) % 2;
     let mut rng = Rng::new(4242);
-    let worn = callbacks::change_cloth(&items, false, &Params::NONE, &mut rng);
+    let worn = callbacks::change_cloth(&tables(), &items, false, &Params::NONE, &mut rng);
     assert_eq!(worn, if rank == 0 { "clothTrainingA" } else { "swim" });
     assert_eq!(rng.state(), expected.state(), "exactly one draw without tokens");
 
     let mut rng = Rng::new(4242);
-    assert_eq!(callbacks::change_cloth(&items, false, &tokens(&["swim"]), &mut rng), "swim");
+    assert_eq!(callbacks::change_cloth(&tables(), &items, false, &tokens(&["swim"]), &mut rng), "swim");
     assert_eq!(rng.state(), 4242, "a matching eligible name draws nothing");
 
     let mut rng = Rng::new(4242);
-    callbacks::change_cloth(&items, false, &tokens(&["clothDefault"]), &mut rng);
+    callbacks::change_cloth(&tables(), &items, false, &tokens(&["clothDefault"]), &mut rng);
     assert_eq!(rng.state(), expected.state(), "an inactive name is unmatched and draws once");
 
     // clothPink has argument7 flag 1, so it is ineligible in ordinary mode. Clear constructor-owned
     // clothDefault too, leaving no eligible item so selection falls back without a draw.
     let mut rng = Rng::new(4242);
     let pink = from_save(&[saved(b"clothDefault", 0), saved(b"clothPink", 1)]);
-    assert_eq!(callbacks::change_cloth(&pink, false, &tokens(&["clothPink"]), &mut rng), "clothDefault");
+    assert_eq!(callbacks::change_cloth(&tables(), &pink, false, &tokens(&["clothPink"]), &mut rng), "clothDefault");
     assert_eq!(rng.state(), 4242);
 }
 
@@ -262,13 +267,16 @@ fn change_cloth_draws_once_only_when_no_eligible_name_matches() {
 fn change_cloth_reads_pajama_as_pajama_orange_and_empty_wardrobe_selects_default() {
     let items = from_save(&[saved(b"pajamaOrange", 1), saved(b"clothPink", 1)]);
     let mut rng = Rng::new(7);
-    assert_eq!(callbacks::change_cloth(&items, false, &tokens(&["pajama"]), &mut rng), "pajamaOrange");
+    assert_eq!(callbacks::change_cloth(&tables(), &items, false, &tokens(&["pajama"]), &mut rng), "pajamaOrange");
     assert_eq!(rng.state(), 7);
 
     // Clear constructor-owned pink; clothDefault remains the constructor-owned empty fallback.
     let empty_wardrobe = from_save(&[saved(b"clothPink", 0)]);
     let mut rng = Rng::new(9);
-    assert_eq!(callbacks::change_cloth(&empty_wardrobe, true, &tokens(&["clothPink"]), &mut rng), "clothDefault");
+    assert_eq!(
+        callbacks::change_cloth(&tables(), &empty_wardrobe, true, &tokens(&["clothPink"]), &mut rng),
+        "clothDefault"
+    );
     assert_eq!(rng.state(), 9, "the empty fallback draws nothing");
 }
 
@@ -276,7 +284,7 @@ fn change_cloth_reads_pajama_as_pajama_orange_and_empty_wardrobe_selects_default
 fn change_cloth_hirahira_excludes_default_and_draws_once_over_the_rest() {
     let items = from_save(&[saved(b"clothDefault", 1), saved(b"clothPink", 1)]);
     let mut rng = Rng::new(11);
-    assert_eq!(callbacks::change_cloth(&items, true, &Params::NONE, &mut rng), "clothPink");
+    assert_eq!(callbacks::change_cloth(&tables(), &items, true, &Params::NONE, &mut rng), "clothPink");
     let mut expected = Rng::new(11);
     expected.next_u15();
     assert_eq!(rng.state(), expected.state());

@@ -4,7 +4,7 @@ use std::path::Path;
 use openosaka_content::native_save::encode_native_save;
 
 use crate::support::play::{Scratch, simulate_in};
-use crate::support::sim::Progression;
+use crate::support::sim::{Progression, tables};
 
 /// `openosaka play --content <imported content>` with the isolated environment; callers add the run arguments.
 fn simulate(scratch: &Scratch) -> std::process::Command {
@@ -42,7 +42,8 @@ fn ending_profile_image() -> Vec<u8> {
 
 /// Seeds the (empty) save folder `dir` with the ending profile.
 fn seed_profile(dir: &Path) {
-    openosaka_runtime::install_profile_image(dir, &ending_profile_image()).expect("install the profile image");
+    openosaka_runtime::install_profile_image(tables(), dir, &ending_profile_image())
+        .expect("install the profile image");
 }
 
 /// Explicit write-enabled route: headless needs CLI `--persistence on` and `--saves-dir`.
@@ -100,7 +101,8 @@ fn explicit_profile_persists_the_purchase_and_restores_the_camera_across_runs() 
     let published = std::fs::read(profile.0.join("saves/default/save.openosaka")).unwrap();
     // Installing an image into a profile that already has one, or recovery over a valid primary, is an error.
     assert!(
-        openosaka_runtime::install_profile_image(&profile.0.join("saves/default"), &ending_profile_image()).is_err()
+        openosaka_runtime::install_profile_image(tables(), &profile.0.join("saves/default"), &ending_profile_image())
+            .is_err()
     );
     let refused = profile_run(&profile, &[&on[..], &["--recover-backup"][..]].concat(), "1");
     assert!(!refused.status.success());

@@ -3,7 +3,7 @@ use super::{
     QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner, contract,
     parse_value, strip_instance_suffix,
 };
-use crate::catalog::time_of_day_material_owners;
+use crate::Catalog;
 use crate::debug::ReferenceInputs;
 
 #[derive(Clone, Copy)]
@@ -43,6 +43,7 @@ pub(super) fn source_material_owner(
     material: &MaterialDef,
     geometry: &GeometryDef,
     texture_alpha: bool,
+    catalog: &Catalog<'_>,
 ) -> SceneMaterialOwner {
     SceneMaterialOwner {
         source_material: material.name.clone(),
@@ -60,13 +61,17 @@ pub(super) fn source_material_owner(
             u8::from(material.rgba[3] != 1.0),
             u8::from(source_name_matches(GEOMETRY_FLAG41_SET, &geometry.name)),
         ],
-        fade_slot: time_of_day_material_owners().iter().position(|names| names.contains(&material.name.as_str())),
+        fade_slot: catalog
+            .time_of_day_material_owners()
+            .iter()
+            .position(|names| names.contains(&material.name.as_str())),
     }
 }
 
 /// Enqueues every mesh of the subtree in HGM pre-order. Selection is by the transform render gates at
 /// preparation time (`PoseState::render_enabled`), as the traversal guard does in the original.
 fn append_scene_node_queues<'source>(
+    catalog: &Catalog<'_>,
     assets: &'source SceneAssets,
     pose: &PoseState<'source>,
     asset_index: usize,
@@ -98,6 +103,7 @@ fn append_scene_node_queues<'source>(
                 material,
                 geometry,
                 assets.material_texture_has_alpha(asset_index, submesh.material_index)?,
+                catalog,
             );
             if asset_index >= assets.source_asset_count() {
                 owner.fade_slot = None;
@@ -124,24 +130,26 @@ fn append_scene_node_queues<'source>(
     }
 
     for &child in &scene_node.children {
-        append_scene_node_queues(assets, pose, asset_index, child, current_transform, queues)?;
+        append_scene_node_queues(catalog, assets, pose, asset_index, child, current_transform, queues)?;
     }
     Ok(())
 }
 
 pub(crate) fn append_asset_scene_queues<'source>(
+    catalog: &Catalog<'_>,
     assets: &'source SceneAssets,
     pose: &PoseState<'source>,
     asset_index: usize,
     queues: &mut Vec<ResolvedSceneQueue<'source>>,
 ) -> Result<(), SceneError> {
     for &root in &assets.assets[asset_index].model.roots {
-        append_scene_node_queues(assets, pose, asset_index, root, None, queues)?;
+        append_scene_node_queues(catalog, assets, pose, asset_index, root, None, queues)?;
     }
     Ok(())
 }
 
 pub(crate) fn append_actor_scene_queues<'source>(
+    catalog: &Catalog<'_>,
     assets: &'source SceneAssets,
     pose: &PoseState<'source>,
     asset_index: usize,
@@ -153,7 +161,7 @@ pub(crate) fn append_actor_scene_queues<'source>(
         .iter()
         .position(|node| node.name == "osaka2002")
         .ok_or_else(|| contract("OSAKA/osaka2002: actor hierarchy root is missing".into()))?;
-    append_scene_node_queues(assets, pose, asset_index, root, None, queues)
+    append_scene_node_queues(catalog, assets, pose, asset_index, root, None, queues)
 }
 
 pub(crate) fn resolve_time_of_day_gate(

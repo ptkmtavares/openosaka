@@ -25,11 +25,8 @@ use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh
 use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
-use openosaka_sim::{
-    controller::has_inconsistent_game_clip_periods,
-    items::{ItemKind, receivers},
-    registry::{Kind, base_entries},
-};
+use openosaka_rules::Ruleset;
+use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods, items::ItemKind, registry::Kind};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -69,6 +66,7 @@ struct CatalogTags {
 /// What a converter may need besides its own file: the content the mod is built on top of.
 pub(super) struct Context<'a> {
     store: &'a ContentStore,
+    tables: &'a Tables<'a>,
     nodes: OnceCell<Vec<CatalogTags>>,
     groups: OnceCell<Vec<&'a str>>,
     /// The transform names of OSAKA as the mod will see it: the mod's own `models/OSAKA` when it brings one
@@ -77,8 +75,8 @@ pub(super) struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    fn new(store: &'a ContentStore) -> Self {
-        Self { store, nodes: OnceCell::new(), groups: OnceCell::new(), osaka: OnceCell::new() }
+    fn new(store: &'a ContentStore, tables: &'a Tables<'a>) -> Self {
+        Self { store, tables, nodes: OnceCell::new(), groups: OnceCell::new(), osaka: OnceCell::new() }
     }
 
     /// Whether `names` are all transforms of OSAKA (see `model_in::OsakaJoints`).
@@ -349,7 +347,7 @@ fn anim_glb(input: Input<'_>) -> Result<Vec<Output>> {
     };
     let bytes = converted.unwrap_or(input.bytes);
     let clip = decode_glb_anim(&group, &bytes).map_err(content_error)?;
-    if has_inconsistent_game_clip_periods(&clip) {
+    if has_inconsistent_game_clip_periods(input.ctx.tables, &clip) {
         return Err(reject(format!("anims/{group}: scalar tracks have inconsistent frame periods")));
     }
     Ok(vec![Output { logical: format!("{}/{}", input.dir, input.stem), ext: "glb", bytes, derived: false }])
@@ -509,12 +507,16 @@ pub(super) fn convert_to(
     let store = ContentStore::open_before(content_dir, mods_dir, id)
         .map_err(|e| reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display())))?;
     manifest.check_requirements(store.mods()).map_err(|e| reject(e.to_string()))?;
-    write_layer(&store, id, source, staging, &manifest_bytes, manifest.api)
+    // A mod is validated against the built-in rules. A later phase validates it against the base rules plus its
+    // dependencies.
+    let tables = Tables::of(Ruleset::builtin());
+    write_layer(&store, &tables, id, source, staging, &manifest_bytes, manifest.api)
 }
 
 /// Writes the whole layer into `staging`; nothing outside `staging` changes.
 fn write_layer(
     store: &ContentStore,
+    tables: &Tables<'_>,
     id: &str,
     source: &mut ModSource,
     staging: &Path,
@@ -528,7 +530,7 @@ fn write_layer(
         digest: blake3::Hash,
     }
     let mut writer = ContentWriter::new(staging)?;
-    let ctx = Context::new(store);
+    let ctx = Context::new(store, tables);
     let mut sources: Vec<SourceHash> = Vec::new();
     let mut outputs: Vec<(String, &'static str)> = Vec::new();
     let mut taken: HashMap<String, Taken> = HashMap::new();
@@ -616,7 +618,8 @@ fn write_layer(
         sound_paths.insert(paths[0].clone());
         match &binding.selector {
             SoundEventSelector::ActionStart { action } | SoundEventSelector::ActionFrame { action, .. } => {
-                let entry = base_entries()
+                let entry = tables
+                    .base_entries()
                     .iter()
                     .find(|entry| entry.action == action.as_str())
                     .ok_or_else(|| reject(format!("{rel}: unknown action {action:?}")))?;
@@ -642,7 +645,8 @@ fn write_layer(
             | SoundEventSelector::ShopPurchase { item }
             | SoundEventSelector::ItemWorn { item }
             | SoundEventSelector::ItemShown { item } => {
-                let kind = receivers()
+                let kind = tables
+                    .receivers()
                     .iter()
                     .find(|(key, _, _)| *key == item.as_str())
                     .map(|(_, kind, _)| *kind)
@@ -785,7 +789,8 @@ fn write_layer(
             return Err(reject(format!("{declaration}: {} exceeds 10 seconds", file.display())));
         }
         if let SoundEventSelector::ActionFrame { action, frame } = &binding.selector {
-            let entry = base_entries()
+            let entry = tables
+                .base_entries()
                 .iter()
                 .find(|entry| entry.action == action.as_str())
                 .ok_or_else(|| reject(format!("{declaration}: unknown action {action}")))?;
@@ -972,7 +977,8 @@ mod tests {
         writer.put("models/OSAKA", "glb", b"invalid model").unwrap();
         writer.finish(Vec::new(), Vec::new()).unwrap();
         let store = ContentStore::open(scratch.as_ref()).unwrap();
-        let error = Context::new(&store).prepare_node_tags().unwrap_err();
+        let tables = Tables::of(Ruleset::builtin());
+        let error = Context::new(&store, &tables).prepare_node_tags().unwrap_err();
         assert!(error.to_string().contains("OSAKA"));
     }
 }

@@ -1,8 +1,9 @@
 //! The worlds of a run and the natural and forced drivers that play them.
 
+use crate::debug::builtin_entries;
 use openosaka_config::{Pacing, VisualOptions};
 use openosaka_sim::action::{Command, Name, Params};
-use openosaka_sim::registry::{Kind, base_entries};
+use openosaka_sim::registry::Kind;
 
 use super::analysis::analyze;
 use super::trace::step;
@@ -95,7 +96,7 @@ pub(in crate::debug) fn cycles(pose: &[usize], stride: usize) -> Vec<Vec<usize>>
     out.extend(
         pose.iter()
             .step_by(stride)
-            .filter(|&&entry| !matches!(base_entries()[entry].kind, Kind::Walk { .. }))
+            .filter(|&&entry| !matches!(builtin_entries()[entry].kind, Kind::Walk { .. }))
             .map(|&entry| vec![entry, entry]),
     );
     out
@@ -113,7 +114,7 @@ pub(in crate::debug) fn drive(
     let play = cfg.walk_frames() as f32;
     let mut pushed = 0;
     let push = |world: &mut Autonomous<'_>, visit: &Visit, estimate: &mut [f32; 3]| -> Result<usize, AuditError> {
-        let walk_target = match base_entries()[visit.entry].kind {
+        let walk_target = match builtin_entries()[visit.entry].kind {
             Kind::Walk { rate } => {
                 let distance = rate * play;
                 // Walk back toward the origin so repeated walk visits stay inside the room.
@@ -128,7 +129,7 @@ pub(in crate::debug) fn drive(
                 return Err(AuditError::BlendRejected);
             }
         }
-        let name = base_entries()[visit.entry].action;
+        let name = builtin_entries()[visit.entry].action;
         // A walk takes its target, every other clip the play time (none: it plays to its end).
         let params = match walk_target {
             Some(target) => Ok(Params::floats(&[target[0], target[2]])),
@@ -215,7 +216,7 @@ pub(in crate::debug) fn drive(
             c.pending(),
             c.blending(),
             c.queue_names().collect::<Vec<_>>(),
-            base_entries()[visits[pushed - 1].entry].action,
+            builtin_entries()[visits[pushed - 1].entry].action,
             recent.join(" ")
         ),
     })
@@ -229,8 +230,8 @@ pub(super) fn forced(
     workers: usize,
 ) -> Result<Output, AuditError> {
     let pointer = CameraPointer::default();
-    let pose_entries: Vec<usize> = (0..base_entries().len())
-        .filter(|&i| matches!(base_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
+    let pose_entries: Vec<usize> = (0..builtin_entries().len())
+        .filter(|&i| matches!(builtin_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
         .collect();
     let mut all = cycles(&pose_entries, cfg.stride);
     // Worker `w` runs cycles `w, w + workers, ...` in order on one persistent world, so a run is deterministic for a thread
@@ -241,7 +242,7 @@ pub(super) fn forced(
     if let Some(pair) = &cfg.pair {
         let find =
             |name: &str| {
-                pose_entries.iter().copied().find(|&i| base_entries()[i].action == name).ok_or_else(|| {
+                pose_entries.iter().copied().find(|&i| builtin_entries()[i].action == name).ok_or_else(|| {
                     AuditError::UnknownClip { option: "pair", pose_bearing: true, name: name.to_string() }
                 })
             };
@@ -264,7 +265,7 @@ pub(super) fn forced(
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
         let bones = bone_names(&world, cfg);
-        for (i, entry) in base_entries().iter().enumerate() {
+        for (i, entry) in builtin_entries().iter().enumerate() {
             if world.sim.objects().name(i) != entry.action {
                 return Err(AuditError::RegistryOrder { index: i, action: entry.action }.into());
             }

@@ -25,7 +25,7 @@ default = ["audio", "window", "import", "mods", "wallpaper", "debug", "wizard"]
 audio = ["openosaka-runtime/audio"]
 # The window frontend: winit, wgpu, menu, cursor, shape, HUD, the F12 bug mark's screenshot. Without it only `play --headless`
 # runs (and `import`, `mod`).
-window = ["dep:openosaka-desktop", "dep:openosaka-input", "dep:openosaka-render", "dep:openosaka-scene", "dep:openosaka-sim", "dep:png", "dep:winit", "dep:x11rb"]
+window = ["dep:openosaka-desktop", "dep:openosaka-input", "dep:openosaka-render", "dep:openosaka-scene", "dep:png", "dep:winit", "dep:x11rb"]
 # `openosaka-app import`: the one-time conversion of the original game (the only runtime-side user of the importer).
 import = ["dep:openosaka-import"]
 # `openosaka-app mod add|build|list`.
@@ -48,9 +48,11 @@ openosaka-desktop = { workspace = true, optional = true }
 openosaka-import = { workspace = true, optional = true }
 openosaka-input = { workspace = true, optional = true }
 openosaka-render = { workspace = true, optional = true }
+openosaka-rules.workspace = true
 openosaka-runtime.workspace = true
 openosaka-scene = { workspace = true, optional = true }
-openosaka-sim = { workspace = true, optional = true }
+# The session-less tools (`save`, `import`, `debug mcp`) read the built-in rules' tables.
+openosaka-sim.workspace = true
 winit = { workspace = true, optional = true }
 rmcp = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
@@ -75,8 +77,6 @@ openosaka-import.workspace = true
 openosaka-scene.workspace = true
 png.workspace = true
 openosaka-audio.workspace = true
-# Simulation fixtures for integration tests.
-openosaka-sim.workspace = true
 # The scratch directories and the tier-2 fixture readers of the unit and integration tests.
 openosaka-testkit.workspace = true
 

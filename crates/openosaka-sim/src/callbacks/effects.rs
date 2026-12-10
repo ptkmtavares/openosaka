@@ -1,6 +1,6 @@
 //! Callback effects on the actor, items and clothing.
 
-use super::{ActorState, Brain, Items, Params, Rng, Token, accessory_bucket, change_clothing};
+use super::{ActorState, Brain, Items, Params, Rng, Tables, Token, change_clothing};
 
 /// `japanet` (`0044dda0`): actor byte `+14d` = 1.
 pub fn japanet(brain: &mut Brain) {
@@ -35,8 +35,14 @@ pub fn room_out(actor: &mut ActorState<'_>, params: &Params) {
 }
 
 /// Chooses the clothing activated by `changeCloth`; the caller installs it. Source: `0044d510`.
-pub fn change_cloth(items: &Items<'_>, hirahira: bool, params: &Params, rng: &mut Rng) -> &'static str {
-    change_clothing(|name| items.active(name), hirahira, params.first().and_then(Token::as_text), rng)
+pub fn change_cloth<'r>(
+    tables: &Tables<'r>,
+    items: &Items<'_>,
+    hirahira: bool,
+    params: &Params,
+    rng: &mut Rng,
+) -> &'r str {
+    change_clothing(tables, |name| items.active(name), hirahira, params.first().and_then(Token::as_text), rng)
 }
 
 /// `0044ca50`: every receiver with `vt+04` and `vt+18` true, in map order, gets `vt+28` (unwear).
@@ -61,7 +67,7 @@ fn unwear_active(items: &mut Items<'_>) {
 /// enabled bucket 0..3 with entries draws against `(n/total)·1.5` (`[4e5a5c]`); on success a second
 /// draw picks entry `rand % n` to wear (`0044d331..0044d3bc`).
 #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
-pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
+pub fn change_acce(tables: &Tables<'_>, items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     unwear_active(items);
     if params.first().and_then(Token::as_text) != Some("select") {
         if crate::original::normalized(rng.next_u15()) < 0.1 && items.active("chiyoMimi") {
@@ -74,7 +80,7 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     let mut counts = [0_usize; 5];
     for candidate in items.candidates.iter().filter(|candidate| candidate.is_accessory && candidate.owned) {
         #[expect(clippy::expect_used, reason = "every 004e5440 receiver has a +38 bucket")]
-        let bucket = accessory_bucket(candidate.key).expect("every 004e5440 receiver has a +38 bucket");
+        let bucket = tables.accessory_bucket(candidate.key).expect("every 004e5440 receiver has a +38 bucket");
         counts[bucket] += 1;
     }
     let total = counts.iter().sum::<usize>() as f32;
@@ -82,7 +88,7 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     let set_chance = counts[4] as f32 / total;
     for position in 0..items.candidates.len() {
         let candidate = items.candidates[position];
-        if !(candidate.is_accessory && candidate.owned) || accessory_bucket(candidate.key) != Some(4) {
+        if !(candidate.is_accessory && candidate.owned) || tables.accessory_bucket(candidate.key) != Some(4) {
             continue;
         }
         let key = candidate.key;
@@ -108,7 +114,7 @@ pub fn change_acce(items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
                 .candidates
                 .iter()
                 .filter(|candidate| {
-                    candidate.is_accessory && candidate.owned && accessory_bucket(candidate.key) == Some(bucket)
+                    candidate.is_accessory && candidate.owned && tables.accessory_bucket(candidate.key) == Some(bucket)
                 })
                 .map(|candidate| candidate.key)
                 .nth(pick);

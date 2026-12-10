@@ -4,7 +4,7 @@
 //! [`EndingOverlay`](crate::overlay::ending::EndingOverlay).
 
 use super::shop as tv_overlay;
-use crate::catalog::{roll_group, roll_model, smoke_model};
+use crate::Catalog;
 use crate::scene::BlendQueueId;
 use crate::scene::{
     AutonomousScene, CachedClip, CameraMatrices, ClipGroup, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
@@ -14,7 +14,6 @@ use crate::scene::{
 };
 use std::sync::LazyLock;
 
-pub use crate::catalog::ending_models;
 /// Initial capacity of the scratch that holds the `ENDROLL` group's material transparency samples (a size hint only).
 const ROLL_TRANSPARENCY_HINT: usize = 14;
 /// Smoke puffs the ending presents at most: the particle array of the ending in `openosaka_sim` (`PARTICLES`). Each puff
@@ -43,8 +42,8 @@ const MASK_NODE: &str = "endingMask";
 const STATIC_TRANSPARENT_MATERIAL: &str = "gradation";
 
 /// Loads the four end images (`model/texture03.bin`, the textures the credits materials rebind to).
-pub(crate) fn load_end_textures(textures: &mut TextureLoader<'_, '_>) -> Result<(), SceneError> {
-    for &name in crate::catalog::end_textures() {
+pub(crate) fn load_end_textures(catalog: &Catalog<'_>, textures: &mut TextureLoader<'_, '_>) -> Result<(), SceneError> {
+    for &name in catalog.end_textures() {
         textures.load(name)?;
     }
     Ok(())
@@ -151,13 +150,14 @@ static MASK: LazyLock<GeneratedModel> = LazyLock::new(|| {
 
 impl<'source> EndingScene<'source> {
     pub(crate) fn new(
+        catalog: &Catalog<'_>,
         assets: &'source SceneAssets,
         pose: &PoseState<'source>,
         clip: &'source ClipGroup,
     ) -> Result<Self, SceneError> {
         let asset = |name: &str| assets.require(name, "ending scene");
-        let roll_asset = asset(roll_model())?;
-        let smoke_asset = asset(smoke_model())?;
+        let roll_asset = asset(catalog.roll_model())?;
+        let smoke_asset = asset(catalog.smoke_model())?;
         // The main pass draws every puff with the whole smoke model at most; the indicator pass the credits' meshes and the
         // mask.
         let work = EndingWorkspace {
@@ -192,11 +192,12 @@ impl<'source> EndingScene<'source> {
 
     fn refresh_alpha(
         &mut self,
+        catalog: &Catalog<'_>,
         draws: &mut [PreparedDraw<'_, 'source>],
         cursor: Option<f32>,
     ) -> Result<(), SceneError> {
         let Some(cursor) = cursor else { return Ok(()) };
-        self.roll.material_transparency_into(roll_group(), cursor.trunc(), &mut self.transparency_scratch)?;
+        self.roll.material_transparency_into(catalog.roll_group(), cursor.trunc(), &mut self.transparency_scratch)?;
         for draw in draws.iter_mut().filter(|draw| draw.asset_index == self.roll_asset) {
             if let Some(&(_, transparency)) =
                 self.transparency_scratch.iter().find(|(material, _)| *material == draw.material.name)
@@ -316,11 +317,12 @@ impl<'source> AutonomousScene<'source> {
     /// (`00472240` opaque, `004723a0` transparent) reads the marker again at the pass end, so a mask whose marker
     /// changed in between (`FadeOut.exit` sets alpha 1) is skipped; otherwise it takes the pass-end alpha.
     pub fn refresh_ending_alpha(&mut self, prepared: &mut PreparedScene<'_, 'source>) -> Result<(), SceneError> {
+        let catalog = self.catalog;
         let Some(ending) = self.overlays.ending.as_mut() else { return Ok(()) };
         let Some(overlay) = ending.overlay.as_ref() else { return Ok(()) };
         let (cursor, mask_alpha) = (overlay.roll_cursor, overlay.mask_alpha);
         if cursor.is_some() {
-            ending.refresh_alpha(prepared.draws.make_mut(), cursor)?;
+            ending.refresh_alpha(catalog, prepared.draws.make_mut(), cursor)?;
         }
         if let Some(index) = prepared.draws.iter().position(|draw| draw.source_transform_name == MASK_NODE) {
             if (prepared.draws[index].material_rgba[3] != 1.0) == (mask_alpha != 1.0) {
@@ -338,7 +340,7 @@ impl<'source> AutonomousScene<'source> {
         let Some(overlay) = ending.overlay.as_ref() else { return Ok(()) };
         let Some(cursor) = overlay.roll_pose_cursor else { return Ok(()) };
         // The queue record carries callback-one transforms; component-20 alpha reads the live pass-end material.
-        ending.roll.apply_supported_group(&mut self.pose, roll_group(), cursor.trunc())
+        ending.roll.apply_supported_group(&mut self.pose, self.catalog.roll_group(), cursor.trunc())
     }
 
     /// World matrix of an ENDROLL node under the credits root, or `None` when the node is gated off. Computed
@@ -355,6 +357,7 @@ impl<'source> AutonomousScene<'source> {
     /// Ending draws for this pass, or `None` while the ending is not presented. The draws are left in the ending's
     /// [`EndingWorkspace`], which the caller drains.
     pub(crate) fn ending_frame(&mut self, smoke_camera: CameraMatrices) -> Result<Option<EndingFrame>, SceneError> {
+        let catalog = self.catalog;
         let Some(ending) = self.overlays.ending.as_mut() else { return Ok(None) };
         let Some(overlay) = ending.overlay.take() else { return Ok(None) };
         // The overlay and the workspace leave the ending for the pass, so that the pass can use the scene as a whole,
@@ -363,9 +366,11 @@ impl<'source> AutonomousScene<'source> {
         let assets =
             EndingAssets { roll: ending.roll_asset, smoke: ending.smoke_asset, credits_opaque: ending.credits_opaque };
         let sampled = match overlay.roll_cursor {
-            Some(cursor) => {
-                ending.roll.material_transparency_into(roll_group(), cursor.trunc(), &mut ending.transparency_scratch)
-            }
+            Some(cursor) => ending.roll.material_transparency_into(
+                catalog.roll_group(),
+                cursor.trunc(),
+                &mut ending.transparency_scratch,
+            ),
             None => {
                 ending.transparency_scratch.clear();
                 Ok(())
@@ -394,6 +399,7 @@ impl<'source> AutonomousScene<'source> {
         let transparency =
             self.overlays.ending.as_ref().map_or(&[][..], |ending| ending.transparency_scratch.as_slice());
         let assets = self.assets;
+        let catalog = self.catalog;
         let epoch = self.epoch;
         let view = tv_overlay::overlay_view();
         let projection = tv_overlay::overlay_projection(overlay.viewport);
@@ -435,6 +441,7 @@ impl<'source> AutonomousScene<'source> {
                     )?;
                     let start = work.main.len();
                     tv_overlay::push_mesh_draws(
+                        catalog,
                         assets,
                         smoke_asset,
                         mesh,
@@ -482,6 +489,7 @@ impl<'source> AutonomousScene<'source> {
                 }
                 let start = work.indicator.len();
                 tv_overlay::push_mesh_draws(
+                    catalog,
                     assets,
                     roll_asset,
                     mesh,
@@ -489,7 +497,7 @@ impl<'source> AutonomousScene<'source> {
                     world,
                     &view,
                     &projection,
-                    crate::catalog::end_texture(material),
+                    catalog.end_texture(material),
                     &[],
                     false,
                     &mut work.indicator,

@@ -7,19 +7,19 @@ use openosaka_content::{
     save::{ItemKey, ProgressView, SavedItem},
 };
 use openosaka_runtime::session::{
-    Command, CommandError, Event, EventKind, OfferPhase, Profile, Session, SessionConfig, SessionError, WorldState,
+    Command, CommandError, EventKind, OfferPhase, Profile, Session, SessionConfig, SessionError, WorldState,
 };
-use openosaka_sim::{ending::Phase, items::receivers};
+use openosaka_sim::ending::Phase;
 use openosaka_testkit::Scratch;
 
-use crate::support::content;
+use crate::support::{content, tables};
 
 /// Steps one pass at a time until `done` holds; fails after `limit` passes.
-fn step_until(
-    session: &mut Session<'_>,
+fn step_until<'s>(
+    session: &mut Session<'s>,
     limit: u32,
-    done: impl Fn(&WorldState) -> bool,
-) -> Result<WorldState, SessionError> {
+    done: impl Fn(&WorldState<'_>) -> bool,
+) -> Result<WorldState<'s>, SessionError> {
     for _ in 0..limit {
         session.step(1)?;
         let state = session.state();
@@ -41,24 +41,33 @@ fn profile_with(
     money: u32,
     owned: impl Fn(&str) -> bool,
 ) -> Persistence {
-    let items: Vec<SavedItem<'_>> = receivers()
+    let items: Vec<SavedItem<'_>> = tables()
+        .receivers()
         .iter()
         .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
         .collect();
     let view = ProgressView { camera_words, balance: money, items: &items };
     let persistence = Persistence::new(root.to_path_buf(), SaveName::default());
-    openosaka_runtime::install_profile_image(&persistence.dir(), &encode_native_save(&view).expect("encode"))
+    openosaka_runtime::install_profile_image(tables(), &persistence.dir(), &encode_native_save(&view).expect("encode"))
         .expect("install the profile");
     persistence
 }
 
-/// The states and events of `passes` passes taken in chunks of 200, for comparing two runs.
-fn observe(content: &ContentStore, config: &SessionConfig, passes: u32) -> Vec<(WorldState, Vec<Event>)> {
+/// The state and events of a session since the last call, as text and the RNG word: a state names items of its
+/// session's rules, so it cannot outlive the session, and two runs are compared through this text.
+fn snapshot(session: &mut Session<'_>) -> (u32, String) {
+    let state = session.state();
+    let events: Vec<_> = session.drain_events().collect();
+    (state.rng, format!("{state:?} {events:?}"))
+}
+
+/// The snapshots of `passes` passes taken in chunks of 200, for comparing two runs.
+fn observe(content: &ContentStore, config: &SessionConfig, passes: u32) -> Vec<(u32, String)> {
     Session::with(content, config, |session| {
         let mut observed = Vec::new();
         for _ in 0..passes / 200 {
             session.step(200)?;
-            observed.push((session.state(), session.drain_events().collect()));
+            observed.push(snapshot(session));
         }
         Ok(observed)
     })
@@ -71,10 +80,10 @@ fn the_same_seed_gives_the_same_states_and_events() {
     let content = content();
     let run = |seed| {
         Session::with(content, &SessionConfig::new(seed), |session| {
-            let mut observed: Vec<(WorldState, Vec<Event>)> = Vec::new();
+            let mut observed: Vec<(u32, String)> = Vec::new();
             for _ in 0..8 {
                 session.step(250)?;
-                observed.push((session.state(), session.drain_events().collect()));
+                observed.push(snapshot(session));
             }
             Ok(observed)
         })
@@ -82,7 +91,7 @@ fn the_same_seed_gives_the_same_states_and_events() {
     };
     let (a, b, other) = (run(11), run(11), run(12));
     assert_eq!(a, b, "same content, seed and commands must give the same sequence");
-    assert_ne!(a.last().map(|s| s.0.rng), other.last().map(|s| s.0.rng), "another seed must change the simulation");
+    assert_ne!(a.last().map(|s| s.0), other.last().map(|s| s.0), "another seed must change the simulation");
 }
 
 #[test]

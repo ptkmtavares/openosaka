@@ -20,8 +20,9 @@ use std::{
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_content::ContentStore;
+use openosaka_rules::Ruleset;
 use openosaka_runtime::session::{Session, SessionConfig, SessionError};
-use openosaka_scene::overlay::menu::menu_models;
+use openosaka_scene::Catalog;
 use openosaka_scene::scene::SceneAssets;
 use serde_json::{Value, json};
 
@@ -205,8 +206,11 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
             config.visual = setup.visual;
             config.hidden_content = setup.resolved.game.hidden_content;
             config.canvas = canvas;
+            // The menu is the window's panel, not the session's: it is laid out from the catalog of the built-in rules,
+            // which is what a session plays today.
+            let catalog = Catalog::of(Ruleset::builtin());
             let menu_assets = (overlay == Some(Overlay::Menu))
-                .then(|| SceneAssets::resolve(&store, menu_models()))
+                .then(|| SceneAssets::resolve(&store, &catalog, catalog.menu_models()))
                 .transpose()
                 .map_err(|error| format!("the menu assets: {error}"))?;
             // Counting starts once the content is open; only the snapshots around each update and frame read it.
@@ -245,7 +249,14 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                     drop(session.drain_events());
                     let mut held = overlay
                         .map(|overlay| {
-                            overlay::Held::new(overlay, &shop_offer, menu_assets.as_ref(), config.canvas, session)
+                            overlay::Held::new(
+                                overlay,
+                                &shop_offer,
+                                &catalog,
+                                menu_assets.as_ref(),
+                                config.canvas,
+                                session,
+                            )
                         })
                         .transpose()?;
                     let mut presenter = blend.then(|| blend::Blend::new(session.assets()));

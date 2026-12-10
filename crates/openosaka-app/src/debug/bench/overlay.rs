@@ -13,6 +13,7 @@ use openosaka_runtime::{
     Frame,
     session::{Canvas, Command, Session, SessionError},
 };
+use openosaka_scene::Catalog;
 use openosaka_scene::overlay::menu::{
     MenuDialog, MenuScene, MenuTarget, MenuView, menu_targets, source_scale as menu_source_scale,
 };
@@ -51,6 +52,7 @@ impl<'a> Held<'a> {
     pub(super) fn new(
         overlay: Overlay,
         offer: &'a str,
+        catalog: &'a Catalog<'a>,
         menu_assets: Option<&'a SceneAssets>,
         canvas: Canvas,
         session: &mut Session<'_>,
@@ -85,14 +87,14 @@ impl<'a> Held<'a> {
                     hover: None,
                     keyboard_focus: false,
                     dialog: None,
-                    scale: menu_source_scale(viewport),
+                    scale: menu_source_scale(catalog, viewport),
                     offset_x: 0.0,
                 };
                 let mut cycle = Vec::new();
                 for dialog in [None, Some(MenuDialog::Initialize), Some(MenuDialog::Quit)] {
-                    cycle.extend(menu_targets(dialog).into_iter().map(|target| (dialog, target)));
+                    cycle.extend(menu_targets(catalog, dialog).into_iter().map(|target| (dialog, target)));
                 }
-                let scene = MenuScene::new(assets).map_err(|error| SessionError::new(error.to_string()))?;
+                let scene = MenuScene::new(catalog, assets).map_err(|error| SessionError::new(error.to_string()))?;
                 Kind::Menu(Box::new(Menu { assets, scene, view: base.clone(), base, cycle, next: 0 }))
             }
         };

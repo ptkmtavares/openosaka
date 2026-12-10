@@ -96,7 +96,8 @@ fn mod_sound_event_count_and_declaration_size_limits() {
         );
         let events = source.join("sound-events");
         std::fs::create_dir(&events).unwrap();
-        for (index, entry) in openosaka_sim::registry::base_entries().iter().take(count).enumerate() {
+        let tables = openosaka_sim::Tables::of(openosaka_rules::Ruleset::builtin());
+        for (index, entry) in tables.base_entries().iter().take(count).enumerate() {
             let mut text = format!("event = 'action-start'\naction = '{}'\nsound = 'tap'\n", entry.action);
             if size > 0 {
                 text.push('#');

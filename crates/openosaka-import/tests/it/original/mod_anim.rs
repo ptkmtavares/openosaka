@@ -190,7 +190,12 @@ fn converted_preview_of_a_base_clip_reproduces_the_base_pose() {
     scratch.add(&source).expect("`mod build` converts every preview");
     let mod_store = scratch.store();
 
-    let assets = SceneAssets::resolve(&base_store, &["OSAKA"]).expect("scene assets");
+    let assets = SceneAssets::resolve(
+        &base_store,
+        &openosaka_scene::Catalog::of(openosaka_rules::Ruleset::builtin()),
+        &["OSAKA"],
+    )
+    .expect("scene assets");
     let osaka = assets.assets.iter().position(|a| a.name == "OSAKA").expect("OSAKA asset");
     let model = &assets.assets[osaka].model;
     let (mut clips, mut compared) = (0usize, 0usize);
@@ -275,7 +280,9 @@ fn clips_leave_the_components_they_do_not_have_untouched_in_the_scene() {
 
     let scratch = Scratch::new("anim-untouched");
     let store = scratch.store();
-    let assets = SceneAssets::resolve(&store, &["OSAKA"]).expect("scene assets");
+    let assets =
+        SceneAssets::resolve(&store, &openosaka_scene::Catalog::of(openosaka_rules::Ruleset::builtin()), &["OSAKA"])
+            .expect("scene assets");
     let osaka = assets.assets.iter().position(|a| a.name == "OSAKA").expect("OSAKA asset");
     let index = assets.assets[osaka].model.transforms.iter().position(|t| t.name == "osakaRoot").expect("osakaRoot");
 

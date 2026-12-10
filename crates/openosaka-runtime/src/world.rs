@@ -66,7 +66,8 @@ mod tests {
     use openosaka_content::ContentStore;
     use openosaka_content::native_save::encode_native_save;
     use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
-    use openosaka_sim::items::receivers;
+    use openosaka_rules::Ruleset;
+    use openosaka_sim::Tables;
     use openosaka_testkit::Scratch;
 
     /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
@@ -109,7 +110,9 @@ mod tests {
 
     /// A native profile image with the receivers `owned` accepts owned, the reference save's camera and balance.
     fn native_image(owned: impl Fn(&str) -> bool) -> Vec<u8> {
-        let items: Vec<SavedItem<'_>> = receivers()
+        let tables = Tables::of(Ruleset::builtin());
+        let items: Vec<SavedItem<'_>> = tables
+            .receivers()
             .iter()
             .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
             .collect();
@@ -131,7 +134,8 @@ mod tests {
     /// ([`install_profile_image`]): the progression the run starts from.
     pub(super) fn seeded(root: PathBuf, image: &[u8]) -> Option<Persistence> {
         let persistence = Persistence::new(root, SaveName::default());
-        install_profile_image(&persistence.dir(), image).expect("install the profile image");
+        install_profile_image(&Tables::of(Ruleset::builtin()), &persistence.dir(), image)
+            .expect("install the profile image");
         Some(persistence)
     }
 

@@ -5,13 +5,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use openosaka_content::save::ProgressView;
 use openosaka_content::{ContentStore, ModelAsset};
-use openosaka_scene::overlay::ending::ending_models;
-use openosaka_scene::overlay::menu::menu_models;
-use openosaka_scene::overlay::shop::{ShopClips, shop_models};
-use openosaka_scene::scene::{
-    AutonomousScene, SceneAssets, SceneSetup, actor_model, autonomous_garment_models, autonomous_models,
-};
+use openosaka_rules::Ruleset;
+use openosaka_scene::Catalog;
+use openosaka_scene::overlay::shop::ShopClips;
+use openosaka_scene::scene::{AutonomousScene, SceneAssets, SceneSetup};
 use openosaka_sim::{
+    Tables,
     layer::Layers,
     shop::ShopRoots,
     simulation::{Simulation, Start},
@@ -52,12 +51,16 @@ pub struct WorldInput<'s> {
     routine: Option<routine::Launch>,
     replay_routine: Option<&'s [u8]>,
     initialize: Option<Arc<Vec<u8>>>,
+    /// The rows of the session's rules as the simulation reads them.
+    pub tables: &'s Tables<'s>,
+    /// The rows of the session's rules as the scene reads them.
+    pub catalog: &'s Catalog<'s>,
     /// Resolved models and textures of the autonomous, shop and ending scenes.
     pub assets: &'s SceneAssets,
     /// Scene constants of the source plus the camera mode and aspect of the current settings.
     pub setup: &'s SceneSetup,
     /// The TV shop's animation clips.
-    pub shop: &'s ShopClips,
+    pub shop: &'s ShopClips<'s>,
     /// Simulation start: seed, game clock, `HirahiraMode` and the provider flag.
     pub start: Start,
     /// Camera input (window events and the pass thread's update reads).
@@ -159,7 +162,7 @@ impl<'s> WorldInput<'s> {
     fn assemble(self, keep: bool) -> Result<Autonomous<'s>, WorldError> {
         let ui_viewport = self.visual.ui_viewport(self.viewport);
         let mut sim = match (&self.routine, self.replay_routine) {
-            (Some(routine), None) => routine.start(|seconds| self.new_simulation(seconds))?,
+            (Some(routine), None) => routine.start(self.tables, |seconds| self.new_simulation(seconds))?,
             (None, Some(image)) => {
                 let mut sim = self.new_simulation(None)?;
                 sim.restore_routine(image)?;
@@ -175,7 +178,7 @@ impl<'s> WorldInput<'s> {
         self.console.say(format_args!("seed {} clothing {}", self.start.seed, sim.clothing()));
         let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
         let room_gate = sim.actor().room_flag.map(f32::to_bits);
-        let mut scene = AutonomousScene::new_with_shop(self.assets, self.setup, self.shop)?;
+        let mut scene = AutonomousScene::new_with_shop(self.catalog, self.assets, self.setup, self.shop)?;
         let skipped = scene.set_secondary_physics(self.visual.secondary_physics)?;
         if keep {
             report_skipped(&skipped, &mut std::io::stderr());
@@ -196,8 +199,11 @@ impl<'s> WorldInput<'s> {
         self.console
             .say(format_args!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance));
         // Only the world that runs resolves the mods' sound events: a trial would decode every sound and warn twice.
-        let sound_events = if keep { super::sound_events::SoundEvents::new(self.content, &mut sim) } else { None };
+        let sound_events =
+            if keep { super::sound_events::SoundEvents::new(self.tables, self.content, &mut sim) } else { None };
         let mut world = Autonomous {
+            tables: self.tables,
+            catalog: self.catalog,
             console: self.console,
             sim,
             seed: self.start.seed,
@@ -245,7 +251,7 @@ impl<'s> WorldInput<'s> {
             && let Some(store) = world.store.as_mut()
         {
             // Each publication can fail independently; the pending request remains retryable in that case.
-            profile::initialize(store, image, self.setup)?;
+            profile::initialize(self.tables, store, image, self.setup)?;
             routine::invalidate_after_initialize(store).map_err(profile::ProfileError::from)?;
         }
         Ok(world)
@@ -256,7 +262,7 @@ impl<'s> WorldInput<'s> {
         if let Some(seconds) = seconds {
             start.clock.seconds = seconds;
         }
-        Ok(Simulation::new(self.content, self.hgm, self.props, &self.progress, start)?)
+        Ok(Simulation::new(self.tables, self.content, self.hgm, self.props, &self.progress, start)?)
     }
 }
 
@@ -312,10 +318,16 @@ pub struct WorldSpec<'a> {
     pub journal: Option<JournalSpec>,
 }
 
+/// The ruleset of a session: the built-in rules. This is the one place the runtime chooses a ruleset; the session's
+/// [`Tables`] and [`Catalog`] are built from it once and passed down by reference.
+fn session_ruleset() -> &'static Ruleset {
+    Ruleset::builtin()
+}
+
 /// Everything a world loads from one [`ContentStore`] (the world borrows it, so it lives while `run` does).
-struct Loaded {
+struct Loaded<'r> {
     /// The TV shop's animation clips.
-    shop: ShopClips,
+    shop: ShopClips<'r>,
     /// The models and textures of the autonomous, shop and ending scenes.
     assets: SceneAssets,
     /// The optional CONFIGMENU assets, when the spec asked for them.
@@ -323,28 +335,43 @@ struct Loaded {
 }
 
 /// Loads the shop clips, the scene assets and (when `menu`) the CONFIGMENU assets from `content`.
-fn load(content: &ContentStore, menu: bool) -> Result<Loaded, WorldError> {
-    let shop = ShopClips::load(content)?;
-    let wardrobe_texture_files = openosaka_sim::AppearanceState::texture_files().collect::<Vec<_>>();
-    let model_names: Vec<&str> =
-        autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
+fn load<'r>(
+    content: &ContentStore,
+    tables: &Tables<'r>,
+    catalog: &Catalog<'r>,
+    menu: bool,
+) -> Result<Loaded<'r>, WorldError> {
+    let shop = ShopClips::load(content, catalog)?;
+    let wardrobe_texture_files = tables.texture_files().collect::<Vec<_>>();
+    let model_names: Vec<&str> = catalog
+        .autonomous_models()
+        .iter()
+        .chain(catalog.shop_models())
+        .chain(catalog.ending_models())
+        .copied()
+        .collect();
     let assets = SceneAssets::resolve_with_texture04_files(
         content,
+        catalog,
         &model_names,
         &wardrobe_texture_files,
         content.room_decorations(),
     )?;
-    let menu = menu.then(|| SceneAssets::resolve(content, menu_models())).transpose()?;
+    let menu = menu.then(|| SceneAssets::resolve(content, catalog, catalog.menu_models())).transpose()?;
     Ok(Loaded { shop, assets, menu })
 }
 
 /// The OSAKA model and the scene models whose transforms actor groups animate (e.g. `conga`, `chair`, `doorLocator`),
 /// in scene order. Borrowed from the loaded assets, so each model is read from the content once.
-fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset>), WorldError> {
+fn osaka_and_props<'a>(
+    catalog: &Catalog<'_>,
+    assets: &'a SceneAssets,
+) -> Result<(&'a ModelAsset, Vec<&'a ModelAsset>), WorldError> {
+    let actor = catalog.actor_model();
     let osaka = assets
         .assets
         .iter()
-        .find(|asset| asset.name == actor_model())
+        .find(|asset| asset.name == actor)
         .ok_or(WorldError::Contract("OSAKA model is not loaded"))?;
     let props = assets
         .assets
@@ -352,10 +379,10 @@ fn osaka_and_props(assets: &SceneAssets) -> Result<(&ModelAsset, Vec<&ModelAsset
         .take(assets.source_asset_count())
         .filter(|asset| {
             let name = asset.name.as_str();
-            name != actor_model()
-                && !autonomous_garment_models().contains(&name)
-                && !shop_models().contains(&name)
-                && !ending_models().contains(&name)
+            name != actor
+                && !catalog.autonomous_garment_models().contains(&name)
+                && !catalog.shop_models().contains(&name)
+                && !catalog.ending_models().contains(&name)
         })
         .map(|asset| &asset.model)
         .collect();
@@ -447,7 +474,10 @@ fn attempt<R, E, F>(
 where
     F: FnOnce(WorldInput<'_>) -> Result<R, E>,
 {
-    let loaded = load(content, spec.menu).map_err(Failure::Content)?;
+    let ruleset = session_ruleset();
+    let tables = Tables::of(ruleset);
+    let catalog = Catalog::of(ruleset);
+    let loaded = load(content, &tables, &catalog, spec.menu).map_err(Failure::Content)?;
     // With mods the world is first assembled as a trial that can still fail on content and be retried on the base
     // content, so the console lines before the trial wait until it has passed: a retry then prints them once.
     let retryable = fallback.is_none() && !content.mods().is_empty();
@@ -460,7 +490,7 @@ where
     let console = if retryable { Console::to(&sink) } else { spec.console };
     let CanvasSetup { setup, window_config, viewport, camera_auto } =
         scene_setup(spec, console).map_err(setup_failed)?;
-    let (store, source_save) = open_profile(spec, &setup, console).map_err(setup_failed)?;
+    let (store, source_save) = open_profile(spec, &tables, &setup, console).map_err(setup_failed)?;
     let parsed = source_save.parse(&setup).map_err(setup_failed)?;
     let hirahira = spec.hirahira.unwrap_or(DEFAULT_HIRAHIRA);
     let pacing = match spec.pacing {
@@ -498,7 +528,7 @@ where
     } else {
         None
     };
-    let (hgm, props) = osaka_and_props(&loaded.assets).map_err(Failure::Content)?;
+    let (hgm, props) = osaka_and_props(&catalog, &loaded.assets).map_err(Failure::Content)?;
     let mut clicks = spec.clicks.clone();
     clicks.sort_by_key(|click| click.0);
     let mut input = WorldInput {
@@ -512,6 +542,8 @@ where
         props: &props,
         progress: parsed.progress(),
         store,
+        tables: &tables,
+        catalog: &catalog,
         assets: &loaded.assets,
         setup: &setup,
         shop: &loaded.shop,
@@ -534,8 +566,8 @@ where
         start: Start {
             seed,
             clock: WorldClock {
-                seconds: spec.world_seconds.unwrap_or(WorldClock::default().seconds),
-                ..WorldClock::default()
+                seconds: spec.world_seconds.unwrap_or(WorldClock::of(&tables).seconds),
+                ..WorldClock::of(&tables)
             },
             hirahira,
             // The provider byte `+14` (`0045a0c0`) is constructed false and nothing native sets it; it is
@@ -564,13 +596,14 @@ where
 /// Opens the profile of the run (or the fresh one when the spec asks to initialize) and reads the save it starts from.
 fn open_profile(
     spec: &WorldSpec<'_>,
+    tables: &Tables<'_>,
     setup: &SceneSetup,
     console: Console<'_>,
 ) -> Result<(Option<ProfileStore>, profile::Source), profile::ProfileError> {
     // Content roots and mod sources must remain outside the profile's reach.
     let protected: Vec<PathBuf> =
         spec.content.roots().iter().cloned().chain([spec.content.mods_dir().to_path_buf()]).collect();
-    profile::open(spec.persistence.as_ref(), &protected, setup, spec.initialize, console)
+    profile::open(tables, spec.persistence.as_ref(), &protected, setup, spec.initialize, console)
 }
 
 /// What the spec's window settings decide before anything is loaded.

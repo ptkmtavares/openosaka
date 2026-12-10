@@ -1,6 +1,17 @@
 //! Progression snapshots: canonical receiver states and the native validation rules, from synthetic states.
 use openosaka_content::save::{ItemKey, SavedItem};
-use openosaka_sim::items::{ItemsError, from_save, receivers, validate_native};
+use openosaka_sim::items::ItemsError;
+use openosaka_sim::simulation::Items;
+
+use crate::support::tables;
+
+fn from_save(items: &[SavedItem<'_>]) -> Items<'static> {
+    openosaka_sim::items::from_save(&tables(), items)
+}
+
+fn validate_native(items: &[SavedItem<'_>]) -> Result<(), ItemsError> {
+    openosaka_sim::items::validate_native(&tables(), items)
+}
 
 fn saved(key: &'static [u8], status: u32) -> SavedItem<'static> {
     SavedItem { key: ItemKey::Ansi(key), status }
@@ -22,7 +33,7 @@ fn canonical_states_keep_the_source_distinction_between_owned_and_second_flag() 
         saved(b"door", 0),
     ]);
     let items = state.saved_items();
-    assert_eq!(items.len(), receivers().len());
+    assert_eq!(items.len(), tables().receivers().len());
     assert_eq!(status_of(&items, "chair"), 2);
     assert_eq!(status_of(&items, "houchou"), 1);
     assert_eq!(status_of(&items, "haibane"), 0);
@@ -39,10 +50,12 @@ fn canonical_states_keep_the_source_distinction_between_owned_and_second_flag() 
 
 #[test]
 fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
+    let tables = tables();
+    let receivers = || tables.receivers();
     let empty = from_save(&[]);
     let all = empty.saved_items();
     assert_eq!(all.len(), receivers().len());
-    assert_eq!(validate_native(&all[1..]), Err(ItemsError::Missing { key: receivers()[0].0 }));
+    assert_eq!(validate_native(&all[1..]), Err(ItemsError::Missing { key: receivers()[0].0.into() }));
     let mut duplicate = empty.saved_items();
     duplicate[1] = saved(receivers()[0].0.as_bytes(), 0);
     assert_eq!(validate_native(&duplicate), Err(ItemsError::Duplicate { key: receivers()[0].0.into() }));

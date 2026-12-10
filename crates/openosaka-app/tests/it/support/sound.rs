@@ -4,7 +4,6 @@ use openosaka_sim::layer::Layers;
 use std::sync::LazyLock;
 
 use openosaka_content::ModelAsset;
-use openosaka_scene::scene::{autonomous_garment_models, autonomous_models};
 use openosaka_sim::{
     AudioEvent,
     actor::ActorState,
@@ -16,7 +15,7 @@ use openosaka_sim::{
     world::WorldClock,
 };
 
-use super::sim::{Progression, model, osaka, store};
+use super::sim::{Progression, catalog, model, osaka, store, tables};
 
 /// The visible "Click me to Buy" sign at 640x480.
 const HIT: ShopInput = ShopInput { click: Some((68, 172)), viewport: (640, 480) };
@@ -24,9 +23,10 @@ const HIT: ShopInput = ShopInput { click: Some((68, 172)), viewport: (640, 480) 
 /// The scene models whose transforms actor groups animate: the app's `props` selection.
 pub(crate) fn props() -> Vec<&'static ModelAsset> {
     static PROPS: LazyLock<Vec<ModelAsset>> = LazyLock::new(|| {
-        autonomous_models()
+        catalog()
+            .autonomous_models()
             .iter()
-            .filter(|name| **name != "OSAKA" && !autonomous_garment_models().contains(name))
+            .filter(|name| **name != "OSAKA" && !catalog().autonomous_garment_models().contains(name))
             .map(|name| model(name))
             .collect()
     });
@@ -41,7 +41,7 @@ pub(crate) struct World<'a> {
 }
 
 pub(crate) fn world<'a>(hgm: &'a ModelAsset, props: &[&'a ModelAsset]) -> World<'a> {
-    let built = registry::build(store(), hgm, props, Layers::ORIGINAL).unwrap();
+    let built = registry::build(tables(), store(), hgm, props, Layers::ORIGINAL).unwrap();
     World {
         objects: built.objects,
         actor: ActorState::cold_start(built.construction_pose),
@@ -81,12 +81,12 @@ pub(crate) fn run(
     let progression = Progression::controlled(&[]);
     let start = Start {
         seed,
-        clock: WorldClock { seconds: clock.unwrap_or(WorldClock::default().seconds), ..WorldClock::default() },
+        clock: WorldClock { seconds: clock.unwrap_or(WorldClock::of(tables()).seconds), ..WorldClock::of(tables()) },
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
     };
-    let mut sim = Simulation::new(store(), osaka(), &prop_refs, &progression.view(), start).unwrap();
+    let mut sim = Simulation::new(tables(), store(), osaka(), &prop_refs, &progression.view(), start).unwrap();
     let mut cues = Vec::new();
     let mut prints = Vec::new();
     let collect = |sim: &mut Simulation<'_>, update: usize, cues: &mut Vec<(usize, String)>| {

@@ -40,7 +40,7 @@ pub struct Rules {
 
 impl Rules {
     /// The built-in rules.
-    pub fn load_builtin() -> Result<Self, ScriptError> {
+    pub(crate) fn load_builtin() -> Result<Self, ScriptError> {
         Self::load(&BUILTIN)
     }
 

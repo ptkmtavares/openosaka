@@ -17,7 +17,7 @@ use openosaka_scene::{
     SceneError,
     scene::{CONSTRUCTOR_CAMERA_WORDS, SceneSetup},
 };
-use openosaka_sim::items::{receivers, validate_native};
+use openosaka_sim::{Tables, items::validate_native};
 
 use super::console::Console;
 use crate::persistence::{ProfileStore, StoreError, ValidationError};
@@ -98,14 +98,14 @@ impl From<StoreError> for ProfileError {
 /// Complete native validation: codec envelope, every current receiver once with a class-valid status, and
 /// the committed camera words through the setup's setter math. A future schema is reported as such, never
 /// as corruption.
-pub(crate) fn validate_image(bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
+pub(crate) fn validate_image(tables: &Tables<'_>, bytes: &[u8], setup: &SceneSetup) -> Result<(), ValidationError> {
     let save = parse_native_save(bytes).map_err(|error| match error {
         NativeSaveError::UnsupportedVersion(version) => ValidationError::UnsupportedVersion(version),
         invalid @ (NativeSaveError::Invalid { .. } | NativeSaveError::Rejected { .. }) => {
             ValidationError::Invalid(invalid.to_string())
         }
     })?;
-    validate_native(&save.items).map_err(|error| ValidationError::Invalid(error.to_string()))?;
+    validate_native(tables, &save.items).map_err(|error| ValidationError::Invalid(error.to_string()))?;
     setup.validate_committed_camera(save.camera_words).map_err(|error| ValidationError::Invalid(error.to_string()))
 }
 
@@ -160,8 +160,9 @@ const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPin
 
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
 /// validated like any native save.
-pub(crate) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
-    let items: Vec<SavedItem<'_>> = receivers()
+pub(crate) fn fresh_image(tables: &Tables<'_>, setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
+    let items: Vec<SavedItem<'_>> = tables
+        .receivers()
         .iter()
         .map(|&(key, _, _)| SavedItem {
             key: ItemKey::Ansi(key.as_bytes()),
@@ -170,18 +171,19 @@ pub(crate) fn fresh_image(setup: &SceneSetup) -> Result<Vec<u8>, ProfileError> {
         .collect();
     let view = ProgressView { camera_words: CONSTRUCTOR_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items };
     let image = openosaka_content::native_save::encode_native_save(&view).map_err(ProfileError::Encode)?;
-    validate_image(&image, setup).map_err(ProfileError::FreshStart)?;
+    validate_image(tables, &image, setup).map_err(ProfileError::FreshStart)?;
     Ok(image)
 }
 
 /// Publish the fresh progression before a pending Initialize request can be consumed.
 pub(super) fn initialize(
+    tables: &Tables<'_>,
     store: &mut ProfileStore,
     image: Arc<Vec<u8>>,
     setup: &SceneSetup,
 ) -> Result<(), ProfileError> {
     if store.current_image().is_none_or(|current| current.as_slice() != image.as_slice()) {
-        store.commit_shared(image, |bytes| validate_image(bytes, setup))?;
+        store.commit_shared(image, |bytes| validate_image(tables, bytes, setup))?;
     }
     store.preserve_backup_on_next_commit()?;
     Ok(())
@@ -193,14 +195,17 @@ pub(super) fn initialize(
 /// `default` save first, and any other save must exist. `protected` paths can never become the profile directory. The
 /// `profile:` lines go to `console`.
 pub(super) fn open(
+    tables: &Tables<'_>,
     persistence: Option<&Persistence>,
     protected: &[PathBuf],
     setup: &SceneSetup,
     initialize: bool,
     console: Console<'_>,
 ) -> Result<(Option<ProfileStore>, Source), ProfileError> {
-    let Some(persistence) = persistence else { return Ok((None, Source::Fresh(Arc::new(fresh_image(setup)?)))) };
-    let saves = Saves::at(&persistence.saves.root);
+    let Some(persistence) = persistence else {
+        return Ok((None, Source::Fresh(Arc::new(fresh_image(tables, setup)?))));
+    };
+    let saves = Saves::at(&persistence.saves.root, tables);
     if let Some(legacy) = &persistence.saves.legacy {
         saves.adopt(legacy)?;
     }
@@ -208,7 +213,7 @@ pub(super) fn open(
         return Err(ProfileError::UnknownSave(persistence.save.clone()));
     }
     let dir = persistence.dir();
-    let store = ProfileStore::open(&dir, protected, persistence.recover, |bytes| validate_image(bytes, setup))?;
+    let store = ProfileStore::open(&dir, protected, persistence.recover, |bytes| validate_image(tables, bytes, setup))?;
     if let Some(recovery) = store.recovery() {
         match &recovery.quarantine {
             Some(path) => console.say(format_args!(
@@ -221,7 +226,7 @@ pub(super) fn open(
     let source = match store.current_image() {
         _ if initialize => {
             console.say(format_args!("profile: Initialize pending; progression starts from the fresh state"));
-            Source::Fresh(Arc::new(fresh_image(setup)?))
+            Source::Fresh(Arc::new(fresh_image(tables, setup)?))
         }
         Some(image) => {
             console.say(format_args!("profile: loaded the native save from {}", dir.display()));
@@ -232,7 +237,7 @@ pub(super) fn open(
                 "profile: no native save in {}; progression starts from the fresh state",
                 dir.display()
             ));
-            Source::Fresh(Arc::new(fresh_image(setup)?))
+            Source::Fresh(Arc::new(fresh_image(tables, setup)?))
         }
     };
     Ok((Some(store), source))
@@ -240,13 +245,13 @@ pub(super) fn open(
 
 /// Installs a validated native image as the profile's primary save under `save_dir`, with atomic publication and one
 /// backup generation. A profile that already has a native save is refused and left unchanged.
-pub fn install_profile_image(save_dir: &Path, image: &[u8]) -> Result<(), ProfileError> {
+pub fn install_profile_image(tables: &Tables<'_>, save_dir: &Path, image: &[u8]) -> Result<(), ProfileError> {
     let setup = SceneSetup::source();
-    let mut store = ProfileStore::open(save_dir, &[], false, |bytes| validate_image(bytes, &setup))?;
+    let mut store = ProfileStore::open(save_dir, &[], false, |bytes| validate_image(tables, bytes, &setup))?;
     if store.current_image().is_some() {
         return Err(ProfileError::AlreadySaved(save_dir.to_path_buf()));
     }
-    store.commit(image.to_vec(), |bytes| validate_image(bytes, &setup))?;
+    store.commit(image.to_vec(), |bytes| validate_image(tables, bytes, &setup))?;
     Ok(())
 }
 
@@ -254,8 +259,13 @@ pub fn install_profile_image(save_dir: &Path, image: &[u8]) -> Result<(), Profil
 mod tests {
     use super::*;
     use openosaka_content::native_save::encode_native_save;
+    use openosaka_rules::Ruleset;
     use openosaka_sim::items::from_save;
     use std::fs;
+
+    fn tables() -> Tables<'static> {
+        Tables::of(Ruleset::builtin())
+    }
 
     /// [`super::open`] for a run that does not ask to initialize.
     fn open(
@@ -264,7 +274,7 @@ mod tests {
         setup: &SceneSetup,
         console: Console<'_>,
     ) -> Result<(Option<ProfileStore>, Source), ProfileError> {
-        super::open(persistence, protected, setup, false, console)
+        super::open(&tables(), persistence, protected, setup, false, console)
     }
 
     fn setup() -> SceneSetup {
@@ -274,7 +284,7 @@ mod tests {
     use openosaka_testkit::Scratch as Tmp;
 
     fn image(words: [u32; 4], balance: u32) -> Vec<u8> {
-        let state = from_save(&[]);
+        let state = from_save(&tables(), &[]);
         let items = state.saved_items();
         encode_native_save(&ProgressView { camera_words: words, balance, items: &items }).unwrap()
     }
@@ -299,44 +309,46 @@ mod tests {
 
     #[test]
     fn composed_validator_accepts_complete_images_and_classifies_the_rest() {
+        let tables = tables();
         let setup = setup();
         let good = image(STOCK, 7940);
-        validate_image(&good, &setup).unwrap();
+        validate_image(&tables, &good, &setup).unwrap();
 
         let mut future = good.clone();
         future[8..12].copy_from_slice(&2u32.to_le_bytes());
-        assert_eq!(validate_image(&future, &setup), Err(ValidationError::UnsupportedVersion(2)));
+        assert_eq!(validate_image(&tables, &future, &setup), Err(ValidationError::UnsupportedVersion(2)));
         assert_eq!(
-            validate_image(&future[..20], &setup),
+            validate_image(&tables, &future[..20], &setup),
             Err(ValidationError::UnsupportedVersion(2)),
             "oversized files hand over only the header"
         );
 
-        let empty = from_save(&[]);
+        let empty = from_save(&tables, &[]);
         let incomplete =
             encode_native_save(&ProgressView { camera_words: STOCK, balance: 0, items: &empty.saved_items()[1..] })
                 .unwrap();
         assert!(
-            matches!(validate_image(&incomplete, &setup), Err(ValidationError::Invalid(message)) if message.contains("missing"))
+            matches!(validate_image(&tables, &incomplete, &setup), Err(ValidationError::Invalid(message)) if message.contains("missing"))
         );
         // Finite words whose derived setter matrices overflow are refused by the camera math, not the codec.
         let overflow = image([1000f32.to_bits(), f32::MAX.to_bits(), 0, f32::MAX.to_bits()], 0);
         assert!(
-            matches!(validate_image(&overflow, &setup), Err(ValidationError::Invalid(message)) if message.contains("camera"))
+            matches!(validate_image(&tables, &overflow, &setup), Err(ValidationError::Invalid(message)) if message.contains("camera"))
         );
         let mut corrupt = good;
         *corrupt.last_mut().unwrap() ^= 1;
-        assert!(matches!(validate_image(&corrupt, &setup), Err(ValidationError::Invalid(_))));
+        assert!(matches!(validate_image(&tables, &corrupt, &setup), Err(ValidationError::Invalid(_))));
     }
 
     #[test]
     fn empty_profile_and_stateless_runs_start_fresh_and_create_no_primary() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("empty"), setup());
         let (store, source) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
         assert!(store.is_some());
         assert_eq!(
             source.bytes(),
-            fresh_image(&setup).unwrap().as_slice(),
+            fresh_image(&tables, &setup).unwrap().as_slice(),
             "an empty profile starts from the fresh state"
         );
         let parsed = source.parse(&setup).unwrap();
@@ -353,13 +365,14 @@ mod tests {
 
     #[test]
     fn a_pending_initialize_starts_fresh_over_a_saved_profile_and_says_so() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("initialize-source"), setup());
         let persistence = on(tmp.dir());
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
-        store.unwrap().commit(image(STOCK, 111), |bytes| validate_image(bytes, &setup)).unwrap();
+        store.unwrap().commit(image(STOCK, 111), |bytes| validate_image(&tables, bytes, &setup)).unwrap();
         let lines = std::sync::Mutex::new(Vec::<String>::new());
         let sink = |line: std::fmt::Arguments<'_>| lines.lock().unwrap().push(line.to_string());
-        let (_store, source) = super::open(Some(&persistence), &[], &setup, true, Console::to(&sink)).unwrap();
+        let (_store, source) = super::open(&tables, Some(&persistence), &[], &setup, true, Console::to(&sink)).unwrap();
         assert!(source.start_image().is_none(), "the fresh start is not a saved profile");
         assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
         let lines = lines.lock().unwrap();
@@ -368,14 +381,15 @@ mod tests {
 
     #[test]
     fn initialize_publishes_fresh_progress_and_preserves_previous_backup_on_retry() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("initialize"), setup());
         let persistence = on(tmp.dir());
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
         let previous = image(STOCK, 111);
-        store.commit(previous.clone(), |bytes| validate_image(bytes, &setup)).unwrap();
-        let source = Source::Saved(Arc::new(fresh_image(&setup).unwrap()));
-        initialize(&mut store, source.image(), &setup).unwrap();
+        store.commit(previous.clone(), |bytes| validate_image(&tables, bytes, &setup)).unwrap();
+        let source = Source::Saved(Arc::new(fresh_image(&tables, &setup).unwrap()));
+        initialize(&tables, &mut store, source.image(), &setup).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
         drop((source, store));
 
@@ -384,20 +398,21 @@ mod tests {
         let (store, source) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
         let mut store = store.unwrap();
-        store.commit(image(STOCK, 222), |bytes| validate_image(bytes, &setup)).unwrap();
+        store.commit(image(STOCK, 222), |bytes| validate_image(&tables, bytes, &setup)).unwrap();
         assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), previous);
-        store.commit(image(STOCK, 333), |bytes| validate_image(bytes, &setup)).unwrap();
+        store.commit(image(STOCK, 333), |bytes| validate_image(&tables, bytes, &setup)).unwrap();
         assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), image(STOCK, 222));
     }
 
     #[test]
     fn pending_initialize_still_refuses_a_newer_backup_on_the_next_commit() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("initialize-pending-future"), setup());
         let persistence = on(tmp.dir());
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
-        store.commit(image(STOCK, 111), |bytes| validate_image(bytes, &setup)).unwrap();
-        initialize(&mut store, Arc::new(fresh_image(&setup).unwrap()), &setup).unwrap();
+        store.commit(image(STOCK, 111), |bytes| validate_image(&tables, bytes, &setup)).unwrap();
+        initialize(&tables, &mut store, Arc::new(fresh_image(&tables, &setup).unwrap()), &setup).unwrap();
         drop(store);
         let dir = profile(&tmp.dir());
         let primary = fs::read(dir.join(crate::persistence::PRIMARY)).unwrap();
@@ -406,35 +421,37 @@ mod tests {
         fs::write(dir.join(crate::persistence::BACKUP), &future).unwrap();
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
-        assert!(store.commit(image(STOCK, 222), |bytes| validate_image(bytes, &setup)).is_err());
+        assert!(store.commit(image(STOCK, 222), |bytes| validate_image(&tables, bytes, &setup)).is_err());
         assert_eq!(fs::read(dir.join(crate::persistence::PRIMARY)).unwrap(), primary);
         assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), future);
     }
 
     #[test]
     fn initialize_refuses_to_replace_a_newer_backup() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("initialize-future-backup"), setup());
         let persistence = on(tmp.dir());
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
         let previous = image(STOCK, 111);
-        store.commit(previous.clone(), |bytes| validate_image(bytes, &setup)).unwrap();
+        store.commit(previous.clone(), |bytes| validate_image(&tables, bytes, &setup)).unwrap();
         let mut future = previous.clone();
         future[8..12].copy_from_slice(&9u32.to_le_bytes());
         let dir = profile(&tmp.dir());
         fs::write(dir.join(crate::persistence::BACKUP), &future).unwrap();
-        assert!(initialize(&mut store, Arc::new(fresh_image(&setup).unwrap()), &setup).is_err());
+        assert!(initialize(&tables, &mut store, Arc::new(fresh_image(&tables, &setup).unwrap()), &setup).is_err());
         assert_eq!(fs::read(dir.join(crate::persistence::PRIMARY)).unwrap(), previous);
         assert_eq!(fs::read(dir.join(crate::persistence::BACKUP)).unwrap(), future);
     }
 
     #[test]
     fn initialize_creates_a_primary_for_an_empty_profile() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("initialize-empty"), setup());
         let persistence = on(tmp.dir());
         let (store, _) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
-        initialize(&mut store, Arc::new(fresh_image(&setup).unwrap()), &setup).unwrap();
+        initialize(&tables, &mut store, Arc::new(fresh_image(&tables, &setup).unwrap()), &setup).unwrap();
         drop(store);
         let (store, source) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, FRESH_BALANCE);
@@ -444,10 +461,11 @@ mod tests {
 
     #[test]
     fn existing_native_primary_wins_and_recover_on_it_is_an_error() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("existing"), setup());
         let (store, _) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
         let mut store = store.unwrap();
-        store.commit(image(STOCK, 111), |bytes| validate_image(bytes, &setup)).unwrap();
+        store.commit(image(STOCK, 111), |bytes| validate_image(&tables, bytes, &setup)).unwrap();
         drop(store);
 
         let (_store, source) = open(Some(&on(tmp.dir())), &[], &setup, Console::silent()).unwrap();
@@ -499,10 +517,11 @@ mod tests {
 
     #[test]
     fn install_profile_image_seeds_only_an_empty_profile() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("install"), setup());
         let fixture = image(STOCK, 7940);
         let dir = profile(&tmp.dir());
-        install_profile_image(&dir, &fixture).unwrap();
+        install_profile_image(&tables, &dir, &fixture).unwrap();
         let primary = fs::read(dir.join("save.openosaka")).unwrap();
         assert_eq!(primary, fixture, "published as given: it is already the image a first normal commit would write");
         // The run that opens the profile starts from the installed progression.
@@ -515,33 +534,35 @@ mod tests {
         );
         drop((_store, parsed));
         // A second install keeps the profile untouched, even with a different image.
-        let error = install_profile_image(&dir, &image(STOCK, 112)).unwrap_err().to_string();
+        let error = install_profile_image(&tables, &dir, &image(STOCK, 112)).unwrap_err().to_string();
         assert!(error.contains("already has a native save"), "{error}");
         assert_eq!(fs::read(dir.join("save.openosaka")).unwrap(), primary);
     }
 
     #[test]
     fn install_profile_image_refuses_invalid_images_without_publishing() {
+        let tables = tables();
         let tmp = Tmp::new("install-invalid");
-        let empty = from_save(&[]);
+        let empty = from_save(&tables, &[]);
         let incomplete =
             encode_native_save(&ProgressView { camera_words: STOCK, balance: 0, items: &empty.saved_items()[1..] })
                 .unwrap();
         for bad in [incomplete, b"not a native save".to_vec()] {
-            assert!(install_profile_image(&tmp.dir(), &bad).is_err());
+            assert!(install_profile_image(&tables, &tmp.dir(), &bad).is_err());
             assert!(!tmp.dir().join("save.openosaka").exists());
         }
     }
 
     #[test]
     fn only_the_default_save_is_made_by_a_run_any_other_must_exist() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("unknown-save"), setup());
         let named = Persistence::new(tmp.dir(), SaveName::new("second").unwrap());
         let error = open_err(&named, &setup);
         assert!(error.contains("no save named `second`") && error.contains("save create second"), "{error}");
         assert!(!tmp.dir().join("second").exists(), "a mistyped name leaves nothing behind");
 
-        install_profile_image(&tmp.dir().join("second"), &image(STOCK, 42)).unwrap();
+        install_profile_image(&tables, &tmp.dir().join("second"), &image(STOCK, 42)).unwrap();
         let (_store, source) = open(Some(&named), &[], &setup, Console::silent()).unwrap();
         assert_eq!(source.parse(&setup).unwrap().progress().balance, 42);
     }
@@ -550,9 +571,10 @@ mod tests {
     /// player's progress is still there after the update.
     #[test]
     fn a_profile_of_the_earlier_layout_becomes_the_default_save() {
+        let tables = tables();
         let (tmp, setup) = (Tmp::new("adopt"), setup());
         let state = tmp.dir();
-        install_profile_image(&state, &image(STOCK, 777)).unwrap();
+        install_profile_image(&tables, &state, &image(STOCK, 777)).unwrap();
         let mut persistence = on(state.join("saves"));
         persistence.saves.legacy = Some(state.clone());
 

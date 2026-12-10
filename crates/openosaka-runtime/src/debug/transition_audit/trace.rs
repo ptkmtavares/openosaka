@@ -201,7 +201,7 @@ impl Capturer {
             target_world: vec![[0.0; 16]; bones],
             gates: vec![0; bones],
             room: None,
-            clothing: "",
+            clothing: String::new(),
         }
     }
 
@@ -221,7 +221,8 @@ impl Capturer {
         let clothing = world.sim.clothing();
         let all_reset = !first && (room != self.room || clothing != self.clothing);
         self.room = room;
-        self.clothing = clothing;
+        self.clothing.clear();
+        self.clothing.push_str(clothing);
         for (bone, (target, sample)) in pose.osaka().iter().zip(world.transition.samples()).enumerate() {
             let gate = target.render_gate().to_bits();
             let reset = all_reset || (!first && gate != self.gates[bone]);
@@ -273,9 +274,9 @@ impl Capturer {
 
 /// One callback of the world, with its boundary info, appended to `trace`.
 pub(super) fn step(world: &mut Autonomous<'_>, capturer: &mut Capturer, trace: &mut Trace) -> Result<(), AuditError> {
-    let before = PoseBoundary::read(&world.sim);
+    let before = PoseBoundary::read(world.tables, &world.sim);
     world.pass(1, false).map_err(|error| AuditError::Pass { cause: error.to_string() })?;
-    let after = PoseBoundary::read(&world.sim);
+    let after = PoseBoundary::read(world.tables, &world.sim);
     let c = world.sim.controller();
     let info = Info {
         current: c.current(),

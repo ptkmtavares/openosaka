@@ -1,7 +1,7 @@
 //! Optional fluorescent-room presentation. Authoritative lighting and its clock stay unchanged.
 //! Times are effective update milliseconds; this module never observes rendering or wall time.
 
-use openosaka_sim::{simulation::Simulation, world::Lighting};
+use openosaka_sim::{Tables, simulation::Simulation, world::Lighting};
 
 /// Cold ambient tint the room passes through while the lamp switches off (the ambient row's RGB): 8-bit RGB
 /// `(46, 74, 98)` as unit floats.
@@ -71,13 +71,13 @@ impl LampTransition {
 
     /// The lighting of this update: the authoritative one, with the lamp's transition applied when `enabled`. `flag` is the
     /// clock's lamp flag before the update's step.
-    pub(super) fn present(&mut self, sim: &Simulation<'_>, flag: bool, enabled: bool) -> Lighting {
+    pub(super) fn present(&mut self, tables: &Tables<'_>, sim: &Simulation<'_>, flag: bool, enabled: bool) -> Lighting {
         let mut lighting = *sim.lighting();
         if enabled {
             let affected = if self.changed(flag) {
                 let mut alternate = *sim.clock();
                 alternate.flag = !flag;
-                alternate.lighting().vectors[..2] != lighting.vectors[..2]
+                alternate.lighting(tables).vectors[..2] != lighting.vectors[..2]
             } else {
                 true
             };

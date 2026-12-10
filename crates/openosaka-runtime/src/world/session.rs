@@ -63,9 +63,9 @@ pub use error::{CommandError, Limit, SessionError};
 use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
 use openosaka_sim::{
+    Tables,
     action::{Name, Params},
     ending::Phase,
-    items::receivers,
     shop::{Shop, ShopStage, ShopView},
 };
 
@@ -106,36 +106,36 @@ const EVENT_LOG_HINT: usize = 1024;
 const AUDIO_HINT: usize = 16;
 
 /// The last observed values the derived events compare against.
-struct Watch {
+struct Watch<'r> {
     action: Option<usize>,
     shop_open: bool,
     /// The stage of the open offer; `None` while the shop is closed.
     shop_stage: Option<ShopStage>,
-    offer: Option<(&'static str, u32)>,
+    offer: Option<(&'r str, u32)>,
     ending: bool,
     money: u32,
     owned: Vec<bool>,
 }
 
-/// The registry's own `'static` spelling of the receiver `key`: events carry it without copying.
-fn receiver_key(key: &str) -> Option<&'static str> {
-    receivers().iter().map(|&(name, ..)| name).find(|&name| name == key)
+/// The ruleset's own spelling of the receiver `key`: events carry it without copying.
+fn receiver_key<'r>(tables: &Tables<'r>, key: &str) -> Option<&'r str> {
+    tables.receivers().iter().map(|&(name, ..)| name).find(|&name| name == key)
 }
 
 /// The item and price of the open shop offer, in the spelling events carry; `None` while the shop is closed.
-fn offered_item(shop: ShopView<'_>) -> Option<(&'static str, u32)> {
+fn offered_item<'r>(tables: &Tables<'r>, shop: ShopView<'_>) -> Option<(&'r str, u32)> {
     let candidate = shop.candidate.filter(|_| shop.open)?;
-    Some((receiver_key(candidate.key)?, candidate.price))
+    Some((receiver_key(tables, candidate.key)?, candidate.price))
 }
 
 /// One running world; see the module docs.
 pub struct Session<'s> {
     world: Autonomous<'s>,
     assets: &'s SceneAssets,
-    watch: Watch,
+    watch: Watch<'s>,
     /// A canvas-changing menu row was applied; frames must use the current canvas.
     canvas_changed: bool,
-    events: Vec<Event>,
+    events: Vec<Event<'s>>,
     speed: f32,
     /// Fraction of an update carried between ticks at a speed that is not a whole number.
     carry: f32,
@@ -247,7 +247,7 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::ForceAction { action, params, timing } => {
-                let name = known_action(&action, self.world.sim.layers())?;
+                let name = known_action(self.world.tables, &action, self.world.sim.layers())?;
                 let params = Params::copy_of(&params).map_err(CommandError::Params)?;
                 self.force(name, params, timing);
                 Ok(())
@@ -292,17 +292,17 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::GrantItem(key) => {
-                let key = known_item(&key)?;
+                let key = known_item(self.world.tables, &key)?;
                 self.world.sim.grant_item(key);
                 Ok(())
             }
             Command::RevokeItem(key) => {
-                let key = known_item(&key)?;
+                let key = known_item(self.world.tables, &key)?;
                 self.world.sim.revoke_item(key);
                 Ok(())
             }
             Command::ForceOffer(key) => {
-                let key = known_item(&key)?;
+                let key = known_item(self.world.tables, &key)?;
                 self.world.sim.force_offer(key);
                 Ok(())
             }
@@ -317,9 +317,9 @@ impl<'s> Session<'s> {
 
     fn play_clip(&mut self, clip: String, duration_ms: u32, timing: Timing) -> Result<(), CommandError> {
         let layers = self.world.sim.layers();
-        let name = known_action(&clip, layers)?;
-        if !is_clip(name, layers) {
-            return Err(CommandError::NotAClip { name: clip, valid: clip_names(layers) });
+        let name = known_action(self.world.tables, &clip, layers)?;
+        if !is_clip(self.world.tables, name, layers) {
+            return Err(CommandError::NotAClip { name: clip, valid: clip_names(self.world.tables, layers) });
         }
         let params = Params::copy_of(&[format!("{duration_ms}t")]).map_err(CommandError::Params)?;
         self.force(name, params, timing);
@@ -366,7 +366,7 @@ impl<'s> Session<'s> {
 
     /// Queues or runs a registry action the way root preparation does (queue insertion), after an interrupt for
     /// [`Timing::Now`].
-    fn force(&mut self, name: &'static str, params: Params, timing: Timing) {
+    fn force(&mut self, name: &str, params: Params, timing: Timing) {
         if timing == Timing::Now {
             self.world.sim.interrupt_action();
             // The interruption puts the actor wherever the new action starts, which need not be anywhere near where
@@ -374,7 +374,7 @@ impl<'s> Session<'s> {
             // of sliding the body across the room (and dragging the garments behind it).
             self.world.transition.request_cut(FORCED_CUT_UPDATES);
         }
-        let queued = self.world.sim.push_command(&openosaka_sim::action::Command { name: Name::fixed(name), params });
+        let queued = self.world.sim.push_command(&openosaka_sim::action::Command { name: Name::shared(name), params });
         debug_assert!(queued, "{name} was validated against the registry");
     }
 
@@ -465,7 +465,7 @@ impl<'s> Session<'s> {
     }
 
     /// The world as it is now.
-    pub fn state(&self) -> WorldState {
+    pub fn state(&self) -> WorldState<'s> {
         let sim = &self.world.sim;
         let shop = sim.shop();
         let items = sim.items();
@@ -485,8 +485,11 @@ impl<'s> Session<'s> {
             heading: sim.actor().instance[HEADING],
             sleeping: sim.brain().sleeping,
             needs: sim.brain().needs,
-            items: receivers().iter().map(|&(key, ..)| key).filter(|key| items.active(key)).collect(),
-            worn: receivers()
+            items: self.world.tables.receivers().iter().map(|&(key, ..)| key).filter(|key| items.active(key)).collect(),
+            worn: self
+                .world
+                .tables
+                .receivers()
                 .iter()
                 .map(|&(key, ..)| key)
                 .filter(|key| items.active(key) && items.is_worn(key))
@@ -517,13 +520,14 @@ impl<'s> Session<'s> {
 
     /// Takes the events recorded since the last call, in order. The log keeps its storage: the events are dropped from it
     /// as they are read, or when the iterator is dropped unread.
-    pub fn drain_events(&mut self) -> std::vec::Drain<'_, Event> {
+    pub fn drain_events(&mut self) -> std::vec::Drain<'_, Event<'s>> {
         self.events.drain(..)
     }
 
     /// Records the audio events of the update and the transitions since the previous one.
     fn observe(&mut self) {
         let Self { world, watch, events, .. } = self;
+        let tables = world.tables;
         let sim = &world.sim;
         let update = sim.updates();
         let mut push = |kind| events.push(Event { update, kind });
@@ -539,12 +543,12 @@ impl<'s> Session<'s> {
         if action != watch.action {
             watch.action = action;
             if let Some(index) = action {
-                push(EventKind::ActionStarted(sim.objects().name(index)));
+                push(EventKind::ActionStarted(sim.objects().command_name(index)));
             }
         }
         let shop = sim.shop();
         if shop.open && !watch.shop_open {
-            let candidate = offered_item(shop);
+            let candidate = offered_item(tables, shop);
             if let Some((item, price)) = candidate {
                 push(EventKind::ShopOpened { item, price });
             }
@@ -567,7 +571,9 @@ impl<'s> Session<'s> {
             push(EventKind::MoneyChanged { from: watch.money, to: money });
             watch.money = money;
         }
-        for ((owned, candidate), &(key, ..)) in watch.owned.iter_mut().zip(&sim.items().candidates).zip(receivers()) {
+        for ((owned, candidate), &(key, ..)) in
+            watch.owned.iter_mut().zip(&sim.items().candidates).zip(tables.receivers())
+        {
             if *owned != candidate.owned {
                 *owned = candidate.owned;
                 push(if *owned { EventKind::ItemGained(key) } else { EventKind::ItemLost(key) });
@@ -581,14 +587,14 @@ impl<'s> Session<'s> {
     }
 }
 
-impl Watch {
-    fn new(world: &Autonomous<'_>) -> Self {
+impl<'r> Watch<'r> {
+    fn new(world: &Autonomous<'r>) -> Self {
         let shop = world.sim.shop();
         Self {
             action: world.sim.controller().current(),
             shop_open: shop.open,
             shop_stage: shop.open.then_some(shop.state),
-            offer: offered_item(shop),
+            offer: offered_item(world.tables, shop),
             ending: world.sim.ending().is_some(),
             money: world.sim.balance(),
             owned: world.sim.items().candidates.iter().map(|candidate| candidate.owned).collect(),

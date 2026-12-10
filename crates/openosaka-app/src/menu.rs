@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use openosaka_runtime::MenuValues;
+use openosaka_scene::Catalog;
 use openosaka_scene::overlay::menu::{MenuDialog, MenuSetting, MenuTarget, MenuView, menu_hit, menu_targets};
 
 /// Time before the panel settles and starts accepting input. Source: `0042aa1e..0042aa7b`.
@@ -154,7 +155,13 @@ impl Menu {
         self.shows() && matches!(self.slide, Slide::Settled)
     }
 
-    fn slide_offset(&mut self, layout: Layout, pointer: Option<(i32, i32)>, now: Instant) -> f32 {
+    fn slide_offset(
+        &mut self,
+        catalog: &Catalog<'_>,
+        layout: Layout,
+        pointer: Option<(i32, i32)>,
+        now: Instant,
+    ) -> f32 {
         let start = match self.slide {
             Slide::Settled => return 0.0,
             Slide::Entering(start) => start,
@@ -166,7 +173,7 @@ impl Menu {
         let elapsed = now.saturating_duration_since(start);
         if elapsed >= SLIDE_DURATION {
             self.slide = Slide::Settled;
-            self.hover(layout, pointer);
+            self.hover(catalog, layout, pointer);
             return 0.0;
         }
         let remaining = 1.0 - elapsed.as_secs_f32() / SLIDE_DURATION.as_secs_f32();
@@ -222,9 +229,9 @@ impl Menu {
 
     /// A pointer press at canvas pixel `position`. Outside every target it does nothing, except that a press
     /// outside both dialog buttons cancels the dialog (CONFIRMED original behaviour).
-    pub(crate) fn press(&mut self, layout: Layout, position: Option<(i32, i32)>) -> Outcome {
+    pub(crate) fn press(&mut self, catalog: &Catalog<'_>, layout: Layout, position: Option<(i32, i32)>) -> Outcome {
         let cleared = std::mem::take(&mut self.keyboard_focus);
-        let hit = position.and_then(|(x, y)| menu_hit(layout.viewport, layout.scale, self.dialog, x, y));
+        let hit = position.and_then(|(x, y)| menu_hit(catalog, layout.viewport, layout.scale, self.dialog, x, y));
         let mut outcome = match hit {
             Some(target) => {
                 self.focus = Some(target);
@@ -238,14 +245,14 @@ impl Menu {
     }
 
     /// Pointer motion over canvas pixel `position` (`None` outside the canvas); true when the highlight changed.
-    pub(crate) fn hover(&mut self, layout: Layout, position: Option<(i32, i32)>) -> bool {
-        let hit = position.and_then(|(x, y)| menu_hit(layout.viewport, layout.scale, self.dialog, x, y));
+    pub(crate) fn hover(&mut self, catalog: &Catalog<'_>, layout: Layout, position: Option<(i32, i32)>) -> bool {
+        let hit = position.and_then(|(x, y)| menu_hit(catalog, layout.viewport, layout.scale, self.dialog, x, y));
         let cleared = std::mem::take(&mut self.keyboard_focus);
         (std::mem::replace(&mut self.focus, hit) != hit) || cleared
     }
 
-    pub(crate) fn key(&mut self, key: Key) -> Outcome {
-        let targets = menu_targets(self.dialog);
+    pub(crate) fn key(&mut self, catalog: &Catalog<'_>, key: Key) -> Outcome {
+        let targets = menu_targets(catalog, self.dialog);
         let changed = !std::mem::replace(&mut self.keyboard_focus, true);
         let at = self.focus.and_then(|focus| targets.iter().position(|target| *target == focus));
         let step = |forward: bool| {
@@ -287,12 +294,18 @@ impl Menu {
     }
 
     /// Draw state; `None` until the balance and completion are known.
-    pub(crate) fn view(&mut self, layout: Layout, pointer: Option<(i32, i32)>, now: Instant) -> Option<MenuView> {
+    pub(crate) fn view(
+        &mut self,
+        catalog: &Catalog<'_>,
+        layout: Layout,
+        pointer: Option<(i32, i32)>,
+        now: Instant,
+    ) -> Option<MenuView> {
         let values = self.values?;
         Some(MenuView {
             viewport: layout.viewport,
             scale: layout.scale,
-            offset_x: self.slide_offset(layout, pointer, now),
+            offset_x: self.slide_offset(catalog, layout, pointer, now),
             resolution: self.controls.resolution,
             shape: self.controls.shape,
             fix: self.controls.fix,
@@ -312,6 +325,7 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_rules::Ruleset;
 
     fn menu() -> Menu {
         let controls = Controls {
@@ -328,12 +342,12 @@ mod tests {
         menu
     }
 
-    fn focus(menu: &mut Menu, target: MenuTarget) -> Outcome {
-        for _ in 0..=menu_targets(menu.dialog).len() {
+    fn focus(catalog: &Catalog<'_>, menu: &mut Menu, target: MenuTarget) -> Outcome {
+        for _ in 0..=menu_targets(catalog, menu.dialog).len() {
             if menu.focus == Some(target) {
-                return menu.key(Key::Activate);
+                return menu.key(catalog, Key::Activate);
             }
-            menu.key(Key::Next);
+            menu.key(catalog, Key::Next);
         }
         panic!("menu target {target:?} is not reachable");
     }
@@ -341,15 +355,16 @@ mod tests {
     /// Quit and Initialize act only after their confirm dialog; the safe choice backs out without acting.
     #[test]
     fn destructive_actions_need_their_confirmation() {
+        let catalog = Catalog::of(Ruleset::builtin());
         let mut menu = menu();
         for (target, action) in [(MenuTarget::Quit, Action::Quit), (MenuTarget::Initialize, Action::Initialize)] {
-            let opened = focus(&mut menu, target);
+            let opened = focus(&catalog, &mut menu, target);
             assert_eq!(opened.action, None);
             // Enter on the freshly opened dialog is the safe choice.
-            let safe = menu.key(Key::Activate);
+            let safe = menu.key(&catalog, Key::Activate);
             assert_eq!((safe.action, safe.cue), (None, Some("cancel")));
-            focus(&mut menu, target);
-            let confirm = focus(&mut menu, MenuTarget::DialogConfirm);
+            focus(&catalog, &mut menu, target);
+            let confirm = focus(&catalog, &mut menu, MenuTarget::DialogConfirm);
             assert_eq!(confirm.action, Some(action));
         }
     }
@@ -357,9 +372,10 @@ mod tests {
     /// A star moves only after the owner accepted the change; selecting the current value asks for nothing.
     #[test]
     fn controls_change_only_on_commit() {
+        let catalog = Catalog::of(Ruleset::builtin());
         let mut menu = menu();
-        assert_eq!(focus(&mut menu, MenuTarget::Setting(MenuSetting::Sound(false))).action, None);
-        let asked = focus(&mut menu, MenuTarget::Setting(MenuSetting::Sound(true)));
+        assert_eq!(focus(&catalog, &mut menu, MenuTarget::Setting(MenuSetting::Sound(false))).action, None);
+        let asked = focus(&catalog, &mut menu, MenuTarget::Setting(MenuSetting::Sound(true)));
         assert_eq!(asked.action, Some(Action::Apply(MenuSetting::Sound(true))));
         assert!(!menu.controls.sound, "a pending or failed application must not move the star");
         menu.commit(MenuSetting::Sound(true));
@@ -368,6 +384,7 @@ mod tests {
 
     #[test]
     fn reopening_with_the_mouse_preserves_the_muted_setting() {
+        let catalog = Catalog::of(Ruleset::builtin());
         let mut menu = menu();
         let layout = Layout { viewport: (640, 480), scale: 1.0 };
         let now = Instant::now();
@@ -376,81 +393,84 @@ mod tests {
         menu.commit(MenuSetting::Sound(true));
         menu.close();
         menu.open();
-        menu.view(layout, mute, now);
-        assert!(menu.view(layout, mute, now + SLIDE_DURATION).unwrap().sound);
+        menu.view(&catalog, layout, mute, now);
+        assert!(menu.view(&catalog, layout, mute, now + SLIDE_DURATION).unwrap().sound);
         let muted = MenuSetting::Sound(false);
-        assert_eq!(menu.press(layout, mute).action, Some(Action::Apply(muted)));
+        assert_eq!(menu.press(&catalog, layout, mute).action, Some(Action::Apply(muted)));
         menu.commit(muted);
-        assert_eq!(menu.press(layout, decide).action, Some(Action::Resume));
+        assert_eq!(menu.press(&catalog, layout, decide).action, Some(Action::Resume));
         menu.close();
         assert!(!menu.shows());
 
         menu.open();
-        menu.view(layout, mute, now + SLIDE_DURATION);
-        let reopened = menu.view(layout, mute, now + 2 * SLIDE_DURATION).unwrap();
+        menu.view(&catalog, layout, mute, now + SLIDE_DURATION);
+        let reopened = menu.view(&catalog, layout, mute, now + 2 * SLIDE_DURATION).unwrap();
         assert!(!reopened.sound && menu.accepts_input());
-        assert_eq!(menu.press(layout, mute).action, None, "reopening did not reactivate sound");
+        assert_eq!(menu.press(&catalog, layout, mute).action, None, "reopening did not reactivate sound");
     }
 
     #[test]
     fn pointer_input_clears_keyboard_preview_without_changing_values() {
+        let catalog = Catalog::of(Ruleset::builtin());
         let mut menu = menu();
         let layout = Layout { viewport: (640, 480), scale: 1.0 };
-        assert!(menu.key(Key::Next).redraw);
-        assert!(menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
+        assert!(menu.key(&catalog, Key::Next).redraw);
+        assert!(menu.view(&catalog, layout, None, Instant::now()).unwrap().keyboard_focus);
         let target = menu.focus;
         // Motion over the same target must redraw too: only the keyboard preview changed.
-        assert!(menu.hover(layout, Some((314, 131))));
+        assert!(menu.hover(&catalog, layout, Some((314, 131))));
         assert_eq!(menu.focus, target);
-        assert!(!menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
+        assert!(!menu.view(&catalog, layout, None, Instant::now()).unwrap().keyboard_focus);
         assert_eq!(menu.controls.resolution, 0);
-        menu.key(Key::Next);
-        assert!(menu.press(layout, None).redraw);
-        assert!(!menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
+        menu.key(&catalog, Key::Next);
+        assert!(menu.press(&catalog, layout, None).redraw);
+        assert!(!menu.view(&catalog, layout, None, Instant::now()).unwrap().keyboard_focus);
         assert_eq!(menu.controls.resolution, 0);
-        menu.key(Key::Activate);
-        assert!(menu.view(layout, None, Instant::now()).unwrap().keyboard_focus);
+        menu.key(&catalog, Key::Activate);
+        assert!(menu.view(&catalog, layout, None, Instant::now()).unwrap().keyboard_focus);
     }
 
     /// `open` on opening, `kettei` on every control press and confirm, `cancel` when a dialog is declined or backed out of.
     #[test]
     fn controls_play_their_original_sounds() {
+        let catalog = Catalog::of(Ruleset::builtin());
         let mut menu = menu();
         let layout = Layout { viewport: (640, 480), scale: 1.0 };
         menu.close();
         assert_eq!(menu.open().cue, Some("open"));
         // A star already selected still clicks; only a different value asks for the owner.
-        let same = focus(&mut menu, MenuTarget::Setting(MenuSetting::Sound(false)));
+        let same = focus(&catalog, &mut menu, MenuTarget::Setting(MenuSetting::Sound(false)));
         assert_eq!((same.cue, same.action), (Some("kettei"), None));
-        let other = focus(&mut menu, MenuTarget::Setting(MenuSetting::Sound(true)));
+        let other = focus(&catalog, &mut menu, MenuTarget::Setting(MenuSetting::Sound(true)));
         assert_eq!((other.cue, other.action), (Some("kettei"), Some(Action::Apply(MenuSetting::Sound(true)))));
         for target in [MenuTarget::Quit, MenuTarget::Initialize] {
-            assert_eq!(focus(&mut menu, target).cue, Some("kettei"));
-            assert_eq!(menu.key(Key::Activate).cue, Some("cancel"));
-            focus(&mut menu, target);
-            assert_eq!(focus(&mut menu, MenuTarget::DialogConfirm).cue, Some("kettei"));
+            assert_eq!(focus(&catalog, &mut menu, target).cue, Some("kettei"));
+            assert_eq!(menu.key(&catalog, Key::Activate).cue, Some("cancel"));
+            focus(&catalog, &mut menu, target);
+            assert_eq!(focus(&catalog, &mut menu, MenuTarget::DialogConfirm).cue, Some("kettei"));
         }
-        assert_eq!(focus(&mut menu, MenuTarget::Decide).cue, Some("kettei"));
+        assert_eq!(focus(&catalog, &mut menu, MenuTarget::Decide).cue, Some("kettei"));
         // A press outside both dialog buttons declines the dialog (`cancel`).
-        focus(&mut menu, MenuTarget::Quit);
-        assert_eq!(menu.press(layout, None).cue, Some("cancel"));
+        focus(&catalog, &mut menu, MenuTarget::Quit);
+        assert_eq!(menu.press(&catalog, layout, None).cue, Some("cancel"));
     }
 
     #[test]
     fn each_open_slides_in_before_the_panel_accepts_input() {
+        let catalog = Catalog::of(Ruleset::builtin());
         let mut menu = menu();
         let layout = Layout { viewport: (1280, 960), scale: 2.0 };
         let pointer = Some((656, 752));
         let mut start = Instant::now();
         for _ in 0..2 {
             menu.open();
-            let initial = menu.view(layout, pointer, start).unwrap();
+            let initial = menu.view(&catalog, layout, pointer, start).unwrap();
             assert!(initial.offset_x + 0.5 * layout.viewport.0 as f32 + 192.0 * layout.scale <= 0.0);
-            let middle = menu.view(layout, pointer, start + Duration::from_millis(50)).unwrap();
+            let middle = menu.view(&catalog, layout, pointer, start + Duration::from_millis(50)).unwrap();
             assert_eq!(middle.offset_x, initial.offset_x * 0.25);
             assert!(!menu.accepts_input());
             start += Duration::from_millis(100);
-            let settled = menu.view(layout, pointer, start).unwrap();
+            let settled = menu.view(&catalog, layout, pointer, start).unwrap();
             assert_eq!(settled.offset_x, 0.0);
             assert_eq!(settled.hover, Some(MenuTarget::Quit));
             assert!(menu.accepts_input());
@@ -461,9 +481,10 @@ mod tests {
     /// The panel is not drawn with unread numbers.
     #[test]
     fn panel_waits_for_real_values() {
+        let catalog = Catalog::of(Ruleset::builtin());
         let mut menu = Menu::new(menu().controls, true);
         let layout = Layout { viewport: (640, 480), scale: 1.0 };
-        assert!(!menu.shows() && menu.view(layout, None, Instant::now()).is_none());
+        assert!(!menu.shows() && menu.view(&catalog, layout, None, Instant::now()).is_none());
         menu.values = Some(MenuValues { balance: 1, progress: 0.0 });
         assert!(menu.shows());
     }

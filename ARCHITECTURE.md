@@ -18,19 +18,19 @@ Arrows point from a crate to its workspace dependencies (runtime edges only). Da
 
 ```mermaid
 graph TD
-    app --> config & content & runtime
+    app --> config & content & rules & runtime & sim
     app -. import .-> import
-    app -. window .-> desktop & input & render & scene & sim
+    app -. window .-> desktop & input & render & scene
     app -. wizard .-> desktop
     app -. debug .-> scene
     wallpaper --> config & content & desktop & input & render & runtime & scene
     input --> config & render & runtime
     config --> core
-    runtime --> config & content & core & scene & sim
+    runtime --> config & content & core & rules & scene & sim
     runtime -. audio .-> audio
     render --> config & content & scene
     audio --> content
-    import --> content & core & sim
+    import --> content & core & rules & sim
     scene --> content & core & rules
     sim --> content & core & rules
     rules --> content

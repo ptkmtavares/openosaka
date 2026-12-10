@@ -65,8 +65,8 @@ fn oracle_timer_words(run: &str) -> Vec<u32> {
 }
 
 fn assert_trace(run: &str, key: &'static str, price: u32, click_at: Option<u64>, updates: u64) {
-    let mut shop = Shop::new(store()).unwrap();
-    let mut items = items::from_save(&[]);
+    let mut shop = Shop::new(store(), &crate::support::tables()).unwrap();
+    let mut items = items::from_save(&crate::support::tables(), &[]);
     let mut balance = openosaka_sim::Money::new(7940);
     shop.open(key, price, false, balance.get());
     let initial = shop.view();
@@ -147,8 +147,8 @@ fn purchase_matches_extracted_live_updates() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_REVERSE)"]
 fn dial_positions_match_pre_countdown_input_and_captured_matrix() {
-    let mut shop = Shop::new(store()).unwrap();
-    let mut items = items::from_save(&[]);
+    let mut shop = Shop::new(store(), &crate::support::tables()).unwrap();
+    let mut items = items::from_save(&crate::support::tables(), &[]);
     let mut balance = openosaka_sim::Money::new(7940);
     shop.open("lightSaber", 7800, false, balance.get());
     let capture = reverse_json("shop-draws-live");

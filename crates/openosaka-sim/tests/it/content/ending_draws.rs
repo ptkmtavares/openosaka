@@ -1,10 +1,10 @@
 //! Ending overlays on imported content.
 use crate::support::ending::{PROJECTION, ending_clips, ending_source};
+use crate::support::{scene_catalog, tables};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::ending::{EndingOverlay, SmokePuff, ending_models},
-    overlay::shop::shop_models,
-    scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout, autonomous_models},
+    overlay::ending::{EndingOverlay, SmokePuff},
+    scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout},
 };
 use openosaka_sim::{
     Rng,
@@ -19,9 +19,16 @@ use openosaka_sim::{
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn smoke_billboards_face_the_pre_update_camera_while_the_forced_camera_moves() {
     let source = ending_source();
-    let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
+    let catalog = scene_catalog();
+    let clips = ending_clips(source, &catalog);
+    let names: Vec<&str> = catalog
+        .autonomous_models()
+        .iter()
+        .chain(catalog.shop_models())
+        .chain(catalog.ending_models())
+        .copied()
+        .collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
     let setup = SceneSetup::source();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let puff = SmokePuff { translation: [0.0, 90.0, -150.0], size: 1.0, angle: 0.0, alpha: 0.5 };
@@ -29,7 +36,7 @@ fn smoke_billboards_face_the_pre_update_camera_while_the_forced_camera_moves() {
     // Same inputs from the same start; `updates` camera updates run, the last being callback one of the pass.
     // Returns the pass camera eye and the direction the smoke faces (row 2 of its world matrix).
     let run = |updates: usize| {
-        let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+        let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
         scene.set_camera_override(Some(([0.0, 100.0, -100.0], 1000.0)));
         scene
             .set_ending(Some(EndingOverlay {
@@ -92,11 +99,18 @@ fn smoke_billboards_face_the_pre_update_camera_while_the_forced_camera_moves() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn retained_credits_follow_a_new_canvas_like_a_fresh_one() {
     let source = ending_source();
-    let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
+    let catalog = scene_catalog();
+    let clips = ending_clips(source, &catalog);
+    let names: Vec<&str> = catalog
+        .autonomous_models()
+        .iter()
+        .chain(catalog.shop_models())
+        .chain(catalog.ending_models())
+        .copied()
+        .collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let pose = osaka.transforms.iter().map(|transform| {
         openosaka_scene::scene::PoseWrite::written(transform.scalars, transform.attribute as i32 as f32)
@@ -111,7 +125,7 @@ fn retained_credits_follow_a_new_canvas_like_a_fresh_one() {
             static_source!(osaka),
         )
         .unwrap();
-    let mut endroll = EndingScene::new(roll_period(source).unwrap());
+    let mut endroll = EndingScene::new(&tables(), roll_period(&tables(), source).unwrap());
     let mut rng = Rng::new(1_791_478_514);
     let overlay = |endroll: &EndingScene, viewport| {
         let gates = endroll.gates();
@@ -180,12 +194,19 @@ fn retained_credits_follow_a_new_canvas_like_a_fresh_one() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn retained_smoke_keeps_its_own_fov_under_a_new_aspect() {
     let source = ending_source();
-    let clips = ending_clips(source);
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).chain(ending_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
+    let catalog = scene_catalog();
+    let clips = ending_clips(source, &catalog);
+    let names: Vec<&str> = catalog
+        .autonomous_models()
+        .iter()
+        .chain(catalog.shop_models())
+        .chain(catalog.ending_models())
+        .copied()
+        .collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
     let setup = SceneSetup::source();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     scene.set_camera_override(Some(([0.0, 100.0, -100.0], 1000.0)));
     scene
         .set_ending(Some(EndingOverlay {

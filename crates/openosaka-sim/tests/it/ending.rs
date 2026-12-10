@@ -6,10 +6,12 @@ use openosaka_sim::{
     scheduler::INTERVAL_MS,
 };
 
+use crate::support::tables;
+
 #[test]
 fn end_roll_length_is_the_f32_cursor_count() {
     let mut rng = Rng::new(0x1234_5678);
-    let mut scene = EndingScene::new(8_600.0);
+    let mut scene = EndingScene::new(&tables(), 8_600.0);
     let mut audio = Vec::new();
     for _ in 0..10_000 {
         scene.update(INTERVAL_MS, &mut rng, &mut audio);
@@ -25,7 +27,7 @@ fn end_roll_length_is_the_f32_cursor_count() {
 fn first_init_update_draws_the_smoke_respawns() {
     // Init's first update respawns all 64 particles: 11 draws each, the first discarded.
     let mut rng = Rng::new(0x1234_5678);
-    let mut scene = EndingScene::new(8_600.0);
+    let mut scene = EndingScene::new(&tables(), 8_600.0);
     scene.update(INTERVAL_MS, &mut rng, &mut Vec::new());
     assert_eq!(scene.presented_smoke().len(), 64);
     let mut expected = 0x1234_5678_u32;

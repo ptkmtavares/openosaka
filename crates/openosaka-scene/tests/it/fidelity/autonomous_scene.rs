@@ -1,7 +1,7 @@
 use std::{fs, path::Path};
 
 use super::fixtures::source_fixtures;
-use crate::support::store;
+use crate::support::{builtin_catalog, store};
 use openosaka_core::math::Mat4;
 use openosaka_scene::{
     animation::{CachedClip, CachedTarget, Channel, PoseState, TargetKind},
@@ -10,7 +10,7 @@ use openosaka_scene::{
 };
 use openosaka_scene::{
     camera::CameraInput,
-    scene::{AutonomousScene, CameraProjection, PoseWrite, SceneAssets, SceneSetup, selected_models},
+    scene::{AutonomousScene, CameraProjection, PoseWrite, SceneAssets, SceneSetup},
 };
 use std::collections::HashMap;
 
@@ -216,13 +216,14 @@ fn apply_fixture_props(scene: &mut AutonomousScene<'_>, fixture: &Path) {
 
 fn run_autonomous_equivalence(profile: &str) {
     let fixture = source_fixtures().join(profile);
-    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
+    let catalog = builtin_catalog();
+    let assets = SceneAssets::resolve(store(), &catalog, catalog.selected_models()).unwrap();
     let inputs = ReferenceInputs::load(&fixture).unwrap();
     let setup = SceneSetup::source();
     let reference_clips = load_reference_clips(store()).unwrap();
-    let mut replay = SceneState::new(&reference_clips, &assets, &inputs).unwrap();
-    let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
-    let mut no_present = AutonomousScene::new(&assets, &setup).unwrap();
+    let mut replay = SceneState::new(&catalog, &reference_clips, &assets, &inputs).unwrap();
+    let mut autonomous = AutonomousScene::new(&catalog, &assets, &setup).unwrap();
+    let mut no_present = AutonomousScene::new(&catalog, &assets, &setup).unwrap();
     let camera_rows = rows(&fixture.join("camera-inputs.tsv"));
     let initial = camera_rows.iter().find(|row| row[0] == "initial").expect("captured initial camera");
     let [scalar, _, x, y, z, ..] = f32_words::<11>(&initial[1]);
@@ -422,9 +423,10 @@ fn autonomous_scene_matches_reference_phase_outputs_without_replaying_callbacks(
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn autonomous_scene_traverses_current_time_of_day_gates() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
+    let catalog = builtin_catalog();
+    let assets = SceneAssets::resolve(store(), &catalog, catalog.selected_models()).unwrap();
     let setup = SceneSetup::source();
-    let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
+    let mut autonomous = AutonomousScene::new(&catalog, &assets, &setup).unwrap();
     let (vectors, fixture_fades) = fixture_time_of_day(&fixture);
     let input_rows = rows(&fixture.join("inputs.tsv"));
     let projection = camera_projection(&fixture, &input_rows, "reference");
@@ -512,9 +514,10 @@ fn autonomous_scene_traverses_current_time_of_day_gates() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn actor_gate_hides_and_restores_the_actor_subtree() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
+    let catalog = builtin_catalog();
+    let assets = SceneAssets::resolve(store(), &catalog, catalog.selected_models()).unwrap();
     let setup = SceneSetup::source();
-    let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
+    let mut autonomous = AutonomousScene::new(&catalog, &assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);
     let projection = camera_projection(&fixture, &rows(&fixture.join("inputs.tsv")), "reference");
     autonomous.set_time_of_day(vectors, fades).unwrap();
@@ -557,9 +560,10 @@ fn actor_gate_hides_and_restores_the_actor_subtree() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn item_element_gate_draws_only_owned_furniture() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), selected_models()).unwrap();
+    let catalog = builtin_catalog();
+    let assets = SceneAssets::resolve(store(), &catalog, catalog.selected_models()).unwrap();
     let setup = SceneSetup::source();
-    let mut autonomous = AutonomousScene::new(&assets, &setup).unwrap();
+    let mut autonomous = AutonomousScene::new(&catalog, &assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);
     let projection = camera_projection(&fixture, &rows(&fixture.join("inputs.tsv")), "reference");
     autonomous.set_time_of_day(vectors, fades).unwrap();
@@ -599,9 +603,10 @@ fn item_element_gate_draws_only_owned_furniture() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn worn_accessory_subtree_is_drawn_in_the_wardrobe_scene() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), openosaka_scene::scene::autonomous_models()).unwrap();
+    let catalog = builtin_catalog();
+    let assets = SceneAssets::resolve(store(), &catalog, catalog.autonomous_models()).unwrap();
     let setup = SceneSetup::source();
-    let mut autonomous = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
+    let mut autonomous = AutonomousScene::new_with_wardrobe(&catalog, &assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);
     let projection = camera_projection(&fixture, &rows(&fixture.join("inputs.tsv")), "reference");
     autonomous.set_time_of_day(vectors, fades).unwrap();
@@ -637,9 +642,10 @@ fn worn_accessory_subtree_is_drawn_in_the_wardrobe_scene() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and local fixtures (OPENOSAKA_RUNTIME)"]
 fn owned_item_models_draw_through_their_element_gate() {
     let fixture = source_fixtures().join("queue-v35");
-    let assets = SceneAssets::resolve(store(), openosaka_scene::scene::autonomous_models()).unwrap();
+    let catalog = builtin_catalog();
+    let assets = SceneAssets::resolve(store(), &catalog, catalog.autonomous_models()).unwrap();
     let setup = SceneSetup::source();
-    let mut autonomous = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
+    let mut autonomous = AutonomousScene::new_with_wardrobe(&catalog, &assets, &setup).unwrap();
     let (vectors, fades) = fixture_time_of_day(&fixture);
     let projection = camera_projection(&fixture, &rows(&fixture.join("inputs.tsv")), "reference");
     autonomous.set_time_of_day(vectors, fades).unwrap();

@@ -13,18 +13,18 @@
 //! - `replace`: keys that another key replaces.
 //! - `script`: action scripts and the effect selecting one has on the actor.
 //! - `command`: the names a script may queue.
-//! - `ruleset`: [`Rules`], the loaded declarations and the VM they live in.
+//! - `rules`: [`Rules`], the loaded declarations and the VM they live in.
 
 mod choice;
 mod command;
 mod gate;
 mod replace;
-mod ruleset;
+mod rules;
 mod script;
 
 pub use choice::{ChoiceDef, MAX_STAGE_RECORDS, RecordDef, StageDef, WeightDef};
 pub use replace::ReplaceDef;
-pub use ruleset::{FALLBACK, Rules, SECOND_SUPPLIER, SUPPLIER_ASLEEP, SUPPLIER_AWAKE, SUPPLIER_GUARD};
+pub use rules::{FALLBACK, Rules, SECOND_SUPPLIER, SUPPLIER_ASLEEP, SUPPLIER_AWAKE, SUPPLIER_GUARD};
 pub use script::{ScriptDef, Selection};
 
 use crate::layer::Layer;

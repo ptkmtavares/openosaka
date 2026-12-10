@@ -1,90 +1,84 @@
-//! The plain tables of the built-in rules as the simulation uses them: the item receivers, the accessories, the registered
-//! actions, the wardrobe, the sound cues, the shop's and the ending's timing and the world's lighting, declared in Luau in `openosaka-rules` and
-//! read once per process.
+//! The plain tables of a ruleset as the simulation uses them: the item receivers, the accessories, the registered
+//! actions, the wardrobe, the sound cues, the shop's and the ending's timing and the world's lighting, declared in Luau in
+//! `openosaka-rules`.
 //!
-//! The tables carry no function, so no VM is kept: the rows are the data stage's own `'static` strings, mapped to the types
-//! the rest of the simulation reads. There is no Rust copy of them.
+//! The tables carry no function, so no VM is kept: the rows borrow the ruleset's own strings, mapped to the types the rest
+//! of the simulation reads. There is no Rust copy of them.
 
 use crate::callbacks::CallbackKind;
 use crate::clothing::{Alternative, Install, TexturePair};
 use crate::items::ItemKind;
-use crate::layer::Layer;
+use crate::layer::{Layer, Layers};
 use crate::registry::{Binding, Entry, Kind};
-use openosaka_rules::tables::{
-    ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, TableDefs, WorldDef,
-    tables as rule_tables,
-};
-use std::sync::LazyLock;
+use openosaka_rules::Ruleset;
+use openosaka_rules::tables::{ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, WorldDef};
 
 /// One accessory: its key, its scene node and its `changeAcce` bucket.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Accessory {
-    pub(crate) key: &'static str,
-    pub(crate) node: &'static str,
+pub(crate) struct Accessory<'r> {
+    pub(crate) key: &'r str,
+    pub(crate) node: &'r str,
     pub(crate) bucket: usize,
 }
 
 /// The cues the simulation raises by itself, by the event that raises them.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Cues {
-    pub(crate) shop_open: &'static str,
-    pub(crate) shop_pay: &'static str,
-    pub(crate) doorbell: &'static str,
+pub(crate) struct Cues<'r> {
+    pub(crate) shop_open: &'r str,
+    pub(crate) shop_pay: &'r str,
+    pub(crate) doorbell: &'r str,
 }
 
-/// The built-in tables.
+/// The rows of a [`Ruleset`] as the simulation reads them: the item receivers, the accessories, the registered actions,
+/// the wardrobe, the sound cues, the shop's and the ending's timing and the world's lighting. The rows borrow the ruleset,
+/// so two sessions of one process may hold the tables of different rules. A simulation keeps a reference to the tables
+/// it was built from; nothing here is cached per process.
 #[derive(Debug)]
-pub(crate) struct Tables {
+pub struct Tables<'r> {
+    ruleset: &'r Ruleset,
     /// `(key, class, price)` in key-byte order.
-    pub(crate) receivers: Vec<(&'static str, ItemKind, u32)>,
+    pub(crate) receivers: Vec<(&'r str, ItemKind, u32)>,
     /// The accessories in constructor order.
-    pub(crate) accessories: Vec<Accessory>,
+    pub(crate) accessories: Vec<Accessory<'r>>,
     /// `(key, scene node)` of the accessories, in the same order.
-    pub(crate) nodes: Vec<(&'static str, &'static str)>,
+    pub(crate) nodes: Vec<(&'r str, &'r str)>,
     /// The registry in construction order, original layer.
-    pub(crate) entries: Vec<Entry>,
+    pub(crate) entries: Vec<Entry<'r>>,
     /// The registry entries of the OpenOsaka layer, appended after `entries` when it is played.
-    pub(crate) hidden_entries: Vec<Entry>,
+    pub(crate) hidden_entries: Vec<Entry<'r>>,
     /// The wrapper bindings, one per wrapper action.
-    pub(crate) wrappers: Vec<Binding>,
+    pub(crate) wrappers: Vec<Binding<'r>>,
     /// The wardrobe in the original's registry order; the flag marks clothing excluded in ordinary mode.
-    pub(crate) wardrobe: Vec<(&'static str, bool)>,
+    pub(crate) wardrobe: Vec<(&'r str, bool)>,
     /// The body node variants.
-    pub(crate) alternatives: Vec<Alternative>,
+    pub(crate) alternatives: Vec<Alternative<'r>>,
     /// The install inputs of every garment.
-    pub(crate) installs: Vec<Install>,
+    pub(crate) installs: Vec<Install<'r>>,
     /// The actions that take Osaka out of the scene or bring her back.
-    pub(crate) teleporting: Vec<&'static str>,
+    pub(crate) teleporting: Vec<&'r str>,
     /// `(property base, cue key)` of the sound nodes, in handle-slot order.
-    pub(crate) sound_cues: Vec<(&'static str, &'static str)>,
+    pub(crate) sound_cues: Vec<(&'r str, &'r str)>,
     /// The scene elements the sound walker visits, in walker order.
-    pub(crate) sound_elements: Vec<&'static str>,
+    pub(crate) sound_elements: Vec<&'r str>,
     /// The cues the simulation raises by itself.
-    pub(crate) cues: Cues,
+    pub(crate) cues: Cues<'r>,
     /// The lighting palettes, in blend order.
     pub(crate) palettes: Vec<[[f32; 4]; 4]>,
     /// The world clock at construction.
     pub(crate) world: WorldDef,
-    pub(crate) shop: &'static ShopTuning,
-    pub(crate) ending: &'static EndingTuning,
+    pub(crate) shop: &'r ShopTuning,
+    pub(crate) ending: &'r EndingTuning,
 }
 
-static TABLES: LazyLock<Tables> = LazyLock::new(|| Tables::of(rule_tables()));
-
-/// The built-in tables.
-pub(crate) fn tables() -> &'static Tables {
-    &TABLES
+fn pairs<'r>(pairs: &'r [PairDef]) -> Vec<TexturePair<'r>> {
+    pairs.iter().map(|pair| TexturePair { material: &pair.material, texture: &pair.texture }).collect()
 }
 
-fn pairs(pairs: &'static [PairDef]) -> &'static [TexturePair] {
-    let pairs: Vec<TexturePair> =
-        pairs.iter().map(|pair| TexturePair { material: &pair.material, texture: &pair.texture }).collect();
-    Box::leak(pairs.into_boxed_slice())
-}
-
-impl Tables {
+impl<'r> Tables<'r> {
+    /// The tables of `ruleset`.
     #[expect(clippy::expect_used, reason = "`TableDefs::check` refused the tables without the cues")]
-    fn of(defs: &'static TableDefs) -> Self {
+    pub fn of(ruleset: &'r Ruleset) -> Self {
+        let defs = ruleset.tables();
         let cue = |event: &str| defs.cue(event).expect("`TableDefs::check` found the cue");
         let cues = Cues { shop_open: cue("shop_open"), shop_pay: cue("shop_pay"), doorbell: cue("doorbell") };
         let (shop, ending) = (defs.shop(), defs.ending());
@@ -101,7 +95,7 @@ impl Tables {
                 (item.name.as_str(), class, item.price)
             })
             .collect();
-        let accessories: Vec<Accessory> = defs
+        let accessories: Vec<Accessory<'r>> = defs
             .accessories
             .iter()
             .map(|accessory| Accessory { key: &accessory.name, node: &accessory.node, bucket: accessory.bucket })
@@ -137,6 +131,7 @@ impl Tables {
             }
         }
         Self {
+            ruleset,
             receivers,
             accessories,
             nodes,
@@ -174,6 +169,79 @@ impl Tables {
             ending,
         }
     }
+
+    /// The rules these tables were derived from; a world loads its own VM from them.
+    pub fn ruleset(&self) -> &'r Ruleset {
+        self.ruleset
+    }
+
+    /// The receivers as `(key, class, price)` in key-byte order (`rules/items.luau`). The price is the minimum balance for
+    /// an offer and the amount charged. Source: receiver `+04`, materialized by `00422f10` for the candidate picker.
+    pub fn receivers(&self) -> &[(&'r str, ItemKind, u32)] {
+        &self.receivers
+    }
+
+    /// The accessories' `(key, scene node)` in constructor order: the node in the OSAKA HGM (constructor `00421420` type-4
+    /// lookup) whose gate `+124` wearing sets to 1.0.
+    pub fn accessory_nodes(&self) -> &[(&'r str, &'r str)] {
+        &self.nodes
+    }
+
+    /// The scene node of the accessory `key` in the OSAKA HGM (constructor `00421420` type-4 lookup), or `None` for a key
+    /// that is no accessory. Wearing sets the node gate `+124` to 1.0.
+    pub fn accessory_node(&self, key: &str) -> Option<&'r str> {
+        self.accessories.iter().find(|accessory| accessory.key == key).map(|accessory| accessory.node)
+    }
+
+    /// Bucket index of an accessory key (the `changeAcce` bucket: 0 caps, 1 ears, 2 glasses, 3 tails/belt, 4 sets), or
+    /// `None` for an unknown key. Read from the push sequences before each `call 00421420` in the actor constructor.
+    pub fn accessory_bucket(&self, key: &str) -> Option<usize> {
+        self.accessories.iter().find(|accessory| accessory.key == key).map(|accessory| accessory.bucket)
+    }
+
+    /// The registry in construction order (`rules/registry.luau`): `wait` (`0043ae94`), `fadeColor` (`0043aee3`),
+    /// `changeAcce`..`ending` (`0043af2a..0043b08f`), then `stand` (`0043b0f9`).
+    pub fn base_entries(&self) -> &[Entry<'r>] {
+        &self.entries
+    }
+
+    /// Clips the pack stores and the original never registers, appended after [`Self::base_entries`] when the OpenOsaka
+    /// layer is played: the crawl at the kotatsu. Source: `OSAKAKOTATSU10` in the asset catalogue.
+    pub fn hidden_entries(&self) -> &[Entry<'r>] {
+        &self.hidden_entries
+    }
+
+    /// The registry entries of the layers played: the original's, then the OpenOsaka layer's hidden clips.
+    pub fn entries(&self, layers: Layers) -> impl Iterator<Item = &Entry<'r>> {
+        let hidden: &[Entry<'r>] = if layers.includes(Layer::OpenOsaka) { &self.hidden_entries } else { &[] };
+        self.entries.iter().chain(hidden)
+    }
+
+    /// Actor wrapper bindings, one per wrapper action (`rules/registry.luau`).
+    pub fn wrappers(&self) -> &[Binding<'r>] {
+        &self.wrappers
+    }
+
+    /// Whether the action named `action` really teleports Osaka (the `teleports` flag of its prototype in
+    /// `rules/registry.luau`); a name outside the registry does not.
+    pub fn teleports(&self, action: &str) -> bool {
+        self.teleporting.contains(&action)
+    }
+
+    /// `(property base, cue key)` in handle-slot order (`439e6d..43adf2`, slots `+0x164..+0x1a8`), declared in
+    /// `rules/sound.luau`.
+    pub fn cue_nodes(&self) -> &[(&'r str, &'r str)] {
+        &self.sound_cues
+    }
+
+    /// Every texture filename in the install table, the alternatives' first; repeated names are retained.
+    pub fn texture_files(&self) -> impl Iterator<Item = &'r str> + '_ {
+        self.alternatives
+            .iter()
+            .flat_map(|alternative| alternative.pairs.iter())
+            .chain(self.installs.iter().flat_map(|install| install.pairs.iter()))
+            .map(|pair| pair.texture)
+    }
 }
 
 #[cfg(test)]
@@ -183,7 +251,7 @@ mod tests {
     /// The sizes the original's registries have; a declaration lost from a file shows here before it shows in a save.
     #[test]
     fn the_built_in_tables_hold_what_the_original_registers() {
-        let tables = tables();
+        let tables = Tables::of(Ruleset::builtin());
         assert_eq!(tables.receivers.len(), 85, "item receivers (`004e550c` and the other classes)");
         assert_eq!(tables.accessories.len(), 39, "accessory receivers (`00421420`)");
         assert_eq!(tables.entries.len(), 184, "action objects the actor constructor registers");

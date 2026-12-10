@@ -6,6 +6,7 @@
 //! and the shop's purchase. Tests using real poses and item scene nodes are in `content/`.
 use openosaka_content::ModelAsset;
 use openosaka_content::save::ProgressView;
+use openosaka_sim::Tables;
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::scheduler::INTERVAL_MS;
@@ -14,6 +15,7 @@ use openosaka_sim::simulation::{Simulation, Start};
 use openosaka_sim::world::WorldClock;
 
 use crate::support::synthetic::{self, Store};
+use crate::support::tables;
 
 /// Starting money of the synthetic progress: enough for any offer.
 const MONEY: u32 = 50_000;
@@ -22,32 +24,33 @@ const VIEWPORT: (u32, u32) = (640, 480);
 
 /// A synthetic world: the content store and the model.
 struct World {
+    tables: Tables<'static>,
     store: Store,
     model: ModelAsset,
 }
 
 impl World {
     fn new() -> Self {
-        Self { store: synthetic::world_store(), model: synthetic::osaka_model() }
+        Self { tables: tables(), store: synthetic::world_store(), model: synthetic::osaka_model() }
     }
 
     fn simulation(&self, seed: u32) -> Simulation<'_> {
         let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
         let start = Start {
             seed,
-            clock: WorldClock::default(),
+            clock: WorldClock::of(&self.tables),
             hirahira: false,
             context_flag: false,
             layers: Layers::ORIGINAL,
         };
-        Simulation::new(&self.store, &self.model, &[], &progress, start).expect("synthetic world builds")
+        Simulation::new(&self.tables, &self.store, &self.model, &[], &progress, start).expect("synthetic world builds")
     }
 }
 
 /// What the world did on one update: the running action and the numbers a determinism check compares.
 #[derive(Debug, Clone, PartialEq)]
 struct Observation {
-    action: Option<&'static str>,
+    action: Option<String>,
     queued: usize,
     rng: u32,
     seconds_bits: u32,
@@ -57,7 +60,7 @@ struct Observation {
 
 fn observe(sim: &Simulation<'_>) -> Observation {
     Observation {
-        action: sim.controller().current().map(|index| sim.objects().name(index)),
+        action: sim.controller().current().map(|index| sim.objects().name(index).to_owned()),
         queued: sim.controller().queue_len(),
         rng: sim.rng_state(),
         seconds_bits: sim.world_seconds().to_bits(),
@@ -282,10 +285,16 @@ fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
     let store = synthetic::store(&groups);
     let model = synthetic::osaka_model();
     let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
-    let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, layers: Layers::ORIGINAL };
+    let tables = tables();
+    let start = Start {
+        seed: 1,
+        clock: WorldClock::of(&tables),
+        hirahira: false,
+        context_flag: false,
+        layers: Layers::ORIGINAL,
+    };
 
-    let error = Simulation::new(&store, &model, &[], &progress, start).err().expect("the build is refused");
+    let error = Simulation::new(&tables, &store, &model, &[], &progress, start).err().expect("the build is refused");
     assert!(error.to_string().contains(missing), "{error}");
 }
 
@@ -294,8 +303,14 @@ fn invalid_clip_periods_are_rejected_before_the_world_runs() {
     let store = synthetic::world_store();
     let model = synthetic::osaka_model();
     let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
-    let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, layers: Layers::ORIGINAL };
+    let tables = tables();
+    let start = Start {
+        seed: 1,
+        clock: WorldClock::of(&tables),
+        hirahira: false,
+        context_flag: false,
+        layers: Layers::ORIGINAL,
+    };
 
     for (case, period, durations) in [
         ("fractional frame count", 0.5, vec![0.5]),
@@ -303,7 +318,7 @@ fn invalid_clip_periods_are_rejected_before_the_world_runs() {
         ("segment duration sum overflows", 60.0, vec![f32::MAX, f32::MAX]),
     ] {
         store.replace_clip("osakaStand01", period, &durations);
-        let error = Simulation::new(&store, &model, &[], &progress, start)
+        let error = Simulation::new(&tables, &store, &model, &[], &progress, start)
             .err()
             .unwrap_or_else(|| panic!("{case}: invalid clip must be rejected"));
         let message = error.to_string();
@@ -317,13 +332,19 @@ fn clip_periods_of_at_least_one_frame_remain_valid() {
     let store = synthetic::world_store();
     let model = synthetic::osaka_model();
     let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
-    let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: false, context_flag: false, layers: Layers::ORIGINAL };
+    let tables = tables();
+    let start = Start {
+        seed: 1,
+        clock: WorldClock::of(&tables),
+        hirahira: false,
+        context_flag: false,
+        layers: Layers::ORIGINAL,
+    };
 
     for period in [1.0, 1.5, 60.0] {
         store.replace_clip("osakaStand01", period, &[period]);
         assert!(
-            Simulation::new(&store, &model, &[], &progress, start).is_ok(),
+            Simulation::new(&tables, &store, &model, &[], &progress, start).is_ok(),
             "valid period {period} must be accepted"
         );
     }

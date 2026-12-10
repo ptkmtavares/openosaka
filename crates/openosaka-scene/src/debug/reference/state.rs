@@ -5,6 +5,7 @@ use super::{
     Vec3, contract, math, parse_float_array, parse_value, parse_word_array, resolve_queue_submeshes,
     resolve_skin_consumer_nodes, same_vec3_words,
 };
+use crate::Catalog;
 
 /// Scalars of a `camera-inputs.tsv` config row: the eleven `f32` fields of `CameraConfig`, as bit words.
 const CAMERA_CONFIG_SCALARS: usize = 11;
@@ -232,6 +233,7 @@ pub fn load_reference_clips(store: &ContentStore) -> Result<Vec<ClipGroup>, Scen
 impl<'source> SceneState<'source> {
     /// `clips` are the [`REFERENCE_CLIP_GROUPS`] in order.
     pub fn new(
+        catalog: &Catalog<'_>,
         clips: &'source [ClipGroup],
         assets: &'source SceneAssets,
         inputs: &'source ReferenceInputs,
@@ -244,7 +246,7 @@ impl<'source> SceneState<'source> {
         let osaka_asset = assets
             .assets
             .iter()
-            .position(|asset| asset.name == crate::catalog::actor_model())
+            .position(|asset| asset.name == catalog.actor_model())
             .ok_or_else(|| contract("selected source scene requires OSAKA".into()))?;
         let (actor_scalars, instance_scale) = reference_actor_scalars(inputs)?;
         let mut pose = PoseState::from_scene_assets(assets, actor_scalars, instance_scale)?;
@@ -254,7 +256,7 @@ impl<'source> SceneState<'source> {
         let osaka_root = pose
             .find_node(osaka_asset, "osakaRoot")
             .ok_or_else(|| contract("OSAKA/osakaRoot: source instance-scale transform is missing".into()))?;
-        configure_reference_pose(&mut pose, assets, inputs, osaka_asset, actor_root)?;
+        configure_reference_pose(catalog, &mut pose, assets, inputs, osaka_asset, actor_root)?;
         let queue_submeshes = resolve_queue_submeshes(assets, &pose, inputs)?;
         let skin_consumer_nodes = resolve_skin_consumer_nodes(assets, &pose, inputs, &queue_submeshes)?;
 
@@ -374,6 +376,7 @@ fn reference_hair_rest(pose: &PoseState, osaka_asset: usize) -> Result<([PoseNod
 }
 
 fn configure_reference_pose<'source>(
+    catalog: &Catalog<'_>,
     pose: &mut PoseState<'source>,
     assets: &SceneAssets,
     inputs: &'source ReferenceInputs,
@@ -423,7 +426,7 @@ fn configure_reference_pose<'source>(
             assets.assets.iter().position(|candidate| candidate.name == *asset_name).ok_or_else(|| {
                 contract(format!("environment-scalar-inputs.tsv: asset {asset_name:?} is not selected"))
             })?;
-        if asset == osaka_asset && name != &crate::catalog::light_owner().transform {
+        if asset == osaka_asset && name != &catalog.light_owner().transform {
             return Err(contract(format!(
                 "environment-scalar-inputs.tsv: actor pose {asset_name}/{name} must come from source animation"
             )));

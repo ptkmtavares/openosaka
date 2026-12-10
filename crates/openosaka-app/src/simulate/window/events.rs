@@ -167,8 +167,12 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 self.refresh_cursor();
                 if menu_visible {
                     let canvas = self.canvas_position((position.x, position.y));
-                    let layout = self.layout();
-                    if self.hud.as_mut().is_some_and(|hud| hud.menu.accepts_input() && hud.menu.hover(layout, canvas)) {
+                    let (catalog, layout) = (self.catalog, self.layout());
+                    if self
+                        .hud
+                        .as_mut()
+                        .is_some_and(|hud| hud.menu.accepts_input() && hud.menu.hover(catalog, layout, canvas))
+                    {
                         self.redraw_now();
                     }
                 }
@@ -426,8 +430,8 @@ impl App<'_, '_> {
         }
         if self.hud.as_ref().is_some_and(|hud| hud.menu.accepts_input()) {
             let position = self.pointer_canvas();
-            let layout = self.layout();
-            let outcome = self.hud.as_mut().map(|hud| hud.menu.press(layout, position)).unwrap_or_default();
+            let (catalog, layout) = (self.catalog, self.layout());
+            let outcome = self.hud.as_mut().map(|hud| hud.menu.press(catalog, layout, position)).unwrap_or_default();
             self.handle(outcome);
         }
     }

@@ -1,6 +1,6 @@
 //! TV shop offer, presentation timing and dial state.
 
-use crate::tables::tables;
+use crate::tables::{Cues, Tables};
 use crate::walk::{capture_root, chain_matrix};
 use crate::{
     Money,
@@ -9,6 +9,7 @@ use crate::{
     registry::RegistryError,
     simulation::Items,
 };
+use openosaka_rules::tables::ShopTuning;
 
 /// `0.2625f` (`4e5638`, bytes `66 66 86 3e`): the TV root skew factor of `004259c1`.
 const TV_SKEW: f32 = 0.2625;
@@ -187,12 +188,11 @@ struct DialWheel {
 
 impl DialWheel {
     /// `004244f0`: stores the digit quotient, while returning the eased position modulo ten.
-    fn update(&mut self, target: f32, dt: f32) -> f32 {
+    fn update(&mut self, shop: &ShopTuning, target: f32, dt: f32) -> f32 {
         let mut position = target;
         if target < self.value {
             self.rate = 0.0;
         } else {
-            let shop = &tables().shop;
             let phase = self.rate * shop.dial_ease_rate;
             if (0.0..shop.dial_ease_limit).contains(&phase) {
                 let cosine = (phase * shop.dial_ease_angle).cos();
@@ -212,6 +212,8 @@ impl DialWheel {
 /// TV shopping object `actor+0xb8`, including its update return (AL) and close timer.
 #[derive(Debug)]
 pub struct Shop<'a> {
+    tuning: &'a ShopTuning,
+    cues: Cues<'a>,
     normal_period: f32,
     ending_period: f32,
     animate_period: f32,
@@ -229,22 +231,24 @@ pub struct Shop<'a> {
     updates: u32,
     spin: f32,
     /// Audio calls of updates since the owner last took them; not simulation state.
-    pub(crate) audio: Vec<AudioEvent>,
+    pub(crate) audio: Vec<AudioEvent<'a>>,
     /// Receiver charged in the current simulation update; presentation output only.
     pub(crate) charged: Option<&'a str>,
 }
 
 impl<'a> Shop<'a> {
     /// Loads the clip periods of `S+8c` and `S+90` from `store` (`anims/<group>.glb`).
-    pub fn new(store: &openosaka_content::ContentStore) -> Result<Self, RegistryError> {
-        let normal_period = content_clip_period(store, &tables().shop.normal_clip)?;
-        let ending_period = content_clip_period(store, &tables().shop.ending_clip)?;
-        let animate_period = content_clip_period(store, &tables().shop.animate_clip)?;
-        Ok(Self::with_periods(normal_period, ending_period, animate_period))
+    pub fn new(store: &openosaka_content::ContentStore, tables: &Tables<'a>) -> Result<Self, RegistryError> {
+        let normal_period = content_clip_period(store, &tables.shop.normal_clip)?;
+        let ending_period = content_clip_period(store, &tables.shop.ending_clip)?;
+        let animate_period = content_clip_period(store, &tables.shop.animate_clip)?;
+        Ok(Self::with_periods(tables, normal_period, ending_period, animate_period))
     }
 
-    fn with_periods(normal_period: f32, ending_period: f32, animate_period: f32) -> Self {
+    fn with_periods(tables: &Tables<'a>, normal_period: f32, ending_period: f32, animate_period: f32) -> Self {
         Self {
+            tuning: tables.shop,
+            cues: tables.cues,
             normal_period,
             ending_period,
             animate_period,
@@ -257,7 +261,7 @@ impl<'a> Shop<'a> {
             timer_ms: 0.0,
             displayed_money: 0.0,
             dial_targets: [0; 8],
-            dial_wheels: [DialWheel { value: 0.0, rate: tables().shop.dial_initial_rate }; 8],
+            dial_wheels: [DialWheel { value: 0.0, rate: tables.shop.dial_initial_rate }; 8],
             dial_positions: [0.0; 8],
             updates: 0,
             spin: 0.0,
@@ -276,7 +280,7 @@ impl<'a> Shop<'a> {
         self.displayed_money = balance as f32;
         self.dial_targets = dial_targets(self.displayed_money);
         let values = dial_values(self.displayed_money);
-        self.dial_wheels = values.map(|value| DialWheel { value, rate: tables().shop.dial_initial_rate });
+        self.dial_wheels = values.map(|value| DialWheel { value, rate: self.tuning.dial_initial_rate });
         self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].value % DIAL_WHEEL_PERIOD);
         self.updates = 0;
         self.spin = 0.0;
@@ -299,7 +303,7 @@ impl<'a> Shop<'a> {
         let waiting = self.open && self.state == ShopStage::Offering;
         if waiting {
             self.state = ShopStage::Expired;
-            self.timer_ms = tables().shop.close_after_ms;
+            self.timer_ms = self.tuning.close_after_ms;
         }
         waiting
     }
@@ -312,10 +316,11 @@ impl<'a> Shop<'a> {
 
         self.dial_targets = dial_targets(self.displayed_money);
         let values = dial_values(self.displayed_money);
-        self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].update(values[index], dt));
+        let tuning = self.tuning;
+        self.dial_positions = std::array::from_fn(|index| self.dial_wheels[index].update(tuning, values[index], dt));
         if !self.initialized {
             self.initialized = true;
-            self.audio.push(AudioEvent::Cue(tables().cues.shop_open));
+            self.audio.push(AudioEvent::Cue(self.cues.shop_open));
         }
         let clip_finished = !self.clip.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
         self.animate.advance(dt.trunc() * crate::original::ANIMATION_DELTA_SCALE);
@@ -333,12 +338,12 @@ impl<'a> Shop<'a> {
             items.activate(candidate.key);
             self.charged = Some(candidate.key);
             self.state = ShopStage::Paying;
-            self.audio.push(AudioEvent::Cue(tables().cues.shop_pay));
+            self.audio.push(AudioEvent::Cue(self.cues.shop_pay));
         }
 
         match self.state {
             ShopStage::Paying => {
-                self.displayed_money -= dt * tables().shop.countdown_rate;
+                self.displayed_money -= dt * self.tuning.countdown_rate;
                 if self.displayed_money < balance.get() as f32 {
                     self.displayed_money = balance.get() as f32;
                     self.state = ShopStage::Paid;
@@ -346,7 +351,7 @@ impl<'a> Shop<'a> {
             }
             ShopStage::Expired | ShopStage::Paid => {
                 self.timer_ms += dt;
-                if self.timer_ms > tables().shop.close_after_ms {
+                if self.timer_ms > self.tuning.close_after_ms {
                     self.open = false;
                     self.candidate = None;
                     return ShopTick::Closing;
@@ -355,7 +360,7 @@ impl<'a> Shop<'a> {
             ShopStage::Offering => {}
         }
         self.updates += 1;
-        self.spin += tables().shop.spin_step;
+        self.spin += self.tuning.spin_step;
         ShopTick::Active
     }
 

@@ -7,7 +7,7 @@ use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_runtime::{CameraPointer, WorldError, install_profile_image, with_world};
 use openosaka_testkit::Scratch;
 
-use crate::support::{ending_spec, reference_image, seeded};
+use crate::support::{ending_spec, reference_image, seeded, tables};
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
@@ -168,8 +168,9 @@ fn runtime_save_keeps_unknown_mod_items() {
     let status = |key: &[u8]| save.items.iter().find(|item| item.key.matches_ansi_cstr(key)).map(|item| item.status);
     assert_eq!(status(b"futureModDress"), Some(2), "the mod item survives the runtime save");
     assert!(status(b"houchou").is_some(), "receivers are saved too");
-    install_profile_image(&scratch.join("reinstall"), &image).expect("the published save is a valid profile image");
-    let reloaded = openosaka_sim::items::from_save(&save.items);
+    install_profile_image(tables(), &scratch.join("reinstall"), &image)
+        .expect("the published save is a valid profile image");
+    let reloaded = openosaka_sim::items::from_save(tables(), &save.items);
     assert!(reloaded.unknown_saved.iter().any(|(key, status)| key == "futureModDress" && *status == 2));
 }
 

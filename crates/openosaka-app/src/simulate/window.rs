@@ -23,6 +23,7 @@ use openosaka_runtime::{
     Autonomous, CameraPointer, ClipMask, FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, report, snapshot,
     spawn_passes,
 };
+use openosaka_scene::Catalog;
 use openosaka_scene::animation::BlendPlan;
 use openosaka_scene::overlay::menu::MenuScene;
 use openosaka_scene::scene::PreparedScene;
@@ -106,7 +107,8 @@ pub(in crate::simulate) fn windowed<'s>(
     let capture_after = options.capture.as_ref().map(|(after, _)| *after);
     // Presentation only borrows these; the input itself (with the profile store) moves once to whichever
     // thread owns the world.
-    let (assets, pointer, viewport, content) = (input.assets, input.pointer, input.viewport, input.content);
+    let (assets, catalog, pointer, viewport, content) =
+        (input.assets, input.catalog, input.pointer, input.viewport, input.content);
     let journal = input.journal.clone();
     let (cfg_fix, cfg_topmost) = (input.fix, input.topmost);
     let controls_config = input.window_config as u8;
@@ -116,7 +118,7 @@ pub(in crate::simulate) fn windowed<'s>(
         Pacing::Original => (Some(input.build()?), None),
         Pacing::Modern => (None, Some(input)),
     };
-    let hud = create::hud(menu_assets, controls)?;
+    let hud = create::hud(catalog, menu_assets, controls)?;
     let switch_requested = thread::scope(|scope| -> Result<bool, Box<dyn Error>> {
         let _unwind = FinishOnUnwind(&shared);
         let shared = &shared;
@@ -134,6 +136,7 @@ pub(in crate::simulate) fn windowed<'s>(
             switch_requested: false,
             display,
             assets,
+            catalog,
             backend: options.backend,
             world: coupled.as_mut(),
             awaiting_present: false,
@@ -223,6 +226,8 @@ pub(super) struct App<'w, 's> {
     switch_requested: bool,
     pub(super) display: OwnedDisplayHandle,
     pub(super) assets: &'s SceneAssets,
+    /// The session's scene catalog: the settings menu's layout.
+    pub(super) catalog: &'s Catalog<'s>,
     pub(super) backend: Backend,
     pub(super) fit: Fit,
     /// Mip chains, anisotropy, mip bias, compression and multisampling of the scene (the `graphics` settings), fixed at

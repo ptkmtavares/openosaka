@@ -2,7 +2,7 @@
 //! (84 normal receivers owned, `ending` unowned, balance 7940) offers the ending from supplier 7 with
 //! seed 1791478514; the click owns it at zero cost, and the ending scene runs to handback.
 
-use crate::support::sim::{Progression, osaka, store};
+use crate::support::sim::{Progression, osaka, store, tables};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::{
     ending::{EndingScene, Phase},
@@ -24,7 +24,7 @@ const POST_STEPS: usize = 600;
 const ROLL_UPDATES: usize = 7705;
 
 /// Per-update observation after `Simulation::step`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Snap {
     /// The ending scene exists (`engine+0x230`).
     scene: bool,
@@ -35,7 +35,7 @@ struct Snap {
     camera: bool,
     world_bits: u32,
     rng: u32,
-    action: Option<&'static str>,
+    action: Option<String>,
     owned: bool,
     wallet: u32,
 }
@@ -60,7 +60,7 @@ fn snap(sim: &Simulation<'_>, frozen: bool) -> Snap {
         camera: sim.camera_override().is_some(),
         world_bits: sim.world_seconds().to_bits(),
         rng: sim.rng_state(),
-        action: sim.controller().current().map(|index| sim.objects().name(index)),
+        action: sim.controller().current().map(|index| sim.objects().name(index).to_owned()),
         owned: sim.items().active("ending"),
         wallet: sim.brain().balance.get(),
     }
@@ -70,12 +70,12 @@ fn snap(sim: &Simulation<'_>, frozen: bool) -> Snap {
 fn drive(progression: &Progression) -> Drive {
     let start = Start {
         seed: SEED,
-        clock: WorldClock { seconds: 75_540.0, ..WorldClock::default() },
+        clock: WorldClock { seconds: 75_540.0, ..WorldClock::of(tables()) },
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
     };
-    let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
+    let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut drive = Drive::default();
     while drive.finished.is_none_or(|finished| drive.steps.len() <= finished + POST_STEPS) {
         let index = drive.steps.len();
@@ -178,12 +178,13 @@ fn controlled_save_offers_the_ending_and_the_scene_runs_to_handback() {
 
     // Return to normal play: the scene is gone and the actor script continues.
     assert!(steps[finished + 1..=finished + POST_STEPS].iter().all(|step| !step.scene && !step.frozen));
-    let actions: Vec<&str> = steps[finished..].iter().filter_map(|step| step.action).collect();
+    let actions: Vec<&str> = steps[finished..].iter().filter_map(|step| step.action.as_deref()).collect();
     assert!(actions.windows(2).any(|pair| pair[0] != pair[1]), "actor script resumes");
 
     // Actor script timing against the live receipt: tvBroken00 is set 422 updates after the callback
     // (wait 7000t) and tvNew00 1440 updates after that (clip 660 + wait 13000t).
-    let first_action = |name: &str| (callback + 1..steps.len()).find(|&i| steps[i].action == Some(name)).unwrap();
+    let first_action =
+        |name: &str| (callback + 1..steps.len()).find(|&i| steps[i].action.as_deref() == Some(name)).unwrap();
     let broken = first_action("tvBroken00");
     let new = first_action("tvNew00");
     assert_eq!(broken - callback, 422, "tvBroken00 setter after the callback");

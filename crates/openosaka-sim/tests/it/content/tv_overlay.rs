@@ -3,12 +3,13 @@
 //! - Sale-board UV channels at update 8 and the cap orbit.
 use crate::support::imported::store;
 use crate::support::tv_overlay::{PROJECTION, is_overlay, load_source, overlay, scene_overlay_draws, shop_clips};
+use crate::support::{scene_catalog, tables};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::shop::{CandidateDisplay, ShopOverlay, candidate_display, clothing_sprites, shop_models, tv_item_texture},
-    scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout, autonomous_models},
+    overlay::shop::{CandidateDisplay, ShopOverlay, candidate_display, tv_item_texture},
+    scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout},
 };
-use openosaka_sim::{items::accessory_nodes, shop::ShopRoots};
+use openosaka_sim::shop::ShopRoots;
 
 /// A shop frame retained across a canvas change (UI viewport 640x480 -> 600x480, aspect 4:3 -> 1.25, the roots of the
 /// new viewport) equals the fresh preparation of the same pass on the new canvas: overlay camera, skin matrices and
@@ -17,9 +18,10 @@ use openosaka_sim::{items::accessory_nodes, shop::ShopRoots};
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn retained_shop_frame_follows_a_new_canvas_like_a_fresh_one() {
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
-    let clips = shop_clips(source);
+    let catalog = scene_catalog();
+    let names: Vec<&str> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
+    let clips = shop_clips(source, &catalog);
     let setup = SceneSetup::source();
     let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
     let (old, new) = ((640, 480), (600, 480));
@@ -27,7 +29,7 @@ fn retained_shop_frame_follows_a_new_canvas_like_a_fresh_one() {
     let near = |a: f32, b: f32| (a - b).abs() <= 2e-5 * a.abs().max(b.abs()).max(1.0);
     for updates in [0, 1, 5] {
         let shop = |viewport| overlay(viewport, "bodyBlade", CandidateDisplay::Item("BODYBLADE"), updates, 4.0, 4.0);
-        let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+        let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
         scene.set_shop(Some(shop(old))).unwrap();
         let pose = osaka.transforms.iter().map(|transform| {
             openosaka_scene::scene::PoseWrite::written(transform.scalars, transform.attribute as i32 as f32)
@@ -103,17 +105,18 @@ fn retained_shop_frame_follows_a_new_canvas_like_a_fresh_one() {
 fn cap_orbit_reproduces_the_captured_world_rows() {
     // The frame label u5 ends a four-callback batch; its matrix uses first-callback spin 0.05 (shop update 5), not the later global 0.08.
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
-    let clips = shop_clips(source);
+    let catalog = scene_catalog();
+    let names: Vec<&str> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
+    let clips = shop_clips(source, &catalog);
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     scene
         .set_shop(Some(ShopOverlay {
             viewport: (640, 480),
             tv_root: ShopRoots::new((640, 480)).tv(5),
             balloon_root: ShopRoots::new((640, 480)).balloon(5),
-            card: tv_item_texture("greenCap"),
+            card: tv_item_texture(&scene_catalog(), "greenCap"),
             ending_offer: false,
             display: CandidateDisplay::Accessory("capGreenBeret"),
             dial_positions: [0.0; 8],
@@ -172,11 +175,12 @@ fn cap_orbit_reproduces_the_captured_world_rows() {
 fn overlay_draws_are_sorted_by_depth_as_captured() {
     // ZWrite-on draws by descending z, then the ZWrite-off planes by ascending z (live draw order).
     let source = load_source();
-    let names: Vec<&str> = autonomous_models().iter().chain(shop_models()).copied().collect();
-    let assets = SceneAssets::resolve(source, &names).unwrap();
-    let clips = shop_clips(source);
+    let catalog = scene_catalog();
+    let names: Vec<&str> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+    let assets = SceneAssets::resolve(source, &catalog, &names).unwrap();
+    let clips = shop_clips(source, &catalog);
     let setup = SceneSetup::source();
-    let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+    let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
     scene
         .set_shop(Some(overlay((800, 600), "greenCap", CandidateDisplay::Accessory("capGreenBeret"), 80, 0.8, 76.0)))
         .unwrap();
@@ -210,10 +214,11 @@ fn overlay_draws_are_sorted_by_depth_as_captured() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn clothing_sprites_follow_the_constructor_literals() {
     // `jazi` passes `clothR_jaziRed` (captured sprite); every clothing sprite is in the catalog.
-    assert_eq!(candidate_display("jazi", true, None), CandidateDisplay::Clothing("CLOTHR_JAZIRED"));
-    assert_eq!(candidate_display("jazi", false, None), CandidateDisplay::Card);
+    assert_eq!(candidate_display(&scene_catalog(), "jazi", true, None), CandidateDisplay::Clothing("CLOTHR_JAZIRED"));
+    assert_eq!(candidate_display(&scene_catalog(), "jazi", false, None), CandidateDisplay::Card);
     let sprites = store().list_prefix("textures/CLOTHR_");
-    for &(key, sprite) in clothing_sprites() {
+    let catalog = scene_catalog();
+    for &(key, sprite) in catalog.clothing_sprites() {
         assert!(sprites.contains(&format!("textures/{sprite}").as_str()), "{key}: {sprite} missing from the content");
     }
 }
@@ -283,7 +288,8 @@ fn advertised_items_fit_inside_the_tv() {
 fn every_item_model_places_its_receiver_groups() {
     // BODYBLADE's receiver also submits its constructor-backed `bodyBlade` group: its Handling group is a
     // skeleton, while the visible mesh is a sibling. No blade visibility gate is forced.
-    for &(key, model, _) in openosaka_scene::scene::item_models() {
+    let catalog = scene_catalog();
+    for &(key, model, _) in catalog.item_models() {
         let draws = candidate_draws(CandidateDisplay::Item(model));
         assert!(!draws.is_empty(), "{key}: model {model} draws no item meshes");
     }
@@ -292,11 +298,16 @@ fn every_item_model_places_its_receiver_groups() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn chiyocap_uses_its_constructor_backed_osaka_node() {
-    for &(key, node) in accessory_nodes() {
-        assert_eq!(candidate_display(key, false, Some(node)), CandidateDisplay::Accessory(node), "{key}");
+    let tables = tables();
+    for &(key, node) in tables.accessory_nodes() {
+        assert_eq!(
+            candidate_display(&scene_catalog(), key, false, Some(node)),
+            CandidateDisplay::Accessory(node),
+            "{key}"
+        );
     }
-    let node = accessory_nodes().iter().find(|(key, _)| *key == "chiyoCap").unwrap().1;
-    let display = candidate_display("chiyoCap", false, Some(node));
+    let node = tables.accessory_nodes().iter().find(|(key, _)| *key == "chiyoCap").unwrap().1;
+    let display = candidate_display(&scene_catalog(), "chiyoCap", false, Some(node));
     assert_eq!(display, CandidateDisplay::Accessory(node));
     assert!(!candidate_draws(display).is_empty(), "chiyoCap draws its OSAKA geometry");
 }
@@ -308,8 +319,8 @@ fn ending_offer_keeps_the_ending_clip_after_update_one() {
         viewport: (640, 480),
         tv_root: ShopRoots::new((640, 480)).tv(1),
         balloon_root: ShopRoots::new((640, 480)).balloon(1),
-        card: tv_item_texture("ending"),
-        display: candidate_display("ending", false, None),
+        card: tv_item_texture(&scene_catalog(), "ending"),
+        display: candidate_display(&scene_catalog(), "ending", false, None),
         ending_offer: true,
         dial_positions: [0.0; 8],
         updates: 1,

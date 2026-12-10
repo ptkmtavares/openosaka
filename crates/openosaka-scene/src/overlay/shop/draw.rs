@@ -5,8 +5,8 @@ use super::{
     BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, OVERLAY_SKIN_TYPE, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw,
     QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive, shader_rows,
 };
+use crate::Catalog;
 use crate::animation::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
-use crate::catalog::overlay_constants;
 use crate::error::contract;
 use std::sync::LazyLock;
 
@@ -118,6 +118,7 @@ pub(super) fn load_balloon() {
     reason = "one draw is described by asset, mesh, transforms, texture and channels; a struct would only move the list"
 )]
 pub(crate) fn push_mesh_draws<'source>(
+    catalog: &Catalog<'_>,
     assets: &'source SceneAssets,
     asset: usize,
     mesh: usize,
@@ -134,7 +135,8 @@ pub(crate) fn push_mesh_draws<'source>(
     let model = &asset_data.model;
     let mesh_data = &model.meshes[mesh];
     let matrix = math::multiply(&math::multiply(&world, view), projection);
-    let object_light_position = object_light(&world)?;
+    let constants = catalog.overlay_constants();
+    let object_light_position = object_light(&constants, &world)?;
     for (submesh_index, submesh) in mesh_data.submeshes.iter().enumerate() {
         let geometry = &model.geometries[submesh.geometry_index];
         let material = &model.materials[submesh.material_index];
@@ -191,7 +193,7 @@ pub(crate) fn push_mesh_draws<'source>(
             material_rgba: material.rgba,
             material_extra: None,
             source_flags: [0; 3],
-            ambient: overlay_constants().ambient,
+            ambient: constants.ambient,
             uv_rows,
             light_index: 1,
             object_light_position,
@@ -204,6 +206,7 @@ pub(crate) fn push_mesh_draws<'source>(
 
 /// The generated balloon draw under `world` (TV-root translation).
 pub(super) fn push_balloon<'source>(
+    catalog: &Catalog<'_>,
     assets: &'source SceneAssets,
     world: Mat4,
     view: &Mat4,
@@ -212,6 +215,7 @@ pub(super) fn push_balloon<'source>(
     tip: Option<[f32; 2]>,
 ) -> Result<(), SceneError> {
     let model = &*BALLOON;
+    let constants = catalog.overlay_constants();
     let matrix = math::multiply(&math::multiply(&world, view), projection);
     let (_, white) = texture_index(assets, "WHITETEX")?;
     draws.push(PreparedDraw {
@@ -252,10 +256,10 @@ pub(super) fn push_balloon<'source>(
         material_rgba: model.material.rgba,
         material_extra: None,
         source_flags: [0; 3],
-        ambient: overlay_constants().ambient,
+        ambient: constants.ambient,
         uv_rows: IDENTITY_UV,
         light_index: 1,
-        object_light_position: object_light(&world)?,
+        object_light_position: object_light(&constants, &world)?,
         generated: true,
         balloon_tip: tip,
     });

@@ -401,7 +401,7 @@ impl App<'_, '_> {
     /// the proportional UI keeps the 480-high reference, so the scale is its height over 480.
     pub(super) fn layout(&self) -> Layout {
         let scale = match self.visual.ui_scale {
-            UiScale::Original => menu_source_scale(self.ui_viewport),
+            UiScale::Original => menu_source_scale(self.catalog, self.ui_viewport),
             UiScale::Proportional => self.ui_viewport.1 as f32 / LOGICAL_VIEWPORT_HEIGHT as f32,
         };
         Layout { viewport: self.ui_viewport, scale }

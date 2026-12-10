@@ -1,6 +1,6 @@
 //! Actor appearance gates and texture writes under clothing changes and provider flags, driven by the reference
 //! save's progression.
-use crate::support::sim::{Progression, osaka, store};
+use crate::support::sim::{Progression, osaka, store, tables};
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::scheduler::INTERVAL_MS;
@@ -14,12 +14,12 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
     let progression = Progression::reference();
     let start = Start {
         seed: 1_791_478_514,
-        clock: WorldClock::default(),
+        clock: WorldClock::of(tables()),
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
     };
-    let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
+    let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
 
     assert_eq!(sim.clothing(), "clothTrainingA");
     assert_eq!(gate(&sim, "osaka2003E"), 1.0);
@@ -52,8 +52,9 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
 /// The close counts as a source writer call in both cases.
 fn close_the_houchou_offer(context_flag: bool) -> (bool, bool) {
     let progression = Progression::reference();
-    let start = Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag, layers: Layers::ORIGINAL };
-    let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
+    let start =
+        Start { seed: 1, clock: WorldClock::of(tables()), hirahira: true, context_flag, layers: Layers::ORIGINAL };
+    let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     assert!(sim.force_offer("houchou"));
     let mut clicked = false;
     for _ in 0..500 {
@@ -91,6 +92,6 @@ fn gate(sim: &Simulation<'_>, node: &str) -> f32 {
     sim.appearance().node_gates().iter().find(|gate| gate.node == node).unwrap().gate
 }
 
-fn texture(sim: &Simulation<'_>, material: &str) -> &'static str {
+fn texture<'r>(sim: &Simulation<'r>, material: &str) -> &'r str {
     sim.appearance().textures().iter().find(|texture| texture.material == material).unwrap().texture
 }

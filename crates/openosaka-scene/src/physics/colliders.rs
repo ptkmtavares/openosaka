@@ -700,6 +700,7 @@ mod tests {
             texture_name_indices: Default::default(),
             decorations: Vec::new(),
             source_asset_count: 1,
+            actor_asset: Some(0),
         }
     }
 

@@ -6,7 +6,7 @@ use crate::actor::{ChainPose, ClipAction, GroupTracks, WaitAction, WalkAction, W
 use crate::callbacks::{CallbackAction, CallbackKind, FadeAction};
 use crate::controller::{Action, Objects};
 use crate::layer::{Layer, Layers};
-use crate::tables::tables;
+use crate::tables::Tables;
 use openosaka_content::ContentError;
 use openosaka_core::math::transform_position;
 use std::fmt;
@@ -37,26 +37,13 @@ pub enum Kind {
 
 /// Constructor entry for one registry object. Imported clips are looked up by group.
 #[derive(Debug, Clone, Copy)]
-pub struct Entry {
+pub struct Entry<'r> {
     /// Action object name.
-    pub action: &'static str,
+    pub action: &'r str,
     /// Owning group name.
-    pub group: &'static str,
+    pub group: &'r str,
     /// Constructor family.
     pub kind: Kind,
-}
-
-/// Whether the action named `action` really teleports Osaka (the `teleports` flag of its prototype in
-/// `rules/registry.luau`); a name outside the registry does not.
-pub fn teleports(action: &str) -> bool {
-    tables().teleporting.contains(&action)
-}
-
-impl Entry {
-    /// Whether this action really teleports Osaka (see [`teleports`]).
-    pub fn teleports(&self) -> bool {
-        teleports(self.action)
-    }
 }
 
 /// Constructed registry: objects, stored `+18` origins for `0044c840`, and the construction
@@ -85,9 +72,9 @@ pub enum RegistryError {
     /// A group's tracks do not resolve against the actor pose.
     Unresolved {
         /// The registry action.
-        action: &'static str,
+        action: String,
         /// Its animation group.
-        group: &'static str,
+        group: String,
     },
     /// The tracks of a group do not end together, so it has no period.
     InconsistentPeriod {
@@ -97,7 +84,7 @@ pub enum RegistryError {
     /// An animation could not be applied while constructing its pose.
     InvalidPose {
         /// The action being constructed.
-        action: &'static str,
+        action: String,
         /// The application error.
         source: crate::controller::ControllerError,
     },
@@ -139,27 +126,22 @@ fn pose_free_object<'a>(kind: Kind) -> Option<Box<dyn Action + 'a>> {
     }
 }
 
-/// The registry entries of the layers played: the original's, then the OpenOsaka layer's hidden clips.
-pub fn entries(layers: Layers) -> impl Iterator<Item = &'static Entry> {
-    let hidden: &'static [Entry] = if layers.includes(Layer::OpenOsaka) { hidden_entries() } else { &[] };
-    base_entries().iter().chain(hidden)
-}
-
 /// Builds every object in source order from `store` (`anims/<group>.glb`) on one running pose
 /// (`ChainPose::construct`) of `model` (OSAKA) plus `props`, the scene models whose transforms actor groups
 /// animate (see [`ChainPose::with_props`]).
 pub fn build<'a>(
+    tables: &Tables<'a>,
     store: &openosaka_content::ContentStore,
     model: &'a openosaka_content::ModelAsset,
     props: &[&'a openosaka_content::ModelAsset],
     layers: Layers,
 ) -> Result<Registry<'a>, RegistryError> {
     let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props);
-    let hidden_count = if layers.includes(Layer::OpenOsaka) { hidden_entries().len() } else { 0 };
-    let mut objects: Vec<(&'static str, Box<dyn Action + 'a>)> =
-        Vec::with_capacity(base_entries().len() + hidden_count);
-    let mut origins = Vec::with_capacity(base_entries().len() + hidden_count);
-    for entry in entries(layers) {
+    let hidden_count = if layers.includes(Layer::OpenOsaka) { tables.hidden_entries().len() } else { 0 };
+    let mut objects: Vec<(&'a str, Box<dyn Action + 'a>)> =
+        Vec::with_capacity(tables.base_entries().len() + hidden_count);
+    let mut origins = Vec::with_capacity(tables.base_entries().len() + hidden_count);
+    for entry in tables.entries(layers) {
         if let Some(object) = pose_free_object(entry.kind) {
             objects.push((entry.action, object));
             continue;
@@ -170,17 +152,20 @@ pub fn build<'a>(
         if crate::controller::group_period(&clip).is_none() {
             return Err(RegistryError::InconsistentPeriod { group: entry.group.to_owned() });
         }
-        let tracks = GroupTracks::new(&clip, &pose)
-            .ok_or(RegistryError::Unresolved { action: entry.action, group: entry.group })?;
-        let stored =
-            pose.construct(&tracks).map_err(|source| RegistryError::InvalidPose { action: entry.action, source })?;
+        let tracks = GroupTracks::new(&clip, &pose).ok_or_else(|| RegistryError::Unresolved {
+            action: entry.action.to_owned(),
+            group: entry.group.to_owned(),
+        })?;
+        let stored = pose
+            .construct(&tracks)
+            .map_err(|source| RegistryError::InvalidPose { action: entry.action.to_owned(), source })?;
         origins.push(ActionOrigin { action_name: entry.action, stored_origin: transform_position([0.0; 3], &stored) });
         let object: Box<dyn Action + 'a> = match entry.kind {
             Kind::Clip { zero_root } => Box::new(ClipAction::new(tracks, stored, zero_root)),
             Kind::Walk { rate } => Box::new(WalkAction::new(tracks, stored, rate)),
             Kind::Wrapper => {
                 let clip = ClipAction::new(tracks, stored, true);
-                let binding = wrapper_binding(entry.action);
+                let binding = wrapper_binding(tables, entry.action);
                 let bind = (pose.index_of(binding.parent), pose.index_of(binding.child));
                 Box::new(WrapperAction::new(clip, bind, binding.at_set))
             }
@@ -191,22 +176,10 @@ pub fn build<'a>(
     Ok(Registry { objects: Objects::new(objects), origins, construction_pose: pose })
 }
 
-/// The registry in construction order (`rules/registry.luau`): `wait` (`0043ae94`), `fadeColor` (`0043aee3`),
-/// `changeAcce`..`ending` (`0043af2a..0043b08f`), then `stand` (`0043b0f9`).
-pub fn base_entries() -> &'static [Entry] {
-    &tables().entries
-}
-
-/// Clips the pack stores and the original never registers, appended after [`base_entries`] when the OpenOsaka layer is
-/// played: the crawl at the kotatsu. Source: `OSAKAKOTATSU10` in the asset catalogue.
-pub fn hidden_entries() -> &'static [Entry] {
-    &tables().hidden_entries
-}
-
 /// The binding of the wrapper action `action`.
 #[expect(clippy::expect_used, reason = "`Tables::of` pushes one binding for every entry of kind `Wrapper`")]
-fn wrapper_binding(action: &str) -> &'static Binding {
-    wrappers().iter().find(|binding| binding.action == action).expect("every wrapper entry has its binding")
+fn wrapper_binding<'t, 'a>(tables: &'t Tables<'a>, action: &str) -> &'t Binding<'a> {
+    tables.wrappers().iter().find(|binding| binding.action == action).expect("every wrapper entry has its binding")
 }
 
 /// One wrapper constructor call (`00403e90`): the `+7c` parent and `+80` child nodes the setter/retire hook
@@ -215,30 +188,27 @@ fn wrapper_binding(action: &str) -> &'static Binding {
 /// constructor entry (action, arg7) and `00403f10`/`00403f58` (resolved nodes; names there carry the `::the` suffix
 /// object, arg 4, stripped here). Hand sides are source data (`osakaHandling{L,R,C}`), not item-name guesses.
 #[derive(Debug, Clone, Copy)]
-pub struct Binding {
+pub struct Binding<'r> {
     /// Action object name.
-    pub action: &'static str,
+    pub action: &'r str,
     /// Parent node name.
-    pub parent: &'static str,
+    pub parent: &'r str,
     /// Child node name.
-    pub child: &'static str,
+    pub child: &'r str,
     /// Whether the binding fires at set (argument 7 `+78 == 0`) rather than at retire.
     pub at_set: bool,
 }
 
-/// Actor wrapper bindings, one per wrapper action (`rules/registry.luau`).
-pub fn wrappers() -> &'static [Binding] {
-    &tables().wrappers
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{base_entries, hidden_entries};
+    use super::Tables;
+    use openosaka_rules::Ruleset;
 
     #[test]
     fn action_names_do_not_shadow_another_registered_object() {
+        let tables = Tables::of(Ruleset::builtin());
         let mut names = std::collections::HashSet::new();
-        for entry in base_entries().iter().chain(hidden_entries()) {
+        for entry in tables.base_entries().iter().chain(tables.hidden_entries()) {
             assert!(names.insert(entry.action), "duplicate registered action {}", entry.action);
         }
     }
@@ -247,13 +217,15 @@ mod tests {
     /// another action in it, is a mistake in the `teleports` flags of `rules/registry.luau`.
     #[test]
     fn the_teleport_category_is_the_door_and_teleporter_clip_actions_of_the_table() {
-        for entry in base_entries() {
+        let tables = Tables::of(Ruleset::builtin());
+        for entry in tables.base_entries() {
             let named = entry.action.starts_with("doorOut")
                 || entry.action.starts_with("doorIn")
                 || (entry.action.starts_with("teleporter")
                     && entry.action[10..].starts_with(|c: char| c.is_ascii_digit()));
-            assert_eq!(entry.teleports(), named, "{}", entry.action);
+            assert_eq!(tables.teleports(entry.action), named, "{}", entry.action);
         }
-        assert!(!base_entries().iter().find(|entry| entry.action == "teleporterHandle00").unwrap().teleports());
+        let handle = tables.base_entries().iter().find(|entry| entry.action == "teleporterHandle00").unwrap();
+        assert!(!tables.teleports(handle.action));
     }
 }

@@ -1,7 +1,7 @@
 //! HGA `Sound` cues through the production `Simulation` and the registry's objects: how the walker gates them, how a
 //! carried item's cue follows its hand, how a binding moves its child. The comparisons with the original's captured
 //! cue traces are in `fidelity::sound_cues`.
-use crate::support::sim::Progression;
+use crate::support::sim::{Progression, tables};
 use crate::support::sound::{World, run, with_scene, with_world, world};
 use openosaka_sim::{
     AudioEvent,
@@ -9,9 +9,8 @@ use openosaka_sim::{
     actor::{ActorState, ChainPose},
     controller::{Controller, Objects, Predicate},
     items::from_save,
-    registry,
     scheduler::INTERVAL_MS,
-    sound::{SoundGraph, cue_nodes},
+    sound::SoundGraph,
 };
 
 /// Presentation cadence never changes events or state: draining every callback, every 7 or once yields the same
@@ -54,7 +53,7 @@ fn parent_of(pose: &ChainPose<'_>, node: &str) -> Option<String> {
 }
 
 fn cues(
-    graph: &SoundGraph,
+    graph: &SoundGraph<'static>,
     w: &World<'_>,
     items: &openosaka_sim::simulation::Items<'_>,
     actor: Option<f32>,
@@ -79,7 +78,7 @@ fn cues(
 fn every_wrapper_binding_moves_its_child_at_the_recorded_moment() {
     let mut resolved = 0;
     with_scene(|hgm, props| {
-        for binding in registry::wrappers() {
+        for binding in tables().wrappers() {
             {
                 let mut w = world(hgm, props);
                 let (Some(parent), Some(child)) =
@@ -157,15 +156,15 @@ fn carried_items_pick_up_to_their_own_hand_and_release_back() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn walker_gates_own_ancestor_and_item_element() {
     with_world(|mut w| {
-        let items = from_save(Progression::controlled(&[]).items());
-        let unowned = from_save(Progression::controlled(&["conga"]).items());
-        let graph = SoundGraph::new(&w.actor.pose);
+        let items = from_save(tables(), Progression::controlled(&[]).items());
+        let unowned = from_save(tables(), Progression::controlled(&["conga"]).items());
+        let graph = SoundGraph::new(tables(), &w.actor.pose);
         assert_eq!(graph.len(), 18);
 
         // At rest every target's own gate decides, except `otama`: `otamaInit` has HGM attribute 0, so the
         // unattached (placed) path is silent even though the Sound and Handling gates are open.
         assert_eq!(w.actor.pose.transforms().iter().find(|t| t.name() == "otamaInit").unwrap().render_gate(), 0.0);
-        for &(name, cue) in cue_nodes() {
+        for &(name, cue) in tables().cue_nodes() {
             assert!(w.actor.pose.set_gate(name, 1.0), "{name} resolves");
             let want: Vec<&str> = if cue == "otama" { Vec::new() } else { vec![cue] };
             assert_eq!(cues(&graph, &w, &items, None), want, "{name} at rest");
@@ -217,9 +216,9 @@ fn walker_gates_own_ancestor_and_item_element() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn held_items_are_gated_by_their_own_hand_chain_only() {
     with_world(|mut w| {
-        let items = from_save(Progression::controlled(&[]).items());
-        let unowned = from_save(Progression::controlled(&["otama", "lightSaber"]).items());
-        let graph = SoundGraph::new(&w.actor.pose);
+        let items = from_save(tables(), Progression::controlled(&[]).items());
+        let unowned = from_save(tables(), Progression::controlled(&["otama", "lightSaber"]).items());
+        let graph = SoundGraph::new(tables(), &w.actor.pose);
         for (item, handle, release, hand, other, sound, cue) in [
             ("otama", "otamaHandle00", "otamaRelease00", "osakaHandlingR", "osakaHandlingL", "otamaSound", "otama"),
             (
@@ -284,8 +283,8 @@ fn held_items_are_gated_by_their_own_hand_chain_only() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn reparent_appends_and_cue_order_follows_the_live_child_list() {
     with_world(|mut w| {
-        let items = from_save(Progression::controlled(&[]).items());
-        let graph = SoundGraph::new(&w.actor.pose);
+        let items = from_save(tables(), Progression::controlled(&[]).items());
+        let graph = SoundGraph::new(tables(), &w.actor.pose);
         for sound in ["bodyBladeSound", "otamaSound", "congaSound0", "congaSound3"] {
             w.actor.pose.set_gate(sound, 1.0);
         }
@@ -320,14 +319,14 @@ fn reparent_appends_and_cue_order_follows_the_live_child_list() {
 fn wrapper_hook_zeroes_child_trs_at_its_boundary() {
     let mut animated_before_hook = 0;
     with_scene(|hgm, props| {
-        for binding in registry::wrappers() {
+        for binding in tables().wrappers() {
             let mut w = world(hgm, props);
             let (Some(parent), Some(child)) =
                 (w.actor.pose.index_of(binding.parent), w.actor.pose.index_of(binding.child))
             else {
                 continue;
             };
-            let object = (0..registry::base_entries().len()).find(|&i| w.objects.name(i) == binding.action).unwrap();
+            let object = (0..tables().base_entries().len()).find(|&i| w.objects.name(i) == binding.action).unwrap();
             let scale = w.actor.pose.transforms()[child].scalars()[6..].to_vec();
             if w.actor.pose.parent(child) == Some(parent) {
                 // A Release target is already the rest parent (AddChild is idempotent there): displace the node

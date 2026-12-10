@@ -17,17 +17,15 @@
 //! * LIKELY: while a dialog is up the button that opened it keeps its `over` node (the button update `004289b0` only
 //!   runs in the no-dialog branch of `0042a950`, and the click that opened the dialog was inside its rectangle).
 use super::shop::push_mesh_draws;
+use crate::Catalog;
 use crate::scene::frame_vec::{FramePool, IN_FLIGHT};
 use crate::scene::{
     CameraMatrices, Mat4, ModelAsset, NEXT_SCENE_PRODUCER_ID, NodeReference, Ordering, OverlayCamera, PreparedCloth,
     PreparedDraw, PreparedLight, PreparedScene, SceneAssets, SceneError, contract, math, shader_rows,
 };
 use openosaka_core::text::StackText;
-use openosaka_rules::tables::{MenuButtonDef, MenuDialogDef, MenuSettingDef, tables};
+use openosaka_rules::tables::{MenuButtonDef, MenuDialogDef, MenuSettingDef, TableDefs};
 use std::fmt::Write as _;
-use std::sync::LazyLock;
-
-pub use crate::catalog::menu_models;
 
 /// A setting value a star sets when chosen (the `WindowConfig`/`WindowMode` index or the bool of the row).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,30 +107,34 @@ pub struct MenuView {
     pub offset_x: f32,
 }
 
-struct StarSpec {
-    node: &'static str,
+#[derive(Debug)]
+struct StarSpec<'r> {
+    node: &'r str,
     setting: MenuSetting,
     centre: [f32; 2],
 }
 
-struct ButtonSpec {
+#[derive(Debug)]
+struct ButtonSpec<'r> {
     target: MenuTarget,
-    normal: &'static str,
-    over: &'static str,
+    normal: &'r str,
+    over: &'r str,
     centre: [f32; 2],
 }
 
-struct DialogSpec {
+#[derive(Debug)]
+struct DialogSpec<'r> {
     opener: MenuTarget,
-    frame: &'static str,
+    frame: &'r str,
     /// Dialog node X/Z set by the constructor.
     centre: [f32; 2],
-    cancel: [&'static str; 2],
-    ok: [&'static str; 2],
+    cancel: [&'r str; 2],
+    ok: [&'r str; 2],
 }
 
 /// The panel's measurements and node tables, declared in `rules/overlay.luau`, with every name borrowed from the rules.
-struct Layout {
+#[derive(Debug)]
+pub(crate) struct Layout<'r> {
     /// `0042a8b0` scales the root by `width * 0.15625` where the authored layout is this wide.
     reference_width: f32,
     /// Half-size of a setting star's hit rectangle, in model units.
@@ -160,17 +162,17 @@ struct Layout {
     /// Largest balance the menu prints (the source clamps to it).
     balance_max: u32,
     /// The glyph nodes of the digits, by digit.
-    digit_nodes: Vec<&'static str>,
+    digit_nodes: Vec<&'r str>,
     /// The glyph node of the point.
-    point_node: &'static str,
+    point_node: &'r str,
     /// The glyph node of the comma.
-    comma_node: &'static str,
+    comma_node: &'r str,
     /// `star..star15` in node order.
-    stars: Vec<StarSpec>,
+    stars: Vec<StarSpec<'r>>,
     /// Initialize, Quit and OK, left to right.
-    buttons: Vec<ButtonSpec>,
+    buttons: Vec<ButtonSpec<'r>>,
     /// The Quit dialog, then the Initialize dialog.
-    dialogs: [DialogSpec; 2],
+    dialogs: [DialogSpec<'r>; 2],
 }
 
 fn menu_setting(setting: MenuSettingDef) -> MenuSetting {
@@ -193,10 +195,9 @@ fn menu_target(button: MenuButtonDef) -> MenuTarget {
     }
 }
 
-impl Layout {
+impl<'r> Layout<'r> {
     #[expect(clippy::expect_used, reason = "`TableDefs::check` refused the tables without both dialogs")]
-    fn of_rules() -> Self {
-        let defs = tables();
+    pub(crate) fn of(defs: &'r TableDefs) -> Self {
         let menu = defs.menu();
         let dialog = |wanted: MenuDialogDef, opener: MenuTarget| {
             let dialog = defs
@@ -255,16 +256,12 @@ impl Layout {
     }
 }
 
-static LAYOUT: LazyLock<Layout> = LazyLock::new(Layout::of_rules);
-
-fn layout() -> &'static Layout {
-    &LAYOUT
-}
-
-fn dialog_spec(dialog: MenuDialog) -> &'static DialogSpec {
-    match dialog {
-        MenuDialog::Quit => &layout().dialogs[0],
-        MenuDialog::Initialize => &layout().dialogs[1],
+impl<'r> Layout<'r> {
+    fn dialog_spec(&self, dialog: MenuDialog) -> &DialogSpec<'r> {
+        match dialog {
+            MenuDialog::Quit => &self.dialogs[0],
+            MenuDialog::Initialize => &self.dialogs[1],
+        }
     }
 }
 
@@ -295,32 +292,32 @@ enum Glyph {
 }
 
 impl Glyph {
-    fn advance(self) -> f32 {
+    fn advance(self, layout: &Layout<'_>) -> f32 {
         match self {
-            Self::Digit(_) => layout().digit_advance,
-            Self::Point | Self::Comma => layout().punctuation_advance,
+            Self::Digit(_) => layout.digit_advance,
+            Self::Point | Self::Comma => layout.punctuation_advance,
         }
     }
 
     /// The `CONFIGMENU` group node that draws the glyph.
-    fn node_name(self) -> Result<&'static str, SceneError> {
+    fn node_name<'r>(self, layout: &Layout<'r>) -> Result<&'r str, SceneError> {
         match self {
-            Self::Digit(digit) => layout()
+            Self::Digit(digit) => layout
                 .digit_nodes
                 .get(usize::from(digit))
                 .copied()
                 .ok_or_else(|| contract(format!("menu digit {digit} has no glyph node"))),
-            Self::Point => Ok(layout().point_node),
-            Self::Comma => Ok(layout().comma_node),
+            Self::Point => Ok(layout.point_node),
+            Self::Comma => Ok(layout.comma_node),
         }
     }
 }
 
 /// `0042b580` digit order: least significant digit first, a comma after every third digit while digits remain. Written
 /// into `glyphs`, emptied first.
-fn money_glyphs_into(balance: u32, glyphs: &mut Vec<Glyph>) {
+fn money_glyphs_into(layout: &Layout<'_>, balance: u32, glyphs: &mut Vec<Glyph>) {
     glyphs.clear();
-    let mut rest = balance.min(layout().balance_max);
+    let mut rest = balance.min(layout.balance_max);
     let mut count = 0;
     loop {
         glyphs.push(Glyph::Digit((rest % 10) as u8));
@@ -354,18 +351,22 @@ fn percent_glyphs_into(progress: f32, glyphs: &mut Vec<Glyph>) -> Result<(), Sce
 }
 
 /// `0042b460`: glyph centres right to left from the string's right edge `right`.
-fn layout_glyphs(glyphs: &[Glyph], right: f32) -> impl Iterator<Item = (Glyph, f32)> + '_ {
+fn layout_glyphs<'a>(
+    layout: &'a Layout<'_>,
+    glyphs: &'a [Glyph],
+    right: f32,
+) -> impl Iterator<Item = (Glyph, f32)> + 'a {
     let mut edge = right;
     glyphs.iter().map(move |&glyph| {
-        let centre = edge - glyph.advance() * 0.5;
-        edge = centre - glyph.advance() * 0.5;
+        let centre = edge - glyph.advance(layout) * 0.5;
+        edge = centre - glyph.advance(layout) * 0.5;
         (glyph, centre)
     })
 }
 
 /// The original's scale (`0042a8b0`: `w * 0.15625`, with the `0.01` pointer factor): `w / 640`.
-pub fn source_scale(viewport: (u32, u32)) -> f32 {
-    viewport.0 as f32 / layout().reference_width
+pub fn source_scale(catalog: &Catalog<'_>, viewport: (u32, u32)) -> f32 {
+    viewport.0 as f32 / catalog.menu_layout().reference_width
 }
 
 /// Model-space point of a viewport pixel (`0042a8e0`).
@@ -411,45 +412,53 @@ const TAB_ORDER: [MenuSetting; 16] = [
 
 /// Keyboard Tab order: settings rows top to bottom, then Initialize, Quit, Decide; only the two dialog choices
 /// while a dialog is up.
-pub fn menu_targets(dialog: Option<MenuDialog>) -> Vec<MenuTarget> {
+pub fn menu_targets(catalog: &Catalog<'_>, dialog: Option<MenuDialog>) -> Vec<MenuTarget> {
     if dialog.is_some() {
         return vec![MenuTarget::DialogCancel, MenuTarget::DialogConfirm];
     }
     let mut targets: Vec<_> = TAB_ORDER.iter().map(|&setting| MenuTarget::Setting(setting)).collect();
-    targets.extend(layout().buttons.iter().map(|button| button.target));
+    targets.extend(catalog.menu_layout().buttons.iter().map(|button| button.target));
     targets
 }
 
 /// Hit test of viewport pixel `(x, y)` with the original rectangles (`00428bf0`, `004289b0`, `00428e00`). Stars react
 /// to clicks wherever they are, visible or not; while a dialog is up only its two buttons are targets and the
 /// original treats any other click as a cancel (`0042a950`).
-pub fn menu_hit(viewport: (u32, u32), scale: f32, dialog: Option<MenuDialog>, x: i32, y: i32) -> Option<MenuTarget> {
+pub fn menu_hit(
+    catalog: &Catalog<'_>,
+    viewport: (u32, u32),
+    scale: f32,
+    dialog: Option<MenuDialog>,
+    x: i32,
+    y: i32,
+) -> Option<MenuTarget> {
     if viewport.0 == 0 || viewport.1 == 0 {
         return None;
     }
+    let layout = catalog.menu_layout();
     let point = pointer_model(viewport, scale, x, y);
     if let Some(dialog) = dialog {
-        let origin = dialog_spec(dialog).centre;
+        let origin = layout.dialog_spec(dialog).centre;
         let at = |offset: [f32; 2]| [origin[0] + offset[0], origin[1] + offset[1]];
         // `00428e00` keeps the last matching button, so ok wins over cancel.
-        return if inside(point, at(layout().dialog_ok), layout().dialog_button_half) {
+        return if inside(point, at(layout.dialog_ok), layout.dialog_button_half) {
             Some(MenuTarget::DialogConfirm)
-        } else if inside(point, at(layout().dialog_cancel), layout().dialog_button_half) {
+        } else if inside(point, at(layout.dialog_cancel), layout.dialog_button_half) {
             Some(MenuTarget::DialogCancel)
         } else {
             None
         };
     }
-    layout()
+    layout
         .stars
         .iter()
-        .find(|star| inside(point, star.centre, layout().star_half))
+        .find(|star| inside(point, star.centre, layout.star_half))
         .map(|star| MenuTarget::Setting(star.setting))
         .or_else(|| {
-            layout()
+            layout
                 .buttons
                 .iter()
-                .find(|button| inside(point, button.centre, layout().button_half))
+                .find(|button| inside(point, button.centre, layout.button_half))
                 .map(|button| button.target)
         })
 }
@@ -512,6 +521,7 @@ impl MenuPools<'_> {
 
 /// Builds the prepared draws of the menu panel; retains the last scene so an unchanged view reuses it.
 pub struct MenuScene<'source> {
+    catalog: &'source Catalog<'source>,
     assets: &'source SceneAssets,
     asset: usize,
     producer_id: u64,
@@ -523,16 +533,17 @@ pub struct MenuScene<'source> {
 
 impl<'source> MenuScene<'source> {
     /// Binds the scene to the `CONFIGMENU` model in `assets`; fails if it was not loaded.
-    pub fn new(assets: &'source SceneAssets) -> Result<Self, SceneError> {
+    pub fn new(catalog: &'source Catalog<'source>, assets: &'source SceneAssets) -> Result<Self, SceneError> {
         let asset = assets
             .assets
             .iter()
-            .position(|asset| asset.name == menu_models()[0])
+            .position(|asset| asset.name == catalog.menu_models()[0])
             .ok_or_else(|| contract("CONFIGMENU was not resolved".into()))?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
         Ok(Self {
+            catalog,
             assets,
             asset,
             producer_id,
@@ -611,8 +622,9 @@ impl<'source> MenuScene<'source> {
     }
 
     fn glyph_items(&self, glyphs: &[Glyph], right: [f32; 2], items: &mut Vec<Item<'source>>) -> Result<(), SceneError> {
-        for (glyph, centre) in layout_glyphs(glyphs, right[0]) {
-            let node = self.node(glyph.node_name()?)?;
+        let layout = self.catalog.menu_layout();
+        for (glyph, centre) in layout_glyphs(layout, glyphs, right[0]) {
+            let node = self.node(glyph.node_name(layout)?)?;
             self.item_at(node, &[(node, [centre, right[1]])], items)?;
         }
         Ok(())
@@ -650,23 +662,25 @@ impl<'source> MenuScene<'source> {
             return Err(contract(format!("menu viewport {width}x{height} is empty")));
         }
         let scale = view.scale;
+        let catalog = self.catalog;
+        let layout = catalog.menu_layout();
         let (hover, dialog) = (view.hover, view.dialog);
         work.items.clear();
         let items = &mut work.items;
 
         self.item("background", &[], items)?;
-        for button in &layout().buttons {
+        for button in &layout.buttons {
             let over = match dialog {
-                Some(dialog) => dialog_spec(dialog).opener == button.target,
+                Some(dialog) => layout.dialog_spec(dialog).opener == button.target,
                 None => hover == Some(button.target),
             };
             self.item(if over { button.over } else { button.normal }, &[], items)?;
         }
-        money_glyphs_into(view.balance, &mut work.glyphs);
-        self.glyph_items(&work.glyphs, layout().money_right, items)?;
+        money_glyphs_into(layout, view.balance, &mut work.glyphs);
+        self.glyph_items(&work.glyphs, layout.money_right, items)?;
         percent_glyphs_into(view.progress, &mut work.glyphs)?;
-        self.glyph_items(&work.glyphs, layout().percent_right, items)?;
-        for (name, at) in [("nYen", layout().yen_at), ("nPercent", layout().percent_sign_at)] {
+        self.glyph_items(&work.glyphs, layout.percent_right, items)?;
+        for (name, at) in [("nYen", layout.yen_at), ("nPercent", layout.percent_sign_at)] {
             let node = self.node(name)?;
             self.item_at(node, &[(node, at)], items)?;
         }
@@ -674,7 +688,7 @@ impl<'source> MenuScene<'source> {
         // remains exactly the original selector semantics, and hit areas never depend on this preview.
         if view.keyboard_focus
             && dialog.is_none()
-            && let Some(star) = layout().stars.iter().find(|star| hover == Some(MenuTarget::Setting(star.setting)))
+            && let Some(star) = layout.stars.iter().find(|star| hover == Some(MenuTarget::Setting(star.setting)))
         {
             let glow = self.item(star.node, &[], items)?;
             for component in &mut glow.world[..BASIS_ELEMENTS] {
@@ -682,11 +696,11 @@ impl<'source> MenuScene<'source> {
             }
             glow.alpha = GLOW_ALPHA;
         }
-        for star in layout().stars.iter().filter(|star| selected(view, star.setting)) {
+        for star in layout.stars.iter().filter(|star| selected(view, star.setting)) {
             self.item(star.node, &[], items)?;
         }
         if let Some(dialog) = dialog {
-            let spec = dialog_spec(dialog);
+            let spec = layout.dialog_spec(dialog);
             let overrides = [(self.node(spec.frame)?, spec.centre)];
             self.item(spec.frame, &overrides, items)?;
             for (names, target) in [(spec.cancel, MenuTarget::DialogCancel), (spec.ok, MenuTarget::DialogConfirm)] {
@@ -740,6 +754,7 @@ impl<'source> MenuScene<'source> {
         for item in items.iter() {
             let first = draws.len();
             push_mesh_draws(
+                catalog,
                 self.assets,
                 self.asset,
                 item.mesh,
@@ -804,11 +819,11 @@ impl<'source> MenuScene<'source> {
 mod tests {
     use super::*;
 
-    fn assets() -> SceneAssets {
-        SceneAssets::resolve(&crate::scene::test_store(), menu_models()).unwrap()
+    fn assets(catalog: &Catalog<'_>) -> SceneAssets {
+        SceneAssets::resolve(&crate::scene::test_store(), catalog, catalog.menu_models()).unwrap()
     }
 
-    fn view() -> MenuView {
+    fn view(catalog: &Catalog<'_>) -> MenuView {
         MenuView {
             viewport: (640, 480),
             resolution: 0,
@@ -823,14 +838,14 @@ mod tests {
             hover: None,
             keyboard_focus: false,
             dialog: None,
-            scale: source_scale((640, 480)),
+            scale: source_scale(catalog, (640, 480)),
             offset_x: 0.0,
         }
     }
 
-    fn money(balance: u32) -> Vec<Glyph> {
+    fn money(layout: &Layout<'_>, balance: u32) -> Vec<Glyph> {
         let mut glyphs = Vec::new();
-        money_glyphs_into(balance, &mut glyphs);
+        money_glyphs_into(layout, balance, &mut glyphs);
         glyphs
     }
 
@@ -844,24 +859,26 @@ mod tests {
     /// red ink runs.
     #[test]
     fn number_layout_matches_the_screenshot_ink() {
+        let catalog = crate::scene::test_catalog();
+        let layout = catalog.menu_layout();
         let money_ink = [(349.0, 357.0), (362.0, 362.0), (367.0, 375.0), (378.0, 387.0), (391.0, 400.0)];
         let percent_ink = [(351.0, 354.0), (360.0, 369.0), (373.0, 374.0), (378.0, 387.0), (391.0, 399.0)];
         let centres = |glyphs: Vec<Glyph>, right: f32| {
-            let mut laid: Vec<_> = layout_glyphs(&glyphs, right).collect();
+            let mut laid: Vec<_> = layout_glyphs(layout, &glyphs, right).collect();
             laid.reverse();
             laid.into_iter().map(|(_, centre)| 320.0 + centre).collect::<Vec<_>>()
         };
         for (measured, laid) in [
-            (money_ink, centres(money(7940), layout().money_right[0])),
-            (percent_ink, centres(percent(16.67).unwrap(), layout().percent_right[0])),
+            (money_ink, centres(money(layout, 7940), layout.money_right[0])),
+            (percent_ink, centres(percent(16.67).unwrap(), layout.percent_right[0])),
         ] {
             assert_eq!(laid.len(), measured.len());
             for ((low, high), predicted) in measured.into_iter().zip(laid) {
                 assert!((predicted - (low + high) * 0.5).abs() <= 2.0, "{predicted} vs ink {low}..{high}");
             }
         }
-        assert_eq!(money(0), [Glyph::Digit(0)]);
-        assert_eq!(money(u32::MAX).len(), 11);
+        assert_eq!(money(layout, 0), [Glyph::Digit(0)]);
+        assert_eq!(money(layout, u32::MAX).len(), 11);
     }
 
     /// The glyph text is the `%.2f` of the double, whatever its size (last digit first): the buffer holds the largest
@@ -883,19 +900,23 @@ mod tests {
 
     #[test]
     fn glyph_nodes_are_the_names_the_format_gave() {
+        let catalog = crate::scene::test_catalog();
+        let layout = catalog.menu_layout();
         for digit in 0..10 {
-            assert_eq!(Glyph::Digit(digit).node_name().unwrap(), format!("n{digit}"));
+            assert_eq!(Glyph::Digit(digit).node_name(layout).unwrap(), format!("n{digit}"));
         }
-        assert!(Glyph::Digit(10).node_name().is_err());
-        assert_eq!(Glyph::Point.node_name().unwrap(), "nConma");
-        assert_eq!(Glyph::Comma.node_name().unwrap(), "nKanma");
+        assert!(Glyph::Digit(10).node_name(layout).is_err());
+        assert_eq!(Glyph::Point.node_name(layout).unwrap(), "nConma");
+        assert_eq!(Glyph::Comma.node_name(layout).unwrap(), "nKanma");
     }
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn hit_geometry_matches_the_model_quads() {
-        let assets = assets();
-        let scene = MenuScene::new(&assets).unwrap();
+        let catalog = crate::scene::test_catalog();
+        let layout = catalog.menu_layout();
+        let assets = assets(&catalog);
+        let scene = MenuScene::new(&catalog, &assets).unwrap();
         let model = scene.model();
         let bounds = |name: &str| {
             let node = scene.node(name).unwrap();
@@ -929,48 +950,56 @@ mod tests {
                 "{name} quad {low:?}..{high:?} must contain its hit rectangle"
             );
         };
-        for star in &layout().stars {
-            contained(star.node, star.centre, layout().star_half);
+        for star in &layout.stars {
+            contained(star.node, star.centre, layout.star_half);
         }
-        for button in &layout().buttons {
-            contained(button.normal, button.centre, layout().button_half);
-            contained(button.over, button.centre, layout().button_half);
+        for button in &layout.buttons {
+            contained(button.normal, button.centre, layout.button_half);
+            contained(button.over, button.centre, layout.button_half);
         }
-        for spec in &layout().dialogs {
-            for (names, offset) in [(spec.cancel, layout().dialog_cancel), (spec.ok, layout().dialog_ok)] {
+        for spec in &layout.dialogs {
+            for (names, offset) in [(spec.cancel, layout.dialog_cancel), (spec.ok, layout.dialog_ok)] {
                 for name in names {
-                    contained(name, offset, layout().dialog_button_half);
+                    contained(name, offset, layout.dialog_button_half);
                 }
             }
         }
         // the viewport mapping and the hit test agree on a button centre
-        let s = source_scale((640, 480));
-        assert_eq!(menu_hit((640, 480), s, None, 328, 376), Some(MenuTarget::Quit));
-        assert_eq!(menu_hit((640, 480), s, None, 272, 376), None, "the gap between initialize and quit is no target");
-        assert_eq!(menu_hit((640, 480), s, Some(MenuDialog::Quit), 455, 240 + 69), Some(MenuTarget::DialogCancel));
+        let s = source_scale(&catalog, (640, 480));
+        assert_eq!(menu_hit(&catalog, (640, 480), s, None, 328, 376), Some(MenuTarget::Quit));
         assert_eq!(
-            menu_hit((1280, 960), source_scale((1280, 960)), None, 2 * 314, 2 * 131),
+            menu_hit(&catalog, (640, 480), s, None, 272, 376),
+            None,
+            "the gap between initialize and quit is no target"
+        );
+        assert_eq!(
+            menu_hit(&catalog, (640, 480), s, Some(MenuDialog::Quit), 455, 240 + 69),
+            Some(MenuTarget::DialogCancel)
+        );
+        assert_eq!(
+            menu_hit(&catalog, (1280, 960), source_scale(&catalog, (1280, 960)), None, 2 * 314, 2 * 131),
             Some(MenuTarget::Setting(MenuSetting::Resolution(2)))
         );
         // explicit scale 1.0 on a 600x480 viewport centres quit at (300 + 8, 240 + 136)
-        assert_eq!(menu_hit((600, 480), 1.0, None, 308, 376), Some(MenuTarget::Quit));
-        assert_eq!(menu_hit((600, 480), 1.0, None, 308 + 56, 376), None);
+        assert_eq!(menu_hit(&catalog, (600, 480), 1.0, None, 308, 376), Some(MenuTarget::Quit));
+        assert_eq!(menu_hit(&catalog, (600, 480), 1.0, None, 308 + 56, 376), None);
     }
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn prepare_places_the_panel_in_viewport_pixels() {
-        let assets = assets();
-        let mut scene = MenuScene::new(&assets).unwrap();
+        let catalog = crate::scene::test_catalog();
+        let assets = assets(&catalog);
+        let mut scene = MenuScene::new(&catalog, &assets).unwrap();
         let mut stamp = |view: &MenuView| {
             let prepared = scene.prepare(view).unwrap();
             (prepared.producer_id, prepared.revision)
         };
-        let first = stamp(&view());
-        assert_eq!(stamp(&view()), first, "an unchanged view reuses the prepared scene");
-        let hovered = MenuView { hover: Some(MenuTarget::Quit), ..view() };
+        let first = stamp(&view(&catalog));
+        assert_eq!(stamp(&view(&catalog)), first, "an unchanged view reuses the prepared scene");
+        let hovered = MenuView { hover: Some(MenuTarget::Quit), ..view(&catalog) };
         assert_eq!(stamp(&hovered), (first.0, first.1 + 1), "a changed view prepares a new revision");
-        let prepared = scene.prepare(&view()).unwrap();
+        let prepared = scene.prepare(&view(&catalog)).unwrap();
         let pixel = |name: &str| {
             let draw = prepared.draws.iter().find(|draw| draw.source_transform_name == name).unwrap();
             let matrix =

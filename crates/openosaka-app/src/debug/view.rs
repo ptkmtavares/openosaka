@@ -116,7 +116,7 @@ pub(super) fn event(event: &Event) -> Value {
     let (kind, detail) = match &event.kind {
         EventKind::Audio(audio) => ("audio", json!(format!("{audio:?}"))),
         EventKind::ModSound { binding, member } => ("mod_sound", json!({ "binding": binding, "member": member })),
-        EventKind::ActionStarted(name) => ("action_started", json!(name)),
+        EventKind::ActionStarted(name) => ("action_started", json!(name.as_str())),
         EventKind::ShopOpened { item, price } => ("shop_opened", json!({ "item": item, "price": price })),
         EventKind::Purchased { item, price } => ("purchased", json!({ "item": item, "price": price })),
         EventKind::ShopClosed => ("shop_closed", Value::Null),

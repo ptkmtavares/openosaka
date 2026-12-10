@@ -29,7 +29,6 @@ use crate::vm::{ScriptError, Vm};
 use mlua::Table;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 /// The events the simulation raises a cue for.
 const REQUIRED_CUES: [&str; 3] = ["shop_open", "shop_pay", "doorbell"];
@@ -176,16 +175,9 @@ const FILES: [(&str, &str); 9] = [
     ("overlay.luau", include_str!("../rules/overlay.luau")),
 ];
 
-static TABLES: LazyLock<TableDefs> = LazyLock::new(builtin);
-
-/// The built-in tables, declared once per process.
-pub fn tables() -> &'static TableDefs {
-    &TABLES
-}
-
-#[expect(clippy::expect_used, reason = "the embedded files are checked by every run that reads them")]
-fn builtin() -> TableDefs {
-    load(&FILES).expect("the built-in tables load")
+/// Runs the files of the built-in tables.
+pub(crate) fn load_builtin() -> Result<TableDefs, ScriptError> {
+    load(&FILES)
 }
 
 /// Declares one prototype of the tables.

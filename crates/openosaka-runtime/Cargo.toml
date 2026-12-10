@@ -18,6 +18,8 @@ openosaka-audio = { workspace = true, optional = true }
 openosaka-config.workspace = true
 openosaka-content.workspace = true
 openosaka-core.workspace = true
+# The session's `Ruleset`, resolved where the world is built.
+openosaka-rules.workspace = true
 openosaka-scene.workspace = true
 openosaka-sim.workspace = true
 # The session journal's files (`journal.rs`) and the bug report's `BuildInfo`.

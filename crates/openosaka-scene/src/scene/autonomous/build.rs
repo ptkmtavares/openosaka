@@ -4,33 +4,42 @@ use super::{
     APPEARANCE_TEXTURES_HINT, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6, CLOTH_TYPE7, CameraController,
     DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering,
     PoseNodeId, PoseState, PrepareCache, SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene,
-    append_actor_scene_queues, append_asset_scene_queues, autonomous_garment_models, camera_chain, contract,
-    item_models, math, resolve_pose_node, resolve_time_of_day_gate, room_instance,
+    append_actor_scene_queues, append_asset_scene_queues, camera_chain, contract, math, resolve_pose_node,
+    resolve_time_of_day_gate,
 };
-use crate::catalog::light_owner;
-use crate::catalog::time_of_day_gate_owners;
+use crate::Catalog;
 
 impl<'source> AutonomousScene<'source> {
     /// Creates the selected-model scene used by fixture replay tests.
-    pub fn new(assets: &'source SceneAssets, setup: &'source SceneSetup) -> Result<Self, SceneError> {
-        Self::new_with_garments(assets, setup, &["DYNAMICSCLOTHPINK"], None)
+    pub fn new(
+        catalog: &'source Catalog<'source>,
+        assets: &'source SceneAssets,
+        setup: &'source SceneSetup,
+    ) -> Result<Self, SceneError> {
+        Self::new_with_garments(catalog, assets, setup, &["DYNAMICSCLOTHPINK"], None)
     }
 
     /// Creates the autonomous scene with every appearance model attached to the actor.
-    pub fn new_with_wardrobe(assets: &'source SceneAssets, setup: &'source SceneSetup) -> Result<Self, SceneError> {
-        Self::new_with_garments(assets, setup, autonomous_garment_models(), None)
+    pub fn new_with_wardrobe(
+        catalog: &'source Catalog<'source>,
+        assets: &'source SceneAssets,
+        setup: &'source SceneSetup,
+    ) -> Result<Self, SceneError> {
+        Self::new_with_garments(catalog, assets, setup, catalog.autonomous_garment_models(), None)
     }
 
     /// [`new_with_wardrobe`](Self::new_with_wardrobe) with the TV shop overlay driven by its clips.
     pub fn new_with_shop(
+        catalog: &'source Catalog<'source>,
         assets: &'source SceneAssets,
         setup: &'source SceneSetup,
         shop: &'source ShopClips,
     ) -> Result<Self, SceneError> {
-        Self::new_with_garments(assets, setup, autonomous_garment_models(), Some(shop))
+        Self::new_with_garments(catalog, assets, setup, catalog.autonomous_garment_models(), Some(shop))
     }
 
     fn new_with_garments(
+        catalog: &'source Catalog<'source>,
         assets: &'source SceneAssets,
         setup: &'source SceneSetup,
         garment_models: &[&str],
@@ -39,7 +48,7 @@ impl<'source> AutonomousScene<'source> {
         let osaka_asset = assets
             .assets
             .iter()
-            .position(|asset| asset.name == crate::catalog::actor_model())
+            .position(|asset| asset.name == catalog.actor_model())
             .ok_or_else(|| contract("selected source scene requires OSAKA".into()))?;
         let garment_assets = garment_models
             .iter()
@@ -73,10 +82,10 @@ impl<'source> AutonomousScene<'source> {
             .assets
             .iter()
             .take(assets.source_asset_count())
-            .position(|candidate| candidate.name == room_instance().0);
-        let mut receivers = Vec::with_capacity(item_models().len() + 1);
-        let mut roots = vec![room_instance()];
-        roots.extend(item_models().iter().map(|&(_, model, instance)| (model, instance)));
+            .position(|candidate| candidate.name == catalog.room_instance().0);
+        let mut receivers = Vec::with_capacity(catalog.item_models().len() + 1);
+        let mut roots = vec![catalog.room_instance()];
+        roots.extend(catalog.item_models().iter().map(|&(_, model, instance)| (model, instance)));
         for (model, instance) in roots {
             let Some(asset) =
                 assets.assets.iter().take(assets.source_asset_count()).position(|candidate| candidate.name == model)
@@ -100,18 +109,18 @@ impl<'source> AutonomousScene<'source> {
             }
         }
         // Light-point transform root (`00452d30`): under `renderRootMain`, no model roots.
-        let light = light_owner();
+        let light = catalog.light_owner();
         pose.add_instance_root(osaka_asset, &light.transform, light.root_scalars, render_root)?;
 
         if let Some(room) = room {
-            append_asset_scene_queues(assets, &pose, room, &mut queue)?;
+            append_asset_scene_queues(catalog, assets, &pose, room, &mut queue)?;
         }
-        append_actor_scene_queues(assets, &pose, osaka_asset, &mut queue)?;
+        append_actor_scene_queues(catalog, assets, &pose, osaka_asset, &mut queue)?;
         for &garment_asset in &garment_assets {
-            append_asset_scene_queues(assets, &pose, garment_asset, &mut queue)?;
+            append_asset_scene_queues(catalog, assets, &pose, garment_asset, &mut queue)?;
         }
         for &asset in receivers.iter().filter(|&&asset| Some(asset) != room) {
-            append_asset_scene_queues(assets, &pose, asset, &mut queue)?;
+            append_asset_scene_queues(catalog, assets, &pose, asset, &mut queue)?;
         }
         let mut mod_animations = Vec::new();
         for (offset, decor) in assets.decorations.iter().enumerate() {
@@ -126,7 +135,7 @@ impl<'source> AutonomousScene<'source> {
             for &scene_root in &assets.assets[asset].model.roots {
                 pose.attach_model_root(asset, scene_root, root)?;
             }
-            append_asset_scene_queues(assets, &pose, asset, &mut queue)?;
+            append_asset_scene_queues(catalog, assets, &pose, asset, &mut queue)?;
             if let Some(cycle) = &decor.declaration.animation {
                 mod_animations.push(super::ModAnimation::new(
                     &decor.declaration.id,
@@ -137,7 +146,8 @@ impl<'source> AutonomousScene<'source> {
                 )?);
             }
         }
-        let item_gate_nodes = item_models()
+        let item_gate_nodes = catalog
+            .item_models()
             .iter()
             .map(|&(_, _, instance)| {
                 (0..assets.source_asset_count())
@@ -147,7 +157,7 @@ impl<'source> AutonomousScene<'source> {
             .collect();
         let queue_capacity = queue.len();
         let fade_gate_nodes = std::array::from_fn(|index| {
-            resolve_time_of_day_gate(assets, &pose, &queue, time_of_day_gate_owners()[index])
+            resolve_time_of_day_gate(assets, &pose, &queue, catalog.time_of_day_gate_owners()[index])
         });
 
         let hair_nodes_vec = HAIR_NAMES
@@ -267,13 +277,13 @@ impl<'source> AutonomousScene<'source> {
             assets.assets.iter().flat_map(|asset| asset.material_bones.iter().map(Vec::len)).max().unwrap_or(0);
         let palette_scratch = vec![math::IDENTITY; palette_capacity];
         let ending = shop
-            .filter(|_| assets.assets.iter().any(|asset| asset.name == crate::catalog::roll_model()))
-            .map(|clips| EndingScene::new(assets, &pose, &clips.roll))
+            .filter(|_| assets.assets.iter().any(|asset| asset.name == catalog.roll_model()))
+            .map(|clips| EndingScene::new(catalog, assets, &pose, &clips.roll))
             .transpose()?;
-        let shop = shop.map(|clips| ShopScene::new(assets, &pose, clips)).transpose()?;
-        let light_node =
-            resolve_pose_node(assets, &pose, &light_owner().transform, Some(osaka_asset)).map_err(|error| {
-                SceneError::within(format!("light owner transform {:?}", light_owner().transform), error)
+        let shop = shop.map(|clips| ShopScene::new(catalog, assets, &pose, clips)).transpose()?;
+        let light_node = resolve_pose_node(assets, &pose, &catalog.light_owner().transform, Some(osaka_asset))
+            .map_err(|error| {
+                SceneError::within(format!("light owner transform {:?}", catalog.light_owner().transform), error)
             })?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
@@ -291,6 +301,7 @@ impl<'source> AutonomousScene<'source> {
         let cache = PrepareCache::new(assets, &queue, cloths.len(), (overlay_draws, overlay_palette_rows));
         let fan = Fan::find(assets, &pose);
         Ok(Self {
+            catalog,
             assets,
             producer_id,
             revision: 0,

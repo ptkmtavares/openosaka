@@ -2,7 +2,7 @@
 //! day clock, hour transition factor and the time-of-day render inputs.
 //! Arithmetic under x87 control word `007f` (24-bit precision), i.e. f32 operations.
 use crate::advance_day_seconds_pc24;
-use crate::tables::tables;
+use crate::tables::Tables;
 use openosaka_rules::tables::FADES;
 
 /// Reciprocal of seconds per hour (1/3600), binary32 0x3991a2b4; converts seconds-in-hour to a 0..1 fraction.
@@ -39,10 +39,10 @@ pub struct WorldClock {
     pub flag: bool,
 }
 
-impl Default for WorldClock {
+impl WorldClock {
     /// Constructor `0045af90` (`start_seconds` and `start_ratio` of `rules/world.luau`), flag 1.
-    fn default() -> Self {
-        let start = tables().world;
+    pub fn of(tables: &Tables<'_>) -> Self {
+        let start = tables.world;
         Self { seconds: start.start_seconds, ratio: start.start_ratio, flag: true }
     }
 }
@@ -58,13 +58,13 @@ fn breakdown(seconds: f32) -> (i32, i32) {
 
 impl WorldClock {
     /// Tick `0045b5f0` with the effective callback dt: advance the clock, then derive lighting.
-    pub fn tick(&mut self, dt_ms: f32) -> Lighting {
+    pub fn tick(&mut self, tables: &Tables<'_>, dt_ms: f32) -> Lighting {
         self.seconds = advance_day_seconds_pc24(self.seconds, self.ratio, dt_ms);
-        self.lighting()
+        self.lighting(tables)
     }
 
     /// Lighting for the current seconds and flag (`0045b630..0045b86e`).
-    pub fn lighting(&self) -> Lighting {
+    pub fn lighting(&self, tables: &Tables<'_>) -> Lighting {
         let (hour, n) = breakdown(self.seconds);
         let factor = if BLEND_HOURS.contains(&hour) { 1.0 - n as f32 * INV_HOUR } else { 1.0 };
         let rest = 1.0 - factor;
@@ -81,7 +81,7 @@ impl WorldClock {
             _ => (night, 0, 1.0, [0.0, 0.0, 1.0], [rest, 0.0, 1.0]),
         };
         let g = 1.0 - f;
-        let palettes = &tables().palettes;
+        let palettes = &tables.palettes;
         let (first_palette, second_palette) = (&palettes[p], &palettes[q]);
         let vectors = core::array::from_fn(|vector| {
             core::array::from_fn(|lane| first_palette[vector][lane] * f + second_palette[vector][lane] * g)
@@ -93,10 +93,11 @@ impl WorldClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_rules::Ruleset;
 
     #[test]
     fn the_clock_starts_at_the_constructors_words() {
-        let clock = WorldClock::default();
+        let clock = WorldClock::of(&Tables::of(Ruleset::builtin()));
         assert_eq!(clock.seconds.to_bits(), 0x477d_2000, "64800.0");
         assert_eq!(clock.ratio.to_bits(), 0x42f0_0000, "120.0");
         assert!(clock.flag);
@@ -104,11 +105,12 @@ mod tests {
 
     #[test]
     fn an_hour_without_a_blend_lights_with_one_palette() {
-        let palettes = &tables().palettes;
+        let tables = Tables::of(Ruleset::builtin());
+        let palettes = &tables.palettes;
         // (hour, awake, palette): the blend factor is 1, so the hour's first palette is the lighting.
         for (hour, flag, palette) in [(8, true, 0), (13, true, 1), (16, true, 2), (21, true, 3), (21, false, 4)] {
             let clock = WorldClock { seconds: hour as f32 * 3600.0, ratio: 0.0, flag };
-            assert_eq!(clock.lighting().vectors, palettes[palette], "hour {hour}, awake {flag}");
+            assert_eq!(clock.lighting(&tables).vectors, palettes[palette], "hour {hour}, awake {flag}");
         }
     }
 }

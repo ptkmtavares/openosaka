@@ -6,7 +6,7 @@ use openosaka_sim::{predicate, registry};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::support::synthetic;
+use crate::support::{synthetic, tables};
 
 #[test]
 fn all_seven_commands_return_after_actual_prior_action_completion() {
@@ -22,7 +22,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         ("third continuation parameter", "walk", "walk", Params::words(&["200", "200", "continue"])),
     ];
     for (case, previous, name, continuation_params) in cases {
-        let mut built = registry::build(&store, hgm, &[], Layers::ORIGINAL).unwrap();
+        let mut built = registry::build(&tables(), &store, hgm, &[], Layers::ORIGINAL).unwrap();
         let mut actor = ActorState::cold_start(ChainPose::rest(hgm).unwrap());
         let mut controller = Controller::default();
         let position = predicate::actor_position(&actor);

@@ -9,7 +9,6 @@
 //! The other contracts (animation periods, sound fires, cloth and hair bounds, shop and ending progression) are covered by
 //! `openosaka-import` `content_anim`, `openosaka-app` `sim_original`, `openosaka-scene` `content_assets` and the session
 //! tests in this crate, which read the original data directly.
-use openosaka_sim::declared::Rules;
 use openosaka_sim::layer::Layers;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -17,14 +16,15 @@ use std::sync::LazyLock;
 use openosaka_content::save::{ItemKey, SavedItem};
 use openosaka_content::{ContentStore, ModelAsset};
 use openosaka_import::original::save::SaveFile;
-use openosaka_scene::scene::{autonomous_garment_models, autonomous_models};
+use openosaka_rules::Ruleset;
+use openosaka_scene::Catalog;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, Params, expand_script};
-use openosaka_sim::registry::{self, Kind, base_entries};
+use openosaka_sim::registry::{self, Kind};
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;
 use openosaka_sim::simulation::{Simulation, Start};
 use openosaka_sim::world::WorldClock;
-use openosaka_sim::{AudioEvent, Rng};
+use openosaka_sim::{AudioEvent, Rng, Tables};
 use serde_json::json;
 
 use super::reference::{Fnv, assert_matches_reference, base_content};
@@ -51,15 +51,22 @@ const CLIP_MAX_STEPS: usize = 20_000;
 
 static STORE: LazyLock<ContentStore> = LazyLock::new(|| ContentStore::open(base_content()).expect("open base content"));
 
+/// The rows of the built-in rules the pipeline plays.
+static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| Tables::of(Ruleset::builtin()));
+
+/// The scene's catalogs of the built-in rules.
+static CATALOG: LazyLock<Catalog<'static>> = LazyLock::new(|| Catalog::of(Ruleset::builtin()));
+
 static SAVE_BYTES: LazyLock<Vec<u8>> = LazyLock::new(crate::support::reference_image);
 
 /// Scene props whose transforms actor groups animate, chosen as `openosaka-runtime`'s `with_world` does: the
 /// autonomous models other than OSAKA and the garments.
 fn prop_names() -> Vec<&'static str> {
-    autonomous_models()
+    CATALOG
+        .autonomous_models()
         .iter()
         .copied()
-        .filter(|name| *name != "OSAKA" && !autonomous_garment_models().contains(name))
+        .filter(|name| *name != "OSAKA" && !CATALOG.autonomous_garment_models().contains(name))
         .collect()
 }
 
@@ -76,13 +83,13 @@ static CONTENT: LazyLock<Content> = LazyLock::new(|| {
 fn simulation(save: &SaveFile<'_>, start: Start) -> Simulation<'static> {
     let progress = save.progress();
     let props: Vec<&'static ModelAsset> = CONTENT.props.iter().collect();
-    Simulation::new(&STORE, &CONTENT.osaka, &props, &progress, start).expect("content simulation")
+    Simulation::new(&TABLES, &STORE, &CONTENT.osaka, &props, &progress, start).expect("content simulation")
 }
 
 /// Stored action origins (`0044c840`) of the registry, for the scripted expansions.
 static ORIGINS: LazyLock<Vec<ActionOrigin<'static>>> = LazyLock::new(|| {
     let props: Vec<&'static ModelAsset> = CONTENT.props.iter().collect();
-    registry::build(&STORE, &CONTENT.osaka, &props, Layers::ORIGINAL).expect("content registry").origins
+    registry::build(&TABLES, &STORE, &CONTENT.osaka, &props, Layers::ORIGINAL).expect("content registry").origins
 });
 
 fn reference_save() -> SaveFile<'static> {
@@ -122,7 +129,7 @@ fn ending_save() -> SaveFile<'static> {
 struct Trace {
     steps: usize,
     /// `(step, event)` of `Simulation::audio_events`, cleared after every step.
-    sounds: Vec<(usize, AudioEvent)>,
+    sounds: Vec<(usize, AudioEvent<'static>)>,
     /// `(step, osaka_face bits)` whenever the held `osaka_face` selector changes.
     faces: Vec<(usize, Option<u32>)>,
     /// `(step, transform, render gate bits, texture_selector bits)` whenever a transform's visibility or texture_selector value changes.
@@ -134,7 +141,7 @@ struct Trace {
 }
 
 impl Trace {
-    fn step(&mut self, sim: &mut Simulation<'_>, input: ShopInput) {
+    fn step(&mut self, sim: &mut Simulation<'static>, input: ShopInput) {
         let step = self.steps;
         sim.step(INTERVAL_MS, input).expect("simulation step");
         self.sounds.extend(sim.audio_events().iter().map(|&event| (step, event)));
@@ -218,7 +225,7 @@ fn run_flow(flow: Flow) -> Trace {
         Flow::Scripted(seed, keys) => {
             let start = Start {
                 seed: SHOP_SEED,
-                clock: WorldClock::default(),
+                clock: WorldClock::of(&TABLES),
                 hirahira: true,
                 context_flag: false,
                 layers: Layers::ORIGINAL,
@@ -226,7 +233,7 @@ fn run_flow(flow: Flow) -> Trace {
             let mut sim = simulation(&reference_save(), start);
             sim.set_scripted_only(true);
             let mut rng = Rng::new(seed);
-            let rules = Rules::load_builtin().expect("the built-in rules load");
+            let rules = TABLES.ruleset().rules().expect("the built-in rules load");
             for &(key, sleeping) in keys {
                 let actor = Actor {
                     sleeping,
@@ -259,7 +266,7 @@ fn run_flow(flow: Flow) -> Trace {
                     reference_save(),
                     Start {
                         seed: SHOP_SEED,
-                        clock: WorldClock::default(),
+                        clock: WorldClock::of(&TABLES),
                         hirahira: true,
                         context_flag: false,
                         layers: Layers::ORIGINAL,
@@ -271,7 +278,7 @@ fn run_flow(flow: Flow) -> Trace {
                     ending_save(),
                     Start {
                         seed: ENDING_SEED,
-                        clock: WorldClock { seconds: ENDING_CLOCK, ..WorldClock::default() },
+                        clock: WorldClock { seconds: ENDING_CLOCK, ..WorldClock::of(&TABLES) },
                         hirahira: true,
                         context_flag: false,
                         layers: Layers::ORIGINAL,
@@ -331,7 +338,7 @@ static TRACES: LazyLock<Vec<(&'static str, Trace)>> =
 fn clip_trace(action: &'static str) -> Trace {
     let start = Start {
         seed: SHOP_SEED,
-        clock: WorldClock::default(),
+        clock: WorldClock::of(&TABLES),
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
@@ -366,7 +373,7 @@ fn the_face_selector_and_node_visibility_match_the_original_per_flow_and_clip() 
         );
     }
     let mut clips = serde_json::Map::new();
-    for entry in base_entries().iter().filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper)) {
+    for entry in TABLES.base_entries().iter().filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper)) {
         let trace = clip_trace(entry.action);
         clips.insert(
             entry.action.to_owned(),

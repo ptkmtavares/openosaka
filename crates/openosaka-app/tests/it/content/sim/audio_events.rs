@@ -1,7 +1,7 @@
 //! Audio cue points through the production simulation. Events are presentation output: they
 //! must be ordered, drain-frequency independent, and invisible to the simulation state.
 
-use crate::support::sim::{Progression, osaka, store};
+use crate::support::sim::{Progression, osaka, store, tables};
 use openosaka_sim::layer::Layers;
 use openosaka_sim::{
     AudioEvent,
@@ -21,8 +21,8 @@ const POST_STEPS: usize = 600;
 /// EndRoll updates (`openosaka-sim/tests/it/ending.rs::end_roll_length_is_the_f32_cursor_count`).
 const ROLL_UPDATES: usize = 7705;
 
-const JINGLE: AudioEvent = AudioEvent::Cue("tvJingle");
-const REGI: AudioEvent = AudioEvent::Cue("tvRegi");
+const JINGLE: AudioEvent<'static> = AudioEvent::Cue("tvJingle");
+const REGI: AudioEvent<'static> = AudioEvent::Cue("tvRegi");
 
 /// Simulation observables other than the audio buffer, as one comparable string.
 fn fingerprint(sim: &Simulation<'_>) -> String {
@@ -40,7 +40,7 @@ fn fingerprint(sim: &Simulation<'_>) -> String {
 #[derive(Debug, PartialEq)]
 struct Run {
     /// `(step, event)`; with `drain_every > 1` the step is that of the draining step.
-    events: Vec<(usize, AudioEvent)>,
+    events: Vec<(usize, AudioEvent<'static>)>,
     fingerprints: Vec<String>,
     click: Option<usize>,
     created: Option<usize>,
@@ -49,7 +49,7 @@ struct Run {
 }
 
 impl Run {
-    fn flat(&self) -> Vec<AudioEvent> {
+    fn flat(&self) -> Vec<AudioEvent<'static>> {
         self.events.iter().map(|&(_, event)| event).collect()
     }
 }
@@ -57,7 +57,7 @@ impl Run {
 /// Steps `sim` until `done(run, next_step_index)`. The first offer of `key` is clicked, after one
 /// missed click when `miss_first`. Drains every `drain_every` steps (0: once, after the last step).
 fn drive(
-    sim: &mut Simulation<'_>,
+    sim: &mut Simulation<'static>,
     key: &str,
     drain_every: usize,
     miss_first: bool,
@@ -112,9 +112,14 @@ fn drive(
 /// the purchase through the close timer.
 fn shop_run(drain_every: usize, miss_first: bool) -> Run {
     let progression = Progression::reference();
-    let start =
-        Start { seed: 1, clock: WorldClock::default(), hirahira: true, context_flag: false, layers: Layers::ORIGINAL };
-    let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
+    let start = Start {
+        seed: 1,
+        clock: WorldClock::of(tables()),
+        hirahira: true,
+        context_flag: false,
+        layers: Layers::ORIGINAL,
+    };
+    let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     drive(&mut sim, "houchou", drain_every, miss_first, |run, index| {
         run.click.is_some_and(|click| index >= click + 600)
     })
@@ -125,12 +130,12 @@ fn ending_run(drain_every: usize) -> Run {
     let progression = Progression::controlled(&[]);
     let start = Start {
         seed: ENDING_SEED,
-        clock: WorldClock { seconds: 75_540.0, ..WorldClock::default() },
+        clock: WorldClock { seconds: 75_540.0, ..WorldClock::of(tables()) },
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
     };
-    let mut sim = Simulation::new(store(), osaka(), &[], &progression.view(), start).unwrap();
+    let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     drive(&mut sim, "ending", drain_every, false, |run, index| {
         run.finished.is_some_and(|finished| index > finished + POST_STEPS)
     })

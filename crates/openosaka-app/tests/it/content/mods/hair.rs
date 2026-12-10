@@ -1,12 +1,13 @@
 //! The hair-mesh example mod: a hair with more vertices than the base, the numbers the wardrobe scene produces with it
 //! (hair guides and skinned vertices over 600 passes), and the negative control with an outlier vertex.
 use super::{Env, Example, PASSES, base_bytes, join_glb, run_game, split_glb};
+use crate::support::sim::catalog;
 use openosaka_content::{ContentStore, OSAKA_ROOT_SCALE, Origin, vertex_layout};
 use openosaka_scene::animation::{CachedClip, PoseState};
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::debug::load_reference_clips;
 use openosaka_scene::scene::{
-    AuthoritativePose, AutonomousScene, CameraProjection, PreparedScene, SceneAssets, SceneSetup, autonomous_models,
+    AuthoritativePose, AutonomousScene, CameraProjection, PreparedScene, SceneAssets, SceneSetup,
 };
 use serde_json::{Value, json};
 
@@ -195,14 +196,14 @@ fn skinned_positions(prepared: &PreparedScene<'_, '_>, context: &str, mut visit:
 /// `store`: the hair guides and every skinned vertex stay finite; the guides' motion and the hair mesh's spread are
 /// recorded.
 fn scene_run(store: &ContentStore, passes: usize) -> SceneStats {
-    let assets = SceneAssets::resolve(store, autonomous_models()).expect("scene assets");
+    let assets = SceneAssets::resolve(store, catalog(), catalog().autonomous_models()).expect("scene assets");
     let clips = load_reference_clips(store).expect("reference clips");
     let walk_period = clips[2].period;
     let setup = SceneSetup::source();
     let osaka = assets.assets.iter().position(|asset| asset.name == "OSAKA").expect("OSAKA asset");
     let mut actor = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).expect("actor pose");
     let walk = CachedClip::new(&clips[2], &actor, osaka).expect("walk clip");
-    let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).expect("wardrobe scene");
+    let mut scene = AutonomousScene::new_with_wardrobe(catalog(), &assets, &setup).expect("wardrobe scene");
     let projection = CameraProjection {
         fov_factor: openosaka_scene::scene::FOV_FACTOR,
         aspect: 4.0 / 3.0,

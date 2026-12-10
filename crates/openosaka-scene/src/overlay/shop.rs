@@ -1,29 +1,27 @@
 //! TV shop overlay. The overlay draws the `TSU_HANTV`,
 //! `TVANIMATETEXTURE` and `MONEYDIAL` pose under the TV root, plus the candidate display of
 //! `00426090`, with its own orthographic camera (100 HGM units per client pixel) after the room.
-use crate::catalog::{animate_group, ending_group, overlay_constants, roll_group, tv_group};
+use crate::Catalog;
 use crate::scene::{
     Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, Mat4,
     ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
-    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, VertexSource, item_models, math,
-    primitive, shader_rows,
+    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, VertexSource, math, primitive,
+    shader_rows,
 };
+use openosaka_rules::tables::OverlayLightDef;
 
 mod catalog;
 mod draw;
 mod present;
 mod stage;
 
-pub use crate::catalog::{clothing_sprites, item_handle_groups};
 pub(crate) use catalog::load_shop_textures;
 pub use catalog::{candidate_display, tv_item_texture};
 pub(crate) use draw::{push_mesh_draws, texture_index};
 pub(crate) use stage::{mesh_nodes, object_light, overlay_light, overlay_projection, overlay_view};
 
-pub use crate::catalog::shop_models;
-
 /// Clip groups of the TV shop (`anims/<group>.glb`).
-pub struct ShopClips {
+pub struct ShopClips<'r> {
     /// Group `tsu_hanTV` (source member `TSU_HANTV`): the normal offer pose.
     pub tv: ClipGroup,
     /// Group `tsu_hanTVEnding` (member `TSU_HANTVENDING`): the pose of the open frame at `t = 0`.
@@ -33,20 +31,21 @@ pub struct ShopClips {
     /// Group `endRoll` (member `ENDROLL` of `animation/animation03.bin`): the ending credits clip
     /// (`ending_overlay`). Used only when the `ENDROLL` model is attached.
     pub roll: ClipGroup,
-    /// Item handle clips (`item_handle_groups()`): the model name and its handle group.
-    pub items: Vec<(&'static str, ClipGroup)>,
+    /// Item handle clips ([`Catalog::item_handle_groups`]): the model name and its handle group.
+    pub items: Vec<(&'r str, ClipGroup)>,
 }
 
-impl ShopClips {
-    /// Loads the shop, ending and item clip groups from `store`.
-    pub fn load(store: &ContentStore) -> Result<Self, SceneError> {
+impl<'r> ShopClips<'r> {
+    /// Loads the shop, ending and item clip groups `catalog` names from `store`.
+    pub fn load(store: &ContentStore, catalog: &Catalog<'r>) -> Result<Self, SceneError> {
         let load = |group: &str| store.load_anim(group).map_err(|source| SceneError::content("clip", group, source));
         Ok(Self {
-            tv: load(tv_group())?,
-            ending: load(ending_group())?,
-            animate: load(animate_group())?,
-            roll: load(roll_group())?,
-            items: item_handle_groups()
+            tv: load(catalog.tv_group())?,
+            ending: load(catalog.ending_group())?,
+            animate: load(catalog.animate_group())?,
+            roll: load(catalog.roll_group())?,
+            items: catalog
+                .item_handle_groups()
                 .iter()
                 .map(|&(model, group)| Ok((model, load(group)?)))
                 .collect::<Result<Vec<_>, SceneError>>()?,
@@ -56,21 +55,21 @@ impl ShopClips {
 
 /// What the candidate display shows for the current candidate (`00426090`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CandidateDisplay {
+pub enum CandidateDisplay<'r> {
     /// Card plate only (no 3D item): the item plate and the sale board.
     Card,
     /// Accessory receiver's constructor-backed OSAKA group, placed by the item bounds law.
-    Accessory(&'static str),
+    Accessory(&'r str),
     /// Clothing: the `clothSpriteImage` plane shows this `CLOTHR_*` texture (no 3D item).
-    Clothing(&'static str),
-    /// A `004e550c` item receiver (`item_models()`): its model (name) under the `*Handling` group, placed by the
+    Clothing(&'r str),
+    /// A `004e550c` item receiver ([`Catalog::item_models`]): its model (name) under the `*Handling` group, placed by the
     /// derived item law (`00426090`); the handle clip, when the model has one, is held at its first frame.
-    Item(&'static str),
+    Item(&'r str),
 }
 
 /// Shop presentation state for one engine pass, derived from the simulation's `ShopView`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ShopOverlay {
+pub struct ShopOverlay<'r> {
     /// Client viewport in pixels; the overlay camera is `(w*100) x (h*100)`.
     pub viewport: (u32, u32),
     /// TV root node translation (`[S+64]+0x5c`, `+0x74`) of this draw: the open writer's value on the open frame,
@@ -81,11 +80,11 @@ pub struct ShopOverlay {
     /// (`openosaka_sim::shop::ShopRoots::balloon`).
     pub balloon_root: [f32; 2],
     /// Candidate card texture (catalog `TV_ITEM…`) on `itemNamePlate`.
-    pub card: Option<&'static str>,
+    pub card: Option<&'r str>,
     /// Ending receiver (`v0c`): keep `tsu_hanTVEnding` active for this offer.
     pub ending_offer: bool,
     /// Candidate display for this pass.
-    pub display: CandidateDisplay,
+    pub display: CandidateDisplay<'r>,
     /// Returned rotation positions from the eight `(value, rate)` controllers, index 0 = whole amount.
     pub dial_positions: [f32; DIAL_WHEELS],
     /// Active updates since the shop opened; `0` is the open frame.
@@ -100,8 +99,13 @@ pub struct ShopOverlay {
 
 /// `00466780` projects the fixed `(0,75,-145)` anchor to client pixels; `0045bcb0` truncates them, then
 /// `004267e0/00426820` convert them to vertex 2 in TV-root space (`root` is the balloon root word pair).
-pub(crate) fn balloon_tip(viewport: (u32, u32), root: [f32; 2], view_projection: &Mat4) -> [f32; 2] {
-    let clip = math::transform_point4(overlay_constants().balloon_anchor, view_projection);
+pub(crate) fn balloon_tip(
+    constants: &OverlayLightDef,
+    viewport: (u32, u32),
+    root: [f32; 2],
+    view_projection: &Mat4,
+) -> [f32; 2] {
+    let clip = math::transform_point4(constants.balloon_anchor, view_projection);
     let px = ((clip[0] / clip[3] + 1.0) * viewport.0 as f32 * 0.5).trunc();
     let py = ((1.0 - clip[1] / clip[3]) * viewport.1 as f32 * 0.5).trunc();
     [
@@ -110,10 +114,10 @@ pub(crate) fn balloon_tip(viewport: (u32, u32), root: [f32; 2], view_projection:
     ]
 }
 
-impl ShopOverlay {
+impl ShopOverlay<'_> {
     /// Balloon vertex 2 XY in TV-root space for the main camera's `view_projection`, from this overlay's viewport and balloon root.
-    pub fn projected_balloon_tip(&self, view_projection: &Mat4) -> [f32; 2] {
-        balloon_tip(self.viewport, self.balloon_root, view_projection)
+    pub fn projected_balloon_tip(&self, catalog: &Catalog<'_>, view_projection: &Mat4) -> [f32; 2] {
+        balloon_tip(&catalog.overlay_constants(), self.viewport, self.balloon_root, view_projection)
     }
 }
 
@@ -176,8 +180,8 @@ pub(crate) struct ShopScene<'source> {
     tv: CachedClip<'source>,
     ending: CachedClip<'source>,
     animate: CachedClip<'source>,
-    items: Vec<(&'static str, &'source str, CachedClip<'source>)>,
-    overlay: Option<ShopOverlay>,
+    items: Vec<(&'source str, &'source str, CachedClip<'source>)>,
+    overlay: Option<ShopOverlay<'source>>,
     /// The nodes and buffers the overlay's pass works with.
     pub(crate) work: ShopWorkspace<'source>,
 }
@@ -218,15 +222,16 @@ pub(crate) type MeshNode<'source> = (usize, &'source str, usize);
 
 impl<'source> ShopScene<'source> {
     pub(crate) fn new(
+        catalog: &Catalog<'_>,
         assets: &'source SceneAssets,
         pose: &PoseState<'source>,
-        clips: &'source ShopClips,
+        clips: &'source ShopClips<'source>,
     ) -> Result<Self, SceneError> {
         let asset = |name: &str| assets.require(name, "shop overlay");
-        let tv_asset = asset(crate::catalog::tv_model())?;
-        let animate_asset = asset(crate::catalog::tv_animate_model())?;
-        let dial_asset = asset(crate::catalog::money_dial_model())?;
-        let osaka_asset = asset(crate::catalog::actor_model())?;
+        let tv_asset = asset(catalog.tv_model())?;
+        let animate_asset = asset(catalog.tv_animate_model())?;
+        let dial_asset = asset(catalog.money_dial_model())?;
+        let osaka_asset = asset(catalog.actor_model())?;
         let mut work = ShopWorkspace {
             tv_nodes: mesh_nodes(assets, tv_asset),
             dial_node: mesh_nodes(assets, dial_asset).first().copied(),
@@ -243,7 +248,8 @@ impl<'source> ShopScene<'source> {
             let asset = assets.require(model, "item clip")?;
             items.push((*model, clip.name.as_str(), CachedClip::new_supported(clip, pose, asset)?));
         }
-        let receivers = item_models()
+        let receivers = catalog
+            .item_models()
             .iter()
             .filter_map(|&(_, model, _)| assets.assets.iter().position(|asset| asset.name == model))
             .collect::<Vec<_>>();
@@ -274,17 +280,18 @@ impl<'source> ShopScene<'source> {
 mod tests {
     use super::*;
     use crate::camera::CameraInput;
-    use crate::scene::{CameraProjection, PoseWrite, SceneSetup, UiLayout, autonomous_models};
+    use crate::scene::{CameraProjection, PoseWrite, SceneSetup, UiLayout};
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn balloon_refresh_keeps_callback_one_draw_camera_but_uses_callback_last_projection() {
         let store = crate::scene::test_store();
-        let names: Vec<_> = autonomous_models().iter().chain(shop_models()).copied().collect();
-        let assets = SceneAssets::resolve(&store, &names).unwrap();
-        let clips = ShopClips::load(&store).unwrap();
+        let catalog = crate::scene::test_catalog();
+        let names: Vec<_> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+        let assets = SceneAssets::resolve(&store, &catalog, &names).unwrap();
+        let clips = ShopClips::load(&store, &catalog).unwrap();
         let setup = SceneSetup::source();
-        let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+        let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
         let mut overlay = ShopOverlay {
             viewport: (640, 480),
             tv_root: [1600.0, -1550.0],
@@ -330,8 +337,8 @@ mod tests {
         scene.finish_pass();
         let mut prepared = scene.prepare().unwrap();
         let retained_camera = prepared.camera;
-        let first_tip =
-            overlay.projected_balloon_tip(&math::multiply(&retained_camera.view, &retained_camera.projection));
+        let first_tip = overlay
+            .projected_balloon_tip(&catalog, &math::multiply(&retained_camera.view, &retained_camera.projection));
         let tip = prepared
             .draws
             .iter()
@@ -347,7 +354,8 @@ mod tests {
         scene.camera.bootstrap(1200.0, [300.0, 100.0, -200.0]);
         scene.camera.set().unwrap();
         let live_camera = scene.camera.provider_matrices().unwrap();
-        let last_tip = overlay.projected_balloon_tip(&math::multiply(&live_camera.view, &live_camera.projection));
+        let last_tip =
+            overlay.projected_balloon_tip(&catalog, &math::multiply(&live_camera.view, &live_camera.projection));
         assert_ne!(first_tip, last_tip, "the two cameras cross a pixel boundary");
         scene.refresh_shop_balloon(&mut prepared).unwrap();
         assert_eq!(prepared.camera.view, retained_camera.view);
@@ -372,11 +380,12 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn reprojection_keeps_the_captured_fov_while_the_live_zoom_moves() {
         let store = crate::scene::test_store();
-        let names: Vec<_> = autonomous_models().iter().chain(shop_models()).copied().collect();
-        let assets = SceneAssets::resolve(&store, &names).unwrap();
-        let clips = ShopClips::load(&store).unwrap();
+        let catalog = crate::scene::test_catalog();
+        let names: Vec<_> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
+        let assets = SceneAssets::resolve(&store, &catalog, &names).unwrap();
+        let clips = ShopClips::load(&store, &catalog).unwrap();
         let setup = SceneSetup::source();
-        let mut scene = AutonomousScene::new_with_shop(&assets, &setup, &clips).unwrap();
+        let mut scene = AutonomousScene::new_with_shop(&catalog, &assets, &setup, &clips).unwrap();
         let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
         scene
             .update(

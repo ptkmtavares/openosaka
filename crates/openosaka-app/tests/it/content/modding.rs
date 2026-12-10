@@ -32,7 +32,24 @@ fn rename_starter(path: &Path, material: bool) {
     fs::write(path, out).expect("write renamed starter");
 }
 
-fn assert_stock_equal(a: &WorldState, b: &WorldState) {
+/// The stock state of a session, owned so that it outlives the session.
+struct Stock {
+    rng: u32,
+    pose_digest: u64,
+    money: u32,
+    items: Vec<String>,
+}
+
+fn stock(state: &WorldState<'_>) -> Stock {
+    Stock {
+        rng: state.rng,
+        pose_digest: state.pose_digest,
+        money: state.money,
+        items: state.items.iter().map(|&item| item.to_owned()).collect(),
+    }
+}
+
+fn assert_stock_equal(a: &Stock, b: &Stock) {
     assert_eq!(a.rng, b.rng, "stock random stream");
     assert_eq!(a.pose_digest, b.pose_digest, "stock actor pose");
     assert_eq!(a.money, b.money);
@@ -64,7 +81,7 @@ fn mod_platform_world_decor() {
 
     let baseline = Session::with(&base, &config, |session| {
         session.step(61)?;
-        Ok(session.state())
+        Ok(stock(&session.state()))
     })
     .expect("base world");
     let (batched, midpoint) = Session::with(&decorated, &config, |session| {
@@ -108,7 +125,7 @@ fn mod_platform_world_decor() {
             .expect("animated decoration");
         let midpoint = draw.world[13];
         assert!((midpoint - 29.0).abs() < 0.01, "mid-cycle marker height: {midpoint}");
-        Ok((session.state(), midpoint))
+        Ok((stock(&session.state()), midpoint))
     })
     .expect("decorated world");
     assert_stock_equal(&baseline, &batched);
@@ -129,7 +146,7 @@ fn mod_platform_world_decor() {
             })
             .expect("incremental decoration");
         assert!((draw.world[13] - midpoint).abs() < 0.001, "batched and incremental samples");
-        Ok(session.state())
+        Ok(stock(&session.state()))
     })
     .expect("incremental world");
     assert_stock_equal(&batched, &incremental);
@@ -145,7 +162,7 @@ fn mod_platform_world_decor() {
                 && draw.vertex_count == 3),
             "disabled marker must not draw"
         );
-        Ok(session.state())
+        Ok(stock(&session.state()))
     })
     .expect("world after disable");
     assert_stock_equal(&baseline, &after);

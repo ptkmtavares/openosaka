@@ -5,7 +5,6 @@ use super::{
     depth_bucket, math, shader_rows, shop,
 };
 use super::{CameraMatrices, Mat4, PoseState};
-use crate::catalog::light_owner;
 use crate::overlay::ending::EndingFrame;
 use crate::overlay::shop::OverlayCamera;
 use crate::scene::BlendQueueId;
@@ -83,7 +82,7 @@ impl<'source> AutonomousScene<'source> {
             math::transform_point4([world_position[0], world_position[1], world_position[2]], &camera.view);
         Ok(PreparedLight {
             sequence: 0,
-            source_transform_name: light_owner().transform.as_str(),
+            source_transform_name: self.catalog.light_owner().transform.as_str(),
             rgba: self.gates.time_of_day_vectors[0],
             world_position,
             view_position,
@@ -298,7 +297,7 @@ impl<'source> AutonomousScene<'source> {
                     kind: UiKind::Ending,
                 });
                 draws.append(&mut work.indicator);
-                lights.push(shop::overlay_light());
+                lights.push(shop::overlay_light(self.catalog));
                 Some(frame.camera)
             }
             (None, None) => None,
@@ -388,7 +387,6 @@ mod tests {
     use crate::camera::CameraInput;
     use crate::physics::BodyEvent;
     use crate::scene::SceneAssets;
-    use crate::scene::assets::autonomous_models;
     use crate::scene::autonomous::templates::PrepareCache;
     use crate::scene::setup::{AuthoritativePose, CameraProjection, PoseWrite, SceneSetup};
 
@@ -478,11 +476,17 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn kept_templates_draw_what_fresh_templates_draw() {
         let files = ["clothPink.tga", "clothOrange.tga", "osaka_skinBodyLeotard.tga", "osaka_legLeotard.tga"];
-        let assets =
-            SceneAssets::resolve_with_texture04_files(&crate::scene::test_store(), autonomous_models(), &files, &[])
-                .unwrap();
+        let catalog = crate::scene::test_catalog();
+        let assets = SceneAssets::resolve_with_texture04_files(
+            &crate::scene::test_store(),
+            &catalog,
+            catalog.autonomous_models(),
+            &files,
+            &[],
+        )
+        .unwrap();
         let setup = SceneSetup::source();
-        let mut scene = AutonomousScene::new_with_wardrobe(&assets, &setup).unwrap();
+        let mut scene = AutonomousScene::new_with_wardrobe(&catalog, &assets, &setup).unwrap();
         let identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         let projection = CameraProjection {
             fov_factor: crate::scene::FOV_FACTOR,

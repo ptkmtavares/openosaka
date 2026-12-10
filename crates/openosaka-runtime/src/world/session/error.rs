@@ -43,21 +43,21 @@ pub enum CommandError {
         /// The name the command gave.
         name: String,
         /// Every registry action name.
-        valid: Vec<&'static str>,
+        valid: Vec<String>,
     },
     /// `name` is a registry action but not an animation clip; `valid` lists the clips.
     NotAClip {
         /// The name the command gave.
         name: String,
         /// Every clip action name.
-        valid: Vec<&'static str>,
+        valid: Vec<String>,
     },
     /// `key` is not a receiver; `valid` lists every one.
     UnknownItem {
         /// The key the command gave.
         key: String,
         /// Every receiver key.
-        valid: Vec<&'static str>,
+        valid: Vec<String>,
     },
     /// A number outside what the command takes.
     OutOfRange {

@@ -6,7 +6,7 @@
 //! the pose did before; there is no edge latch.
 //!
 //! The walked tree is the live one (`ChainPose::children`): the 26 wrapper actions (`00403e90`,
-//! `registry::wrappers()`) move a node with `AddChild`, so a carried item's `<item>Handling` hangs under its
+//! `Tables::wrappers`) move a node with `AddChild`, so a carried item's `<item>Handling` hangs under its
 //! `<item>Init` at rest and under Osaka's `osakaHandling{L,R,C}` while held (CONFIRMED live).
 //! The ancestors the walker passes are therefore whatever the tree says: for a placed
 //! item `Handling`, `Init`, `Root`, the item element `<item>_root`; for a held one the hand, the arm/spine bones,
@@ -14,19 +14,7 @@
 use crate::actor::ChainPose;
 use crate::audio_event::AudioEvent;
 use crate::simulation::Items;
-use crate::tables::tables;
-
-/// `(property base, cue key)` in handle-slot order (`439e6d..43adf2`, slots `+0x164..+0x1a8`), declared in
-/// `rules/sound.luau`.
-pub fn cue_nodes() -> &'static [(&'static str, &'static str)] {
-    &tables().sound_cues
-}
-
-/// Children of `renderRootMain` (the instance elements, one per model) in list order, read from the live original's rest
-/// tree; the walker visits them in this order (`rules/sound.luau`).
-fn element_order() -> &'static [&'static str] {
-    &tables().sound_elements
-}
+use crate::tables::Tables;
 
 /// One model root the walker enters, and the gate of the instance element above it.
 #[derive(Debug)]
@@ -52,18 +40,19 @@ impl VisitOwner {
 
 /// Every Sound node of the loaded scene models, by pose index, and the model roots in walker order.
 #[derive(Debug, Default)]
-pub struct SoundGraph {
-    cues: Vec<Option<&'static str>>,
+pub struct SoundGraph<'r> {
+    cues: Vec<Option<&'r str>>,
     visits: Vec<Visit>,
 }
 
-impl SoundGraph {
+impl<'r> SoundGraph<'r> {
     /// Resolves the 18 Sound targets against `pose` and orders its model roots like `renderRootMain`'s children.
-    pub fn new(pose: &ChainPose<'_>) -> Self {
+    pub fn new(tables: &Tables<'r>, pose: &ChainPose<'_>) -> Self {
+        let element_order = &tables.sound_elements;
         let cues = pose
             .transforms()
             .iter()
-            .map(|transform| cue_nodes().iter().find(|(base, _)| *base == transform.name()).map(|&(_, cue)| cue))
+            .map(|transform| tables.cue_nodes().iter().find(|(base, _)| *base == transform.name()).map(|&(_, cue)| cue))
             .collect();
         let (roots, osaka_roots) = pose.roots();
         let mut visits: Vec<(usize, Visit)> = roots
@@ -71,16 +60,16 @@ impl SoundGraph {
             .enumerate()
             .map(|(position, &root)| {
                 if position < osaka_roots {
-                    let rank =
-                        element_order().iter().position(|&known| known == "osaka_mdl_root").unwrap_or(usize::MAX);
+                    let rank = element_order.iter().position(|&known| known == "osaka_mdl_root").unwrap_or(usize::MAX);
                     (rank, Visit { root, owner: VisitOwner::Actor })
                 } else {
                     let name = pose.transforms()[root].name();
                     let key = name.strip_suffix("Root").unwrap_or(name);
-                    let receiver = crate::items::receivers()
+                    let receiver = tables
+                        .receivers()
                         .iter()
                         .position(|&(r_key, class, _)| r_key == key && class == crate::items::ItemKind::RoomItem);
-                    let rank = element_order()
+                    let rank = element_order
                         .iter()
                         .position(|known| known.strip_suffix("_root") == Some(key))
                         .unwrap_or(usize::MAX);
@@ -93,9 +82,13 @@ impl SoundGraph {
     }
 
     /// Resolves the 18 Sound targets of `model` (OSAKA) plus the scene prop models.
-    pub fn from_model(model: &openosaka_content::ModelAsset, props: &[&openosaka_content::ModelAsset]) -> Option<Self> {
+    pub fn from_model(
+        tables: &Tables<'r>,
+        model: &openosaka_content::ModelAsset,
+        props: &[&openosaka_content::ModelAsset],
+    ) -> Option<Self> {
         let pose = ChainPose::rest(model)?.with_props(props);
-        Some(Self::new(&pose))
+        Some(Self::new(tables, &pose))
     }
 
     /// Number of resolved Sound nodes.
@@ -118,7 +111,7 @@ impl SoundGraph {
         pose: &ChainPose<'_>,
         items: &Items<'_>,
         actor_gate: Option<f32>,
-        events: &mut Vec<AudioEvent>,
+        events: &mut Vec<AudioEvent<'r>>,
     ) {
         for visit in &self.visits {
             if pose.roots().0.contains(&visit.root) && visit.owner.is_open(items, actor_gate) {
@@ -129,7 +122,7 @@ impl SoundGraph {
 
     /// Slot 5 (`00462f80`): a closed gate ends the node's whole visit; an open one fires the cue handle and then
     /// visits the children in list order.
-    fn visit(&self, pose: &ChainPose<'_>, node: usize, events: &mut Vec<AudioEvent>) {
+    fn visit(&self, pose: &ChainPose<'_>, node: usize, events: &mut Vec<AudioEvent<'r>>) {
         if !open_gate(pose.transforms()[node].render_gate()) {
             return;
         }

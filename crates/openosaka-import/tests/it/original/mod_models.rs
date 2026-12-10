@@ -34,8 +34,12 @@ fn garments_with_external_bones_bind_osaka_and_unknown_bones_are_refused() {
     let model = store.load_model("PROP").expect("PROP");
     assert!(model.transforms.iter().all(|t| t.bind_tail.is_none()), "a garment has no skeleton of its own");
     assert_eq!(model.materials[0].bone_names, bones);
-    let assets = openosaka_scene::scene::SceneAssets::resolve(&store, &["OSAKA", "PROP"])
-        .unwrap_or_else(|e| panic!("SceneAssets: {e}"));
+    let assets = openosaka_scene::scene::SceneAssets::resolve(
+        &store,
+        &openosaka_scene::Catalog::of(openosaka_rules::Ruleset::builtin()),
+        &["OSAKA", "PROP"],
+    )
+    .unwrap_or_else(|e| panic!("SceneAssets: {e}"));
     let prop = assets.assets.iter().position(|a| a.name == "PROP").expect("PROP asset");
     assert!(
         assets.assets[prop].material_bones[0].iter().all(|binding| assets.assets[binding.asset].name == "OSAKA"),
@@ -68,7 +72,9 @@ fn triangles_mode_primitive_accepted_and_renders_through_scene_assets() {
     let store = scratch.store();
     assert_eq!(store.origin("models/PROP"), Some(Origin::Mod("prop-mod")), "the model comes from the mod");
 
-    let assets = SceneAssets::resolve(&store, &["PROP"]).unwrap_or_else(|e| panic!("SceneAssets: {e}"));
+    let assets =
+        SceneAssets::resolve(&store, &openosaka_scene::Catalog::of(openosaka_rules::Ruleset::builtin()), &["PROP"])
+            .unwrap_or_else(|e| panic!("SceneAssets: {e}"));
     let model = &assets.assets[0].model;
     assert_eq!(model.geometries.len(), 2);
     let modes: Vec<PrimitiveMode> = model.geometries.iter().map(|g| g.mode).collect();
