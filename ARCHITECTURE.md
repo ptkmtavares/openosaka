@@ -126,6 +126,9 @@ Policy details live where they run:
 - Only the importer reads original assets and legacy saves. At runtime, `ContentStore` uses imported and built
   content only; stale or broken mod layers do not reach the world. If a composed world fails to build,
   `with_world` reports the problem and retries base-only once.
+- The rules of a session are a value (`Ruleset`). The runtime builds it from the built-in rules and the rule files of the
+  applied mods, leaves out a mod whose rules do not load or name an asset the content lacks, and
+  `with_world_recovering` starts the world again without a mod whose rule file a failure while playing names.
 - Presentation never feeds interpolated data back into the actor, authoritative camera inputs or save state.
   Core, content, sim and scene have no platform, windowing or GPU dependencies.
 - The app and wallpaper share runtime and rendering, not platform window shells. The renderer owns backend policy;

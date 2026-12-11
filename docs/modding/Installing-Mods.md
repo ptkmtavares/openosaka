@@ -166,6 +166,8 @@ The checks:
 - The source (`mods/<id>` or `mods/<id>.zip`) still exists.
 - `mod.toml` has a supported API and the same id as the folder.
 - The source still hashes to what was built.
+- The rule files of the layer still load with the built-in rules and the mods before it, and every asset they name is still
+  there ([Rules](Rules.md#how-the-game-applies-rules)).
 
 Freshness is the BLAKE3 hash of each source file, not the modification time, so copying and restoring files works. A
 folder source must hold exactly the files that were built: adding or deleting a file makes it stale too. Editing a
