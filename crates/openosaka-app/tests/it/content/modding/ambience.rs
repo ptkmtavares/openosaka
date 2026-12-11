@@ -1,6 +1,4 @@
 //! The clock, the lighting and the sound cues in the real imported world: a mod changes them and the session follows.
-use std::fs;
-use std::path::{Path, PathBuf};
 
 use openosaka_content::ContentStore;
 use openosaka_import::modpack;
@@ -16,16 +14,6 @@ data:modify { type = "palette", name = "noon", vectors = { { 0.5, 0.5, 0.5, 1 },
 data:remove { type = "sound_element", name = "furin_root" }
 data:extend { { type = "sound_element", name = "party_root", before = "room_root" } }
 "#;
-
-/// A source folder `<scratch>/source/<id>` with an API 3 `mod.toml` and the rule file `rules/ambience.luau`.
-fn ambience_mod(scratch: &Path, id: &str, rules: &str) -> PathBuf {
-    let source = scratch.join("source").join(id);
-    fs::create_dir_all(source.join("rules")).unwrap();
-    fs::write(source.join("mod.toml"), format!("api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))
-        .unwrap();
-    fs::write(source.join("rules/ambience.luau"), rules).unwrap();
-    source
-}
 
 /// The clock the session starts at, and the cues raised while the shop offers an item.
 fn observe(store: &ContentStore) -> (f32, Vec<String>) {
@@ -55,7 +43,8 @@ fn a_mod_moves_the_clock_and_changes_the_cue_of_the_shop() {
     assert_eq!(stock_start, 64800.0);
     assert!(stock_cues.iter().any(|key| key == "tvJingle"), "{stock_cues:?}");
 
-    modpack::add(&content, &mods, &ambience_mod(&scratch, "ambience", AMBIENCE)).expect("install the mod");
+    modpack::add(&content, &mods, &super::rules_mod(&scratch, "ambience", "ambience", AMBIENCE))
+        .expect("install the mod");
     let store = ContentStore::open_with_mods(&content, &mods).unwrap();
     assert_eq!(store.mods().len(), 1, "{:?}", store.warnings());
     let (start, cues) = observe(&store);

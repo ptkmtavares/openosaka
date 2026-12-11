@@ -5,12 +5,23 @@ mod items;
 mod rules;
 mod sounds;
 
-use std::{fs, path::Path};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use openosaka_content::ContentStore;
 use openosaka_import::modpack;
 use openosaka_runtime::session::{Session, SessionConfig, WorldState};
 use serde_json::Value;
+
+/// A source folder `<scratch>/source/<id>` with an API 3 `mod.toml` and the rule file `rules/<file>.luau`.
+fn rules_mod(scratch: &Path, id: &str, file: &str, rules: &str) -> PathBuf {
+    let source = scratch.join("source").join(id);
+    fs::create_dir_all(source.join("rules")).unwrap();
+    fs::write(source.join("mod.toml"), format!("api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))
+        .unwrap();
+    fs::write(source.join("rules").join(format!("{file}.luau")), rules).unwrap();
+    source
+}
 
 // Change only the JSON chunk of the generated, original-free glTF; the binary buffers stay intact.
 fn rename_starter(path: &Path, material: bool) {

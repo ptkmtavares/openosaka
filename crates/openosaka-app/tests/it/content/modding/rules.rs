@@ -1,7 +1,5 @@
 //! A mod's rule files in the real imported world: the session runs the rules the mod declares, deterministically, and
 //! the stock rules come back when the mod is disabled.
-use std::fs;
-use std::path::{Path, PathBuf};
 
 use openosaka_config::{Pacing, VisualOptions};
 use openosaka_content::ContentStore;
@@ -35,23 +33,13 @@ fn run(store: &ContentStore) -> (u32, u64) {
     .expect("the world runs")
 }
 
-/// A source folder `<scratch>/source/<id>` with an API 3 `mod.toml` and the rule file `rules/pick.luau`.
-fn rules_mod(scratch: &Path, id: &str, rules: &str) -> PathBuf {
-    let source = scratch.join("source").join(id);
-    fs::create_dir_all(source.join("rules")).unwrap();
-    fs::write(source.join("mod.toml"), format!("api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))
-        .unwrap();
-    fs::write(source.join("rules/pick.luau"), rules).unwrap();
-    source
-}
-
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn mod_rules_change_the_session_and_leave_with_the_mod() {
     let scratch = openosaka_testkit::Scratch::new("mod-rules-session");
     let content = openosaka_testkit::content();
     let mods = scratch.join("mods");
-    let source = rules_mod(&scratch, "washer", ONLY_WASH);
+    let source = super::rules_mod(&scratch, "washer", "pick", ONLY_WASH);
 
     let stock = run(&ContentStore::open_with_mods(&content, &mods).unwrap());
     modpack::add(&content, &mods, &source).expect("install the rules mod");
@@ -73,7 +61,7 @@ fn a_mod_rule_that_fails_while_playing_stops_the_step_and_names_its_file() {
     let scratch = openosaka_testkit::Scratch::new("mod-rules-failing");
     let content = openosaka_testkit::content();
     let mods = scratch.join("mods");
-    let source = rules_mod(&scratch, "broken", FAILING_RECORD);
+    let source = super::rules_mod(&scratch, "broken", "pick", FAILING_RECORD);
     modpack::add(&content, &mods, &source).expect("the rules load; the function is only called while playing");
     let store = ContentStore::open_with_mods(&content, &mods).unwrap();
     let error = Session::with(&store, &SessionConfig::new(12345), |session| session.step(PASSES))
@@ -118,7 +106,7 @@ fn a_mod_rule_that_fails_while_playing_is_left_out_and_the_world_starts_again() 
     let content = openosaka_testkit::content();
     let mods = scratch.join("mods");
     for (id, rules) in [("washer", ONLY_WASH), ("broken", FAILING_RECORD)] {
-        modpack::add(&content, &mods, &rules_mod(&scratch, id, rules)).expect("install");
+        modpack::add(&content, &mods, &super::rules_mod(&scratch, id, "pick", rules)).expect("install");
     }
     let store = ContentStore::open_with_mods(&content, &mods).unwrap();
     assert_eq!(store.mods().len(), 2, "{:?}", store.warnings());

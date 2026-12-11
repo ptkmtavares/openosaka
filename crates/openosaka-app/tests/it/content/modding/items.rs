@@ -2,7 +2,6 @@
 //! the game already has, the actor owns and wears them, a save keeps them while the mod is off, and a reference to an asset
 //! that is not there keeps the mod out.
 use std::fs;
-use std::path::{Path, PathBuf};
 
 use openosaka_config::{Persistence, SaveName};
 use openosaka_content::ContentStore;
@@ -27,16 +26,6 @@ data:modify { type = "garment", name = "clothDefault", node = "miniSkirt",
   pairs = { { "miniSkirt_m4", "clothHatan.tga" }, { "osaka2003E_m1", "osaka_skinHatan.tga" } } }
 "#;
 
-/// A source folder `<scratch>/source/<id>` with an API 3 `mod.toml` and the rule file `rules/shop.luau`.
-fn shop_mod(scratch: &Path, id: &str, rules: &str) -> PathBuf {
-    let source = scratch.join("source").join(id);
-    fs::create_dir_all(source.join("rules")).unwrap();
-    fs::write(source.join("mod.toml"), format!("api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))
-        .unwrap();
-    fs::write(source.join("rules/shop.luau"), rules).unwrap();
-    source
-}
-
 fn owned(state: &WorldState, key: &str) -> bool {
     state.items.contains(&key)
 }
@@ -47,7 +36,8 @@ fn a_mod_item_can_be_owned_worn_and_dressed_with_the_game_assets() {
     let scratch = Scratch::new("mod-items-session");
     let content = openosaka_testkit::content();
     let mods = scratch.join("mods");
-    modpack::add(&content, &mods, &shop_mod(&scratch, "shopkeeper", SHOP_RULES)).expect("install the shop mod");
+    modpack::add(&content, &mods, &super::rules_mod(&scratch, "shopkeeper", "shop", SHOP_RULES))
+        .expect("install the shop mod");
     let store = ContentStore::open_with_mods(&content, &mods).unwrap();
     assert_eq!(store.mods().len(), 1, "{:?}", store.warnings());
 
@@ -71,7 +61,8 @@ fn a_save_keeps_a_mod_item_while_the_mod_is_off() {
     let scratch = Scratch::new("mod-items-save");
     let content = openosaka_testkit::content();
     let mods = scratch.join("mods");
-    modpack::add(&content, &mods, &shop_mod(&scratch, "shopkeeper", SHOP_RULES)).expect("install the shop mod");
+    modpack::add(&content, &mods, &super::rules_mod(&scratch, "shopkeeper", "shop", SHOP_RULES))
+        .expect("install the shop mod");
     let with_mod = ContentStore::open_with_mods(&content, &mods).unwrap();
     let profile = scratch.join("profile");
     let config = || SessionConfig {
@@ -135,7 +126,8 @@ fn a_reference_to_an_asset_the_content_lacks_keeps_the_mod_out() {
         ),
         ("badclip", r#"data:modify { type = "shop", name = "shop", animate_clip = "noSuchClip" }"#, "noSuchClip"),
     ] {
-        let error = modpack::add(&content, &mods, &shop_mod(&scratch, id, line)).expect_err("the build refuses it");
+        let error = modpack::add(&content, &mods, &super::rules_mod(&scratch, id, "shop", line))
+            .expect_err("the build refuses it");
         let message = error.to_string();
         assert!(message.contains(named) && message.contains("does not hold"), "{id}: {message}");
     }
@@ -148,7 +140,8 @@ fn a_layer_whose_asset_went_missing_is_left_out_when_the_game_starts() {
     let scratch = Scratch::new("mod-items-resolve");
     let content = openosaka_testkit::content();
     let mods = scratch.join("mods");
-    modpack::add(&content, &mods, &shop_mod(&scratch, "shopkeeper", SHOP_RULES)).expect("install the shop mod");
+    modpack::add(&content, &mods, &super::rules_mod(&scratch, "shopkeeper", "shop", SHOP_RULES))
+        .expect("install the shop mod");
     let good = ContentStore::open_with_mods(&content, &mods).unwrap();
     assert!(openosaka_rules::resolve(&good).unwrap().skipped().is_empty());
 
