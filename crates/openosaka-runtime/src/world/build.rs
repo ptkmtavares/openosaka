@@ -443,7 +443,7 @@ pub fn with_world_recovering<R, E: From<WorldError> + fmt::Display>(
         let culprits: Vec<&str> = content
             .mod_rules()
             .iter()
-            .filter(|rules| rules.files.iter().any(|file| message.contains(&file.name)))
+            .filter(|rules| rules.files.iter().any(|file| names_file(&message, &file.name)))
             .map(|rules| rules.id.as_str())
             .collect();
         if culprits.is_empty() || !message.contains("rules: ") {
@@ -795,6 +795,14 @@ fn audio_unavailable(requested: Option<bool>) -> Option<&'static str> {
         .then_some("warning: audio.enabled = true requested, but this build has no `audio` feature; sound stays off")
 }
 
+/// Whether `message` names the rule file `name` as a whole path, not as the tail of a longer one: `my-tuner/a.luau` does not
+/// name `tuner/a.luau`. A mod id has lowercase letters, digits, `-` and `_`.
+fn names_file(message: &str, name: &str) -> bool {
+    message.match_indices(name).any(|(at, _)| {
+        !message[..at].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -814,5 +822,14 @@ mod tests {
         assert!(audio_unavailable(Some(true)).is_some_and(|line| line.contains("no `audio` feature")));
         assert_eq!(audio_unavailable(Some(false)), None);
         assert_eq!(audio_unavailable(None), None);
+    }
+
+    #[test]
+    fn a_rule_file_is_named_only_by_its_whole_path() {
+        let message = "rules: my-tuner/10-a.luau:3: attempt to compare nil with number";
+        assert!(names_file(message, "my-tuner/10-a.luau"));
+        assert!(!names_file(message, "tuner/10-a.luau"));
+        assert!(names_file("[string \"tuner/10-a.luau\"]:3: boom", "tuner/10-a.luau"));
+        assert!(names_file("rules: tuner/10-a.luau and my-tuner/10-a.luau", "tuner/10-a.luau"));
     }
 }
