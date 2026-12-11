@@ -36,7 +36,7 @@ glTF/GLB.
 | `ui/` | `<name>.png` or `<name>.ktx2` | A KTX2 UI image `ui/<name>`; `ui/clip_<n>` is a mask. | [Textures-and-UI](Textures-and-UI.md) |
 | `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds.md) |
 | `decor/` | `<slug>.toml` | An API 2 room decoration using the corresponding private model and clips. | See below |
-| `rules/` | `<name>.luau` | An API 3 rule file: Luau text that changes the rules. `<name>` is lowercase letters, digits, `-` and `_`; the files run in name order. | [Rules](Rules.md) |
+| `rules/` | `<name>.luau` | An API 3 rule file: Luau text that changes the rules. `<name>` is 1 to 64 characters: lowercase letters and digits, and `_` or `-` after the first character. The files run in name order. | [Rules](Rules.md) |
 
 Notes:
 
