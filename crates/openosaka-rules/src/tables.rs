@@ -280,11 +280,11 @@ pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Tou
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ruleset::BUILTIN_FILES;
+    use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
 
     /// The files of the plain tables among the built-in ones.
     fn table_files() -> &'static [(&'static str, &'static str)] {
-        &BUILTIN_FILES[5..]
+        &BUILTIN_FILES[FUNCTION_FILES..]
     }
 
     #[test]

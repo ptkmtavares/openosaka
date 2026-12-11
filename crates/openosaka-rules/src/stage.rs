@@ -262,7 +262,7 @@ fn identity(prototype: &Table) -> Result<(String, String), ScriptError> {
     if !registry::is_kind(&kind) {
         return Err(ScriptError::invalid(format!(
             "a prototype has the type `{kind}`, which is not one of {}",
-            registry::kind_names()
+            registry::moddable_names()
         )));
     }
     let name = required_text(prototype, "name", &format!("a {kind}"))?;

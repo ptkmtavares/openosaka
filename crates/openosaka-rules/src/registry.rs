@@ -84,7 +84,7 @@ pub(crate) struct Kind {
     pub(crate) fields: &'static [Field],
 }
 
-/// A type the mods may not use yet.
+/// A type mods may not use.
 const fn closed(name: &'static str) -> Kind {
     Kind { name, family: Family::Tables, moddable: false, summary: "", fields: &[] }
 }
@@ -107,7 +107,8 @@ pub(crate) const KINDS: &[Kind] = &[
         family: Family::Rules,
         moddable: true,
         summary: "A named probability. A draw is compared with its bound, and a function reads it as `gates.<name>`. \
-                  The game reads the gate `supplier_guard`, which must exist.",
+                  The game reads the gate `supplier_guard`, which must exist, and its own functions read the other \
+                  gates they name, so no gate the game's rules declare can be removed: change its `chance` instead.",
         fields: &[
             field(
                 "chance",
@@ -185,7 +186,8 @@ pub(crate) const KINDS: &[Kind] = &[
                 "group",
                 Shape::Text,
                 true,
-                "The set the replacement belongs to. The game applies the group `second_supplier`.",
+                "The set the replacement belongs to, a lowercase identifier of at most 48 bytes. The game applies the \
+                 group `second_supplier`.",
             ),
             field("from", Shape::Name("script"), true, "The script that is replaced."),
             field("to", Shape::Name("script"), true, "The script that takes its place."),
@@ -221,8 +223,8 @@ pub(crate) const KINDS: &[Kind] = &[
         summary: "Something the shop sells and the actor can own: an accessory, a piece of clothing, a room object or the \
                   ending. The game keeps items in key order, as the original keeps its registry, whatever `after` and \
                   `before` say. The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, \
-                  `chiyoMimi` and `ending` must stay, with their classes. A new item shows no card or picture in the \
-                  shop: those come from catalogs a mod cannot change yet.",
+                  `chiyoMimi` and `ending` must stay, with their classes. A room item shows a model and a card in the \
+                  shop and the room when `item_model` and `shop_card` give it them.",
         fields: &[
             field(
                 "class",
@@ -557,11 +559,6 @@ pub(crate) fn is_kind(name: &str) -> bool {
 /// Whether a mod may declare, change and remove prototypes of the type `name`.
 pub(crate) fn is_moddable(name: &str) -> bool {
     kind(name).is_some_and(|kind| kind.moddable)
-}
-
-/// The names of the types, for an error.
-pub(crate) fn kind_names() -> String {
-    KINDS.iter().map(|kind| kind.name).collect::<Vec<_>>().join(", ")
 }
 
 /// The names of the types a mod may use, for an error.

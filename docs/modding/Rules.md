@@ -181,18 +181,21 @@ A call that loops without end is stopped by a budget of instructions and the fil
 `openosaka mod add` and `openosaka mod build` run the rule files with the built-in rules and the layers before the mod, and
 refuse a mod whose rules do not load. The error names the file.
 
-At start the game runs the rules again with every applied mod. A mod whose rules no longer load (another mod removed a
-rule it changes, or changed it in a way it cannot follow) is left out, with the mods that require it, and the game prints
-`mod <id> ignored: its rules do not load: ...`. The same happens to a mod whose rules name an asset the content no longer
-holds: `mod <id> ignored: its rules name an asset the content lacks: ...`. The other mods keep playing.
+At start the game runs the rules again with every applied mod. A mod whose rules do not load with the mods before it
+(another mod removed a rule it changes, or changed it in a way it cannot follow) is left out, with the mods that require
+it, and the game prints `mod <id> ignored: its rules do not load: ...`. The same happens to a mod whose rules name an
+asset the content does not hold: `mod <id> ignored: its rules name an asset the content lacks: ...`. The other mods keep
+playing.
 
 `openosaka mod list` shows, for each mod, what its rule files add (`+`), change (`~`) and remove (`-`), and lists as a
 conflict a rule that two mods change or remove. The last mod in the load order runs on what the other left.
 
-A rule function that fails while the game runs, for example one that reads a gate a mod removed, does not stop the game. The
-game starts again without the mod whose rule file the error names, prints `mod <id> ignored: its rules failed while
-playing: ...` and keeps the other mods. A failure that names no mod's file is a failure of the built-in rules and ends the
-run with the error. Check what else reads a rule before you remove it: the mod that removes it is not the one that fails.
+A rule function that fails while the game runs, for example one that reads a gate another mod removed, does not stop the
+game. The game starts again without the mod whose rule file the error names, prints `mod <id> ignored: its rules failed
+while playing: ...` and keeps the other mods. A failure that names no mod's file is a failure of the built-in rules and
+ends the run with the error. The build refuses what the built-in rules read: a gate they use cannot be removed (change its
+`chance`), and neither can the items, choices and scripts they name. Check what else reads a rule before you remove it:
+the mod that removes it is not the one that fails.
 
 A session recording stores a digest of the rule files that were applied, and a replay reports when its rules are not the
 recording's.

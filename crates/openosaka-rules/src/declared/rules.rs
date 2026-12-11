@@ -1,9 +1,10 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
 use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
+use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
 use crate::stage::{DataStage, SourceFile};
 use crate::vm::{ScriptError, Vm};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// The name of the choice an actor with nothing queued picks its next script from.
@@ -18,6 +19,26 @@ pub const SECOND_SUPPLIER: &str = "second_supplier";
 pub const SUPPLIER_GUARD: &str = "supplier_guard";
 /// The choices the simulation always reads.
 const REQUIRED_CHOICES: [&str; 3] = [FALLBACK, SUPPLIER_ASLEEP, SUPPLIER_AWAKE];
+
+/// The words that follow `prefix` in `source` up to the first character an identifier does not have.
+fn words_after<'a>(source: &'a str, prefix: &str) -> impl Iterator<Item = &'a str> {
+    source.match_indices(prefix).map(move |(at, _)| {
+        let name = &source[at + prefix.len()..];
+        let end = name.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(name.len());
+        &name[..end]
+    })
+}
+
+/// The gates the functions of the built-in rules read as `gates.<name>`. A function fails on the first read of a gate
+/// that is gone, and the failure names no mod, so the rules refuse the removal of these gates.
+fn gates_read_by_the_game() -> BTreeSet<&'static str> {
+    BUILTIN_FILES
+        .iter()
+        .take(FUNCTION_FILES)
+        .flat_map(|&(_, source)| words_after(source, "gates."))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
 
 /// The rules of a world. Not `Sync`: the VM stays on the thread that built it.
 #[derive(Debug)]
@@ -57,6 +78,16 @@ impl Rules {
             declared.scripts().iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
         declared.check_keys(|key| key.is_empty() || script_index.contains_key(key))?;
         Ok(Self { vm, declared, script_index, supplier_guard })
+    }
+
+    /// Fails when a gate that the functions of the built-in rules read is missing.
+    pub(crate) fn check_gates_read_by_the_game(&self) -> Result<(), ScriptError> {
+        match gates_read_by_the_game().into_iter().find(|name| self.gate(name).is_none()) {
+            Some(name) => Err(ScriptError::invalid(format!(
+                "the gate `{name}` is read by the game's own rules and cannot be removed; change its `chance` instead"
+            ))),
+            None => Ok(()),
+        }
     }
 
     /// The VM that runs the functions of the rules.
@@ -134,17 +165,6 @@ impl Rules {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ruleset::BUILTIN_FILES;
-    use std::collections::BTreeSet;
-
-    /// The words that follow `prefix` in `source` up to the first character an identifier does not have.
-    fn words_after<'a>(source: &'a str, prefix: &str) -> impl Iterator<Item = &'a str> {
-        source.match_indices(prefix).map(move |(at, _)| {
-            let name = &source[at + prefix.len()..];
-            let end = name.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(name.len());
-            &name[..end]
-        })
-    }
 
     /// A gate nobody reads is dead data, and a gate nobody declared fails on its first read: the rules and the Luau they
     /// carry must agree on both.
@@ -152,10 +172,8 @@ mod tests {
     fn the_built_in_rules_declare_exactly_the_gates_they_read() {
         let rules = crate::ruleset::Ruleset::builtin().rules().expect("the built-in rules load");
         let declared: BTreeSet<&str> = rules.gates().collect();
-        let mut read: BTreeSet<&str> = BTreeSet::from([SUPPLIER_GUARD]);
-        for (_, source) in &BUILTIN_FILES[1..5] {
-            read.extend(words_after(source, "gates."));
-        }
+        let mut read = gates_read_by_the_game();
+        read.insert(SUPPLIER_GUARD);
         assert_eq!(declared, read);
     }
 

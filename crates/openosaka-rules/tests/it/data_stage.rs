@@ -142,7 +142,7 @@ fn a_change_that_cannot_apply_names_what_is_missing() {
     ] {
         let error = error_of(change);
         assert!(error.contains(named), "{named}: {error}");
-        assert!(error.contains("change.luau") || error.contains("data:"), "the file or the call is named: {error}");
+        assert!(error.contains("change.luau"), "the file is named: {error}");
     }
 }
 

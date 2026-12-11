@@ -2,8 +2,8 @@
 //!
 //! A [`Ruleset`] holds what the data stage declared for a session: the plain tables every crate reads, and the means to
 //! load the VM of the rules that carry Luau functions. It is built once and shared by reference; the rows the simulation
-//! and the scene derive from it borrow it, and no crate reads rules from a process-wide global. [`Ruleset::builtin`] is
-//! the built-in rules, declared once per process. [`Ruleset::with_mods`] runs the files of the mods after the built-in
+//! and the scene derive from it borrow it, and no crate reads the rules of a session from a global. [`Ruleset::builtin`] is
+//! the built-in value, declared once per process and shared by reference. [`Ruleset::with_mods`] runs the files of the mods after the built-in
 //! ones, so a session with mods owns its own ruleset.
 
 use crate::declared::Rules;
@@ -33,6 +33,9 @@ pub(crate) const BUILTIN_FILES: [(&str, &str); 14] = [
     ("world.luau", include_str!("../rules/world.luau")),
     ("overlay.luau", include_str!("../rules/overlay.luau")),
 ];
+
+/// How many of the [`BUILTIN_FILES`] declare the rules that carry Luau functions (gates, choices, scripts and commands).
+pub(crate) const FUNCTION_FILES: usize = 5;
 
 /// A file of a ruleset: the game's, which is static text, or a mod's.
 #[derive(Debug)]
@@ -123,7 +126,7 @@ fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
     tables.check_complete()?;
     let ruleset = Ruleset { tables, files, touches };
     // The rules that carry functions are read from the same files by every world; a mod that breaks them is found here.
-    ruleset.rules()?;
+    ruleset.rules()?.check_gates_read_by_the_game()?;
     Ok(ruleset)
 }
 

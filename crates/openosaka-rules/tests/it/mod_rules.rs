@@ -31,14 +31,15 @@ fn a_mod_changes_adds_and_removes_gates() {
             r#"
             data:modify { type = "gate", name = "dance_monkey", chance = 0.75 }
             data:extend { { type = "gate", name = "tuner_extra", chance = 0.25, layer = "original", source = "A new draw." } }
-            data:remove { type = "gate", name = "milk_split" }
+            data:extend { { type = "gate", name = "tuner_gone", chance = 0.5, layer = "original", source = "Short lived." } }
+            data:remove { type = "gate", name = "tuner_gone" }
             "#,
         )],
     )])
     .expect("the rules load");
     assert_eq!(gate_of(&ruleset, "dance_monkey"), Some(0.75));
     assert_eq!(gate_of(&ruleset, "tuner_extra"), Some(0.25));
-    assert_eq!(gate_of(&ruleset, "milk_split"), None);
+    assert_eq!(gate_of(&ruleset, "tuner_gone"), None);
     assert_eq!(gate_of(Ruleset::builtin(), "dance_monkey"), Some(0.2f32 as f64), "the built-in rules do not change");
 }
 
@@ -129,8 +130,15 @@ fn a_syntax_error_and_a_runaway_loop_are_a_mods_error() {
 #[test]
 fn the_calls_of_the_mods_are_recorded_and_the_games_own_are_not() {
     let ruleset = Ruleset::with_mods(&[
-        mod_rules("a", &[("gates", r#"data:modify { type = "gate", name = "dance_monkey", chance = 0.5 }"#)]),
-        mod_rules("b", &[("gates", r#"data:remove { type = "gate", name = "dance_monkey" }"#)]),
+        mod_rules(
+            "a",
+            &[(
+                "gates",
+                r#"data:modify { type = "gate", name = "dance_monkey", chance = 0.5 }
+                   data:extend { { type = "gate", name = "temporary", chance = 0.5, layer = "original", source = "A." } }"#,
+            )],
+        ),
+        mod_rules("b", &[("gates", r#"data:remove { type = "gate", name = "temporary" }"#)]),
     ])
     .expect("the rules load");
     let touches: Vec<_> = ruleset
@@ -140,7 +148,11 @@ fn the_calls_of_the_mods_are_recorded_and_the_games_own_are_not() {
         .collect();
     assert_eq!(
         touches,
-        [("a", Operation::Modify, "gate", "dance_monkey"), ("b", Operation::Remove, "gate", "dance_monkey")]
+        [
+            ("a", Operation::Modify, "gate", "dance_monkey"),
+            ("a", Operation::Add, "gate", "temporary"),
+            ("b", Operation::Remove, "gate", "temporary"),
+        ]
     );
     assert!(Ruleset::builtin().touches().is_empty());
 }
@@ -155,14 +167,14 @@ fn the_diff_against_the_built_in_rules_names_what_a_mod_did() {
             data:modify { type = "gate", name = "dance_monkey", chance = 0.75 }
             data:modify { type = "choice_record", name = "fallback_chair", when = function(f) return true end }
             data:extend { { type = "gate", name = "tuner_extra", chance = 0.25, layer = "original", source = "A new draw." } }
-            data:remove { type = "gate", name = "milk_split" }
+            data:remove { type = "item", name = "furin" }
             "#,
         )],
     )])
     .expect("the rules load");
     let differences =
         diff(&Ruleset::builtin().prototypes().unwrap(), &ruleset.prototypes().unwrap(), ruleset.touches());
-    let removed = differences.iter().any(|d| matches!(d, Difference::Removed(view) if view.name == "milk_split"));
+    let removed = differences.iter().any(|d| matches!(d, Difference::Removed(view) if view.name == "furin"));
     let added = differences.iter().any(
         |d| matches!(d, Difference::Added(view) if view.name == "tuner_extra" && view.origin == "tuner/tune.luau"),
     );
@@ -219,6 +231,7 @@ fn a_mod_adds_changes_and_removes_items_and_the_items_stay_in_key_order() {
 #[test]
 fn a_mod_cannot_take_away_what_the_game_reads_by_name() {
     for (source, named) in [
+        (r#"data:remove { type = "gate", name = "milk_split" }"#, "read by the game's own rules"),
         (r#"data:remove { type = "item", name = "door" }"#, "the item `door` is missing"),
         (r#"data:remove { type = "item", name = "ending" }"#, "the item `ending` is missing"),
         (r#"data:modify { type = "item", name = "ending", class = "room" }"#, "not of the class"),
