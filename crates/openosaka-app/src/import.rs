@@ -243,7 +243,7 @@ pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(),
 }
 
 /// [`run`], bringing over only what `carry` says, and telling what became of the saved game. It works on the tables of
-/// the built-in rules; a later phase resolves them from the installed mods.
+/// the built-in rules.
 pub(crate) fn run_carrying(
     args: &ImportArgs,
     settings_args: &SettingsArgs,

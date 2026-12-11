@@ -231,8 +231,7 @@ pub(super) fn just(command: Command) -> Request {
     commands(move |_| vec![command])
 }
 
-/// `list_actions`: every registry action. The lists work on the tables of the built-in rules; a later phase resolves
-/// them from the installed mods.
+/// `list_actions`: every registry action. The lists work on the tables of the built-in rules.
 pub(super) fn list_actions() -> Request {
     Request::Static(view::actions(&session::actions(&Tables::of(Ruleset::builtin())), false))
 }

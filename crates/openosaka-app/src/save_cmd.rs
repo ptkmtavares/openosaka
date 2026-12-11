@@ -24,8 +24,7 @@ const SECONDS_PER_HOUR: u64 = 60 * SECONDS_PER_MINUTE;
 /// Seconds in a day, for save age display.
 const SECONDS_PER_DAY: u64 = 24 * SECONDS_PER_HOUR;
 
-/// Runs one `save` subcommand. It works on the tables of the built-in rules; a later phase resolves them from the
-/// installed mods.
+/// Runs one `save` subcommand. It works on the tables of the built-in rules.
 pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppError> {
     let settings = args.load_existing(None)?;
     let dir = settings.saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;

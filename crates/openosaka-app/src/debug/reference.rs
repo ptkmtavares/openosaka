@@ -53,8 +53,7 @@ impl SkippedFrames {
 
 pub(crate) use sample::Sample;
 
-/// Replays a fixture sample in a native window. It works on the catalog of the built-in rules; a later phase resolves
-/// it from the installed mods.
+/// Replays a fixture sample in a native window. It works on the catalog of the built-in rules.
 pub(crate) fn run(
     content_directory: &Path,
     sample: Sample,
