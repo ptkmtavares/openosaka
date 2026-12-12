@@ -25,6 +25,8 @@ openosaka-sim.workspace = true
 # The session journal's files (`journal.rs`) and the bug report's `BuildInfo`.
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [dev-dependencies]
 # Integration tests read the content sound members directly.

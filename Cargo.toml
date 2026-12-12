@@ -49,6 +49,9 @@ rubato = "5.1"
 rodio = { version = "=0.23.0", default-features = false, features = ["playback"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Structured diagnostics; app and wallpaper install the runtime's shared subscriber.
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 smithay-client-toolkit = { version = "=0.19.2", default-features = false }
 # Real libwayland proxies: wgpu/Vulkan needs the wl_display and wl_surface C pointers.
 wayland-backend = { version = "=0.3.17", features = ["client_system"] }

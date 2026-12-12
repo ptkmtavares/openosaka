@@ -93,16 +93,17 @@ const EXTERNAL: &[(&str, &[&str])] = &[
             "serde_json",
             "tokio",
             "toml",
+            "tracing",
             "winit",
             "x11rb",
             "zip",
         ],
     ),
-    ("openosaka-audio", &["cpal", "rodio", "x11rb"]),
-    ("openosaka-config", &["clap", "toml"]),
+    ("openosaka-audio", &["cpal", "rodio", "tracing", "x11rb"]),
+    ("openosaka-config", &["clap", "toml", "tracing"]),
     ("openosaka-content", &["basisu", "blake3", "ktx2", "ogg", "opus", "serde", "serde_json", "toml", "zstd"]),
     ("openosaka-core", &[]),
-    ("openosaka-desktop", &["ksni", "notify", "png", "rfd", "tray-icon"]),
+    ("openosaka-desktop", &["ksni", "notify", "png", "rfd", "tracing", "tray-icon"]),
     (
         "openosaka-import",
         &[
@@ -123,14 +124,14 @@ const EXTERNAL: &[(&str, &[&str])] = &[
         ],
     ),
     ("openosaka-input", &[]),
-    ("openosaka-render", &["wgpu"]),
-    ("openosaka-runtime", &["blake3", "serde", "serde_json"]),
+    ("openosaka-render", &["tracing", "wgpu"]),
+    ("openosaka-runtime", &["blake3", "serde", "serde_json", "tracing", "tracing-subscriber"]),
     ("openosaka-rules", &["mlua"]),
     ("openosaka-scene", &["serde_json"]),
     ("openosaka-sim", &["mlua", "serde_json"]),
     ("openosaka-testkit", &[]),
     ("openosaka-tidy", &["toml"]),
-    ("openosaka-wallpaper", &["clap", "smithay-client-toolkit", "wayland-backend", "winit", "x11rb"]),
+    ("openosaka-wallpaper", &["clap", "smithay-client-toolkit", "tracing", "wayland-backend", "winit", "x11rb"]),
 ];
 
 /// The Cargo features each crate defines, approved by the maintainer.

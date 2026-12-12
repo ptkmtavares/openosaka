@@ -19,6 +19,7 @@ openosaka-input.workspace = true
 openosaka-render.workspace = true
 openosaka-runtime.workspace = true
 openosaka-scene.workspace = true
+tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 smithay-client-toolkit.workspace = true
