@@ -28,6 +28,7 @@
 pub mod background;
 mod build_info;
 pub mod debug;
+pub mod diagnostics;
 pub mod journal;
 pub mod pacer;
 pub mod persistence;
