@@ -244,7 +244,11 @@ impl<'a, 's> App<'a, 's> {
             Ok(()) => self.desktop.attach_retry = None,
             Err(error) => match retry_delay(tries) {
                 Some(delay) => {
-                    eprintln!("attach failed (attempt {}): {error}; retrying in {delay:?}", tries + 1);
+                    openosaka_runtime::warning!(
+                        "startup",
+                        "attach failed (attempt {}): {error}; retrying in {delay:?}",
+                        tries + 1
+                    );
                     self.desktop.attach_retry = Some((Instant::now() + delay, tries + 1));
                 }
                 None => self.presentation.fail(event_loop, format!("cannot attach to the desktop: {error}")),
@@ -272,11 +276,12 @@ impl<'a, 's> App<'a, 's> {
             } else if output.replaced < MAX_PLACEMENT_CORRECTIONS {
                 output.replaced += 1;
                 if let Err(error) = ffi::place(output.hwnd, &layout, output.monitor.rect, true) {
-                    eprintln!("placement failed: {error}");
+                    openosaka_runtime::warning!("startup", "placement failed: {error}");
                 }
             } else if output.replaced == MAX_PLACEMENT_CORRECTIONS {
                 output.replaced += 1;
-                eprintln!(
+                openosaka_runtime::warning!(
+                    "startup",
                     "window on {} keeps drifting from its monitor rectangle; giving up corrections",
                     output.monitor.name
                 );
@@ -380,7 +385,7 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
                     self.set_outputs(monitors);
                 }
                 Err(error) => {
-                    eprintln!("{error}; waiting for the monitor to return");
+                    openosaka_runtime::warning!("startup", "{error}; waiting for the monitor to return");
                     self.drop_windows();
                     self.outputs.clear();
                     // poll_state rescans while no output exists.

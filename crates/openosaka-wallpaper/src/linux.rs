@@ -86,7 +86,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
     crate::run::check_mode(&run.settings)?;
     // The wallpaper is background work for its whole life; the threads it spawns from here inherit the slack.
     if let Err(error) = relax_event_loop() {
-        eprintln!("warning: cannot relax the event loop's timers: {error}");
+        openosaka_runtime::warning!("startup", "cannot relax the event loop's timers: {error}");
     }
     let requested_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
         || std::env::var("WAYLAND_SOCKET").is_ok();
@@ -95,7 +95,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         // No Wayland compositor: an X session has no layer shell, its wallpaper is a desktop-type window.
         Err(error) if std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty()) => {
             if requested_wayland {
-                eprintln!("warning: no Wayland compositor ({error}); using the X server");
+                openosaka_runtime::warning!("startup", "no Wayland compositor ({error}); using the X server");
             }
             return x11::run(run);
         }
@@ -162,7 +162,10 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         Some(pointing) if pointing.has_pointer() => {
             println!("{}", crate::run::mouse_banner(&controls));
         }
-        Some(_) => eprintln!("warning: wallpaper mouse: no seat has a pointer yet; the mouse works once one appears"),
+        Some(_) => openosaka_runtime::warning!(
+            "startup",
+            "wallpaper mouse: no seat has a pointer yet; the mouse works once one appears"
+        ),
         None => {}
     }
     let tray_wake = Arc::clone(&wake);
@@ -343,13 +346,13 @@ fn event_loop(
                             if let Some(presenter) = &mut out.presenter
                                 && let Err(error) = presenter.set_canvas(canvas)
                             {
-                                eprintln!("warning: cannot apply canvas on {}: {error}", out.name);
+                                openosaka_runtime::warning!("startup", "cannot apply canvas on {}: {error}", out.name);
                             }
                             out.shown = None;
                             out.ready = true;
                         }
                     }
-                    Err(error) => eprintln!("warning: cannot apply canvas: {error}"),
+                    Err(error) => openosaka_runtime::warning!("startup", "cannot apply canvas: {error}"),
                 }
             }
         }
@@ -388,10 +391,14 @@ fn event_loop(
                 for out in &mut wall.outs {
                     if let Some(presenter) = &mut out.presenter {
                         if let Err(error) = presenter.set_render_options(options) {
-                            eprintln!("warning: cannot apply renderer settings on {}: {error}", out.name);
+                            openosaka_runtime::warning!(
+                                "startup",
+                                "cannot apply renderer settings on {}: {error}",
+                                out.name
+                            );
                             applied = false;
                         } else if let Some(warning) = presenter.take_scale_warning() {
-                            eprintln!("warning: output {}: {warning}", out.name);
+                            openosaka_runtime::warning!("startup", "output {}: {warning}", out.name);
                         }
                     }
                     out.shown = None;
@@ -410,7 +417,7 @@ fn event_loop(
                     if let Some(presenter) = &mut out.presenter
                         && let Err(error) = presenter.set_fit(fit)
                     {
-                        eprintln!("warning: cannot apply fit on {}: {error}", out.name);
+                        openosaka_runtime::warning!("startup", "cannot apply fit on {}: {error}", out.name);
                         applied = false;
                     }
                     out.shown = None;
@@ -452,7 +459,7 @@ fn event_loop(
             if !changes.world.is_empty()
                 && let Err(error) = shared.send_settings(changes.settings, changes.world)
             {
-                eprintln!("warning: cannot apply settings: {error}");
+                openosaka_runtime::warning!("startup", "cannot apply settings: {error}");
             }
         }
         if let Some(milli) = wake.take_speed() {

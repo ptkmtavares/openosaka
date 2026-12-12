@@ -394,8 +394,9 @@ impl Wall {
                         },
                     );
                 if out.scale120.is_none() && integer != out.int_scale {
-                    eprintln!(
-                        "warning: output {}: compositor cannot set buffer scale; using logical resolution",
+                    openosaka_runtime::warning!(
+                        "startup",
+                        "output {}: compositor cannot set buffer scale; using logical resolution",
                         out.name
                     );
                 }
@@ -431,11 +432,11 @@ impl Wall {
                 let context = self.pool.context(pooled.context);
                 if !pooled.shared {
                     for warning in context.warnings() {
-                        eprintln!("warning: {warning}");
+                        openosaka_runtime::warning!("startup", "{warning}");
                     }
                 }
                 if let Some(warning) = pooled.presenter.take_scale_warning() {
-                    eprintln!("warning: output {}: {warning}", out.name);
+                    openosaka_runtime::warning!("startup", "output {}: {warning}", out.name);
                 }
                 println!(
                     "output {}: {}x{} physical (logical {}x{}, scale {:.3}{}), fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}, renderer {:?} on {}",
@@ -478,7 +479,7 @@ impl Wall {
                     .resize(physical.0, physical.1)
                     .map_err(|error| format!("{}: resizing renderer: {error}", out.name))?;
                 if let Some(warning) = presenter.take_scale_warning() {
-                    eprintln!("warning: output {}: {warning}", out.name);
+                    openosaka_runtime::warning!("startup", "output {}: {warning}", out.name);
                 }
             }
             out.applied = physical;

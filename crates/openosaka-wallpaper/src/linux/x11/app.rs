@@ -92,7 +92,7 @@ impl<'a, 's> App<'a, 's> {
         let idle = idle_after.and_then(|after| match Idle::connect() {
             Ok(idle) => Some((after, idle)),
             Err(error) => {
-                eprintln!("warning: wallpaper.idle_pause_s has no effect: {error}");
+                openosaka_runtime::warning!("startup", "wallpaper.idle_pause_s has no effect: {error}");
                 None
             }
         });
@@ -150,7 +150,11 @@ impl<'a, 's> App<'a, 's> {
             // Without the mouse the desktop background never takes a click: it reaches whatever is under it (a desktop icon
             // manager). With it, the window hears the pointer where it is the topmost window, which is the visible desktop.
             if !interactive && let Err(error) = window.set_cursor_hittest(false) {
-                eprintln!("warning: the wallpaper window on {} still receives pointer input: {error}", monitor.name);
+                openosaka_runtime::warning!(
+                    "startup",
+                    "the wallpaper window on {} still receives pointer input: {error}",
+                    monitor.name
+                );
             }
             eprintln!(
                 "wallpaper window on {} {}x{} at ({}, {})",
@@ -172,7 +176,7 @@ impl<'a, 's> App<'a, 's> {
                 self.set_outputs(monitors);
             }
             Err(error) if !self.outputs.is_empty() => {
-                eprintln!("{error}; waiting for a monitor");
+                openosaka_runtime::warning!("startup", "{error}; waiting for a monitor");
                 self.presentation.release_gpu(&mut self.outputs);
                 self.outputs.clear();
                 if let Some(mouse) = self.mouse.as_mut() {
@@ -191,7 +195,7 @@ impl<'a, 's> App<'a, 's> {
             match idle.since_input() {
                 Ok(since) => self.presentation.throttle.conditions.idle = since >= *after,
                 Err(error) => {
-                    eprintln!("warning: wallpaper.idle_pause_s stops having effect: {error}");
+                    openosaka_runtime::warning!("startup", "wallpaper.idle_pause_s stops having effect: {error}");
                     self.presentation.throttle.conditions.idle = false;
                     self.idle = None;
                 }

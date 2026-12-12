@@ -65,7 +65,10 @@ impl Pointing {
         let shm = match globals.bind::<wl_shm::WlShm, _, _>(qh, 1..=1, ()) {
             Ok(shm) => shm,
             Err(error) => {
-                eprintln!("warning: wallpaper mouse: the compositor offers no wl_shm ({error}); the mouse stays off");
+                openosaka_runtime::warning!(
+                    "startup",
+                    "wallpaper mouse: the compositor offers no wl_shm ({error}); the mouse stays off"
+                );
                 return None;
             }
         };
@@ -102,7 +105,7 @@ impl Wall {
             Ok(pointer) => pointing.pointer = Some((seat, pointer)),
             Err(error) => {
                 cursor.destroy();
-                eprintln!("warning: wallpaper mouse: cannot get the seat's pointer: {error}");
+                openosaka_runtime::warning!("startup", "wallpaper mouse: cannot get the seat's pointer: {error}");
             }
         }
     }
@@ -209,7 +212,7 @@ impl PointerHandler for Wall {
                         && let Err(error) = pointer.set_cursor(conn, CursorIcon::Default)
                         && !std::mem::replace(&mut pointing.cursor_warned, true)
                     {
-                        eprintln!("warning: wallpaper mouse: cannot set the cursor image: {error}");
+                        openosaka_runtime::warning!("startup", "wallpaper mouse: cannot set the cursor image: {error}");
                     }
                     pointing.mouse.at(spot);
                 }

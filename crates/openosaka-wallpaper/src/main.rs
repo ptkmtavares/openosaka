@@ -30,8 +30,13 @@ fn main() {
     unsafe {
         openosaka_runtime::export_pulse_server()
     };
+    openosaka_runtime::diagnostics::install();
     openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(crashed));
     if let Err(error) = run() {
+        tracing::debug!(
+            target: "openosaka::startup", event = "process.failed", detail = %error,
+            "Wallpaper could not complete the command"
+        );
         #[cfg(windows)]
         openosaka_desktop::windows_error::show_if_unavailable(&error.to_string());
         use std::io::Write;
@@ -49,6 +54,7 @@ fn crashed(session: &std::path::Path) {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let _span = tracing::info_span!(target: "openosaka::startup", "startup").entered();
     let run = run::parse_cli().into_run()?;
     if let Some(journal) = &run.journal {
         // Set once per process: nothing else sets it.
@@ -63,7 +69,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if switch_requested && let Some(command) = run.window {
             #[cfg(target_os = "linux")]
             if let Err(error) = openosaka_runtime::background::restore_event_loop() {
-                eprintln!("warning: cannot restore the event loop's timers: {error}");
+                openosaka_runtime::warning!("startup", "cannot restore the event loop's timers: {error}");
             }
             openosaka_desktop::handoff::launch(command)?;
         }

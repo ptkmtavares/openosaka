@@ -291,8 +291,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         let group = changes.take(Group::Input);
         if controls.pointer_bound() != mouse.is_some() {
             let names = group.iter().map(|change| change.name).collect::<Vec<_>>().join(", ");
-            eprintln!(
-                "warning: setting {names} not reloaded: needs a restart because the wallpaper would have to take or release the pointer"
+            openosaka_runtime::warning!(
+                "startup",
+                "setting {names} not reloaded: needs a restart because the wallpaper would have to take or release the pointer"
             );
         } else if let Some(mouse) = mouse {
             mouse.set_controls(controls);
@@ -336,10 +337,14 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                             let surface = output.as_mut();
                             if let Some(presenter) = &mut surface.presenter {
                                 if let Err(error) = presenter.set_render_options(options) {
-                                    eprintln!("warning: cannot apply renderer settings on {}: {error}", surface.name);
+                                    openosaka_runtime::warning!(
+                                        "startup",
+                                        "cannot apply renderer settings on {}: {error}",
+                                        surface.name
+                                    );
                                     applied = false;
                                 } else if let Some(warning) = presenter.take_scale_warning() {
-                                    eprintln!("warning: output {}: {warning}", surface.name);
+                                    openosaka_runtime::warning!("startup", "output {}: {warning}", surface.name);
                                 }
                             }
                         }
@@ -358,7 +363,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                             if let Some(presenter) = &mut surface.presenter
                                 && let Err(error) = presenter.set_fit(fit)
                             {
-                                eprintln!("warning: cannot apply fit on {}: {error}", surface.name);
+                                openosaka_runtime::warning!("startup", "cannot apply fit on {}: {error}", surface.name);
                                 applied = false;
                             }
                         }
@@ -386,7 +391,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     if !changes.world.is_empty()
                         && let Err(error) = self.shared.send_settings(changes.settings, changes.world)
                     {
-                        eprintln!("warning: cannot apply settings: {error}");
+                        openosaka_runtime::warning!("startup", "cannot apply settings: {error}");
                     }
                 }
             }
@@ -411,12 +416,16 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                                 if let Some(presenter) = &mut surface.presenter
                                     && let Err(error) = presenter.set_canvas(canvas)
                                 {
-                                    eprintln!("warning: cannot apply canvas on {}: {error}", surface.name);
+                                    openosaka_runtime::warning!(
+                                        "startup",
+                                        "cannot apply canvas on {}: {error}",
+                                        surface.name
+                                    );
                                 }
                             }
                             self.dirty = true;
                         }
-                        Err(error) => eprintln!("warning: cannot apply canvas: {error}"),
+                        Err(error) => openosaka_runtime::warning!("startup", "cannot apply canvas: {error}"),
                     }
                 }
             }
@@ -432,9 +441,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
         if let Some(presenter) = surface.presenter.as_mut() {
             if let Err(error) = presenter.resize(size.width, size.height) {
-                eprintln!("resizing renderer: {error}");
+                openosaka_runtime::warning!("startup", "resizing renderer: {error}");
             } else if let Some(warning) = presenter.take_scale_warning() {
-                eprintln!("warning: output {}: {warning}", surface.name);
+                openosaka_runtime::warning!("startup", "output {}: {warning}", surface.name);
             }
         }
         self.dirty = true;
@@ -535,8 +544,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         if !self.recovering {
             self.recovering = true;
             let late = self.pacer.due().map_or(Duration::ZERO, |due| now.saturating_duration_since(due));
-            eprintln!(
-                "warning: wallpaper presentation stalled for {late:?}; building every frame until it presents again"
+            openosaka_runtime::warning!(
+                "startup",
+                "wallpaper presentation stalled for {late:?}; building every frame until it presents again"
             );
         }
         self.shared.set_present_due_us(0);
@@ -618,11 +628,11 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 let context = self.pool.context(pooled.context);
                 if !pooled.shared {
                     for warning in context.warnings() {
-                        eprintln!("warning: {warning}");
+                        openosaka_runtime::warning!("startup", "{warning}");
                     }
                 }
                 if let Some(warning) = pooled.presenter.take_scale_warning() {
-                    eprintln!("warning: output {}: {warning}", output.name);
+                    openosaka_runtime::warning!("startup", "output {}: {warning}", output.name);
                 }
                 println!(
                     "renderer {:?} on {} for {}: present effective {:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",

@@ -539,7 +539,10 @@ impl Helper {
                 .filter_map(|guid| {
                     let handle = RegisterPowerSettingNotification(hwnd, guid, DEVICE_NOTIFY_WINDOW_HANDLE);
                     if handle == 0 {
-                        eprintln!("warning: wallpaper: power notification registration failed for {guid:?}");
+                        openosaka_runtime::warning!(
+                            "startup",
+                            "wallpaper: power notification registration failed for {guid:?}"
+                        );
                         None
                     } else {
                         Some(handle)
@@ -549,7 +552,7 @@ impl Helper {
             (hwnd, power, session)
         };
         if !session {
-            eprintln!("warning: wallpaper: session lock notifications unavailable");
+            openosaka_runtime::warning!("startup", "wallpaper: session lock notifications unavailable");
         }
         eprintln!(
             "helper window ready (session notifications {}; power notifications registered {}/{})",

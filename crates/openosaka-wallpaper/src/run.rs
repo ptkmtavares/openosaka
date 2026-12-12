@@ -169,6 +169,8 @@ impl WallpaperCli {
             .filter(|_| self.settings.config.is_none())
             .and_then(|path| old_format_warning(&path));
         let settings = self.settings.load(Some(openosaka_config::Mode::Wallpaper))?;
+        openosaka_runtime::diagnostics::configure(&settings);
+        tracing::debug!(target: "openosaka::startup", event = "startup.settings", mode = "wallpaper", "Settings loaded");
         let warnings: Vec<String> = old_format.into_iter().collect();
         let persistence = settings
             .persistence(&self.persistence, false, openosaka_config::host_env, openosaka_config::IS_WINDOWS)

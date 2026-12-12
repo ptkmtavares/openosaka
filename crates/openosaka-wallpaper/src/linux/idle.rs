@@ -52,7 +52,10 @@ impl Idle {
     /// Registers idle notifications (`seconds` > 0) for every existing and future seat.
     pub(super) fn bind(globals: &GlobalList, qh: &QueueHandle<Wall>, seconds: u32, wall: &Wall) -> Option<Self> {
         let Ok(notifier) = globals.bind::<ExtIdleNotifierV1, _, _>(qh, 1..=1, ()) else {
-            eprintln!("warning: wallpaper.idle_pause_s has no effect: compositor lacks ext_idle_notifier_v1");
+            openosaka_runtime::warning!(
+                "startup",
+                "wallpaper.idle_pause_s has no effect: compositor lacks ext_idle_notifier_v1"
+            );
             return None;
         };
         let mut idle = Self { notifier, timeout_ms: seconds.saturating_mul(1000), seats: Seats(Vec::new()) };
