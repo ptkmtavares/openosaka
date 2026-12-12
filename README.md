@@ -23,7 +23,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/screenshot-home-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="assets/brand/screenshot-home-light.png">
-  <img alt="Osaka kneeling backwards on her chair at the desk, in the room as the game starts" src="assets/brand/screenshot-home-light.png" width="100%">
+  <img alt="Osaka kneeling backwards on her chair at the desk, in her room at midday" src="assets/brand/screenshot-home-light.png" width="100%">
 </picture>
 
 The original game has compatibility problems on modern machines. OpenOsaka exists to bring it back, and to run it as a desktop wallpaper that uses as few resources as possible. Its `original` preset plays the game as the original did: the room, the TV shop, the ¥50,000 she starts with, and everything she decides to do on her own. On top of that come a [wgpu](https://wgpu.rs/) renderer on Vulkan, Direct3D 12 or OpenGL, physics for her hair and dress, mods, and a wallpaper mode that stops drawing and frees its GPU memory when you are idle.
@@ -31,7 +31,7 @@ The original game has compatibility problems on modern machines. OpenOsaka exist
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/features-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="assets/brand/features-light.png">
-  <img alt="Import once, run as a live wallpaper, extend with mods and MCP" src="assets/brand/features-light.png" width="100%">
+  <img alt="Six additions to the original: a modern renderer, a live wallpaper, a small import, hidden content, hair and dress physics, and mods with Luau rules" src="assets/brand/features-light.png" width="100%">
 </picture>
 
 What happens when you buy her something, in one run:
@@ -39,10 +39,10 @@ What happens when you buy her something, in one run:
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/screenshot-story-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="assets/brand/screenshot-story-light.png">
-  <img alt="The TV shop offering a kotatsu for 15,800 yen, Osaka sliding into it at 15:36, Osaka asleep on it at 16:22" src="assets/brand/screenshot-story-light.png" width="100%">
+  <img alt="The TV shop offering a kotatsu for 15,800 yen, Osaka sliding into it at 15:18, Osaka dozing at it at 16:07" src="assets/brand/screenshot-story-light.png" width="100%">
 </picture>
 
-Every frame above is rendered by OpenOsaka from imported content, without retouching.
+Every game frame above is rendered by OpenOsaka from imported content, without retouching.
 
 ## Getting started
 
