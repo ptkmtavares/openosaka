@@ -21,6 +21,11 @@ impl<'a> Console<'a> {
         Self(Some(sink))
     }
 
+    /// Whether the lines are dropped, so a message the player needs must go to stderr.
+    pub(super) const fn is_silent(self) -> bool {
+        self.0.is_none()
+    }
+
     /// Writes one line.
     pub(super) fn say(self, line: fmt::Arguments<'_>) {
         if let Some(sink) = self.0 {

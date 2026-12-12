@@ -125,6 +125,15 @@ impl Source {
         }
     }
 
+    /// What the start reports: the saved profile, a fresh start, or a fresh start a pending Initialize asked for.
+    pub(super) fn start_kind(&self, initialize: bool) -> &'static str {
+        match self {
+            Self::Saved(_) => "saved",
+            Self::Fresh(_) if initialize => "initialize",
+            Self::Fresh(_) => "fresh",
+        }
+    }
+
     /// The native image's bytes.
     fn bytes(&self) -> &[u8] {
         match self {
@@ -216,11 +225,30 @@ pub(super) fn open(
     let store = ProfileStore::open(&dir, protected, persistence.recover, |bytes| validate_image(tables, bytes, setup))?;
     if let Some(recovery) = store.recovery() {
         match &recovery.quarantine {
-            Some(path) => console.say(format_args!(
-                "profile: recovered the backup; the malformed primary is preserved at {}",
+            // The location is for the player; a silent console writes it to stderr, redacted in the capture.
+            Some(path) if console.is_silent() => crate::warning!(
+                "saves",
+                "recovered the profile backup; the malformed primary is preserved at {}",
                 path.display()
-            )),
-            None => console.say(format_args!("profile: recovered the backup over a missing primary")),
+            ),
+            None if console.is_silent() => {
+                crate::warning!("saves", "recovered the profile backup over a missing primary")
+            }
+            Some(path) => {
+                tracing::debug!(
+                    target: "openosaka::saves", event = "saves.recovered_backup", malformed_primary_preserved = true
+                );
+                console.say(format_args!(
+                    "profile: recovered the backup; the malformed primary is preserved at {}",
+                    path.display()
+                ))
+            }
+            None => {
+                tracing::debug!(
+                    target: "openosaka::saves", event = "saves.recovered_backup", malformed_primary_preserved = false
+                );
+                console.say(format_args!("profile: recovered the backup over a missing primary"))
+            }
         }
     }
     let source = match store.current_image() {

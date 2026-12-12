@@ -181,7 +181,7 @@ impl<'s> WorldInput<'s> {
         let mut scene = AutonomousScene::new_with_shop(self.catalog, self.assets, self.setup, self.shop)?;
         let skipped = scene.set_secondary_physics(self.visual.secondary_physics)?;
         if keep {
-            report_skipped(&skipped, &mut std::io::stderr());
+            report_skipped(&skipped);
         }
         if self.routine.is_some() || self.replay_routine.is_some() {
             if let Some(gate) = sim.actor().room_flag {
@@ -469,8 +469,13 @@ pub fn with_world_recovering<R, E: From<WorldError> + fmt::Display>(
             Err(source) => return Err(WorldError::Content(source).into()),
         };
         for warning in &next.warnings()[content.warnings().len()..] {
-            eprintln!("{warning}");
+            crate::warning!("mods", "{warning}");
         }
+        tracing::debug!(
+            target: "openosaka::mods", event = "mods.runtime_retry",
+            removed = content.mods().len() - next.mods().len(), remaining = next.mods().len(),
+            "Restarting the world without mods whose rules failed"
+        );
         eprintln!("the game starts again without the mod(s) whose rules failed");
         reduced = Some(next);
     }
@@ -504,7 +509,7 @@ fn world_attempts<R, E: From<WorldError>>(
     let content = resolution.as_ref().map_or(spec.content, |resolution| resolution.content(spec.content));
     if announce {
         for warning in content.warnings() {
-            eprintln!("{warning}");
+            crate::warning!("mods", "{warning}");
         }
     }
     let first = match unresolved {
@@ -527,7 +532,12 @@ fn world_attempts<R, E: From<WorldError>>(
             let message = format!(
                 "mod layer(s) {layers} make the game fail to build: {error}; starting with the base content only"
             );
-            eprintln!("{message}");
+            crate::warning!("mods", "{message}");
+            tracing::debug!(
+                target: "openosaka::mods", event = "mods.startup_retry", rejected_layers = content.mods().len(),
+                reason = match &error { WorldError::Rules(_) => "rules", _ => "content" },
+                "Retrying startup with base content"
+            );
             // The base content that was already readable once; a store that cannot reopen it fails like any other.
             let base = spec.content.base_only().map_err(WorldError::BaseContent)?;
             let basis = Basis { content: &base, ruleset: Ruleset::builtin(), warnings: content.warnings() };
@@ -573,14 +583,20 @@ where
     let loaded = load(content, &tables, &catalog, spec.menu).map_err(Failure::Content)?;
     // With mods the world is first assembled as a trial that can still fail on content and be retried on the base
     // content, so the console lines before the trial wait until it has passed: a retry then prints them once.
-    let retryable = fallback.is_none() && !content.mods().is_empty();
+    let retryable = spec.headless && fallback.is_none() && !content.mods().is_empty();
     let deferred = Mutex::new(Vec::<String>::new());
     let sink = |line: fmt::Arguments<'_>| {
         if let Ok(mut lines) = deferred.lock() {
             lines.push(line.to_string());
         }
     };
-    let console = if retryable { Console::to(&sink) } else { spec.console };
+    let console = if retryable {
+        Console::to(&sink)
+    } else if spec.headless {
+        spec.console
+    } else {
+        Console::silent()
+    };
     let CanvasSetup { setup, window_config, viewport, camera_auto } =
         scene_setup(spec, console).map_err(setup_failed)?;
     let (store, source_save) = open_profile(spec, &tables, &setup, console).map_err(setup_failed)?;
@@ -598,7 +614,7 @@ where
     #[cfg(not(feature = "audio"))]
     let audio_enabled = {
         if let Some(line) = audio_unavailable(spec.audio) {
-            eprintln!("{line}");
+            crate::warning!("audio", "{line}");
         }
         false
     };
@@ -654,7 +670,7 @@ where
         clip: spec.clip,
         pacing: spec.pacing,
         autobuy_ms: spec.autobuy_ms,
-        console: spec.console,
+        console: if spec.headless { spec.console } else { Console::silent() },
         fallback,
         start: Start {
             seed,
@@ -675,13 +691,35 @@ where
     }
     if retryable {
         for line in deferred.into_inner().unwrap_or_default() {
-            spec.console.say(format_args!("{line}"));
+            input.console.say(format_args!("{line}"));
         }
     }
     // The session journal is created last, once the world is certain to run (not for a failed trial).
     input.journal = spec.journal.as_ref().and_then(|journal| {
         open_journal(journal, spec, basis, seed, input.fallback.as_deref(), source_save.start_image())
     });
+    // A headless run already prints these facts on its console; the other frontends show them on stderr.
+    macro_rules! start_event {
+        ($($event:tt)*) => {
+            if spec.headless { tracing::debug!($($event)*) } else { tracing::info!($($event)*) }
+        };
+    }
+    start_event!(
+        target: "openosaka::startup", event = "startup.world_ready",
+        width = viewport.0, height = viewport.1,
+        pacing = if spec.pacing == Pacing::Modern { "modern" } else { "original" }, headless = spec.headless,
+        mods = content.mods().len(), base_fallback = input.fallback.is_some(), journal = input.journal.is_some(),
+        "World ready"
+    );
+    start_event!(
+        target: "openosaka::audio", event = "audio.settings",
+        enabled = audio_enabled && !spec.headless, volume_percent = spec.volume,
+        "Audio settings resolved"
+    );
+    start_event!(
+        target: "openosaka::saves", event = "saves.start_source",
+        source = source_save.start_kind(spec.initialize), "Profile start resolved"
+    );
     let Some(run) = run.take() else { return Err(Failure::Setup(WorldError::HandedOver)) };
     run(input).map_err(Failure::Run)
 }
@@ -761,7 +799,7 @@ fn open_journal(
             Some(created)
         }
         Err(error) => {
-            eprintln!("warning: the session journal is off: {}: {error}", journal.dir.display());
+            crate::warning!("startup", "the session journal is off: {}: {error}", journal.dir.display());
             None
         }
     }
@@ -771,7 +809,7 @@ fn open_journal(
 /// journal.
 fn record_start_routine(journal: Arc<Journal>, sim: &Simulation<'_>) -> Option<Arc<Journal>> {
     let warn = |error: &dyn std::fmt::Display| {
-        eprintln!("warning: could not record the routine at startup: {error}");
+        crate::warning!("startup", "could not record the routine at startup: {error}");
     };
     match sim.routine_image() {
         Ok(image) => match journal.write_start_routine(&image) {
@@ -788,12 +826,11 @@ fn record_start_routine(journal: Arc<Journal>, sim: &Simulation<'_>) -> Option<A
     }
 }
 
-/// Prints the `warning:` lines of the colliders a mod's models lost (see `AutonomousScene::set_secondary_physics`) to
-/// `out` (stderr: stdout belongs to the MCP server).
-pub(super) fn report_skipped(lines: &[String], out: &mut impl std::io::Write) {
+/// Reports the colliders a mod's models lost (see `AutonomousScene::set_secondary_physics`); each line already reads
+/// `warning: ...`.
+pub(super) fn report_skipped(lines: &[String]) {
     for line in lines {
-        // A closed stderr loses a diagnostic, nothing else.
-        let _ = writeln!(out, "{line}");
+        crate::warning!("mods", "{}", line.strip_prefix("warning: ").unwrap_or(line));
     }
 }
 
@@ -802,7 +839,7 @@ pub(super) fn report_skipped(lines: &[String], out: &mut impl std::io::Write) {
 #[cfg(not(feature = "audio"))]
 fn audio_unavailable(requested: Option<bool>) -> Option<&'static str> {
     (requested == Some(true))
-        .then_some("warning: audio.enabled = true requested, but this build has no `audio` feature; sound stays off")
+        .then_some("audio.enabled = true requested, but this build has no `audio` feature; sound stays off")
 }
 
 /// Whether `message` names the rule file `name` as a whole path, not as the tail of a longer one: `my-tuner/a.luau` does not
@@ -816,15 +853,6 @@ fn names_file(message: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn skipped_collider_warnings_are_written_one_per_line() {
-        let lines =
-            ["warning: m/CHAIR: collider volume chairShape_000 skipped: its mesh is missing from the scene".to_owned()];
-        let mut out = Vec::new();
-        report_skipped(&lines, &mut out);
-        assert_eq!(String::from_utf8(out).expect("text"), format!("{}\n", lines[0]));
-    }
 
     #[cfg(not(feature = "audio"))]
     #[test]

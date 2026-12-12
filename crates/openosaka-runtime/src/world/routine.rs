@@ -79,26 +79,29 @@ impl Launch {
         let identity = match identity(content, hirahira) {
             Ok(identity) => identity,
             Err(error) => {
-                eprintln!("warning: could not identify content for routine continuity: {error}");
+                crate::warning!("saves", "could not identify content for routine continuity: {error}");
                 return None;
             }
         };
         let (former, writable) = match store.read_routine() {
             Ok(Some(bytes)) if future(&bytes) => {
-                eprintln!("warning: preserving a routine written by a newer version");
+                crate::warning!("saves", "preserving a routine written by a newer version");
                 (None, false)
             }
             Ok(Some(_)) if initialize => (None, true),
             Ok(Some(bytes)) => {
                 let record = store.current_image().and_then(|save| decode(bytes, &identity, &save));
                 if record.is_none() {
-                    eprintln!("warning: previous routine does not match this save or content; rebuilding the routine");
+                    crate::warning!(
+                        "saves",
+                        "previous routine does not match this save or content; rebuilding the routine"
+                    );
                 }
                 (record, true)
             }
             Ok(None) => (None, true),
             Err(error) => {
-                eprintln!("warning: could not read saved routine: {error}");
+                crate::warning!("saves", "could not read saved routine: {error}");
                 let writable = store
                     .routine_prefix(PREFIX_LEN as u64)
                     .is_ok_and(|prefix| !prefix.is_some_and(|bytes| future(&bytes)));
@@ -134,7 +137,7 @@ impl Launch {
             let mut sim = build(None)?;
             match sim.restore_routine(&record.image) {
                 Ok(()) => resumed = Some(sim),
-                Err(error) => eprintln!("warning: could not resume previous routine: {error}"),
+                Err(error) => crate::warning!("saves", "could not resume previous routine: {error}"),
             }
         }
         let (mut sim, seconds) = match resumed {
@@ -171,12 +174,12 @@ impl Publisher {
             // the transaction. Start a new recent routine around that clock at the next visit.
             Err(RoutineError::UnsafeChain) => store.write_routine(&encoded(&[])),
             Err(error) => {
-                eprintln!("warning: routine cannot be resumed: {error}");
+                crate::warning!("saves", "routine cannot be resumed: {error}");
                 store.invalidate_routine()
             }
         };
         if let Err(error) = result {
-            eprintln!("warning: could not preserve routine: {error}");
+            crate::warning!("saves", "could not preserve routine: {error}");
         }
     }
 }

@@ -217,7 +217,7 @@ impl JournalSpec {
         }
         let Some(state) = openosaka_config::default_state_dir(openosaka_config::host_env, openosaka_config::IS_WINDOWS)
         else {
-            eprintln!("warning: no state directory; the session journal is off");
+            crate::warning!("startup", "no state directory; the session journal is off");
             return None;
         };
         let mut header = Header::new(frontend, build, settings);
@@ -458,7 +458,7 @@ impl Journal {
         });
         if let Err(error) = written {
             *slot = None;
-            eprintln!("warning: session journal stopped: {error}");
+            crate::warning!("startup", "session journal stopped: {error}");
         }
     }
 
@@ -484,7 +484,7 @@ fn is_running_with(dir: &Path, try_lock: impl FnOnce(&File) -> Result<(), fs::Tr
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return false,
         Err(error) => {
-            eprintln!("warning: cannot open session lock {}: {error}; keeping session", path.display());
+            crate::warning!("startup", "cannot open session lock {}: {error}; keeping session", path.display());
             return true;
         }
     };
@@ -492,7 +492,7 @@ fn is_running_with(dir: &Path, try_lock: impl FnOnce(&File) -> Result<(), fs::Tr
         Ok(()) => false,
         Err(fs::TryLockError::WouldBlock) => true,
         Err(fs::TryLockError::Error(error)) => {
-            eprintln!("warning: cannot check session lock {}: {error}; keeping session", path.display());
+            crate::warning!("startup", "cannot check session lock {}: {error}; keeping session", path.display());
             true
         }
     }

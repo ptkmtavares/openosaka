@@ -22,7 +22,10 @@ pub fn spawn_passes<'scope, 'env, 'source: 'scope>(
     capture_after: Option<u64>,
     level: Level,
 ) -> io::Result<ScopedJoinHandle<'scope, Result<(), WorldError>>> {
-    Builder::new()
-        .name(PASS_THREAD.into())
-        .spawn_scoped(scope, move || modern_passes(input, shared, &wake, clock, capture_after, Background::os(level)))
+    // The thread's events belong to the step that started it (`startup`, `replay`), so it enters that span.
+    let span = tracing::Span::current();
+    Builder::new().name(PASS_THREAD.into()).spawn_scoped(scope, move || {
+        let _entered = span.entered();
+        modern_passes(input, shared, &wake, clock, capture_after, Background::os(level))
+    })
 }

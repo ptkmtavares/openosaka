@@ -41,7 +41,11 @@ impl<'s> Shared<'s> {
             changes.frontend.retain(|change| {
                 let blocked = change.group().is_some_and(Group::modern_pacing_only);
                 if blocked {
-                    eprintln!("warning: setting {} not reloaded: requires game.pacing = \"modern\"", change.name);
+                    crate::warning!(
+                        "config",
+                        "setting {} not reloaded: requires game.pacing = \"modern\"",
+                        change.name
+                    );
                 }
                 !blocked
             });
@@ -72,7 +76,7 @@ impl<'s> Shared<'s> {
             match result {
                 Ok(applied) => applied,
                 Err(error) => {
-                    eprintln!("warning: setting {} not reloaded: {error}", change.name);
+                    crate::warning!("config", "setting {} not reloaded: {error}", change.name);
                     false
                 }
             }
@@ -82,7 +86,7 @@ impl<'s> Shared<'s> {
             .iter()
             .any(|change| matches!(change.world(), Some(WorldSetting::Resolution | WorldSetting::Clip)));
         if canvas_moved && let Err(error) = self.reproject(world) {
-            eprintln!("warning: the canvas changed but the frame shown could not follow: {error}");
+            crate::warning!("config", "the canvas changed but the frame shown could not follow: {error}");
         }
         Change::announce(&pending.changes);
         pending
@@ -156,7 +160,7 @@ pub(super) fn set_visual(world: &mut Autonomous<'_>, setting: Setting) -> Result
                 return Ok(false);
             }
             let lines = world.scene.set_secondary_physics(on).map_err(WorldError::Scene)?;
-            super::build::report_skipped(&lines, &mut std::io::stderr());
+            super::build::report_skipped(&lines);
             world.skipped = lines;
             world.visual.secondary_physics = on;
         }

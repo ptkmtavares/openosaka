@@ -114,7 +114,7 @@ impl<'r> SoundEvents<'r> {
             let trigger = match resolve(tables, content, source) {
                 Ok(trigger) => trigger,
                 Err(rejection) => {
-                    eprintln!("warning: sound-events/{}: {}", source.id.replace(':', "/"), rejection.reason());
+                    crate::warning!("audio", "sound-events/{}: {}", source.id.replace(':', "/"), rejection.reason());
                     continue;
                 }
             };

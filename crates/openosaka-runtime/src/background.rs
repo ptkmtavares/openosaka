@@ -115,7 +115,7 @@ impl<'a> Background<'a> {
         if let Err(error) = self.hook.set(level)
             && !self.reported.replace(true)
         {
-            eprintln!("warning: cannot set the game's scheduling level to {level:?}: {error}");
+            crate::warning!("tools", "cannot set the game's scheduling level to {level:?}: {error}");
         }
     }
 }
