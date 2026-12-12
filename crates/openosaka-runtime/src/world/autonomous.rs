@@ -285,7 +285,7 @@ impl Autonomous<'_> {
     /// the sound after a show is that of a muted-then-unmuted game. The simulation produces its audio events the same
     /// way either way; only the engine that plays them differs.
     #[cfg(feature = "audio")]
-    pub(super) fn set_hidden(&self, hidden: bool) {
+    pub fn set_hidden(&self, hidden: bool) {
         self.audio.hidden.set(hidden);
         if let (true, Some(audio)) = (self.audio.mute_when_hidden, &self.audio.engine) {
             audio.set_muted(hidden, std::time::Instant::now());
@@ -294,7 +294,7 @@ impl Autonomous<'_> {
 
     /// Without the `audio` feature there is nothing to mute.
     #[cfg(not(feature = "audio"))]
-    pub(super) fn set_hidden(&self, _hidden: bool) {}
+    pub fn set_hidden(&self, _hidden: bool) {}
 
     /// Lets the audio engine wind its output down once nothing has played for a while (it pauses its stream, then closes
     /// its device); called after every pass, and while the game is paused for as long as the answer says. Returns how

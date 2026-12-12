@@ -75,9 +75,8 @@ The running game applies most edits when you save. Both the window and the wallp
 `[drag]` that the frontend reads. The window also applies `frame.present_mode`, `modern.interpolation`,
 `window.fullscreen`, `window.clip`, `window.fix_position` and `window.topmost`; the wallpaper also applies
 `wallpaper.pause_on_battery`, `wallpaper.pause_on_power_saver` and `wallpaper.pause_on_fullscreen`. The speed and the
-frame caps apply only with modern pacing, and `audio.mute_when_hidden` has no effect in a window with original
-pacing. Every other key, `display.ui_scale` and `wallpaper.idle_pause_s` among them, takes effect at the next launch
-and is marked `(restart required)` in the generated file.
+frame caps apply only with modern pacing. Every other key, `display.ui_scale` and `wallpaper.idle_pause_s` among
+them, takes effect at the next launch and is marked `(restart required)` in the generated file.
 `openosaka config explain KEY` shows `live` or `restart` for any settings file, including files without these
 comments.
 

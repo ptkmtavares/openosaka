@@ -131,13 +131,18 @@ impl App<'_, '_> {
         self.update_visibility(|visibility| visibility.set_occluded(occluded));
     }
 
-    /// The pass thread uses this signal both to skip frame preparation and to mute hidden audio when configured.
+    /// The pass thread uses this signal both to skip frame preparation and to mute hidden audio when configured. A
+    /// coupled world has no pass thread to read it, so it is told here.
     fn update_visibility(&mut self, update: impl FnOnce(&mut Visibility)) {
         let visibility = &mut self.pacing.visibility;
         let paused = visibility.paused;
         update(visibility);
-        if visibility.paused != paused {
-            self.shared.set_present_due_us(if visibility.paused { u64::MAX } else { 0 });
+        let hidden = visibility.paused;
+        if hidden != paused {
+            self.shared.set_present_due_us(if hidden { u64::MAX } else { 0 });
+            if let Some(world) = self.world.as_deref() {
+                world.set_hidden(hidden);
+            }
         }
     }
 
