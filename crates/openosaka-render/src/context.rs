@@ -414,6 +414,7 @@ impl GpuContext {
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
+        tracing::debug!(target: "openosaka::graphics", event = "graphics.requested", backend = ?selection, gpu = match gpu { Gpu::Auto => "auto", Gpu::HighPerformance => "high_performance", Gpu::LowPower => "low_power", Gpu::Named(_) => "named" }, profile = ?profile, headless = false, "Graphics backend requested");
         let run = |choice| Self::run_plan(&window, &display, selection, choice, transparent, quality);
         let mut warning = None;
         let mut attempt = match run(profile.choice(gpu)) {
@@ -422,6 +423,7 @@ impl GpuContext {
                 let Some(fallback) = fallback(gpu, profile, &reason) else {
                     return Err(RenderError(reason));
                 };
+                tracing::debug!(target: "openosaka::graphics", event = "graphics.gpu_fallback", "Named GPU unavailable; trying the profile preference");
                 warning = Some(fallback.warning);
                 run(fallback.choice).map_err(PlanError::into_render)?
             }
@@ -451,10 +453,15 @@ impl GpuContext {
             match Self::try_step(window, display.clone(), *step, transparent, choice, quality) {
                 Ok(attempt) => return Ok(attempt),
                 Err(AttemptError::AdapterUnavailable(error)) => {
+                    tracing::debug!(target: "openosaka::graphics", event = "graphics.backend_unavailable", backend = step.label, headless = false, detail = %error, "Graphics backend unavailable");
                     failures.push(format!("no presentation-capable {} adapter ({error})", step.label));
                 }
-                Err(AttemptError::Fatal(error)) if failures.is_empty() => return Err(PlanError::Fatal(error)),
+                Err(AttemptError::Fatal(error)) if failures.is_empty() => {
+                    tracing::debug!(target: "openosaka::graphics", event = "graphics.backend_failed", backend = step.label, headless = false, detail = %error, "Graphics backend initialization failed");
+                    return Err(PlanError::Fatal(error));
+                }
                 Err(AttemptError::Fatal(error)) => {
+                    tracing::debug!(target: "openosaka::graphics", event = "graphics.backend_failed", backend = step.label, headless = false, detail = %error, "Graphics backend initialization failed");
                     return Err(PlanError::Fatal(RenderError(format!(
                         "{}; {} initialization failed: {error}",
                         failures.join("; "),
@@ -513,11 +520,13 @@ impl GpuContext {
         gpu: &Gpu,
         quality: SceneQuality,
     ) -> Result<(Self, Presenter), RenderError> {
+        tracing::debug!(target: "openosaka::graphics", event = "graphics.requested", backend = ?selection, gpu = match gpu { Gpu::Auto => "auto", Gpu::HighPerformance => "high_performance", Gpu::LowPower => "low_power", Gpu::Named(_) => "named" }, profile = ?profile, headless = true, "Graphics backend requested");
         let mut warning = None;
         let mut context = match Self::headless_context(selection, profile.choice(gpu), quality) {
             Ok(context) => context,
             Err(PlanError::Unavailable(reason)) => match fallback(gpu, profile, &reason) {
                 Some(fallback) => {
+                    tracing::debug!(target: "openosaka::graphics", event = "graphics.gpu_fallback", "Named GPU unavailable; trying the profile preference");
                     warning = Some(fallback.warning);
                     Self::headless_context(selection, fallback.choice, quality).map_err(|error| match error {
                         PlanError::Unavailable(reason) => {
@@ -549,6 +558,7 @@ impl GpuContext {
             let adapter = passes.iter().find_map(|&software| {
                 find_adapter(&instance, *step, choice, None, software)
                     .map_err(|error| {
+                        tracing::debug!(target: "openosaka::graphics", event = "graphics.backend_unavailable", backend = step.label, headless = true, software, detail = %error, "Graphics adapter unavailable");
                         // The hardware and software passes of one step often fail with the same words.
                         let failure = format!("{}: {error}", step.label);
                         if !failures.contains(&failure) {
@@ -590,6 +600,9 @@ impl GpuContext {
         let (samples, samples_warning) = resolve_samples(quality.antialiasing.samples(), |count| {
             supported_samples(count, adapter_specific, &color_features, &depth_features)
         });
+        if samples_warning.is_some() {
+            tracing::debug!(target: "openosaka::graphics", event = "graphics.samples_degraded", requested = quality.antialiasing.samples(), selected = samples, "Multisampling reduced");
+        }
 
         let adapter_info = adapter.get_info();
         let bc = wants_bc(quality.compression, AdapterKind::from(adapter_info.device_type), adapter.features());
@@ -607,8 +620,10 @@ impl GpuContext {
             ..Default::default()
         };
         let (device, queue) = block_on(adapter.request_device(&descriptor)).map_err(|error| {
+            tracing::debug!(target: "openosaka::graphics", event = "graphics.device_failed", backend = ?adapter_info.backend, detail = %error, "Graphics device initialization failed");
             RenderError::context(format!("requesting {:?} device {}", adapter_info.backend, adapter_info.name), error)
         })?;
+        tracing::info!(target: "openosaka::graphics", event = "graphics.selected", backend = ?adapter_info.backend, adapter_kind = ?AdapterKind::from(adapter_info.device_type), "Graphics backend selected");
         let errors: ErrorSink = Arc::new(Mutex::new(None));
         let error_sink = Arc::clone(&errors);
         device.on_uncaptured_error(Arc::new(move |error| {
