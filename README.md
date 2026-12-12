@@ -39,7 +39,7 @@ What happens when you buy her something, in one run:
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/screenshot-story-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="assets/brand/screenshot-story-light.png">
-  <img alt="The TV shop offering a kotatsu for 15,800 yen, Osaka sliding into it at 15:18, Osaka dozing at it at 16:07" src="assets/brand/screenshot-story-light.png" width="100%">
+  <img alt="The TV shop offering a kotatsu for 15,800 yen, Osaka getting in at 12:48, Osaka dozing at it at 13:08" src="assets/brand/screenshot-story-light.png" width="100%">
 </picture>
 
 Every game frame above is rendered by OpenOsaka from imported content, without retouching.
