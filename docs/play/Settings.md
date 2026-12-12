@@ -68,6 +68,17 @@ afterwards and can be ignored (keep it out of version control and backups). A fi
 another TOML spelling (`[ audio ]`, `"volume" = 5`, an inline table) is refused by these commands instead of being
 edited twice; use `[audio]` and `volume = 5`, or edit the file by hand.
 
+The running window and wallpaper apply `audio.enabled`, `audio.volume`, `game.camera`, `game.hirahira` and
+`game.speed` when you save. Speed applies only with modern pacing. Other edits take effect at the next launch and
+are marked `(restart required)` in the generated file. `openosaka config explain KEY` shows `live` or `restart`
+for any settings file, including files without these comments.
+
+Reloads keep the command-line overrides and report applied changes and pending restarts on stderr. If the file
+is invalid or missing, OpenOsaka keeps the settings in use until you save a valid file.
+
+The in-game menu writes its settings to the TOML file. Editing camera mode, Hirahira or sound in the file also
+moves the corresponding menu star. Speed changes made in the tray or with the speed key last for the session only.
+
 ## One-off overrides and other files
 
 Every command accepts these global options:

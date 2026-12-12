@@ -28,7 +28,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use openosaka_config::{Pacing as GamePacing, reload::Reload};
 use openosaka_desktop::tray::{Action, Frontend, Tray};
+use openosaka_desktop::watch::FileWatch;
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
 };
@@ -160,13 +162,13 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         None => {}
     }
     let tray_wake = Arc::clone(&wake);
-    let _tray = Tray::start(run.tray_options(Frontend::Wallpaper), move |action| match action {
+    let tray = Tray::start(run.tray_options(Frontend::Wallpaper), move |action| match action {
         Action::Quit => tray_wake.request_stop(sys::Exit::Quit),
         Action::Switch => tray_wake.request_stop(sys::Exit::Switch),
         Action::Speed(milli) => tray_wake.request_speed(milli),
         Action::Show => {}
     });
-    run.with_world(&pointer, |input| run_world(run, &connection, &mut queue, &mut wall, &wake, input))
+    run.with_world(&pointer, |input| run_world(run, &connection, &mut queue, &mut wall, &wake, tray.as_ref(), input))
 }
 
 /// Runs the pass thread alongside the Wayland presentation loop.
@@ -175,7 +177,8 @@ fn run_world(
     connection: &Connection,
     queue: &mut EventQueue<Wall>,
     wall: &mut Wall,
-    wake: &sys::Wake,
+    wake: &Arc<sys::Wake>,
+    tray: Option<&Tray>,
     input: WorldInput<'_>,
 ) -> Result<bool, Box<dyn Error>> {
     wall.output.canvas = input.viewport;
@@ -188,6 +191,16 @@ fn run_world(
     let first_frame = AtomicBool::new(false);
     // The event loop skipped an output because its frame was unchanged: the next published frame wakes it.
     let awaiting = AtomicBool::new(false);
+    let changed = Arc::new(AtomicBool::new(false));
+    let mut reload = Reload::new(&run.settings, run.overrides.clone(), openosaka_config::Mode::Wallpaper);
+    let watch_changed = Arc::clone(&changed);
+    let watch_wake = Arc::clone(wake);
+    let _watch = reload.as_ref().and_then(|reload| {
+        FileWatch::start(reload.path(), move || {
+            watch_changed.store(true, Ordering::Release);
+            watch_wake.notify();
+        })
+    });
     let failure = Mutex::new(None::<String>);
     let notify = |message: Wake| match message {
         Wake::Pass => {
@@ -198,7 +211,7 @@ fn run_world(
             }
             !shared.stop.load(Ordering::Relaxed)
         }
-        Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => true,
+        Wake::PauseApplied { .. } | Wake::CommandApplied { .. } | Wake::SettingsApplied(_) => true,
         Wake::Failed(error) => {
             *failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
             wake.notify();
@@ -216,7 +229,7 @@ fn run_world(
             wall,
             wake,
             &shared,
-            Link { failure: &failure, awaiting: &awaiting, start },
+            Link { failure: &failure, awaiting: &awaiting, start, changed: &changed, reload: &mut reload, tray },
             assets,
         );
         // A handled SIGINT/SIGTERM returns `Ok` from the loop: the pass thread saves on that normal end
@@ -271,6 +284,9 @@ struct Link<'a> {
     awaiting: &'a AtomicBool,
     /// Origin of the pass clock (`Shared::set_present_due_us` is relative to it).
     start: Instant,
+    changed: &'a AtomicBool,
+    reload: &'a mut Option<Reload>,
+    tray: Option<&'a Tray>,
 }
 
 fn event_loop(
@@ -282,7 +298,7 @@ fn event_loop(
     link: Link<'_>,
     assets: &SceneAssets,
 ) -> Result<bool, Box<dyn Error>> {
-    let Link { failure, awaiting, start } = link;
+    let Link { failure, awaiting, start, changed, reload, tray } = link;
     let polls_power = wall.throttle.polls_power();
     let mut power_due = Instant::now();
     let qh = queue.handle();
@@ -310,8 +326,22 @@ fn event_loop(
             sys::Exit::Quit => return Ok(false),
             sys::Exit::Switch => return Ok(true),
         }
+        if changed.swap(false, Ordering::Acquire)
+            && let Some(reload) = reload.as_mut()
+        {
+            let (speed, changes) = shared.read_settings(reload, GamePacing::Modern);
+            if let (Some(milli), Some(tray)) = (speed, tray) {
+                tray.set_speed(milli);
+            }
+            if let Err(error) = shared.send_settings(changes) {
+                eprintln!("warning: cannot apply settings: {error}");
+            }
+        }
         if let Some(milli) = wake.take_speed() {
             shared.set_speed_milli(milli);
+            if let Some(tray) = tray {
+                tray.set_speed(milli);
+            }
         }
         if let Some(newest) = shared.take() {
             wall.stats.updates(newest.updates);

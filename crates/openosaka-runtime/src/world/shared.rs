@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+use openosaka_config::reload::LiveChange;
 use openosaka_scene::scene::{PreparedScene, Reprojection};
 
 use super::autonomous::Autonomous;
@@ -117,6 +118,8 @@ pub enum Wake {
         /// The visible failure; `None` when the command applied.
         error: Option<String>,
     },
+    /// Live settings accepted by the world, for frontends to reflect without writing the file.
+    SettingsApplied(Vec<LiveChange>),
     /// The pass thread stopped with this error.
     Failed(String),
 }
@@ -137,6 +140,8 @@ pub struct Shared<'s> {
     pub stop: AtomicBool,
     /// Game speed multiplier in thousandths (modern pacing only); `1000` = original rate.
     speed_milli: AtomicU32,
+    /// An audio device failed to open after a file edit, so the next save may retry it.
+    pub(super) retry_sound: AtomicBool,
     /// Target publication span for interpolation (`0` = no interpolation bound).
     pub(super) publish_span: AtomicU32,
     /// The frontend ended with an error: the pass thread skips the shutdown save.
@@ -166,12 +171,17 @@ struct PauseControl {
     request: u64,
     /// Id of the newest request the pass thread applied; a pending request is one that differs from `request`.
     applied_request: Option<u64>,
-    /// Menu commands waiting for the pass thread, with their ids.
-    commands: VecDeque<(u64, MenuCommand)>,
+    /// Inputs waiting for the pass thread, in arrival order.
+    commands: VecDeque<ControlCommand>,
     /// Id of the newest command (wrapping like `request`).
     next_command: u64,
     /// The menu values as of the last pause or command the pass thread applied.
     values: Option<MenuValues>,
+}
+
+enum ControlCommand {
+    Menu(u64, MenuCommand),
+    Settings(Vec<LiveChange>),
 }
 
 /// Largest number of unapplied menu commands; the menu sends at most one per click.
@@ -187,6 +197,7 @@ impl<'s> Shared<'s> {
             presented: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             speed_milli: AtomicU32::new(ORIGINAL_SPEED_MILLI),
+            retry_sound: AtomicBool::new(false),
             publish_span: AtomicU32::new(0),
             fatal: AtomicBool::new(false),
             present_due_us: AtomicU64::new(0),
@@ -319,9 +330,31 @@ impl<'s> Shared<'s> {
         }
         control.next_command = control.next_command.wrapping_add(1);
         let id = control.next_command;
-        control.commands.push_back((id, command));
+        control.commands.push_back(ControlCommand::Menu(id, command));
         self.changed.notify_all();
         Ok(id)
+    }
+
+    /// Apply changed settings on the pass thread, even while paused. Consecutive unread edits coalesce.
+    pub fn send_settings(&self, changes: Vec<LiveChange>) -> Result<(), CommandQueueError> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let mut control = self.control.lock().map_err(|_| CommandQueueError::Poisoned)?;
+        if let Some(ControlCommand::Settings(pending)) = control.commands.back_mut() {
+            for change in changes {
+                if let Some(previous) = pending.iter_mut().find(|value| value.name() == change.name()) {
+                    *previous = change;
+                } else {
+                    pending.push(change);
+                }
+            }
+        } else {
+            // Reserve one slot for the newest file edit even when the menu queue is full.
+            control.commands.push_back(ControlCommand::Settings(changes));
+        }
+        self.changed.notify_all();
+        Ok(())
     }
 
     /// Balance and completion as of the pause or command last applied by the pass thread.
@@ -342,13 +375,22 @@ impl<'s> Shared<'s> {
             if self.stop.load(Ordering::Acquire) {
                 return Ok(Some(resumed));
             }
-            if let Some((id, command)) = control.commands.pop_front() {
+            if let Some(command) = control.commands.pop_front() {
                 drop(control);
-                let result = self.apply_command(world, command);
-                control = self.control_guard()?;
-                control.values = Some(world.menu_values());
-                drop(control);
-                if !wake(Wake::CommandApplied { id, error: result.err().map(|error| error.to_string()) }) {
+                let event = match command {
+                    ControlCommand::Menu(id, command) => {
+                        let result = self.apply_command(world, command);
+                        self.control_guard()?.values = Some(world.menu_values());
+                        Some(Wake::CommandApplied { id, error: result.err().map(|error| error.to_string()) })
+                    }
+                    ControlCommand::Settings(changes) => {
+                        let applied = self.apply_settings(world, changes);
+                        (!applied.is_empty()).then_some(Wake::SettingsApplied(applied))
+                    }
+                };
+                if let Some(event) = event
+                    && !wake(event)
+                {
                     return Ok(None);
                 }
                 control = self.control_guard()?;

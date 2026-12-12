@@ -18,7 +18,7 @@ pub(super) static KEYS: &[Key] = &[
         "app.tray",
         Scope::Shared,
         "true",
-        "Show the native system tray menu for the game window or wallpaper when the desktop provides one. Startup-only.",
+        "Show the native system tray menu for the game window or wallpaper when the desktop provides one.",
         |s| s.tray
     ),
 ];

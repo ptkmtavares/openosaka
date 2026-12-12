@@ -2,6 +2,7 @@
 
 use super::{Key, Scope};
 use crate::defaults::MAX_VOLUME;
+use crate::reload::LiveKey;
 
 pub(super) static KEYS: &[Key] = &[
     optional_bool_key!(
@@ -10,7 +11,8 @@ pub(super) static KEYS: &[Key] = &[
         "true",
         "Sound on or off. Unset keeps the default: on (the original's SoundMode 1).",
         |s| s.audio.enabled
-    ),
+    )
+    .live(LiveKey::Sound),
     uint_key!(
         "audio.volume",
         Scope::Shared,
@@ -21,7 +23,8 @@ pub(super) static KEYS: &[Key] = &[
         "Master volume in percent.",
         u8,
         |s| s.audio.volume
-    ),
+    )
+    .live(LiveKey::Volume),
     bool_key!(
         "audio.mute_when_hidden",
         Scope::Shared,

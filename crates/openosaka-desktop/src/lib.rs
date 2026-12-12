@@ -6,6 +6,7 @@ pub mod dialogs;
 pub mod handoff;
 #[cfg(any(target_os = "linux", windows))]
 pub mod tray;
+pub mod watch;
 #[cfg(windows)]
 pub mod windows_error;
 

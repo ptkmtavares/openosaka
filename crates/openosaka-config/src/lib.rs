@@ -31,6 +31,7 @@ mod names;
 mod options;
 mod paths;
 pub mod presets;
+pub mod reload;
 mod scope;
 mod sections;
 mod settings;

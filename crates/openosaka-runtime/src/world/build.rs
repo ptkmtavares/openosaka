@@ -223,7 +223,17 @@ impl<'s> WorldInput<'s> {
             presentation: Presentation { frame: None, updates: 0, state: None, prepare: true },
             audio: Audio {
                 #[cfg(feature = "audio")]
-                engine: self.audio.map(|audio| audio.open()).transpose()?,
+                engine: self
+                    .audio
+                    .filter(|audio| audio.enabled || self.menu.is_some())
+                    .map(AudioSetup::open)
+                    .transpose()?,
+                #[cfg(feature = "audio")]
+                deferred: self.audio.filter(|audio| !audio.enabled && self.menu.is_none()),
+                #[cfg(feature = "audio")]
+                paused: std::cell::Cell::new(false),
+                #[cfg(feature = "audio")]
+                hidden: std::cell::Cell::new(false),
                 #[cfg(feature = "audio")]
                 content: self.audio.map(|audio| audio.content),
                 #[cfg(feature = "audio")]
@@ -593,9 +603,9 @@ where
         false
     };
     console.say(format_args!("audio {} (volume {}%)", if audio_enabled { "on" } else { "off" }, spec.volume));
-    // The engine exists while sound is on, or while the menu may enable it later (`SetEnabled`); headless has none.
+    // A frontend can enable sound later; the world defers opening an unused engine.
     #[cfg(feature = "audio")]
-    let audio = (!spec.headless && (audio_enabled || spec.menu)).then_some(AudioSetup {
+    let audio = (!spec.headless).then_some(AudioSetup {
         content,
         volume: spec.volume,
         mute_when_hidden: spec.mute_when_hidden,

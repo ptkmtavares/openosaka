@@ -662,6 +662,12 @@ impl Audio {
         }
     }
 
+    /// The selected master volume, independent of whether the device is open.
+    pub fn volume_percent(&self) -> u8 {
+        // Gain is an integer percentage divided by MAX_VOLUME_PERCENT; rounding recovers that integer.
+        (self.volume * f32::from(MAX_VOLUME_PERCENT)).round() as u8
+    }
+
     /// Fresh cursor-0 clone of a prepared member; shares the PCM, copies nothing.
     fn buffer(&self, name: &str) -> Option<Pcm16> {
         self.buffers.iter().find(|(prepared, _)| prepared == name).map(|(_, buffer)| buffer.clone())

@@ -124,9 +124,17 @@ pub(super) struct Overlays {
 
 /// The audio side of a world: the engine that plays the simulation's events and the bookkeeping around it.
 pub(super) struct Audio<'s> {
-    /// The output engine; `None` when the world plays nothing (headless, sound off in the settings, no feature).
+    /// The output engine, absent while deferred or in a run without sound support.
     #[cfg(feature = "audio")]
     pub(super) engine: Option<openosaka_audio::Audio>,
+    /// A muted wallpaper loads its cues only if the player enables sound.
+    #[cfg(feature = "audio")]
+    pub(super) deferred: Option<super::build::AudioSetup<'s>>,
+    /// Pause and visibility also apply to a device opened after startup.
+    #[cfg(feature = "audio")]
+    pub(super) paused: std::cell::Cell<bool>,
+    #[cfg(feature = "audio")]
+    pub(super) hidden: std::cell::Cell<bool>,
     /// The content the ending track is decoded from.
     #[cfg(feature = "audio")]
     pub(super) content: Option<&'s openosaka_content::ContentStore>,
@@ -213,23 +221,34 @@ fn request_music(audio: &mut openosaka_audio::Audio, content: Option<&openosaka_
 /// Plays the audio events of one callback on `audio`'s engine (nothing without one).
 #[cfg(feature = "audio")]
 fn play_audio_events(audio: &mut Audio<'_>, events: &[AudioEvent<'_>]) {
-    let Some(engine) = audio.engine.as_mut() else { return };
+    if audio.engine.is_none() && audio.deferred.is_none() {
+        return;
+    }
+    let engine = &mut audio.engine;
     for &event in events {
         match event {
             AudioEvent::Cue(key) => {
-                engine.play_cue(key);
+                if let Some(engine) = engine {
+                    engine.play_cue(key);
+                }
             }
             AudioEvent::LoadMusic => {
                 audio.ending_music = true;
-                request_music(engine, audio.content);
+                if let Some(engine) = engine {
+                    request_music(engine, audio.content);
+                }
             }
             AudioEvent::PlayMusic => {
-                engine.play_music(std::time::Instant::now());
+                if let Some(engine) = engine {
+                    engine.play_music(std::time::Instant::now());
+                }
             }
             AudioEvent::UnloadMusic => {
                 audio.ending_music = false;
-                engine.stop_all();
-                engine.unload_music();
+                if let Some(engine) = engine {
+                    engine.stop_all();
+                    engine.unload_music();
+                }
             }
         }
     }
@@ -243,6 +262,7 @@ impl Autonomous<'_> {
     #[cfg(feature = "audio")]
     /// Pauses or resumes the audio engine, if one is open; applied with every pause request.
     pub fn set_audio_paused(&self, paused: bool) {
+        self.audio.paused.set(paused);
         if let Some(audio) = &self.audio.engine {
             audio.set_paused(paused, std::time::Instant::now());
         }
@@ -266,6 +286,7 @@ impl Autonomous<'_> {
     /// way either way; only the engine that plays them differs.
     #[cfg(feature = "audio")]
     pub(super) fn set_hidden(&self, hidden: bool) {
+        self.audio.hidden.set(hidden);
         if let (true, Some(audio)) = (self.audio.mute_when_hidden, &self.audio.engine) {
             audio.set_muted(hidden, std::time::Instant::now());
         }
@@ -402,14 +423,7 @@ impl Autonomous<'_> {
             MenuCommand::Camera(on) => self.scene.set_camera_auto(on),
             MenuCommand::Hirahira(on) => self.sim.set_hirahira(on),
             #[cfg(feature = "audio")]
-            MenuCommand::Sound(on) => {
-                let audio = self.audio.engine.as_mut().ok_or(WorldError::NoAudioEngine)?;
-                audio.set_enabled(on)?;
-                // A sound switched on after the Download still needs the track: its decode starts now.
-                if on && self.audio.ending_music {
-                    request_music(audio, self.audio.content);
-                }
-            }
+            MenuCommand::Sound(on) => self.set_sound(on)?,
             #[cfg(not(feature = "audio"))]
             MenuCommand::Sound(_) => return Err(WorldError::NoAudioFeature),
             MenuCommand::Resolution(value) => self.resize(i32::from(value), self.overlays.clip)?,
@@ -422,6 +436,26 @@ impl Autonomous<'_> {
             }
             #[cfg(not(feature = "audio"))]
             MenuCommand::Cue(_) => {}
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "audio")]
+    fn set_sound(&mut self, on: bool) -> Result<(), WorldError> {
+        if on && let Some(mut setup) = self.audio.deferred {
+            setup.enabled = true;
+            let engine = setup.open()?;
+            let now = std::time::Instant::now();
+            engine.set_paused(self.audio.paused.get(), now);
+            engine.set_muted(self.audio.mute_when_hidden && self.audio.hidden.get(), now);
+            self.audio.engine = Some(engine);
+            self.audio.deferred = None;
+        }
+        let audio = self.audio.engine.as_mut().ok_or(WorldError::NoAudioEngine)?;
+        audio.set_enabled(on)?;
+        // A sound switched on after the Download still needs the track: its decode starts now.
+        if on && self.audio.ending_music {
+            request_music(audio, self.audio.content);
         }
         Ok(())
     }

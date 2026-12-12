@@ -11,6 +11,7 @@ license.workspace = true
 dialogs = ["dep:rfd"]
 
 [dependencies]
+notify.workspace = true
 png.workspace = true
 rfd = { workspace = true, optional = true }
 
@@ -22,3 +23,6 @@ tray-icon.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+openosaka-testkit.workspace = true

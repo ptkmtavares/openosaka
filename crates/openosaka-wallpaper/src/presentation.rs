@@ -12,7 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use openosaka_config::reload::Reload;
 use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, Tray};
+use openosaka_desktop::watch::FileWatch;
 use openosaka_render::{
     GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
 };
@@ -59,9 +61,12 @@ pub(crate) enum Event<N> {
     /// The pass thread failed.
     Failed(String),
     /// The user quit, or asked to switch to the game window.
-    Stop { switch: bool },
+    Stop {
+        switch: bool,
+    },
     /// The user chose a speed in the tray menu, in thousandths of the original's.
     Speed(u32),
+    SettingsChanged,
     /// A notice of the frontend's own window system.
     #[cfg_attr(not(windows), expect(dead_code, reason = "only the Windows frontend sends notices"))]
     Notice(N),
@@ -111,6 +116,8 @@ pub(crate) struct Presentation<'a, 's, N: 'static> {
     /// Started once the event loop runs.
     tray: Option<Tray>,
     tray_config: Option<TrayConfig<N>>,
+    reload: Option<Reload>,
+    _watch: Option<FileWatch>,
     /// Every presenter of the frontend's outputs drops before this.
     pool: GpuPool,
     /// The pause and the frame cap; the frontend writes the conditions it observes into `throttle.conditions`.
@@ -158,17 +165,28 @@ pub(crate) fn host<N: Send + 'static>(
             .tray
             .then(|| TrayConfig { proxy: Arc::clone(&proxy), options: run.tray_options(Frontend::Wallpaper) });
         let _unwind = FinishOnUnwind(&shared);
+        let reload = Reload::new(&run.settings, run.overrides.clone(), openosaka_config::Mode::Wallpaper);
+        let watch_proxy = Arc::clone(&proxy);
+        let watch = reload.as_ref().and_then(|reload| {
+            FileWatch::start(reload.path(), move || {
+                if let Ok(proxy) = watch_proxy.lock() {
+                    let _ = proxy.send_event(Event::SettingsChanged);
+                }
+            })
+        });
         let notify = move |wake: Wake| {
             let event = match wake {
                 Wake::Pass => Event::Pass,
-                Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => return true,
+                Wake::PauseApplied { .. } | Wake::CommandApplied { .. } | Wake::SettingsApplied(_) => return true,
                 Wake::Failed(error) => Event::Failed(error),
             };
             proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
         };
         let pass = spawn_passes(scope, input, &shared, notify, start, None, Level::Background)?;
-        let presentation =
+        let mut presentation =
             Presentation::new(run, event_loop.owned_display_handle(), &shared, start, assets, viewport, tray_config);
+        presentation.reload = reload;
+        presentation._watch = watch;
         let (switch, frontend): (bool, Result<(), Box<dyn Error>>) = match frontend(presentation, event_loop) {
             Ok(Outcome { failure, switch }) => (switch, failure.map_or(Ok(()), |error| Err(error.into()))),
             Err(error) => (false, Err(error.into())),
@@ -194,6 +212,8 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         Self {
             tray: None,
             tray_config,
+            reload: None,
+            _watch: None,
             pool: GpuPool::new(),
             throttle,
             warm: false,
@@ -250,6 +270,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 let _ = proxy.send_event(event);
             }
         });
+        if let Some(tray) = &self.tray {
+            tray.set_speed(self.shared.speed_milli());
+        }
     }
 
     /// Handles an event of the event loop; a frontend's own notice is handed back.
@@ -270,6 +293,17 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 self.shared.set_speed_milli(milli);
                 if let Some(tray) = &self.tray {
                     tray.set_speed(milli);
+                }
+            }
+            Event::SettingsChanged => {
+                if let Some(reload) = &mut self.reload {
+                    let (speed, changes) = self.shared.read_settings(reload, openosaka_config::Pacing::Modern);
+                    if let (Some(milli), Some(tray)) = (speed, &self.tray) {
+                        tray.set_speed(milli);
+                    }
+                    if let Err(error) = self.shared.send_settings(changes) {
+                        eprintln!("warning: cannot apply settings: {error}");
+                    }
                 }
             }
             Event::Notice(notice) => return Some(notice),

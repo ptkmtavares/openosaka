@@ -6,6 +6,7 @@ use super::{
     MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId,
 };
 use crate::simulate::input::bound_key;
+use openosaka_config::reload::LiveChange;
 use openosaka_config::{CameraSensitivity, Modifiers, MouseButton as Button, Trigger};
 use openosaka_input::Action as Input;
 use openosaka_render::scene_layout;
@@ -53,6 +54,14 @@ impl ApplicationHandler<Event> for App<'_, '_> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         let wake = match event {
             Event::World(wake) => wake,
+            Event::SettingsChanged => {
+                if self.busy() {
+                    self.reload_pending = true;
+                } else {
+                    self.reload_settings();
+                }
+                return;
+            }
             #[cfg(any(target_os = "linux", windows))]
             Event::Tray(Action::Quit) => return event_loop.exit(),
             #[cfg(any(target_os = "linux", windows))]
@@ -108,8 +117,13 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 {
                     hud.menu.values = self.shared.menu_values().or(hud.menu.values);
                 }
+                if self.reload_pending && !self.busy() {
+                    self.reload_pending = false;
+                    self.reload_settings();
+                }
                 self.redraw_now();
             }
+            Wake::SettingsApplied(changes) => self.settings_applied(changes),
             Wake::Failed(error) => self.fail(event_loop, error),
         }
     }
@@ -272,6 +286,45 @@ impl ApplicationHandler<Event> for App<'_, '_> {
 }
 
 impl App<'_, '_> {
+    fn reload_settings(&mut self) {
+        let Some(reload) = self.reload.as_mut() else { return };
+        let pacing =
+            if self.world.is_some() { openosaka_config::Pacing::Original } else { openosaka_config::Pacing::Modern };
+        let (speed, changes) = self.shared.read_settings(reload, pacing);
+        #[cfg(any(target_os = "linux", windows))]
+        if let (Some(milli), Some(icon)) = (speed, &self.tray.icon) {
+            icon.set_speed(milli);
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = speed;
+        if let Some(world) = self.world.as_deref_mut() {
+            let applied = self.shared.apply_settings(world, changes);
+            self.settings_applied(applied);
+        } else if let Err(error) = self.shared.send_settings(changes) {
+            self.report(&error.to_string());
+        }
+    }
+
+    fn settings_applied(&mut self, changes: Vec<LiveChange>) {
+        if changes.is_empty() {
+            return;
+        }
+        for change in changes {
+            let setting = match change {
+                LiveChange::Camera(value) => Some(openosaka_scene::overlay::menu::MenuSetting::Camera(value)),
+                LiveChange::Hirahira(value) => Some(openosaka_scene::overlay::menu::MenuSetting::Hirahira(value)),
+                LiveChange::Sound(value) => Some(openosaka_scene::overlay::menu::MenuSetting::Sound(value)),
+                LiveChange::Volume(_) => None,
+            };
+            if let Some(setting) = setting
+                && let Some(hud) = self.hud.as_mut()
+            {
+                hud.menu.commit(setting);
+            }
+        }
+        self.redraw_now();
+    }
+
     /// Touch never opens the menu. A tap is committed only after the gesture has ended.
     fn touch_event(&mut self, touch: winit::event::Touch, menu_visible: bool) {
         let Some(window) = self.window.as_ref() else { return };

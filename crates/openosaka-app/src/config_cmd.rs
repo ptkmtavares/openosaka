@@ -458,6 +458,7 @@ fn explain(name: Option<&str>) -> Result<(), AppError> {
             println!("  values:  {}", key.values);
             println!("  default: {}", default_text(key));
             println!("  scope:   {}", key.scope.describe());
+            println!("  reload:  {}", if key.reloadable() { "live" } else { "restart" });
             if key.scope.overridable() {
                 for mode in Mode::ALL {
                     println!(
@@ -481,7 +482,8 @@ fn explain(name: Option<&str>) -> Result<(), AppError> {
                     println!("[{section}]");
                 }
                 let default = default_text(key);
-                println!("  {}   {}   (default {default}; {})", key.name, key.values, key.scope.as_str());
+                let reload = if key.reloadable() { "live" } else { "restart" };
+                println!("  {}   {}   (default {default}; {}; {reload})", key.name, key.values, key.scope.as_str());
                 println!("      {}", first_sentence(key.doc));
             }
             println!("\n`openosaka config explain KEY` gives the full description of one setting.");

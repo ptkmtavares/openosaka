@@ -26,7 +26,7 @@ pub(super) static KEYS: &[Key] = &[
         Kind::Text,
         "\"auto\" | \"high-performance\" | \"low-power\" | adapter name text",
         "\"auto\"",
-        "Which GPU renders: auto, high-performance, low-power, or part of an adapter name (see `openosaka doctor`). Falls back to auto if not found. Startup-only.",
+        "Which GPU renders: auto, high-performance, low-power, or part of an adapter name (see `openosaka doctor`). Falls back to auto if not found.",
         |s| {
             Some(match &s.graphics.gpu {
                 Gpu::Auto => super::text_value(Gpu::AUTO),
@@ -49,7 +49,7 @@ pub(super) static KEYS: &[Key] = &[
         "graphics.mipmaps",
         Scope::Shared,
         "false",
-        "Use the textures' mip chains for smoother minification; false samples level 0 only, like the original. Startup-only.",
+        "Use the textures' mip chains for smoother minification; false samples level 0 only, like the original.",
         |s| s.graphics.mipmaps
     ),
     enum_key!(
@@ -57,7 +57,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Shared,
         "\"auto\" | \"off\"",
         "\"auto\"",
-        "Keep scene textures compressed on the GPU (BC7) when the adapter supports it, with a tiny colour difference; off uploads them uncompressed. Startup-only.",
+        "Keep scene textures compressed on the GPU (BC7) when the adapter supports it, with a tiny colour difference; off uploads them uncompressed.",
         |s| s.graphics.texture_compression,
         "auto" => TextureCompression::Auto,
         "off" => TextureCompression::Off,
@@ -67,7 +67,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Shared,
         "\"off\" | \"msaa2\" | \"msaa4\" | \"msaa8\"",
         "\"off\"",
-        "Multisample anti-aliasing of the 3D view: msaa2, msaa4 or msaa8 samples per pixel; off is one sample. Needs GPU memory. Startup-only.",
+        "Multisample anti-aliasing of the 3D view: msaa2, msaa4 or msaa8 samples per pixel; off is one sample. Needs GPU memory.",
         |s| s.graphics.antialiasing,
         "off" => Antialiasing::Off,
         "msaa2" => Antialiasing::Msaa2,
@@ -79,7 +79,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Shared,
         "\"off\" | \"fxaa\" | \"smaa\"",
         "\"off\"",
-        "Post-process anti-aliasing of the 3D view: fxaa is fast and soft, smaa is sharper but heavier; off disables it. Startup-only.",
+        "Post-process anti-aliasing of the 3D view: fxaa is fast and soft, smaa is sharper but heavier; off disables it.",
         |s| s.graphics.post_aa,
         "off" => PostAa::Off,
         "fxaa" => PostAa::Fxaa,
@@ -92,7 +92,7 @@ pub(super) static KEYS: &[Key] = &[
         MAX_ANISOTROPY,
         "integer 1..=16",
         "16",
-        "Anisotropic filtering of scene textures for sharper slanted floors and walls; 1 is off. Only with graphics.mipmaps. Startup-only.",
+        "Anisotropic filtering of scene textures for sharper slanted floors and walls; 1 is off. Only with graphics.mipmaps.",
         u8,
         |s| s.graphics.anisotropy
     ),
@@ -102,7 +102,7 @@ pub(super) static KEYS: &[Key] = &[
         Kind::SignedScale { min_milli: MIN_MIPMAP_BIAS_MILLI, max_milli: MAX_MIPMAP_BIAS_MILLI },
         "number -2..=2",
         "-1.0",
-        "Mip level offset for scene textures: negative is sharper, positive softer, 0 is the sampler's choice. Only with graphics.mipmaps. Startup-only.",
+        "Mip level offset for scene textures: negative is sharper, positive softer, 0 is the sampler's choice. Only with graphics.mipmaps.",
         |s| Some(signed_milli_value(s.graphics.mipmap_bias_milli)),
         |s, value, _| {
             s.graphics.mipmap_bias_milli = signed_milli(as_float(value)?).ok_or_else(|| mismatch(value))?;
@@ -115,7 +115,7 @@ pub(super) static KEYS: &[Key] = &[
         Kind::Scale { min_milli: MIN_RENDER_SCALE_MILLI, max_milli: MAX_RENDER_SCALE_MILLI },
         "number 0.25..=2",
         "1.0",
-        "Size of the 3D view relative to the window: below 1 renders fewer pixels and stretches them, above 1 supersamples. The 2D interface stays sharp. Startup-only.",
+        "Size of the 3D view relative to the window: below 1 renders fewer pixels and stretches them, above 1 supersamples. The 2D interface stays sharp.",
         |s| Some(milli_value(s.graphics.render_scale_milli)),
         |s, value, _| {
             s.graphics.render_scale_milli = milli_of(value)?;
@@ -127,7 +127,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Shared,
         "\"linear\" | \"nearest\" | \"bicubic\"",
         "\"linear\"",
-        "How a 3D view rendered below 1x is stretched: linear is soft, nearest is blocky, bicubic is sharper. Startup-only.",
+        "How a 3D view rendered below 1x is stretched: linear is smooth, nearest is blocky, bicubic is sharper.",
         |s| s.graphics.upscale_filter,
         "linear" => UpscaleFilter::Linear,
         "nearest" => UpscaleFilter::Nearest,
@@ -140,7 +140,7 @@ pub(super) static KEYS: &[Key] = &[
         MAX_SHARPEN_PERCENT,
         "integer 0..=100",
         "0",
-        "Sharpening of the 3D view in percent; 0 is off. Use a low value with graphics.post_aa fxaa. Startup-only.",
+        "Sharpening of the 3D view in percent; 0 is off. Use a low value with graphics.post_aa fxaa.",
         u8,
         |s| s.graphics.sharpen_percent
     ),

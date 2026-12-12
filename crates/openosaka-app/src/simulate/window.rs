@@ -13,7 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use openosaka_config::reload::Reload;
 use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Settings};
+use openosaka_desktop::watch::FileWatch;
 use openosaka_input::{Notches, Router};
 use openosaka_render::{GpuContext, Presenter, RenderOptions, SceneQuality};
 use openosaka_runtime::MAX_BLEND_TICKS;
@@ -52,6 +54,7 @@ use super::{
 
 enum Event {
     World(Wake),
+    SettingsChanged,
     #[cfg(any(target_os = "linux", windows))]
     Tray(openosaka_desktop::tray::Action),
 }
@@ -73,6 +76,17 @@ pub(in crate::simulate) fn windowed<'s>(
     let display = event_loop.owned_display_handle();
     let proxy = event_loop.create_proxy();
     let settings = &options.settings;
+    let reload = options
+        .capture
+        .is_none()
+        .then(|| Reload::new(settings, options.overrides.clone(), openosaka_config::Mode::Window))
+        .flatten();
+    let watch = reload.as_ref().and_then(|reload| {
+        let proxy = proxy.clone();
+        FileWatch::start(reload.path(), move || {
+            let _ = proxy.send_event(Event::SettingsChanged);
+        })
+    });
     #[cfg(any(target_os = "linux", windows))]
     let tray = Tray {
         start: settings.tray.then(|| {
@@ -176,6 +190,9 @@ pub(in crate::simulate) fn windowed<'s>(
             },
             cursor: Cursor { cursors: None, cursor_shown: None, rotating: false },
             settings: settings.clone(),
+            reload,
+            _watch: watch,
+            reload_pending: false,
             overrides: options.overrides.clone(),
             protected: super::settings_protected(&options.content, &options.settings),
             content,
@@ -267,6 +284,9 @@ pub(super) struct App<'w, 's> {
     /// The settings document the menu edits and the overrides that stay on top of it.
     pub(super) settings: Settings,
     pub(super) overrides: openosaka_config::Overrides,
+    pub(super) reload: Option<Reload>,
+    _watch: Option<FileWatch>,
+    reload_pending: bool,
     /// The content directory and the mods directory: the settings file may not live in or alias either.
     pub(super) protected: Vec<PathBuf>,
     /// The imported content (cursors, clip masks).

@@ -87,6 +87,8 @@ clap_complete = "4"
 # Desktop tray menus: StatusNotifierItem without GTK on Linux, native notification area on Windows.
 ksni = { version = "0.3.7", default-features = false, features = ["async-io", "blocking"] }
 tray-icon = { version = "0.27.0", default-features = false }
+# Linux and Windows settings file notifications for both frontends (openosaka-desktop).
+notify = { version = "9.0.0", default-features = false }
 # Native file and message dialogs of the guided setup (`openosaka-desktop`, feature `dialogs`): the Windows common dialogs,
 # and on Linux the XDG desktop portal (libdbus loaded at run time, no build-time link) with `zenity` as the fallback and
 # for message boxes. `wayland` only attaches a parent window, and the setup runs before any window exists. Pinned so

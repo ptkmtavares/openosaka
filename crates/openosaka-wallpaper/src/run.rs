@@ -11,7 +11,7 @@ use std::{
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use openosaka_config::{
-    Binding, ControlSettings, Pacing, Persistence, Settings,
+    Binding, ControlSettings, Overrides, Pacing, Persistence, Settings,
     cli::{PersistenceArgs, SettingsArgs},
     default_path, old_format_warning,
 };
@@ -81,6 +81,7 @@ fn exit_cli_error(error: clap::Error) -> ! {
 /// Parsed command line merged over the settings file (defaults < file < CLI).
 pub(crate) struct Run {
     pub settings: Settings,
+    pub overrides: Overrides,
     /// Imported content directory (`Settings::content_dir`).
     pub content: PathBuf,
     pub seed: Option<u32>,
@@ -206,6 +207,7 @@ impl WallpaperCli {
         };
         Ok(Run {
             content,
+            overrides: self.settings.overrides(),
             seed: self.seed,
             persistence,
             journal,

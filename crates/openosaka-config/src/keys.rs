@@ -58,6 +58,7 @@ pub struct Key {
     pub scope: Scope,
     /// What the key does.
     pub doc: &'static str,
+    live: Option<crate::reload::LiveKey>,
     kind: Kind,
     get: fn(&Settings) -> Option<Value>,
     set: fn(&mut Settings, &Value, &Path) -> Result<(), SettingsError>,
@@ -77,10 +78,24 @@ const fn entry(
     get: fn(&Settings) -> Option<Value>,
     set: fn(&mut Settings, &Value, &Path) -> Result<(), SettingsError>,
 ) -> Key {
-    Key { name, scope, values, default, doc, kind, get, set }
+    Key { name, scope, values, default, doc, live: None, kind, get, set }
 }
 
 impl Key {
+    const fn live(mut self, key: crate::reload::LiveKey) -> Self {
+        self.live = Some(key);
+        self
+    }
+
+    /// Whether editing the setting can change a running game or wallpaper.
+    pub const fn reloadable(&self) -> bool {
+        self.live.is_some()
+    }
+
+    pub(crate) const fn live_key(&self) -> Option<crate::reload::LiveKey> {
+        self.live
+    }
+
     /// The section of [`Key::name`].
     pub fn section(&self) -> &'static str {
         self.name.split_once('.').map_or(self.name, |(section, _)| section)
@@ -469,7 +484,7 @@ pub fn default_settings_text() -> String {
          #\n\
          # Scope: `window` and `wallpaper` keys are read by that frontend only. A `shared` key is read by both, and a\n\
          # table named after a frontend, e.g. [wallpaper.controls], gives it a value of that frontend's own. An\n\
-         # `install` key is one value for both.\n",
+         # `install` key is one value for both. Edits apply on save unless marked (restart required).\n",
     );
     let mut section = "";
     for key in keys() {
@@ -481,7 +496,8 @@ pub fn default_settings_text() -> String {
         for line in wrap(key.doc, WRAP_COLUMNS - 2) {
             text.push_str(&format!("# {line}\n"));
         }
-        text.push_str(&format!("# Values: {}\n# Scope: {}\n", key.values, key.scope.as_str()));
+        let restart = if key.reloadable() { "" } else { " (restart required)" };
+        text.push_str(&format!("# Values: {}\n# Scope: {}{restart}\n", key.values, key.scope.as_str()));
         text.push_str(&commented_default(key));
         text.push('\n');
     }

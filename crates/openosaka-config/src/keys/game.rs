@@ -41,7 +41,8 @@ pub(super) static KEYS: &[Key] = &[
             s.game.speed_milli = milli_of(value)?;
             Ok(())
         },
-    ),
+    )
+    .live(crate::reload::LiveKey::Speed),
     entry(
         "game.speed_presets",
         Scope::Shared,
@@ -87,7 +88,8 @@ pub(super) static KEYS: &[Key] = &[
         "true",
         "Controls which outfits Osaka can wear; off excludes some outfits.",
         |s| s.game.hirahira
-    ),
+    )
+    .live(crate::reload::LiveKey::Hirahira),
     bool_key!(
         "game.hidden_content",
         Scope::Shared,
@@ -124,5 +126,6 @@ pub(super) static KEYS: &[Key] = &[
         |s| s.game.camera_auto,
         "auto" => Some(true),
         "manual" => Some(false),
-    ),
+    )
+    .live(crate::reload::LiveKey::Camera),
 ];

@@ -13,6 +13,7 @@ mod lighting;
 mod passes;
 pub(crate) mod physics;
 mod profile;
+mod reload;
 mod routine;
 pub mod session;
 mod shared;

@@ -63,12 +63,15 @@ impl App<'_, '_> {
     /// Writes `changes` to the modern settings file (source or default path) and adopts the result with the CLI
     /// overrides on top. Nothing is written when the whole document would be invalid.
     pub(super) fn persist(&mut self, changes: &[(&str, &str)]) -> Result<(), Persist> {
-        let changes: Vec<Change<'_>> = changes.iter().map(|(key, value)| Change::Set(key, value)).collect();
-        let written = self.settings.update(&changes, &self.protected).map_err(Persist::from)?;
+        let edits: Vec<Change<'_>> = changes.iter().map(|(key, value)| Change::Set(key, value)).collect();
+        let written = self.settings.update(&edits, &self.protected).map_err(Persist::from)?;
         // The file is already published here; the overrides were validated at startup, so this only fails when the
         // new file makes them collide (a cross-key rule), and the session keeps its previous settings.
         self.settings =
             written.with_overrides(&self.overrides).map_err(|error| Persist::Published(error.to_string()))?;
+        if let Some(reload) = self.reload.as_mut() {
+            reload.observe_write(&self.settings, changes);
+        }
         Ok(())
     }
 
