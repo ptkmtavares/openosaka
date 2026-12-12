@@ -373,3 +373,4 @@ What a drag with `controls.camera_key` does. The original splits the window: a c
 |---|---|---|---|
 | `debug.journal` | install | `true` | Record every play session so a developer can replay it. |
 | `debug.journal_keep` | install | `10` | How many of the latest journals are kept (1 to 1000). |
+| `debug.capture_log` | install | `false` | Write a local diagnostic log (JSON lines) in the `logs` folder of the state directory when the game starts. |

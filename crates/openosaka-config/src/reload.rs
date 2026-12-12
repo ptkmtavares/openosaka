@@ -127,7 +127,7 @@ impl Change {
     pub fn announce(applied: &[Self]) {
         if !applied.is_empty() {
             let list: Vec<String> = applied.iter().map(ToString::to_string).collect();
-            eprintln!("settings reloaded: {}", list.join(", "));
+            tracing::info!(target: "openosaka::config", event = "config.reloaded", detail = %format_args!("settings reloaded: {}", list.join(", ")));
         }
     }
 }
@@ -224,7 +224,7 @@ impl Reload {
             Err(error) => {
                 let error = error.to_string();
                 if self.last_error.as_ref() != Some(&error) {
-                    eprintln!("warning: settings not reloaded: {error}; keeping current settings");
+                    tracing::warn!(target: "openosaka::config", event = "config.warning", detail = %format_args!("settings not reloaded: {error}; keeping current settings"));
                     self.last_error = Some(error);
                 }
                 return None;
@@ -233,8 +233,12 @@ impl Reload {
         self.last_error = None;
         let (live, restart) = self.changes(next, retry);
         match restart {
-            Some(keys) if keys.is_empty() => eprintln!("settings restart no longer required"),
-            Some(keys) => eprintln!("settings restart required: {}", keys.join(", ")),
+            Some(keys) if keys.is_empty() => {
+                tracing::info!(target: "openosaka::config", event = "config.restart", detail = %format_args!("settings restart no longer required"))
+            }
+            Some(keys) => {
+                tracing::info!(target: "openosaka::config", event = "config.restart", detail = %format_args!("settings restart required: {}", keys.join(", ")))
+            }
             None => {}
         }
         live

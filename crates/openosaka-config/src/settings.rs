@@ -152,16 +152,20 @@ impl Settings {
         if explicit.is_none()
             && let Some(warning) = old_format_warning(&path)
         {
-            eprintln!("{warning}");
+            tracing::warn!(target: "openosaka::config", event = "config.warning", detail = %warning.trim_start_matches("warning: "));
         }
         if matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound) {
             match write::create_default(&path) {
-                Ok(()) => eprintln!("settings file created: {}", path.display()),
+                Ok(()) => {
+                    tracing::info!(target: "openosaka::config", event = "config.created", detail = %format_args!("settings file created: {}", path.display()))
+                }
                 // Another frontend created the file first: its content is what this run reads.
                 Err(SettingsWriteError::Busy { .. } | SettingsWriteError::Conflict { .. }) if path.exists() => {}
                 Err(error) => {
-                    eprintln!(
-                        "warning: could not create the settings file ({error}); running with the default settings"
+                    tracing::warn!(
+                        target: "openosaka::config",
+                        event = "config.warning",
+                        detail = %format_args!("could not create the settings file ({error}); running with the default settings")
                     );
                     return Ok(Self { surface, ..Self::default() });
                 }

@@ -147,18 +147,20 @@ impl Default for WallpaperSettings {
     }
 }
 
-/// `[debug]`: the session journal.
+/// `[debug]`: the session journal and diagnostic capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DebugSettings {
     /// `debug.journal`: record every play session.
     pub journal: bool,
     /// `debug.journal_keep`: how many recent session journals to keep.
     pub journal_keep: u32,
+    /// `debug.capture_log`: write a local diagnostic log when starting the game.
+    pub capture_log: bool,
 }
 
 impl Default for DebugSettings {
     fn default() -> Self {
-        Self { journal: DEFAULT_JOURNAL, journal_keep: DEFAULT_JOURNAL_KEEP }
+        Self { journal: DEFAULT_JOURNAL, journal_keep: DEFAULT_JOURNAL_KEEP, capture_log: false }
     }
 }
 

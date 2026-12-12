@@ -1,4 +1,4 @@
-//! The `[debug]` section of the registry: session journal.
+//! The `[debug]` section of the registry: session journal and diagnostic capture.
 
 use super::{Key, Scope};
 
@@ -22,5 +22,12 @@ pub(super) static KEYS: &[Key] = &[
         "How many of the most recent session journals are kept.",
         u32,
         |s| s.debug.journal_keep
+    ),
+    bool_key!(
+        "debug.capture_log",
+        Scope::Install,
+        "false",
+        "Write a local diagnostic log in the state directory when starting the game.",
+        |s| s.debug.capture_log
     ),
 ];
