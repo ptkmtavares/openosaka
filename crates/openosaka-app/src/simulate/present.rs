@@ -206,16 +206,19 @@ impl App<'_, '_> {
         }
         if let Some(mut frame) = self.shared.take() {
             // Blend from the unseen frame published just before this one, else from the frame shown before it.
-            let (from, from_us, from_updates) = match (frame.previous.take(), self.presentation.frame.take()) {
-                (Some(previous), _) => (Some(previous.scene), previous.real_us, previous.updates),
-                (None, Some(old)) => (Some(old.scene), old.real_us, old.updates),
-                (None, None) => (None, 0, 0),
-            };
+            let (from, from_us, from_updates, from_canvas) =
+                match (frame.previous.take(), self.presentation.frame.take()) {
+                    (Some(previous), _) => (Some(previous.scene), previous.real_us, previous.updates, previous.canvas),
+                    (None, Some(old)) => (Some(old.scene), old.real_us, old.updates, old.canvas),
+                    (None, None) => (None, 0, 0, frame.canvas),
+                };
             self.presentation.span_us = frame.real_us.saturating_sub(from_us);
             let close = frame.updates > from_updates && frame.updates - from_updates <= MAX_BLEND_TICKS;
             // A state that cannot blend (a cut, another drawn structure) keeps the blend's clock: `from` stays on screen
             // until the move would have reached `frame`, so the new state never shows a tick early and then stalls.
-            self.presentation.from = from.filter(|_| self.presentation.interpolate && close);
+            // Another canvas is another projection: that state is never shown again.
+            self.presentation.from =
+                from.filter(|_| self.presentation.interpolate && close && from_canvas == frame.canvas);
             self.presentation.blendable = match self.presentation.from.as_ref() {
                 Some(from) if !frame.cut => self.presentation.plan.fit(from, &frame.scene),
                 _ => false,
@@ -315,11 +318,14 @@ impl App<'_, '_> {
         };
         let Some((context, presenter)) = self.renderer.as_mut() else { return Ok(()) };
         // A frame is drawn for the canvas it was projected for, whatever order the canvas change reached the world
-        // and this presenter in.
+        // and this presenter in. When the presenter had refused the switch before, the pointer and menu layout follow
+        // what is drawn.
         if presenter.canvas() != frame.canvas {
             presenter
                 .set_canvas(frame.canvas)
                 .map_err(|error| format!("canvas {}x{}: {error}", frame.canvas.0, frame.canvas.1))?;
+            self.viewport = frame.canvas;
+            self.ui_viewport = self.visual.ui_viewport(frame.canvas);
         }
         // Interpolation: until the newest game state is fully reached, draw the state `t` of the way from what was
         // on screen when it arrived (or, when the two cannot blend, keep that state). `t` advances with real time over

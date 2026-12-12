@@ -68,6 +68,8 @@ pub struct PreviousFrame<'s> {
     pub real_us: u64,
     /// Update count of the earlier frame.
     pub updates: u64,
+    /// Canvas the earlier scene is projected for: a blend never crosses a canvas change.
+    pub canvas: (u32, u32),
 }
 
 /// Largest span, in game updates, a presented blend may cover. Two skin palettes mixed independently miss the
@@ -511,7 +513,12 @@ impl<'s> Shared<'s> {
     pub fn publish(&self, mut frame: Frame<'s>) {
         let mut slot = lock(&self.slot, "frame mailbox");
         let dropped = slot.take().and_then(|mut old| {
-            frame.previous = Some(PreviousFrame { scene: old.scene, real_us: old.real_us, updates: old.updates });
+            frame.previous = Some(PreviousFrame {
+                scene: old.scene,
+                real_us: old.real_us,
+                updates: old.updates,
+                canvas: old.canvas,
+            });
             old.previous.take()
         });
         *slot = Some(frame);

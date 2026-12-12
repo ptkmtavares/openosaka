@@ -427,10 +427,11 @@ impl<'s> Session<'s> {
             let to = self.world.reprojection().map_err(failed)?;
             frame.scene.reproject(&to);
         }
-        let updates = frame.updates;
-        frame.previous =
-            self.shown.take().filter(|shown| shown.updates < updates && updates - shown.updates <= MAX_BLEND_TICKS);
-        self.shown = Some(PreviousFrame { scene: frame.scene.clone(), real_us: frame.real_us, updates });
+        let (updates, canvas) = (frame.updates, frame.canvas);
+        frame.previous = self.shown.take().filter(|shown| {
+            shown.updates < updates && updates - shown.updates <= MAX_BLEND_TICKS && shown.canvas == canvas
+        });
+        self.shown = Some(PreviousFrame { scene: frame.scene.clone(), real_us: frame.real_us, updates, canvas });
         Ok(frame)
     }
 
