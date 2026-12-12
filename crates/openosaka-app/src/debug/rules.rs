@@ -57,7 +57,7 @@ fn with_session(
         .map_err(|error| format!("content at {} with the mods in {}: {error}", dir.display(), mods.display()))?;
     let resolution = openosaka_rules::resolve(&opened)?;
     for warning in resolution.content(&opened).warnings() {
-        eprintln!("warning: {warning}");
+        openosaka_runtime::warning!("tools", "{warning}");
     }
     body(resolution.ruleset())
 }

@@ -46,13 +46,13 @@ mod on {
             )
             .map_err(|error| SessionError::new(format!("creating the offscreen renderer: {error}")))?;
             for warning in context.warnings() {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("tools", "{warning}");
             }
             presenter
                 .set_render_options(RenderOptions::from_settings(&setup.resolved))
                 .map_err(|error| SessionError::new(format!("sizing the offscreen scene target: {error}")))?;
             if let Some(warning) = presenter.take_scale_warning() {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("tools", "{warning}");
             }
             Ok(Self { presenter, context, warm: false })
         }

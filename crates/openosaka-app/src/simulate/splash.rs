@@ -67,7 +67,10 @@ pub(super) fn load_splash(source: &SplashSource, content: &ContentStore) -> Opti
                 density: 1,
             }),
             Err(error) => {
-                eprintln!("warning: window.splash: no original startup image ({error}); starting without it");
+                openosaka_runtime::warning!(
+                    "window",
+                    "window.splash: no original startup image ({error}); starting without it"
+                );
                 None
             }
         },
@@ -79,7 +82,10 @@ fn shipped() -> Option<Image> {
     match decode_png(OPENOSAKA_PNG, HIGH_DENSITY) {
         Ok(image) => Some(image),
         Err(error) => {
-            eprintln!("warning: window.splash: the shipped splash is not shown ({error}); starting without it");
+            openosaka_runtime::warning!(
+                "window",
+                "window.splash: the shipped splash is not shown ({error}); starting without it"
+            );
             None
         }
     }
@@ -97,7 +103,11 @@ fn custom(path: &Path) -> Option<Image> {
     match read() {
         Ok(image) => Some(image),
         Err(error) => {
-            eprintln!("warning: window.splash: {}: {error}; showing the openosaka splash", path.display());
+            openosaka_runtime::warning!(
+                "window",
+                "window.splash: {}: {error}; showing the openosaka splash",
+                path.display()
+            );
             shipped()
         }
     }
@@ -215,7 +225,10 @@ impl App<'_, '_> {
         }
         match Cursors::load(event_loop, self.content) {
             Ok(cursors) => self.cursor.cursors = Some(cursors),
-            Err(error) => eprintln!("warning: the original cursors are not loaded, the system cursor stays: {error}"),
+            Err(error) => openosaka_runtime::warning!(
+                "window",
+                "the original cursors are not loaded, the system cursor stays: {error}"
+            ),
         }
         if std::mem::take(&mut self.splash.startup_pause) {
             self.set_paused(false);

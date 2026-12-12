@@ -31,7 +31,7 @@ fn open_content(settings_args: &SettingsArgs) -> Result<ContentStore, Box<dyn Er
     let store = ContentStore::open_with_mods(&dir, &mods)
         .map_err(|error| format!("content at {} with the mods in {}: {error}", dir.display(), mods.display()))?;
     for warning in store.warnings() {
-        eprintln!("warning: {warning}");
+        openosaka_runtime::warning!("tools", "{warning}");
     }
     Ok(store)
 }

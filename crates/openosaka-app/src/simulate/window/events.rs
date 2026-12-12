@@ -37,7 +37,10 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             match self.open_splash(event_loop) {
                 Ok(()) => return,
                 Err(error) => {
-                    eprintln!("warning: window.splash: the startup image is not shown ({error}); starting without it")
+                    openosaka_runtime::warning!(
+                        "window",
+                        "window.splash: the startup image is not shown ({error}); starting without it"
+                    )
                 }
             }
         }
@@ -312,7 +315,7 @@ impl App<'_, '_> {
             let result = self.renderer.as_mut().map_or(Ok(()), |(_, presenter)| {
                 let result = presenter.set_render_options(render);
                 if let Some(warning) = presenter.take_scale_warning() {
-                    eprintln!("warning: {warning}");
+                    openosaka_runtime::warning!("window", "{warning}");
                 }
                 result
             });
@@ -321,7 +324,7 @@ impl App<'_, '_> {
                     self.render = render;
                     Change::announce(&changes.take(Group::Render));
                 }
-                Err(error) => eprintln!("warning: render settings not reloaded: {error}"),
+                Err(error) => openosaka_runtime::warning!("window", "render settings not reloaded: {error}"),
             }
         }
         if changes.touches(Group::PresentMode) {
@@ -336,10 +339,13 @@ impl App<'_, '_> {
                     if requested_name == effective_name {
                         Change::announce(&changes.take(Group::PresentMode));
                     } else {
-                        eprintln!("frame.present_mode {requested_name:?} requested, {effective_name} in effect");
+                        openosaka_runtime::warning!(
+                            "window",
+                            "frame.present_mode {requested_name:?} requested, {effective_name} in effect"
+                        );
                     }
                 }
-                Some(Err(error)) => eprintln!("warning: present mode not reloaded: {error}"),
+                Some(Err(error)) => openosaka_runtime::warning!("window", "present mode not reloaded: {error}"),
                 None => self.present_mode = mode,
             }
         }
@@ -351,7 +357,7 @@ impl App<'_, '_> {
                     Change::announce(&changes.take(Group::Layout));
                 }
                 Ok(()) => {}
-                Err(error) => eprintln!("warning: display.fit not reloaded: {error}"),
+                Err(error) => openosaka_runtime::warning!("window", "display.fit not reloaded: {error}"),
             }
         }
         if changes.touches(Group::Input) {
@@ -413,8 +419,9 @@ impl App<'_, '_> {
                         self.pending_fullscreen = Some(change);
                     } else if borderless && (self.clip || settings.window.clip) {
                         self.pending_fullscreen = Some(change);
-                        eprintln!(
-                            "warning: setting window.fullscreen not reloaded: borderless fullscreen cannot be clipped"
+                        openosaka_runtime::warning!(
+                            "window",
+                            "setting window.fullscreen not reloaded: borderless fullscreen cannot be clipped"
                         );
                     } else if borderless != current
                         && let Some(window) = self.window.as_ref()
@@ -438,8 +445,12 @@ impl App<'_, '_> {
                         }
                         window_applied.push(change);
                     }
-                    Ok(false) => eprintln!("warning: setting {} not reloaded: change is pending", change.name),
-                    Err(error) => eprintln!("warning: setting {} not reloaded: {error}", change.name),
+                    Ok(false) => {
+                        openosaka_runtime::warning!("window", "setting {} not reloaded: change is pending", change.name)
+                    }
+                    Err(error) => {
+                        openosaka_runtime::warning!("window", "setting {} not reloaded: {error}", change.name)
+                    }
                 }
             }
         }
@@ -473,7 +484,7 @@ impl App<'_, '_> {
                 if change.world() == Some(WorldSetting::Clip)
                     || (reject_resolution && change.world() == Some(WorldSetting::Resolution))
                 {
-                    eprintln!("warning: setting {} not reloaded: {error}", change.name);
+                    openosaka_runtime::warning!("window", "setting {} not reloaded: {error}", change.name);
                     if change.world() == Some(WorldSetting::Clip) {
                         self.retry_clip = Some(change.clone());
                     }
@@ -498,7 +509,7 @@ impl App<'_, '_> {
                 if let Err(error) = self.shared.send_settings(changes.settings, changes.world) {
                     self.settings_in_flight = false;
                     self.pending_fullscreen = None;
-                    eprintln!("warning: world settings not reloaded: {error}");
+                    openosaka_runtime::warning!("window", "world settings not reloaded: {error}");
                 }
             }
         }
@@ -525,7 +536,10 @@ impl App<'_, '_> {
             let presented = match self.sync_canvas(config, clipped) {
                 Ok(()) => true,
                 Err(error) => {
-                    eprintln!("warning: canvas settings applied by the game but not presented: {error}");
+                    openosaka_runtime::warning!(
+                        "window",
+                        "canvas settings applied by the game but not presented: {error}"
+                    );
                     false
                 }
             };
@@ -668,7 +682,7 @@ impl App<'_, '_> {
             _ => Ok(()),
         };
         if let Err(error) = result {
-            eprintln!("warning: window.splash: {error}; starting without it");
+            openosaka_runtime::warning!("window", "window.splash: {error}; starting without it");
             splash.until = Instant::now();
         }
         true

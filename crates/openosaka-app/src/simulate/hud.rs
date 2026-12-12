@@ -77,7 +77,7 @@ impl App<'_, '_> {
 
     /// A visible failure or notice: stderr and the window title (no text renderer exists in the original panel).
     pub(super) fn report(&self, message: &str) {
-        eprintln!("openosaka: {message}");
+        openosaka_runtime::warning!("window", "{message}");
         if let Some(window) = &self.window {
             window.set_title(&format!("{TITLE} - {message}"));
         }
@@ -153,7 +153,13 @@ impl App<'_, '_> {
                 }
             }
             Some(Action::Initialize) => match self.persist(&[("game.initialize", "on")]) {
-                Ok(()) => self.report("Initialize queued: the next start begins from the original fresh state"),
+                Ok(()) => {
+                    let message = "Initialize queued: the next start begins from the original fresh state";
+                    eprintln!("openosaka: {message}");
+                    if let Some(window) = &self.window {
+                        window.set_title(&format!("{TITLE} - {message}"));
+                    }
+                }
                 Err(error @ Persist::Published(_)) => self
                     .report(&format!("Initialize is queued (written), but the write was not fully durable: {error}")),
                 Err(error @ Persist::Unverified(_)) => self.report(&format!(
@@ -269,15 +275,15 @@ impl App<'_, '_> {
             if let Err(error) = presenter.set_canvas(canvas) {
                 let error = format!("canvas {}x{}: {error}", canvas.0, canvas.1);
                 if let Err(restore) = presenter.set_canvas(self.viewport) {
-                    eprintln!("warning: restoring the canvas: {restore}");
+                    openosaka_runtime::warning!("window", "restoring the canvas: {restore}");
                 }
                 if let Err(restore) = self.apply_canvas_clip(self.viewport, self.clip) {
-                    eprintln!("warning: restoring the window shape: {restore}");
+                    openosaka_runtime::warning!("window", "restoring the window shape: {restore}");
                 }
                 return Err(error);
             }
             if let Some(warning) = presenter.take_scale_warning() {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("window", "{warning}");
             }
         }
         (self.config, self.clip) = (config, clip);

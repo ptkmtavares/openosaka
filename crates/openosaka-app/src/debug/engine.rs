@@ -264,7 +264,7 @@ fn finish_world<T>(
             };
             drop(reply.send(Err(message)));
         } else {
-            eprintln!("openosaka: the world ended: {error}");
+            openosaka_runtime::warning!("tools", "openosaka: the world ended: {error}");
         }
         return None;
     }
@@ -383,6 +383,8 @@ fn handle(
         }
         Request::Static(value) => ok(value),
         Request::ReplayTo(target) => {
+            // The worker runs the comparison, so the span has to be entered here for its events to carry it.
+            let _span = tracing::info_span!(target: "openosaka::replay", "replay").entered();
             let Some(cursor) = replay.as_mut() else {
                 return Err(Failure::Refused(
                     "the running world is not a replay: start one with world_replay (or `openosaka debug replay`)"
@@ -454,13 +456,13 @@ mod capture {
                     )
                     .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
                     for warning in context.warnings() {
-                        eprintln!("warning: {warning}");
+                        openosaka_runtime::warning!("tools", "{warning}");
                     }
                     presenter
                         .set_render_options(RenderOptions::from_settings(&self.settings))
                         .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
                     if let Some(warning) = presenter.take_scale_warning() {
-                        eprintln!("warning: {warning}");
+                        openosaka_runtime::warning!("tools", "{warning}");
                     }
                     slot.insert(Gpu { presenter, context, size })
                 }
@@ -471,7 +473,7 @@ mod capture {
                     .map_err(|error| format!("resizing the offscreen target: {error}"))?;
                 gpu.presenter.set_canvas(size).map_err(|error| format!("changing the offscreen canvas: {error}"))?;
                 if let Some(warning) = gpu.presenter.take_scale_warning() {
-                    eprintln!("warning: {warning}");
+                    openosaka_runtime::warning!("tools", "{warning}");
                 }
                 gpu.size = size;
             }

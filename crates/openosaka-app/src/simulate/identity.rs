@@ -9,7 +9,7 @@ pub(super) fn attributes() -> WindowAttributes {
     let icon = match load_icon() {
         Ok(icon) => Some(icon),
         Err(error) => {
-            eprintln!("warning: cannot load OpenOsaka's window icon: {error}");
+            openosaka_runtime::warning!("window", "cannot load OpenOsaka's window icon: {error}");
             None
         }
     };

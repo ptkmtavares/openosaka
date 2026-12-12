@@ -37,7 +37,7 @@ impl Drop for Client {
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
-            eprintln!("openosaka: the world thread panicked");
+            openosaka_runtime::warning!("tools", "openosaka: the world thread panicked");
         }
     }
 }

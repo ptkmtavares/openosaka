@@ -525,7 +525,7 @@ fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
     })) {
         Ok(settings) => settings,
         Err(error) => {
-            eprintln!("warning: cannot load adapter probe settings: {error}");
+            openosaka_runtime::warning!("tools", "cannot load adapter probe settings: {error}");
             return None;
         }
     };
@@ -540,12 +540,12 @@ fn probe(settings: &SettingsArgs, wallpaper: bool) -> Option<Adapter> {
     ) {
         Ok(renderer) => renderer,
         Err(error) => {
-            eprintln!("warning: cannot probe adapter: {error}");
+            openosaka_runtime::warning!("tools", "cannot probe adapter: {error}");
             return None;
         }
     };
     for warning in context.warnings() {
-        eprintln!("warning: {warning}");
+        openosaka_runtime::warning!("tools", "{warning}");
     }
     Some(Adapter::of(&context))
 }
@@ -623,8 +623,9 @@ pub(crate) fn run(settings: &SettingsArgs, args: PowerArgs) -> Result<(), Box<dy
     }
     match exited {
         Some(status) if status.success() => {
-            eprintln!(
-                "warning: the command exited on its own before the measurement ended; the figures cover what ran"
+            openosaka_runtime::warning!(
+                "tools",
+                "the command exited on its own before the measurement ended; the figures cover what ran"
             );
             Ok(())
         }

@@ -183,7 +183,7 @@ impl App<'_, '_> {
         if let Some((_, presenter)) = &mut self.renderer {
             presenter.resize(width, height).map_err(|error| format!("resizing renderer: {error}"))?;
             if let Some(warning) = presenter.take_scale_warning() {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("window", "{warning}");
             }
         }
         if self.clip_mask.is_some()
@@ -242,11 +242,11 @@ impl App<'_, '_> {
             )
             .map_err(|error| format!("initializing renderer: {error}"))?;
             for warning in context.warnings() {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("window", "{warning}");
             }
             presenter.set_render_options(self.render).map_err(|error| format!("sizing the scene target: {error}"))?;
             if let Some(warning) = presenter.take_scale_warning() {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("window", "{warning}");
             }
             // Frame-callback throttling is how a hidden window is noticed (see `Visibility`). The request
             // goes out with the commit itself, never before a draw that may commit nothing: winit then withholds
@@ -445,7 +445,7 @@ fn record_mark(journal: &Journal, index: u32, updates: u64, size: (u32, u32), rg
     let screenshot = match rgba.and_then(|rgba| crate::report::write_png(&journal.dir().join(&relative), size, &rgba)) {
         Ok(()) => Some(relative),
         Err(error) => {
-            eprintln!("warning: no screenshot for the bug mark: {error}");
+            openosaka_runtime::warning!("window", "no screenshot for the bug mark: {error}");
             None
         }
     };
