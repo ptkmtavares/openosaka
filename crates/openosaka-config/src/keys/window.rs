@@ -3,6 +3,7 @@
 use toml::Value;
 
 use super::{Key, Kind, Scope, U32_MAX, as_text, as_u32, entry, text_value};
+use crate::reload::{Group, WorldSetting};
 use crate::{Fullscreen, SplashSource};
 
 pub(super) static KEYS: &[Key] = &[
@@ -53,28 +54,32 @@ pub(super) static KEYS: &[Key] = &[
         |s| s.window.fullscreen,
         "windowed" => Fullscreen::Windowed,
         "borderless" => Fullscreen::Borderless,
-    ),
+    )
+    .frontend(Group::Window),
     bool_key!(
         "window.clip",
         Scope::Install,
         "false",
         "Speech-bubble window shaped by the original clipper mask (X11 only).",
         |s| s.window.clip
-    ),
+    )
+    .world(WorldSetting::Clip),
     optional_bool_key!(
         "window.fix_position",
         Scope::Window,
         "false",
         "Menu window control: keep the window where it is (X11 or Windows only).",
         |s| s.window.fix_position
-    ),
+    )
+    .frontend(Group::Window),
     optional_bool_key!(
         "window.topmost",
         Scope::Window,
         "false",
         "Menu window control: keep the window above other windows (X11 or Windows only).",
         |s| s.window.topmost
-    ),
+    )
+    .frontend(Group::Window),
     entry(
         "window.splash",
         Scope::Window,

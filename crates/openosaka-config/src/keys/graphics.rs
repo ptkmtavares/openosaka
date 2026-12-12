@@ -5,6 +5,7 @@ use crate::defaults::{
     MAX_ANISOTROPY, MAX_MIPMAP_BIAS_MILLI, MAX_RENDER_SCALE_MILLI, MAX_SHARPEN_PERCENT, MIN_MIPMAP_BIAS_MILLI,
     MIN_RENDER_SCALE_MILLI,
 };
+use crate::reload::Group;
 use crate::{Antialiasing, Backend, Gpu, PostAa, TextureCompression, UpscaleFilter};
 
 pub(super) static KEYS: &[Key] = &[
@@ -84,7 +85,8 @@ pub(super) static KEYS: &[Key] = &[
         "off" => PostAa::Off,
         "fxaa" => PostAa::Fxaa,
         "smaa" => PostAa::Smaa,
-    ),
+    )
+    .frontend(Group::Render),
     uint_key!(
         "graphics.anisotropy",
         Scope::Shared,
@@ -121,7 +123,8 @@ pub(super) static KEYS: &[Key] = &[
             s.graphics.render_scale_milli = milli_of(value)?;
             Ok(())
         },
-    ),
+    )
+    .frontend(Group::Render),
     enum_key!(
         "graphics.upscale_filter",
         Scope::Shared,
@@ -132,7 +135,8 @@ pub(super) static KEYS: &[Key] = &[
         "linear" => UpscaleFilter::Linear,
         "nearest" => UpscaleFilter::Nearest,
         "bicubic" => UpscaleFilter::Bicubic,
-    ),
+    )
+    .frontend(Group::Render),
     uint_key!(
         "graphics.sharpen",
         Scope::Shared,
@@ -143,5 +147,6 @@ pub(super) static KEYS: &[Key] = &[
         "Sharpening of the 3D view in percent; 0 is off. Use a low value with graphics.post_aa fxaa.",
         u8,
         |s| s.graphics.sharpen_percent
-    ),
+    )
+    .frontend(Group::Render),
 ];

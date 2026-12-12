@@ -2,7 +2,7 @@
 
 use super::{Key, Scope};
 use crate::defaults::MAX_VOLUME;
-use crate::reload::LiveKey;
+use crate::reload::WorldSetting;
 
 pub(super) static KEYS: &[Key] = &[
     optional_bool_key!(
@@ -12,7 +12,7 @@ pub(super) static KEYS: &[Key] = &[
         "Sound on or off. Unset keeps the default: on (the original's SoundMode 1).",
         |s| s.audio.enabled
     )
-    .live(LiveKey::Sound),
+    .world(WorldSetting::Sound),
     uint_key!(
         "audio.volume",
         Scope::Shared,
@@ -24,12 +24,13 @@ pub(super) static KEYS: &[Key] = &[
         u8,
         |s| s.audio.volume
     )
-    .live(LiveKey::Volume),
+    .world(WorldSetting::Volume),
     bool_key!(
         "audio.mute_when_hidden",
         Scope::Shared,
         "true",
         "Silence the game while its window is hidden or the wallpaper is paused, which also lets the game idle cheaply.",
         |s| s.audio.mute_when_hidden
-    ),
+    )
+    .world(WorldSetting::MuteWhenHidden),
 ];

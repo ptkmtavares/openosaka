@@ -28,7 +28,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_config::{Pacing as GamePacing, reload::Reload};
+use openosaka_config::{
+    Pacing as GamePacing,
+    reload::{Change, Group, Reload},
+};
 use openosaka_desktop::tray::{Action, Frontend, Tray};
 use openosaka_desktop::watch::FileWatch;
 use openosaka_render::{
@@ -144,6 +147,7 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
             present: PresentModeRequest::Fifo,
             render: RenderOptions::for_wallpaper(&run.settings),
         },
+        visual: run.settings.visual,
         stats: Stats::new(),
         failure: None,
         throttle: Throttle::new(&run.settings),
@@ -202,6 +206,7 @@ fn run_world(
         })
     });
     let failure = Mutex::new(None::<String>);
+    let applied = Mutex::new(Vec::<openosaka_runtime::Applied>::new());
     let notify = |message: Wake| match message {
         Wake::Pass => {
             // Presents are driven by frame callbacks; only the first frame (renderer creation waits for a
@@ -211,7 +216,12 @@ fn run_world(
             }
             !shared.stop.load(Ordering::Relaxed)
         }
-        Wake::PauseApplied { .. } | Wake::CommandApplied { .. } | Wake::SettingsApplied(_) => true,
+        Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => true,
+        Wake::SettingsApplied(settings) => {
+            applied.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(settings);
+            wake.notify();
+            true
+        }
         Wake::Failed(error) => {
             *failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
             wake.notify();
@@ -229,7 +239,15 @@ fn run_world(
             wall,
             wake,
             &shared,
-            Link { failure: &failure, awaiting: &awaiting, start, changed: &changed, reload: &mut reload, tray },
+            Link {
+                failure: &failure,
+                applied: &applied,
+                awaiting: &awaiting,
+                start,
+                changed: &changed,
+                reload: &mut reload,
+                tray,
+            },
             assets,
         );
         // A handled SIGINT/SIGTERM returns `Ok` from the loop: the pass thread saves on that normal end
@@ -280,6 +298,7 @@ fn prepare_outputs(
 /// What the pass thread's notify closure shares with the event loop.
 struct Link<'a> {
     failure: &'a Mutex<Option<String>>,
+    applied: &'a Mutex<Vec<openosaka_runtime::Applied>>,
     /// Set when an output was skipped for an unchanged frame: the next published frame wakes the loop.
     awaiting: &'a AtomicBool,
     /// Origin of the pass clock (`Shared::set_present_due_us` is relative to it).
@@ -298,16 +317,45 @@ fn event_loop(
     link: Link<'_>,
     assets: &SceneAssets,
 ) -> Result<bool, Box<dyn Error>> {
-    let Link { failure, awaiting, start, changed, reload, tray } = link;
-    let polls_power = wall.throttle.polls_power();
+    let Link { failure, applied, awaiting, start, changed, reload, tray } = link;
     let mut power_due = Instant::now();
     let qh = queue.handle();
     let mut frame: Option<Frame<'_>> = None;
     loop {
         queue.dispatch_pending(wall)?;
+        for applied in std::mem::take(&mut *applied.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
+            if applied.changes.iter().any(|change| change.name == "display.resolution") {
+                if let Some(to) = shared.take_reprojection()
+                    && let Some(frame) = frame.as_mut()
+                {
+                    frame.scene.reproject(&to);
+                }
+                match openosaka_runtime::window_size_for(
+                    i32::from(applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)),
+                    false,
+                ) {
+                    Ok(canvas) => {
+                        wall.output.canvas = canvas;
+                        if let Some(pointing) = &mut wall.pointing {
+                            pointing.mouse.set_canvas(canvas, wall.visual.ui_viewport(canvas));
+                        }
+                        for out in &mut wall.outs {
+                            if let Some(presenter) = &mut out.presenter
+                                && let Err(error) = presenter.set_canvas(canvas)
+                            {
+                                eprintln!("warning: cannot apply canvas on {}: {error}", out.name);
+                            }
+                            out.shown = None;
+                            out.ready = true;
+                        }
+                    }
+                    Err(error) => eprintln!("warning: cannot apply canvas: {error}"),
+                }
+            }
+        }
         // The answers just dispatched say whether a window covers an output; a change pauses or resumes at once.
         wall.update_cover(Instant::now());
-        if polls_power && Instant::now() >= power_due {
+        if wall.throttle.polls_power() && Instant::now() >= power_due {
             wall.poll_power();
             power_due = Instant::now() + POWER_POLL;
         }
@@ -328,12 +376,82 @@ fn event_loop(
         }
         if changed.swap(false, Ordering::Acquire)
             && let Some(reload) = reload.as_mut()
+            && let Some(reloaded) = shared.read_settings(reload, GamePacing::Modern)
         {
-            let (speed, changes) = shared.read_settings(reload, GamePacing::Modern);
-            if let (Some(milli), Some(tray)) = (speed, tray) {
+            if let (Some(milli), Some(tray)) = (reloaded.speed, tray) {
                 tray.set_speed(milli);
             }
-            if let Err(error) = shared.send_settings(changes) {
+            let mut changes = reloaded.changes;
+            if changes.touches(Group::Render) {
+                let options = RenderOptions::for_wallpaper(&changes.settings);
+                let mut applied = true;
+                for out in &mut wall.outs {
+                    if let Some(presenter) = &mut out.presenter {
+                        if let Err(error) = presenter.set_render_options(options) {
+                            eprintln!("warning: cannot apply renderer settings on {}: {error}", out.name);
+                            applied = false;
+                        } else if let Some(warning) = presenter.take_scale_warning() {
+                            eprintln!("warning: output {}: {warning}", out.name);
+                        }
+                    }
+                    out.shown = None;
+                    out.ready = true;
+                }
+                wall.output.render = options;
+                let group = changes.take(Group::Render);
+                if applied {
+                    Change::announce(&group);
+                }
+            }
+            if changes.touches(Group::Layout) {
+                let fit = changes.settings.fit;
+                let mut applied = true;
+                for out in &mut wall.outs {
+                    if let Some(presenter) = &mut out.presenter
+                        && let Err(error) = presenter.set_fit(fit)
+                    {
+                        eprintln!("warning: cannot apply fit on {}: {error}", out.name);
+                        applied = false;
+                    }
+                    out.shown = None;
+                    out.ready = true;
+                }
+                wall.output.fit = fit;
+                if let Some(pointing) = &mut wall.pointing {
+                    pointing.mouse.set_fit(fit);
+                }
+                let group = changes.take(Group::Layout);
+                if applied {
+                    Change::announce(&group);
+                }
+            }
+            if changes.touches(Group::Cadence) {
+                wall.throttle.set_cap(&changes.settings);
+                if wall.throttle.polls_power() {
+                    wall.poll_power();
+                    power_due = Instant::now() + POWER_POLL;
+                } else {
+                    wall.apply_cap();
+                }
+                Change::announce(&changes.take(Group::Cadence));
+            }
+            if changes.touches(Group::Policy) {
+                wall.throttle.set_policy(&changes.settings);
+                if wall.throttle.polls_power() {
+                    wall.poll_power();
+                    power_due = Instant::now() + POWER_POLL;
+                } else {
+                    wall.update_pause();
+                }
+                Change::announce(&changes.take(Group::Policy));
+            }
+            crate::presentation::Presentation::<std::convert::Infallible>::apply_input(
+                &mut changes,
+                wall.pointing.as_mut().map(|pointing| &mut pointing.mouse),
+            );
+            if !changes.world.is_empty()
+                && let Err(error) = shared.send_settings(changes.settings, changes.world)
+            {
                 eprintln!("warning: cannot apply settings: {error}");
             }
         }
@@ -376,7 +494,7 @@ fn event_loop(
         if let Some(at) = cover_due {
             timeout = timeout.min(at.saturating_duration_since(now));
         }
-        if polls_power {
+        if wall.throttle.polls_power() {
             timeout = timeout.min(power_due.saturating_duration_since(now));
         }
         let ready = sys::wait([guard.connection_fd().as_raw_fd(), wake.fd()], Some(timeout));

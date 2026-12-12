@@ -2,6 +2,7 @@
 
 use super::{Key, Scope};
 use crate::defaults::{RESOLUTION_BIG, RESOLUTION_MEDIUM, RESOLUTION_SMALL};
+use crate::reload::{Group, WorldSetting};
 use crate::{Fit, UiScale};
 
 pub(super) static KEYS: &[Key] = &[
@@ -10,12 +11,13 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Shared,
         "\"small\" | \"medium\" | \"big\"",
         "\"big\"",
-        "Original WindowConfig canvas, applied at start: small 640x480, medium 800x600, big 1280x1024.",
+        "Original WindowConfig canvas: small 640x480, medium 800x600, big 1280x1024.",
         |s| s.resolution,
         "small" => Some(RESOLUTION_SMALL),
         "medium" => Some(RESOLUTION_MEDIUM),
         "big" => Some(RESOLUTION_BIG),
-    ),
+    )
+    .world(WorldSetting::Resolution),
     enum_key!(
         "display.fit",
         Scope::Shared,
@@ -27,7 +29,8 @@ pub(super) static KEYS: &[Key] = &[
         "expand-horizontal" => Fit::ExpandHorizontal,
         "expand-vertical" => Fit::ExpandVertical,
         "expand-both" => Fit::ExpandBoth,
-    ),
+    )
+    .frontend(Group::Layout),
     enum_key!(
         "display.ui_scale",
         Scope::Shared,

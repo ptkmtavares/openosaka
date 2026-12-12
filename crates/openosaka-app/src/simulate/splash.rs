@@ -210,6 +210,9 @@ impl App<'_, '_> {
             return self.fail(event_loop, format!("window.clip = true: {error}"));
         }
         self.apply_startup_window_settings();
+        if std::mem::take(&mut self.reload_pending) {
+            self.reload_settings();
+        }
         match Cursors::load(event_loop, self.content) {
             Ok(cursors) => self.cursor.cursors = Some(cursors),
             Err(error) => eprintln!("warning: the original cursors are not loaded, the system cursor stays: {error}"),

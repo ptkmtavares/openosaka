@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openosaka_config::reload::Reload;
+use openosaka_config::reload::{Change, Group, Reload};
 use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, Tray};
 use openosaka_desktop::watch::FileWatch;
 use openosaka_render::{
@@ -67,6 +67,7 @@ pub(crate) enum Event<N> {
     /// The user chose a speed in the tray menu, in thousandths of the original's.
     Speed(u32),
     SettingsChanged,
+    SettingsApplied(openosaka_runtime::Applied),
     /// A notice of the frontend's own window system.
     #[cfg_attr(not(windows), expect(dead_code, reason = "only the Windows frontend sends notices"))]
     Notice(N),
@@ -134,6 +135,7 @@ pub(crate) struct Presentation<'a, 's, N: 'static> {
     /// The frame drawn last; redrawn after a resize or a resume until a newer one is published.
     frame: Option<Frame<'s>>,
     output: OutputSettings,
+    visual: openosaka_config::VisualOptions,
     pacer: Pacer,
     redraw_due: Option<Instant>,
     stats: Stats,
@@ -177,7 +179,8 @@ pub(crate) fn host<N: Send + 'static>(
         let notify = move |wake: Wake| {
             let event = match wake {
                 Wake::Pass => Event::Pass,
-                Wake::PauseApplied { .. } | Wake::CommandApplied { .. } | Wake::SettingsApplied(_) => return true,
+                Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => return true,
+                Wake::SettingsApplied(applied) => Event::SettingsApplied(applied),
                 Wake::Failed(error) => Event::Failed(error),
             };
             proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
@@ -232,6 +235,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 present: PresentModeRequest::Fifo,
                 render: RenderOptions::for_wallpaper(&run.settings),
             },
+            visual: run.settings.visual,
             pacer,
             redraw_due: None,
             stats: Stats::new(),
@@ -275,12 +279,34 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
     }
 
+    /// Applies bindings only when the surface's pointer ownership can remain unchanged.
+    pub(crate) fn apply_input(
+        changes: &mut openosaka_config::reload::Changes,
+        mouse: Option<&mut openosaka_input::Mouse>,
+    ) {
+        if !changes.touches(Group::Input) {
+            return;
+        }
+        let controls = changes.settings.wallpaper_controls();
+        let group = changes.take(Group::Input);
+        if controls.pointer_bound() != mouse.is_some() {
+            let names = group.iter().map(|change| change.name).collect::<Vec<_>>().join(", ");
+            eprintln!(
+                "warning: setting {names} not reloaded: needs a restart because the wallpaper would have to take or release the pointer"
+            );
+        } else if let Some(mouse) = mouse {
+            mouse.set_controls(controls);
+            Change::announce(&group);
+        }
+    }
+
     /// Handles an event of the event loop; a frontend's own notice is handed back.
     pub(crate) fn handle<O: AsMut<Surface>>(
         &mut self,
         event_loop: &ActiveEventLoop,
         event: Event<N>,
         outputs: &mut [O],
+        mut mouse: Option<&mut openosaka_input::Mouse>,
     ) -> Option<N> {
         match event {
             Event::Pass => self.request_present(event_loop, outputs),
@@ -296,13 +322,101 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 }
             }
             Event::SettingsChanged => {
-                if let Some(reload) = &mut self.reload {
-                    let (speed, changes) = self.shared.read_settings(reload, openosaka_config::Pacing::Modern);
-                    if let (Some(milli), Some(tray)) = (speed, &self.tray) {
+                if let Some(reload) = &mut self.reload
+                    && let Some(reloaded) = self.shared.read_settings(reload, openosaka_config::Pacing::Modern)
+                {
+                    if let (Some(milli), Some(tray)) = (reloaded.speed, &self.tray) {
                         tray.set_speed(milli);
                     }
-                    if let Err(error) = self.shared.send_settings(changes) {
+                    let mut changes = reloaded.changes;
+                    if changes.touches(Group::Render) {
+                        let options = RenderOptions::for_wallpaper(&changes.settings);
+                        let mut applied = true;
+                        for output in outputs.iter_mut() {
+                            let surface = output.as_mut();
+                            if let Some(presenter) = &mut surface.presenter {
+                                if let Err(error) = presenter.set_render_options(options) {
+                                    eprintln!("warning: cannot apply renderer settings on {}: {error}", surface.name);
+                                    applied = false;
+                                } else if let Some(warning) = presenter.take_scale_warning() {
+                                    eprintln!("warning: output {}: {warning}", surface.name);
+                                }
+                            }
+                        }
+                        self.output.render = options;
+                        self.dirty = true;
+                        let group = changes.take(Group::Render);
+                        if applied {
+                            Change::announce(&group);
+                        }
+                    }
+                    if changes.touches(Group::Layout) {
+                        let fit = changes.settings.fit;
+                        let mut applied = true;
+                        for output in outputs.iter_mut() {
+                            let surface = output.as_mut();
+                            if let Some(presenter) = &mut surface.presenter
+                                && let Err(error) = presenter.set_fit(fit)
+                            {
+                                eprintln!("warning: cannot apply fit on {}: {error}", surface.name);
+                                applied = false;
+                            }
+                        }
+                        self.output.fit = fit;
+                        if let Some(mouse) = mouse.as_deref_mut() {
+                            mouse.set_fit(fit);
+                        }
+                        self.dirty = true;
+                        let group = changes.take(Group::Layout);
+                        if applied {
+                            Change::announce(&group);
+                        }
+                    }
+                    if changes.touches(Group::Cadence) {
+                        self.throttle.set_cap(&changes.settings);
+                        self.apply_cap();
+                        Change::announce(&changes.take(Group::Cadence));
+                    }
+                    if changes.touches(Group::Policy) {
+                        self.throttle.set_policy(&changes.settings);
+                        self.apply_pause(outputs);
+                        Change::announce(&changes.take(Group::Policy));
+                    }
+                    Self::apply_input(&mut changes, mouse.as_deref_mut());
+                    if !changes.world.is_empty()
+                        && let Err(error) = self.shared.send_settings(changes.settings, changes.world)
+                    {
                         eprintln!("warning: cannot apply settings: {error}");
+                    }
+                }
+            }
+            Event::SettingsApplied(applied) => {
+                if applied.changes.iter().any(|change| change.name == "display.resolution") {
+                    if let Some(to) = self.shared.take_reprojection()
+                        && let Some(frame) = self.frame.as_mut()
+                    {
+                        frame.scene.reproject(&to);
+                    }
+                    match openosaka_runtime::window_size_for(
+                        i32::from(applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)),
+                        false,
+                    ) {
+                        Ok(canvas) => {
+                            self.output.canvas = canvas;
+                            if let Some(mouse) = mouse {
+                                mouse.set_canvas(canvas, self.visual.ui_viewport(canvas));
+                            }
+                            for output in outputs.iter_mut() {
+                                let surface = output.as_mut();
+                                if let Some(presenter) = &mut surface.presenter
+                                    && let Err(error) = presenter.set_canvas(canvas)
+                                {
+                                    eprintln!("warning: cannot apply canvas on {}: {error}", surface.name);
+                                }
+                            }
+                            self.dirty = true;
+                        }
+                        Err(error) => eprintln!("warning: cannot apply canvas: {error}"),
                     }
                 }
             }

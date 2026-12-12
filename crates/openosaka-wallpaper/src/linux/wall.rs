@@ -112,6 +112,7 @@ pub(super) struct Wall {
     pub(super) pacing: Pacing,
     /// What every output shares; `canvas` is set once the world is loaded.
     pub(super) output: OutputSettings,
+    pub(super) visual: openosaka_config::VisualOptions,
     pub(super) stats: Stats,
     pub(super) failure: Option<String>,
     /// The pause and the frame cap; the conditions in it are observed from the compositor and the power source.
@@ -207,7 +208,7 @@ impl Wall {
     /// battery or in the power-saving mode. A wallpaper whose pause for the condition is on is paused then and never
     /// draws at the lowered rate. The pacers change at once, the pass thread learns it in `hand_over`; lifting the cap
     /// asks the pass thread for a frame at every pass again.
-    fn apply_cap(&mut self) {
+    pub(super) fn apply_cap(&mut self) {
         let Some(change) = self.throttle.update_cap() else { return };
         for out in &mut self.outs {
             out.pacer.set_interval(change.interval);

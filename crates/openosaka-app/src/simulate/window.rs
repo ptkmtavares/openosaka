@@ -180,6 +180,7 @@ pub(in crate::simulate) fn windowed<'s>(
             present_mode: options.present_mode,
             pacing: WindowPacing { pacer, redraw_due: None, visibility: Visibility::default() },
             power: WindowPower { battery },
+            sysfs_root: options.sysfs_root.clone(),
             last_report: 0,
             hud,
             splash: Splash {
@@ -193,6 +194,9 @@ pub(in crate::simulate) fn windowed<'s>(
             reload,
             _watch: watch,
             reload_pending: false,
+            pending_fullscreen: None,
+            settings_in_flight: false,
+            retry_clip: None,
             overrides: options.overrides.clone(),
             protected: super::settings_protected(&options.content, &options.settings),
             content,
@@ -209,6 +213,7 @@ pub(in crate::simulate) fn windowed<'s>(
             shaped: false,
             fixed: None,
             startup_fix: settings.window.fix_position.unwrap_or(cfg_fix),
+            topmost: false,
             startup_topmost: settings.window.topmost.unwrap_or(cfg_topmost),
             journal,
             pending_mark: false,
@@ -278,6 +283,7 @@ pub(super) struct App<'w, 's> {
     pub(super) present_mode: openosaka_config::PresentMode,
     pub(super) pacing: WindowPacing,
     pub(super) power: WindowPower,
+    pub(super) sysfs_root: Option<PathBuf>,
     pub(super) hud: Option<Hud<'s>>,
     pub(super) splash: Splash,
     pub(super) cursor: Cursor,
@@ -286,7 +292,10 @@ pub(super) struct App<'w, 's> {
     pub(super) overrides: openosaka_config::Overrides,
     pub(super) reload: Option<Reload>,
     _watch: Option<FileWatch>,
-    reload_pending: bool,
+    pub(super) reload_pending: bool,
+    pending_fullscreen: Option<openosaka_config::reload::Change>,
+    pub(super) settings_in_flight: bool,
+    retry_clip: Option<openosaka_config::reload::Change>,
     /// The content directory and the mods directory: the settings file may not live in or alias either.
     pub(super) protected: Vec<PathBuf>,
     /// The imported content (cursors, clip masks).
@@ -316,6 +325,7 @@ pub(super) struct App<'w, 's> {
     /// (window owner state: independent of the optional menu).
     pub(super) fixed: Option<PhysicalPosition<i32>>,
     pub(super) startup_fix: bool,
+    pub(super) topmost: bool,
     pub(super) startup_topmost: bool,
     /// The session journal; `None` records nothing, and then the bug-mark key does nothing.
     pub(super) journal: Option<Arc<openosaka_runtime::journal::Journal>>,

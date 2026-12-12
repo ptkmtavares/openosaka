@@ -129,7 +129,7 @@ presented, never the game:
 ### Several outputs
 
 The first line the wallpaper prints for each output says the size of its scene and that it shares a larger output's scene
-when it has the shape. `graphics.render_scale` is read at startup.
+when it has the shape.
 
 ## When it pauses
 

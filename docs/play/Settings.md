@@ -68,16 +68,27 @@ afterwards and can be ignored (keep it out of version control and backups). A fi
 another TOML spelling (`[ audio ]`, `"volume" = 5`, an inline table) is refused by these commands instead of being
 edited twice; use `[audio]` and `volume = 5`, or edit the file by hand.
 
-The running window and wallpaper apply `audio.enabled`, `audio.volume`, `game.camera`, `game.hirahira` and
-`game.speed` when you save. Speed applies only with modern pacing. Other edits take effect at the next launch and
-are marked `(restart required)` in the generated file. `openosaka config explain KEY` shows `live` or `restart`
-for any settings file, including files without these comments.
+The running game applies most edits when you save. Both the window and the wallpaper apply `audio.*`, `game.camera`,
+`game.hirahira`, `game.speed`, `[color]`, `graphics.render_scale`, `graphics.upscale_filter`, `graphics.sharpen`,
+`graphics.post_aa`, `frame.latency`, `frame.max_fps`, `frame.battery_fps`, `display.resolution`, `display.fit`,
+`modern.smooth_transitions`, `modern.smooth_lighting`, `modern.secondary_physics` and the keys of `[controls]` and
+`[drag]` that the frontend reads. The window also applies `frame.present_mode`, `modern.interpolation`,
+`window.fullscreen`, `window.clip`, `window.fix_position` and `window.topmost`; the wallpaper also applies
+`wallpaper.pause_on_battery`, `wallpaper.pause_on_power_saver` and `wallpaper.pause_on_fullscreen`. The speed and the
+frame caps apply only with modern pacing, and `audio.mute_when_hidden` has no effect in a window with original
+pacing. Every other key, `display.ui_scale` and `wallpaper.idle_pause_s` among them, takes effect at the next launch
+and is marked `(restart required)` in the generated file.
+`openosaka config explain KEY` shows `live` or `restart` for any settings file, including files without these
+comments.
 
 Reloads keep the command-line overrides and report applied changes and pending restarts on stderr. If the file
-is invalid or missing, OpenOsaka keeps the settings in use until you save a valid file.
+is invalid or missing, OpenOsaka keeps the settings in use until you save a valid file. A change that the platform
+refuses, such as `window.clip` on Wayland, is reported and the previous value stays in force.
 
-The in-game menu writes its settings to the TOML file. Editing camera mode, Hirahira or sound in the file also
-moves the corresponding menu star. Speed changes made in the tray or with the speed key last for the session only.
+The in-game menu writes its settings to the TOML file, and editing the same settings in the file moves the
+menu marks. The menu's Initialize entry is the exception: it takes effect at the next launch. Speed changes made in
+the tray or with the speed key last for the session only. On the wallpaper, a change that would make the wallpaper
+take or release the pointer (binding the first pointer input or unbinding the last one) needs a restart.
 
 ## One-off overrides and other files
 
@@ -265,10 +276,10 @@ How the scene is drawn.
 | `graphics.mipmap_bias` | shared | `-1.0` | Mip level offset, `-2.0` to `2.0`: negative is sharper, positive softer, `0` is the card's own choice. Needs `graphics.mipmaps`. Read at startup. |
 | `graphics.texture_compression` | shared | `auto` | `auto` keeps scene textures compressed (BC7) on cards that support it, saving GPU memory with no visible change; `off` uses plain pixels. Read at startup. |
 | `graphics.antialiasing` | shared | `off` | `off`, `msaa2`, `msaa4` or `msaa8`: multisample anti-aliasing of the 3D view's geometry edges. It costs GPU memory, which grows further with `graphics.render_scale` above `1.0`. Read at startup. |
-| `graphics.post_aa` | shared | `off` | `off`, `fxaa` or `smaa`: post-process anti-aliasing of the 3D view. `fxaa` is cheap and slightly soft; `smaa` is sharper and heavier. With `fxaa`, keep `graphics.sharpen` low. Read at startup. |
-| `graphics.render_scale` | shared | `1.0` | Size of the 3D view relative to the window, `0.25` to `2.0`: below `1.0` is cheaper and softer, above `1.0` supersamples for smoother edges but uses much more GPU memory. The interface stays sharp. Read at startup. |
-| `graphics.upscale_filter` | shared | `"linear"` | `"linear"`, `"nearest"` or `"bicubic"`: how a 3D view drawn below `1.0` is stretched (soft, blocky, sharper). Read at startup. |
-| `graphics.sharpen` | shared | `0` | Sharpening of the 3D view, `0` to `100` percent; `0` is off. Use a low value with `graphics.post_aa = "fxaa"`. Read at startup. |
+| `graphics.post_aa` | shared | `off` | `off`, `fxaa` or `smaa`: post-process anti-aliasing of the 3D view. `fxaa` is cheap and slightly soft; `smaa` is sharper and heavier. With `fxaa`, keep `graphics.sharpen` low. |
+| `graphics.render_scale` | shared | `1.0` | Size of the 3D view relative to the window, `0.25` to `2.0`: below `1.0` is cheaper and softer, above `1.0` supersamples for smoother edges but uses much more GPU memory. The interface stays sharp. |
+| `graphics.upscale_filter` | shared | `"linear"` | `"linear"`, `"nearest"` or `"bicubic"`: how a 3D view drawn below `1.0` is stretched (soft, blocky, sharper). |
+| `graphics.sharpen` | shared | `0` | Sharpening of the 3D view, `0` to `100` percent; `0` is off. Use a low value with `graphics.post_aa = "fxaa"`. |
 
 ### `[color]`
 
@@ -276,11 +287,11 @@ Brightness and grading of the picture. Every key here changes the 3D view only; 
 
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
-| `color.brightness` | shared | `100` | Brightness of the 3D view, `0` to `200` percent; `0` is black, `100` unchanged. Read at startup. |
-| `color.ui_brightness` | shared | `100` | Brightness of the in-game interface, `0` to `200` percent; `0` is black, `100` unchanged. Read at startup. |
-| `color.gamma` | shared | `1.0` | Gamma of the 3D view, `0.2` to `3.0`: above `1` lightens mid-tones, below `1` darkens them. Read at startup. |
-| `color.contrast` | shared | `100` | Contrast of the 3D view, `0` to `200` percent; `0` is flat grey, `100` unchanged. Read at startup. |
-| `color.saturation` | shared | `100` | Saturation of the 3D view, `0` to `200` percent; `0` is black and white, `100` unchanged. Read at startup. |
+| `color.brightness` | shared | `100` | Brightness of the 3D view, `0` to `200` percent; `0` is black, `100` unchanged. |
+| `color.ui_brightness` | shared | `100` | Brightness of the in-game interface, `0` to `200` percent; `0` is black, `100` unchanged. |
+| `color.gamma` | shared | `1.0` | Gamma of the 3D view, `0.2` to `3.0`: above `1` lightens mid-tones, below `1` darkens them. |
+| `color.contrast` | shared | `100` | Contrast of the 3D view, `0` to `200` percent; `0` is flat grey, `100` unchanged. |
+| `color.saturation` | shared | `100` | Saturation of the 3D view, `0` to `200` percent; `0` is black and white, `100` unchanged. |
 
 ### `[frame]`
 

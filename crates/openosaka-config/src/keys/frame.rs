@@ -5,6 +5,7 @@ use toml::Value;
 use super::{Key, Kind, Scope, U32_MAX, as_u32, entry};
 use crate::PresentMode;
 use crate::defaults::MAX_FRAME_LATENCY;
+use crate::reload::Group;
 
 pub(super) static KEYS: &[Key] = &[
     enum_key!(
@@ -18,7 +19,8 @@ pub(super) static KEYS: &[Key] = &[
         "fifo-relaxed" => PresentMode::FifoRelaxed,
         "mailbox" => PresentMode::Mailbox,
         "immediate" => PresentMode::Immediate,
-    ),
+    )
+    .frontend(Group::PresentMode),
     uint_key!(
         "frame.latency",
         Scope::Shared,
@@ -29,7 +31,8 @@ pub(super) static KEYS: &[Key] = &[
         "Frames the GPU may queue ahead of the display: lower is less input latency, higher is smoother.",
         u8,
         |s| s.frame.latency
-    ),
+    )
+    .frontend(Group::Render),
     entry(
         "frame.max_fps",
         Scope::Shared,
@@ -42,7 +45,8 @@ pub(super) static KEYS: &[Key] = &[
             s.frame.max_fps = Some(as_u32(value)?).filter(|fps| *fps > 0);
             Ok(())
         },
-    ),
+    )
+    .frontend(Group::Cadence),
     uint_key!(
         "frame.battery_fps",
         Scope::Shared,
@@ -53,5 +57,6 @@ pub(super) static KEYS: &[Key] = &[
         "Frame cap on battery or in power-saving mode, at most frame.max_fps; 0 is no cap. Modern pacing only.",
         u32,
         |s| s.frame.battery_fps
-    ),
+    )
+    .frontend(Group::Cadence),
 ];

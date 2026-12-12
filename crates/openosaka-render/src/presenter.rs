@@ -341,6 +341,15 @@ impl Presenter {
         self.resize_targets()
     }
 
+    /// Changes how the canvas fits the surface (`display.fit`): the content rectangle and scene target follow it.
+    pub fn set_fit(&mut self, fit: Fit) -> Result<(), RenderError> {
+        if fit != self.fit {
+            self.fit = fit;
+            self.has_readable_frame = false;
+        }
+        self.resize_targets()
+    }
+
     /// Selects the surface's present mode: `requested` or the nearest supported mode below it (see
     /// [`PresentModeRequest`]; wgpu does not report its resolution, so it is computed from the surface capabilities).
     /// Applied now when the surface is live, else at the next resize.

@@ -70,6 +70,16 @@ impl Throttle {
         }
     }
 
+    /// Updates the configured frame cap; `update_cap` applies it against the observed power state.
+    pub(crate) fn set_cap(&mut self, settings: &Settings) {
+        self.cap = FrameCap::from_settings(settings);
+    }
+
+    /// Updates pause switches without discarding observed conditions or the applied pause.
+    pub(crate) fn set_policy(&mut self, settings: &Settings) {
+        self.policy = Policy::from_settings(settings);
+    }
+
     /// Whether the settings let a covered output pause the wallpaper (`wallpaper.pause_on_fullscreen`).
     pub(crate) fn pauses_when_covered(&self) -> bool {
         self.policy.fullscreen
@@ -157,6 +167,18 @@ mod tests {
         throttle.conditions.on_battery = false;
         assert_eq!(throttle.update_pause(true, false), Some(PauseChange::Resumed));
         assert_eq!(throttle.paused, None);
+    }
+
+    #[test]
+    fn disabling_a_pause_policy_resumes_while_the_condition_remains() {
+        let mut settings = Settings::default();
+        settings.wallpaper.pause_on_battery = true;
+        let mut throttle = Throttle::new(&settings);
+        throttle.conditions.on_battery = true;
+        assert!(matches!(throttle.update_pause(true, false), Some(PauseChange::Paused { .. })));
+        settings.wallpaper.pause_on_battery = false;
+        throttle.set_policy(&settings);
+        assert_eq!(throttle.update_pause(true, false), Some(PauseChange::Resumed));
     }
 
     #[test]

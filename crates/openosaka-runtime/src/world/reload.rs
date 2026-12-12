@@ -3,75 +3,182 @@
 use std::sync::atomic::Ordering;
 
 use openosaka_config::{
-    MILLI, Pacing,
-    reload::{LiveChange, Reload},
+    DEFAULT_AUDIO, DEFAULT_CAMERA_AUTO, DEFAULT_HIRAHIRA, DEFAULT_WINDOW_CONFIG, Pacing, Settings,
+    reload::{Change, Changes, Group, Reload, WorldSetting},
 };
 
+use super::session::Setting;
 use super::{Autonomous, MenuCommand, Shared, WorldError};
 
+/// World settings the file changed, with the settings they were read from. The pass thread applies them, and a
+/// frontend gets back the ones that took effect to reflect them in its own controls.
+#[derive(Debug)]
+pub struct Applied {
+    /// The file's settings with the command-line overrides on top.
+    pub settings: Box<Settings>,
+    /// The changes.
+    pub changes: Vec<Change>,
+}
+
+/// An edit of the settings file, as far as the frontend's own thread is concerned.
+#[derive(Debug)]
+pub struct Reloaded {
+    /// What changed. `frontend` keeps the groups that the frontend applies itself, minus the speed.
+    pub changes: Changes,
+    /// The new game speed in thousandths when the edit changed it and the speed took effect.
+    pub speed: Option<u32>,
+}
+
 impl<'s> Shared<'s> {
-    /// Handles speed on the frontend, where the tray and keyboard also change it. Returns the applied speed and
-    /// the remaining changes for the world owner. `pacing` is the running clock, not the file's next-launch value.
-    pub fn read_settings(&self, reload: &mut Reload, pacing: Pacing) -> (Option<u32>, Vec<LiveChange>) {
-        let changes = reload.read(self.retry_sound.load(Ordering::Acquire));
-        let speed = changes.speed.filter(|&milli| {
-            if pacing != Pacing::Modern {
-                if milli != MILLI {
-                    eprintln!("warning: setting game.speed not reloaded: requires game.pacing = \"modern\"");
+    /// Reads the file for a frontend and orders the speed with the tray and the keyboard, which also change it.
+    /// `pacing` is the running clock, not the file's next-launch value: a setting that only modern pacing honours
+    /// is reported and left out under the original one.
+    pub fn read_settings(&self, reload: &mut Reload, pacing: Pacing) -> Option<Reloaded> {
+        let retry: &[WorldSetting] =
+            if self.retry_sound.load(Ordering::Acquire) { &[WorldSetting::Sound] } else { &[] };
+        let mut changes = reload.read(retry)?;
+        if pacing != Pacing::Modern {
+            changes.frontend.retain(|change| {
+                let blocked = change.group().is_some_and(Group::modern_pacing_only);
+                if blocked {
+                    eprintln!("warning: setting {} not reloaded: requires game.pacing = \"modern\"", change.name);
                 }
-                return false;
+                !blocked
+            });
+        }
+        let mut speed = None;
+        let moved = changes.take(Group::Speed);
+        if !moved.is_empty() {
+            let milli = changes.settings.game.speed_milli;
+            if self.speed_milli() != milli {
+                self.set_speed_milli(milli);
+                Change::announce(&moved);
+                speed = Some(milli);
             }
-            let previous = self.speed_milli();
-            if previous == milli {
-                return false;
-            }
-            self.set_speed_milli(milli);
-            let multiplier = |value| f64::from(value) / f64::from(MILLI);
-            eprintln!("settings reloaded: game.speed {} -> {}", multiplier(previous), multiplier(milli));
-            true
-        });
-        (speed, changes.world)
+        }
+        (speed.is_some() || !changes.world.is_empty() || !changes.frontend.is_empty())
+            .then_some(Reloaded { changes, speed })
     }
 
-    /// Applies live values to the running world. Returns only changes that took effect, for the menu.
-    pub fn apply_settings(&self, world: &mut Autonomous<'s>, mut changes: Vec<LiveChange>) -> Vec<LiveChange> {
-        let mut applied = Vec::new();
-        changes.retain(|&change| {
-            let result = apply_setting(world, change);
+    /// Applies world settings between passes. Returns only the changes that took effect, for the frontend's controls.
+    pub fn apply_settings(&self, world: &mut Autonomous<'s>, mut pending: Applied) -> Applied {
+        pending.changes.retain(|change| {
+            let Some(setting) = change.world() else { return false };
+            let result = apply_setting(world, &pending.settings, setting);
             #[cfg(feature = "audio")]
-            if matches!(change, LiveChange::Sound(_)) {
+            if setting == WorldSetting::Sound {
                 self.retry_sound.store(matches!(&result, Err(WorldError::Audio(_))), Ordering::Release);
             }
             match result {
-                Ok(Some(previous)) => {
-                    applied.push(format!("{} {previous} -> {change}", change.name()));
-                    return true;
+                Ok(applied) => applied,
+                Err(error) => {
+                    eprintln!("warning: setting {} not reloaded: {error}", change.name);
+                    false
                 }
-                Ok(None) => {}
-                Err(error) => eprintln!("warning: setting {} not reloaded: {error}", change.name()),
             }
-            false
         });
-        if !applied.is_empty() {
-            eprintln!("settings reloaded: {}", applied.join(", "));
+        let canvas_moved = pending
+            .changes
+            .iter()
+            .any(|change| matches!(change.world(), Some(WorldSetting::Resolution | WorldSetting::Clip)));
+        if canvas_moved && let Err(error) = self.reproject(world) {
+            eprintln!("warning: the canvas changed but the frame shown could not follow: {error}");
         }
-        changes
+        Change::announce(&pending.changes);
+        pending
     }
 }
 
-fn apply_setting(world: &mut Autonomous<'_>, change: LiveChange) -> Result<Option<LiveChange>, WorldError> {
-    let (previous, command) = match change {
-        LiveChange::Camera(on) => (LiveChange::Camera(world.scene.camera_auto()), MenuCommand::Camera(on)),
-        LiveChange::Hirahira(on) => (LiveChange::Hirahira(world.sim.hirahira()), MenuCommand::Hirahira(on)),
-        LiveChange::Sound(on) => (LiveChange::Sound(sound_enabled(world)), MenuCommand::Sound(on)),
-        LiveChange::Volume(percent) => return set_volume(world, percent),
-    };
-    if previous == change {
-        return Ok(None);
+/// Puts `setting` of `settings` in force in the world. `Ok(false)`: it already was, so there is nothing to report.
+fn apply_setting(world: &mut Autonomous<'_>, settings: &Settings, setting: WorldSetting) -> Result<bool, WorldError> {
+    match setting {
+        WorldSetting::Camera => {
+            let on = settings.game.camera_auto.unwrap_or(DEFAULT_CAMERA_AUTO);
+            menu(world, on != world.scene.camera_auto(), MenuCommand::Camera(on))
+        }
+        WorldSetting::Hirahira => {
+            let on = settings.game.hirahira.unwrap_or(DEFAULT_HIRAHIRA);
+            menu(world, on != world.sim.hirahira(), MenuCommand::Hirahira(on))
+        }
+        WorldSetting::Sound => {
+            let on = settings.audio.enabled.unwrap_or(DEFAULT_AUDIO);
+            menu(world, on != sound_enabled(world), MenuCommand::Sound(on))
+        }
+        WorldSetting::Volume => set_volume(world, settings.audio.volume),
+        WorldSetting::SmoothTransitions => {
+            set_visual(world, Setting::SmoothTransitions(settings.visual.smooth_transitions))
+        }
+        WorldSetting::SmoothLighting => set_visual(world, Setting::SmoothLighting(settings.visual.smooth_lighting)),
+        WorldSetting::SecondaryPhysics => {
+            set_visual(world, Setting::SecondaryPhysics(settings.visual.secondary_physics))
+        }
+        WorldSetting::MuteWhenHidden => Ok(set_mute_when_hidden(world, settings.audio.mute_when_hidden)),
+        WorldSetting::Resolution => {
+            let config = settings.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG);
+            menu(world, i32::from(config) != world.overlays.window_config, MenuCommand::Resolution(config))
+        }
+        WorldSetting::Clip => {
+            menu(world, settings.window.clip != world.overlays.clip, MenuCommand::Clip(settings.window.clip))
+        }
     }
-    world.apply_menu(command)?;
-    world.journal_menu(command);
-    Ok(Some(previous))
+}
+
+/// Applies and journals a menu row when `changes` the world, so a replay reaches the same state.
+fn menu(world: &mut Autonomous<'_>, changes: bool, command: MenuCommand) -> Result<bool, WorldError> {
+    if changes {
+        world.apply_menu(command)?;
+        world.journal_menu(command);
+    }
+    Ok(changes)
+}
+
+/// Applies a presentation option, which never changes the simulation. `Ok(false)`: it already was in force. Shared by
+/// the file reload and the debug session's `SetOption`.
+pub(super) fn set_visual(world: &mut Autonomous<'_>, setting: Setting) -> Result<bool, WorldError> {
+    match setting {
+        Setting::SmoothTransitions(on) => {
+            if world.visual.smooth_transitions == on {
+                return Ok(false);
+            }
+            if on {
+                world.transition.request_reset();
+            }
+            world.visual.smooth_transitions = on;
+        }
+        Setting::SmoothLighting(on) => {
+            if world.visual.smooth_lighting == on {
+                return Ok(false);
+            }
+            world.visual.smooth_lighting = on;
+        }
+        Setting::SecondaryPhysics(on) => {
+            if world.visual.secondary_physics == on {
+                return Ok(false);
+            }
+            let lines = world.scene.set_secondary_physics(on).map_err(WorldError::Scene)?;
+            super::build::report_skipped(&lines, &mut std::io::stderr());
+            world.skipped = lines;
+            world.visual.secondary_physics = on;
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(feature = "audio")]
+fn set_mute_when_hidden(world: &mut Autonomous<'_>, on: bool) -> bool {
+    if world.audio.mute_when_hidden == on {
+        return false;
+    }
+    world.audio.mute_when_hidden = on;
+    if let Some(engine) = &world.audio.engine {
+        engine.set_muted(on && world.audio.hidden.get(), std::time::Instant::now());
+    }
+    true
+}
+
+#[cfg(not(feature = "audio"))]
+fn set_mute_when_hidden(_: &mut Autonomous<'_>, _: bool) -> bool {
+    false
 }
 
 #[cfg(feature = "audio")]
@@ -85,7 +192,7 @@ fn sound_enabled(_: &Autonomous<'_>) -> bool {
 }
 
 #[cfg(feature = "audio")]
-fn set_volume(world: &mut Autonomous<'_>, percent: u8) -> Result<Option<LiveChange>, WorldError> {
+fn set_volume(world: &mut Autonomous<'_>, percent: u8) -> Result<bool, WorldError> {
     let previous = if let Some(engine) = world.audio.engine.as_mut() {
         let previous = engine.volume_percent();
         if previous != percent {
@@ -97,10 +204,10 @@ fn set_volume(world: &mut Autonomous<'_>, percent: u8) -> Result<Option<LiveChan
     } else {
         return Err(WorldError::NoAudioEngine);
     };
-    Ok((previous != percent).then_some(LiveChange::Volume(previous)))
+    Ok(previous != percent)
 }
 
 #[cfg(not(feature = "audio"))]
-fn set_volume(_: &mut Autonomous<'_>, _: u8) -> Result<Option<LiveChange>, WorldError> {
+fn set_volume(_: &mut Autonomous<'_>, _: u8) -> Result<bool, WorldError> {
     Err(WorldError::NoAudioFeature)
 }

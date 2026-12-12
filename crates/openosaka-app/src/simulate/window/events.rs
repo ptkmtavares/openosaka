@@ -6,7 +6,7 @@ use super::{
     MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId,
 };
 use crate::simulate::input::bound_key;
-use openosaka_config::reload::LiveChange;
+use openosaka_config::reload::{Change, Group, WorldSetting};
 use openosaka_config::{CameraSensitivity, Modifiers, MouseButton as Button, Trigger};
 use openosaka_input::Action as Input;
 use openosaka_render::scene_layout;
@@ -55,7 +55,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         let wake = match event {
             Event::World(wake) => wake,
             Event::SettingsChanged => {
-                if self.busy() {
+                if self.window.is_none() || self.busy() {
                     self.reload_pending = true;
                 } else {
                     self.reload_settings();
@@ -123,7 +123,14 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 }
                 self.redraw_now();
             }
-            Wake::SettingsApplied(changes) => self.settings_applied(changes),
+            Wake::SettingsApplied(changes) => {
+                self.settings_in_flight = false;
+                self.settings_applied(changes);
+                if self.reload_pending && !self.busy() {
+                    self.reload_pending = false;
+                    self.reload_settings();
+                }
+            }
             Wake::Failed(error) => self.fail(event_loop, error),
         }
     }
@@ -286,35 +293,285 @@ impl ApplicationHandler<Event> for App<'_, '_> {
 }
 
 impl App<'_, '_> {
-    fn reload_settings(&mut self) {
+    pub(in crate::simulate) fn reload_settings(&mut self) {
         let Some(reload) = self.reload.as_mut() else { return };
         let pacing =
             if self.world.is_some() { openosaka_config::Pacing::Original } else { openosaka_config::Pacing::Modern };
-        let (speed, changes) = self.shared.read_settings(reload, pacing);
+        let Some(reloaded) = self.shared.read_settings(reload, pacing) else { return };
         #[cfg(any(target_os = "linux", windows))]
-        if let (Some(milli), Some(icon)) = (speed, &self.tray.icon) {
+        if let (Some(milli), Some(icon)) = (reloaded.speed, &self.tray.icon) {
             icon.set_speed(milli);
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
-        let _ = speed;
-        if let Some(world) = self.world.as_deref_mut() {
-            let applied = self.shared.apply_settings(world, changes);
-            self.settings_applied(applied);
-        } else if let Err(error) = self.shared.send_settings(changes) {
-            self.report(&error.to_string());
+        let mut changes = reloaded.changes;
+        let settings = changes.settings.clone();
+        if changes.touches(Group::Render) {
+            let render = openosaka_render::RenderOptions {
+                own_scene: true,
+                ..openosaka_render::RenderOptions::from_settings(&settings)
+            };
+            let result = self.renderer.as_mut().map_or(Ok(()), |(_, presenter)| {
+                let result = presenter.set_render_options(render);
+                if let Some(warning) = presenter.take_scale_warning() {
+                    eprintln!("warning: {warning}");
+                }
+                result
+            });
+            match result {
+                Ok(()) => {
+                    self.render = render;
+                    Change::announce(&changes.take(Group::Render));
+                }
+                Err(error) => eprintln!("warning: render settings not reloaded: {error}"),
+            }
         }
+        if changes.touches(Group::PresentMode) {
+            let mode = settings.frame.present_mode;
+            let requested = openosaka_render::PresentModeRequest::from(mode);
+            let result = self.renderer.as_mut().map(|(_, presenter)| presenter.set_present_mode(requested));
+            match result {
+                Some(Ok(effective)) => {
+                    self.present_mode = mode;
+                    let requested_name = format!("{requested:?}").to_lowercase();
+                    let effective_name = format!("{effective:?}").to_lowercase();
+                    if requested_name == effective_name {
+                        Change::announce(&changes.take(Group::PresentMode));
+                    } else {
+                        eprintln!("frame.present_mode {requested_name:?} requested, {effective_name} in effect");
+                    }
+                }
+                Some(Err(error)) => eprintln!("warning: present mode not reloaded: {error}"),
+                None => self.present_mode = mode,
+            }
+        }
+        if changes.touches(Group::Layout) {
+            let result = self.renderer.as_mut().map_or(Ok(()), |(_, presenter)| presenter.set_fit(settings.fit));
+            match result {
+                Ok(()) if self.fit != settings.fit => {
+                    self.fit = settings.fit;
+                    Change::announce(&changes.take(Group::Layout));
+                }
+                Ok(()) => {}
+                Err(error) => eprintln!("warning: display.fit not reloaded: {error}"),
+            }
+        }
+        if changes.touches(Group::Input) {
+            self.end(Input::Camera);
+            self.end(Input::Shift);
+            self.touch.cancel();
+            self.pending_shop = None;
+            self.router.set_controls(settings.controls.clone());
+            self.settings.controls = settings.controls.clone();
+            self.settings.drag = settings.drag;
+            Change::announce(&changes.take(Group::Input));
+        }
+        if changes.touches(Group::Cadence) {
+            let frame = &settings.frame;
+            self.power.battery = super::follows(pacing, false, frame.battery_fps).then(|| {
+                let power = self.sysfs_root.clone().map_or_else(super::Power::system, super::Power::at);
+                super::BatteryCap::new(power, frame.max_fps, frame.battery_fps, Instant::now())
+            });
+            let cap = self.power.battery.as_ref().map_or(frame.max_fps, super::BatteryCap::cap);
+            self.pacing.pacer.set_interval(super::interval(cap.unwrap_or(0)));
+            self.pacing.redraw_due = None;
+            self.shared.set_present_interval(self.pacing.pacer.interval());
+            self.presentation.interpolate = settings.interpolation;
+            self.presentation.from = None;
+            self.shared.set_publish_span(if settings.interpolation { super::MAX_BLEND_TICKS as u32 } else { 0 });
+            Change::announce(&changes.take(Group::Cadence));
+        }
+        let fullscreen_changed = changes.frontend.iter().any(|change| change.name == "window.fullscreen");
+        if !settings.window.clip {
+            self.retry_clip = None;
+        } else if fullscreen_changed
+            && !self.clip
+            && !changes.world.iter().any(|change| change.world() == Some(WorldSetting::Clip))
+            && let Some(change) = self.retry_clip.take()
+        {
+            changes.world.push(change);
+        }
+        let mut window_applied = Vec::new();
+        for change in changes.take(Group::Window) {
+            use openosaka_scene::overlay::menu::MenuSetting;
+            let setting = match change.name {
+                "window.fix_position" => {
+                    let on = settings.window.fix_position.unwrap_or(openosaka_config::DEFAULT_FIX_POSITION);
+                    (on != self.fixed.is_some()).then_some(MenuSetting::Fix(on))
+                }
+                "window.topmost" => {
+                    let on = settings.window.topmost.unwrap_or(openosaka_config::DEFAULT_TOPMOST);
+                    (on != self.topmost).then_some(MenuSetting::Topmost(on))
+                }
+                "window.fullscreen" => {
+                    self.pending_fullscreen = None;
+                    let borderless = settings.window.fullscreen == openosaka_config::Fullscreen::Borderless;
+                    let current = self.window.as_ref().is_some_and(|window| window.fullscreen().is_some());
+                    if borderless
+                        && self.clip
+                        && !settings.window.clip
+                        && changes.world.iter().any(|change| change.world() == Some(WorldSetting::Clip))
+                    {
+                        self.pending_fullscreen = Some(change);
+                    } else if borderless && (self.clip || settings.window.clip) {
+                        self.pending_fullscreen = Some(change);
+                        eprintln!(
+                            "warning: setting window.fullscreen not reloaded: borderless fullscreen cannot be clipped"
+                        );
+                    } else if borderless != current
+                        && let Some(window) = self.window.as_ref()
+                    {
+                        window.set_fullscreen(borderless.then_some(super::WinitFullscreen::Borderless(None)));
+                        self.fullscreen = settings.window.fullscreen;
+                        if let Some(hud) = self.hud.as_mut() {
+                            hud.menu.commit(MenuSetting::Shape(if borderless { 2 } else { 1 }));
+                        }
+                        window_applied.push(change);
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            if let Some(setting) = setting {
+                match self.try_apply(setting) {
+                    Ok(true) => {
+                        if let Some(hud) = self.hud.as_mut() {
+                            hud.menu.commit(setting);
+                        }
+                        window_applied.push(change);
+                    }
+                    Ok(false) => eprintln!("warning: setting {} not reloaded: change is pending", change.name),
+                    Err(error) => eprintln!("warning: setting {} not reloaded: {error}", change.name),
+                }
+            }
+        }
+        Change::announce(&window_applied);
+        let clip_change = changes.world.iter().any(|change| change.world() == Some(WorldSetting::Clip));
+        let resolution_change = changes.world.iter().any(|change| change.world() == Some(WorldSetting::Resolution));
+        let target_clip = if clip_change { settings.window.clip } else { self.clip };
+        let preflight = if target_clip && (clip_change || resolution_change) {
+            self.window.as_ref().ok_or_else(|| "there is no window".to_owned()).and_then(|window| {
+                if clip_change && window.fullscreen().is_some() {
+                    return Err("borderless fullscreen cannot be clipped".to_owned());
+                }
+                if clip_change && !crate::shape::supported(window) {
+                    return Err("Window&Clip is not supported by this window system".to_owned());
+                }
+                let config = if resolution_change {
+                    settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)
+                } else {
+                    self.config
+                };
+                let canvas =
+                    openosaka_runtime::window_size_for(i32::from(config), true).map_err(|error| error.to_string())?;
+                openosaka_runtime::clip_mask(self.content, canvas).map(|_| ()).map_err(|error| error.to_string())
+            })
+        } else {
+            Ok(())
+        };
+        if let Err(error) = preflight {
+            let reject_resolution = self.clip || !clip_change;
+            changes.world.retain(|change| {
+                if change.world() == Some(WorldSetting::Clip)
+                    || (reject_resolution && change.world() == Some(WorldSetting::Resolution))
+                {
+                    eprintln!("warning: setting {} not reloaded: {error}", change.name);
+                    if change.world() == Some(WorldSetting::Clip) {
+                        self.retry_clip = Some(change.clone());
+                    }
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        if clip_change && changes.world.iter().any(|change| change.world() == Some(WorldSetting::Clip)) {
+            self.retry_clip = None;
+        }
+        if !changes.world.is_empty() {
+            if let Some(world) = self.world.as_deref_mut() {
+                let applied = self.shared.apply_settings(
+                    world,
+                    openosaka_runtime::Applied { settings: Box::new(changes.settings), changes: changes.world },
+                );
+                self.settings_applied(applied);
+            } else {
+                self.settings_in_flight = true;
+                if let Err(error) = self.shared.send_settings(changes.settings, changes.world) {
+                    self.settings_in_flight = false;
+                    self.pending_fullscreen = None;
+                    eprintln!("warning: world settings not reloaded: {error}");
+                }
+            }
+        }
+        self.redraw_now();
     }
 
-    fn settings_applied(&mut self, changes: Vec<LiveChange>) {
-        if changes.is_empty() {
-            return;
+    fn settings_applied(&mut self, applied: openosaka_runtime::Applied) {
+        let mut canvas_presented = true;
+        let resolution = applied.changes.iter().any(|change| change.world() == Some(WorldSetting::Resolution));
+        let clip = applied.changes.iter().any(|change| change.world() == Some(WorldSetting::Clip));
+        if resolution || clip {
+            self.presentation.from = None;
+            if let Some(to) = self.shared.take_reprojection()
+                && let Some(frame) = self.presentation.frame.as_mut()
+            {
+                frame.scene.reproject(&to);
+            }
+            let config = if resolution {
+                applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)
+            } else {
+                self.config
+            };
+            let clipped = if clip { applied.settings.window.clip } else { self.clip };
+            let presented = match self.sync_canvas(config, clipped) {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("warning: canvas settings applied by the game but not presented: {error}");
+                    false
+                }
+            };
+            canvas_presented = presented;
+            if presented && let Some(hud) = self.hud.as_mut() {
+                if resolution {
+                    hud.menu.commit(openosaka_scene::overlay::menu::MenuSetting::Resolution(config));
+                }
+                if clip {
+                    let fullscreen = self.window.as_ref().is_some_and(|window| window.fullscreen().is_some());
+                    hud.menu.commit(openosaka_scene::overlay::menu::MenuSetting::Shape(if clipped {
+                        0
+                    } else if fullscreen {
+                        2
+                    } else {
+                        1
+                    }));
+                }
+            }
         }
-        for change in changes {
-            let setting = match change {
-                LiveChange::Camera(value) => Some(openosaka_scene::overlay::menu::MenuSetting::Camera(value)),
-                LiveChange::Hirahira(value) => Some(openosaka_scene::overlay::menu::MenuSetting::Hirahira(value)),
-                LiveChange::Sound(value) => Some(openosaka_scene::overlay::menu::MenuSetting::Sound(value)),
-                LiveChange::Volume(_) => None,
+        if clip
+            && !applied.settings.window.clip
+            && canvas_presented
+            && !self.clip
+            && let Some(window) = self.window.as_ref()
+            && let Some(change) = self.pending_fullscreen.take()
+        {
+            window.set_fullscreen(Some(super::WinitFullscreen::Borderless(None)));
+            self.fullscreen = openosaka_config::Fullscreen::Borderless;
+            if let Some(hud) = self.hud.as_mut() {
+                hud.menu.commit(openosaka_scene::overlay::menu::MenuSetting::Shape(2));
+            }
+            Change::announce(&[change]);
+        }
+        for change in applied.changes {
+            let setting = match change.world() {
+                Some(WorldSetting::Camera) => Some(openosaka_scene::overlay::menu::MenuSetting::Camera(
+                    applied.settings.game.camera_auto.unwrap_or(openosaka_config::DEFAULT_CAMERA_AUTO),
+                )),
+                Some(WorldSetting::Hirahira) => Some(openosaka_scene::overlay::menu::MenuSetting::Hirahira(
+                    applied.settings.game.hirahira.unwrap_or(openosaka_config::DEFAULT_HIRAHIRA),
+                )),
+                Some(WorldSetting::Sound) => Some(openosaka_scene::overlay::menu::MenuSetting::Sound(
+                    applied.settings.audio.enabled.unwrap_or(openosaka_config::DEFAULT_AUDIO),
+                )),
+                _ => None,
             };
             if let Some(setting) = setting
                 && let Some(hud) = self.hud.as_mut()

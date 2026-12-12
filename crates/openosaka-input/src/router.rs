@@ -100,6 +100,12 @@ impl Router {
         Self { controls, held: Modifiers::NONE }
     }
 
+    /// Replaces bindings and releases any remembered modifiers.
+    pub fn set_controls(&mut self, controls: ControlSettings) {
+        self.controls = controls;
+        self.held = Modifiers::NONE;
+    }
+
     /// The modifiers held now, as the frontend's keyboard reports them. A frontend without a keyboard never sets any.
     pub fn set_modifiers(&mut self, held: Modifiers) {
         self.held = held;

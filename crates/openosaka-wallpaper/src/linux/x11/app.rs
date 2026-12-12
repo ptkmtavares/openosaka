@@ -235,7 +235,11 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<Infallible>) {
-        self.presentation.handle(event_loop, event, &mut self.outputs);
+        let settings_changed = matches!(event, Event::SettingsChanged);
+        self.presentation.handle(event_loop, event, &mut self.outputs, self.mouse.as_mut());
+        if settings_changed {
+            self.poll_state(Instant::now());
+        }
     }
 
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {

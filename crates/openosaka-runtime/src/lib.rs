@@ -44,10 +44,10 @@ pub use openosaka_sim::simulation::MAX_ROUTINE_IMAGE_SIZE;
 pub use world::AudioSetup;
 pub use world::session;
 pub use world::{
-    Autonomous, CameraPointer, CanvasError, ClipMask, CommandQueueError, Console, FinishOnUnwind, Frame, Interaction,
-    MAX_BLEND_TICKS, MenuCommand, MenuValues, PASS_THREAD, PreviousFrame, ProfileError, Shared, Wake, WorldError,
-    WorldInput, WorldSpec, clip_mask, end_passes, headless, install_profile_image, modern_passes, report, snapshot,
-    spawn_passes, window_size, window_size_for, with_world, with_world_recovering,
+    Applied, Autonomous, CameraPointer, CanvasError, ClipMask, CommandQueueError, Console, FinishOnUnwind, Frame,
+    Interaction, MAX_BLEND_TICKS, MenuCommand, MenuValues, PASS_THREAD, PreviousFrame, ProfileError, Reloaded, Shared,
+    Wake, WorldError, WorldInput, WorldSpec, clip_mask, end_passes, headless, install_profile_image, modern_passes,
+    report, snapshot, spawn_passes, window_size, window_size_for, with_world, with_world_recovering,
 };
 
 /// Opens the audio output the way playback does, without printing, and returns the `system / device` name that works

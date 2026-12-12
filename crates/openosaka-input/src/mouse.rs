@@ -86,8 +86,24 @@ impl Mouse {
 
     /// The canvas the world draws and the UI viewport the TV shop is laid out in.
     pub fn set_canvas(&mut self, canvas: (u32, u32), ui: (u32, u32)) {
+        if self.canvas != canvas || self.ui != ui {
+            self.cancel_gesture();
+        }
         self.canvas = canvas;
         self.ui = ui;
+    }
+
+    /// Changes the canvas mapping and cancels any press made under the previous mapping.
+    pub fn set_fit(&mut self, fit: Fit) {
+        self.cancel_gesture();
+        self.fit = fit;
+    }
+
+    /// Replaces the bindings and cancels presses and partial wheel input from the previous bindings.
+    pub fn set_controls(&mut self, controls: ControlSettings) {
+        self.cancel_gesture();
+        self.sensitivity = controls.camera_sensitivity;
+        self.router = Router::new(controls);
     }
 
     /// Takes the pointer again or lets go of it: an inactive mouse drops every event, and going inactive ends a drag.
@@ -222,10 +238,14 @@ impl Mouse {
 
     /// The pointer left the surface or the output went away: a drag in progress ends.
     pub fn lost(&mut self) {
+        self.cancel_gesture();
+        self.last = None;
+    }
+
+    fn cancel_gesture(&mut self) {
         self.pointer.release();
         self.holding = None;
         self.shop_press = None;
-        self.last = None;
         self.notches.clear();
     }
 }

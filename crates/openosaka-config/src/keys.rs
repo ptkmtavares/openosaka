@@ -12,6 +12,7 @@ use toml::Value;
 
 use crate::defaults::MILLI;
 use crate::error::{Expectation, SettingsError};
+use crate::reload::{Group, Live, WorldSetting};
 use crate::{Binding, Scope, Settings};
 
 /// The largest value of a `u32` setting, as the registry limits are `u64`.
@@ -58,7 +59,7 @@ pub struct Key {
     pub scope: Scope,
     /// What the key does.
     pub doc: &'static str,
-    live: Option<crate::reload::LiveKey>,
+    live: Option<Live>,
     kind: Kind,
     get: fn(&Settings) -> Option<Value>,
     set: fn(&mut Settings, &Value, &Path) -> Result<(), SettingsError>,
@@ -82,8 +83,15 @@ const fn entry(
 }
 
 impl Key {
-    const fn live(mut self, key: crate::reload::LiveKey) -> Self {
-        self.live = Some(key);
+    /// Declares that a running world applies a new value of this key.
+    const fn world(mut self, setting: WorldSetting) -> Self {
+        self.live = Some(Live::World(setting));
+        self
+    }
+
+    /// Declares that a running frontend applies a new value of this key, together with the others of `group`.
+    const fn frontend(mut self, group: Group) -> Self {
+        self.live = Some(Live::Frontend(group));
         self
     }
 
@@ -92,7 +100,8 @@ impl Key {
         self.live.is_some()
     }
 
-    pub(crate) const fn live_key(&self) -> Option<crate::reload::LiveKey> {
+    /// Who applies a new value of the key to a running game or wallpaper; `None` when it needs a restart.
+    pub const fn live(&self) -> Option<Live> {
         self.live
     }
 

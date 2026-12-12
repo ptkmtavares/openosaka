@@ -384,32 +384,9 @@ impl<'s> Session<'s> {
     }
 
     fn set_option(&mut self, setting: Setting) -> Result<(), CommandError> {
-        match setting {
-            Setting::SmoothTransitions(on) => {
-                if on && !self.world.visual.smooth_transitions {
-                    self.world.transition.request_reset();
-                }
-                self.world.visual.smooth_transitions = on;
-            }
-            Setting::SmoothLighting(on) => {
-                self.world.visual.smooth_lighting = on;
-            }
-            Setting::SecondaryPhysics(on) => {
-                if self.world.visual.secondary_physics != on {
-                    self.rebuild_secondary(on)?;
-                    self.world.visual.secondary_physics = on;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn rebuild_secondary(&mut self, on: bool) -> Result<(), CommandError> {
-        let lines =
-            self.world.scene.set_secondary_physics(on).map_err(|error| CommandError::Scene(error.to_string()))?;
-        super::build::report_skipped(&lines, &mut std::io::stderr());
-        self.world.skipped = lines;
-        Ok(())
+        super::reload::set_visual(&mut self.world, setting)
+            .map(drop)
+            .map_err(|error| CommandError::Scene(error.to_string()))
     }
 
     /// The scene assets frames draw from; the same address for the whole session (a renderer keys its resources on it).

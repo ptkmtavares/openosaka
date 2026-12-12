@@ -408,7 +408,9 @@ impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<Notice>) {
-        let Some(notice) = self.presentation.handle(event_loop, event, &mut self.outputs) else { return };
+        let Some(notice) = self.presentation.handle(event_loop, event, &mut self.outputs, self.mouse.as_mut()) else {
+            return;
+        };
         if self.pause.inputs.apply(notice) {
             self.pause.poll_due = Instant::now();
             self.sync_conditions();

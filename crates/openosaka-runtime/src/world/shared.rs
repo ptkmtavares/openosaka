@@ -9,13 +9,14 @@ use std::{
     time::Duration,
 };
 
-use openosaka_config::reload::LiveChange;
+use openosaka_config::{Settings, reload::Change};
 use openosaka_scene::scene::{PreparedScene, Reprojection};
 
 use super::autonomous::Autonomous;
 use super::error::WorldError;
 use super::lock;
 use super::passes::Interaction;
+use super::reload::Applied;
 
 /// One published frame: the prepared scene of an engine pass's last callback with what a frontend needs to present it.
 pub struct Frame<'s> {
@@ -119,7 +120,7 @@ pub enum Wake {
         error: Option<String>,
     },
     /// Live settings accepted by the world, for frontends to reflect without writing the file.
-    SettingsApplied(Vec<LiveChange>),
+    SettingsApplied(Applied),
     /// The pass thread stopped with this error.
     Failed(String),
 }
@@ -181,7 +182,7 @@ struct PauseControl {
 
 enum ControlCommand {
     Menu(u64, MenuCommand),
-    Settings(Vec<LiveChange>),
+    Settings(Applied),
 }
 
 /// Largest number of unapplied menu commands; the menu sends at most one per click.
@@ -336,22 +337,23 @@ impl<'s> Shared<'s> {
     }
 
     /// Apply changed settings on the pass thread, even while paused. Consecutive unread edits coalesce.
-    pub fn send_settings(&self, changes: Vec<LiveChange>) -> Result<(), CommandQueueError> {
+    pub fn send_settings(&self, settings: Settings, changes: Vec<Change>) -> Result<(), CommandQueueError> {
         if changes.is_empty() {
             return Ok(());
         }
         let mut control = self.control.lock().map_err(|_| CommandQueueError::Poisoned)?;
         if let Some(ControlCommand::Settings(pending)) = control.commands.back_mut() {
+            *pending.settings = settings;
             for change in changes {
-                if let Some(previous) = pending.iter_mut().find(|value| value.name() == change.name()) {
-                    *previous = change;
+                if let Some(previous) = pending.changes.iter_mut().find(|value| value.name == change.name) {
+                    previous.supersede(change);
                 } else {
-                    pending.push(change);
+                    pending.changes.push(change);
                 }
             }
         } else {
             // Reserve one slot for the newest file edit even when the menu queue is full.
-            control.commands.push_back(ControlCommand::Settings(changes));
+            control.commands.push_back(ControlCommand::Settings(Applied { settings: Box::new(settings), changes }));
         }
         self.changed.notify_all();
         Ok(())
@@ -383,9 +385,10 @@ impl<'s> Shared<'s> {
                         self.control_guard()?.values = Some(world.menu_values());
                         Some(Wake::CommandApplied { id, error: result.err().map(|error| error.to_string()) })
                     }
-                    ControlCommand::Settings(changes) => {
-                        let applied = self.apply_settings(world, changes);
-                        (!applied.is_empty()).then_some(Wake::SettingsApplied(applied))
+                    // The frontend waits for this answer even when nothing took effect: it holds later edits and
+                    // menu controls back until it arrives.
+                    ControlCommand::Settings(pending) => {
+                        Some(Wake::SettingsApplied(self.apply_settings(world, pending)))
                     }
                 };
                 if let Some(event) = event
@@ -434,12 +437,18 @@ impl<'s> Shared<'s> {
         world.apply_menu(command)?;
         world.journal_menu(command);
         if matches!(command, MenuCommand::Resolution(_) | MenuCommand::Clip(_)) {
-            let to = world.reprojection()?;
-            let mut slot = lock(&self.slot, "frame mailbox");
-            match slot.as_mut() {
-                Some(frame) => frame.scene.reproject(&to),
-                None => *lock(&self.reprojection, "reprojection slot") = Some(to),
-            }
+            self.reproject(world)?;
+        }
+        Ok(())
+    }
+
+    /// Hands the frame shown, which was projected for the previous canvas, the projection of the current one.
+    pub(super) fn reproject(&self, world: &mut Autonomous<'s>) -> Result<(), WorldError> {
+        let to = world.reprojection()?;
+        let mut slot = lock(&self.slot, "frame mailbox");
+        match slot.as_mut() {
+            Some(frame) => frame.scene.reproject(&to),
+            None => *lock(&self.reprojection, "reprojection slot") = Some(to),
         }
         Ok(())
     }

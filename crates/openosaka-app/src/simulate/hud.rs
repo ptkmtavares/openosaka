@@ -188,6 +188,9 @@ impl App<'_, '_> {
                     .to_owned())
             }
         };
+        if self.settings_in_flight && matches!(setting, MenuSetting::Shape(_) | MenuSetting::Resolution(_)) {
+            return Err("the previous change is still being applied".into());
+        }
         match setting {
             MenuSetting::Resolution(value) => self.queue(MenuCommand::Resolution(value), setting),
             // Window changes happen only once the owner accepted the change (`commit`); nothing is touched here.
@@ -223,6 +226,7 @@ impl App<'_, '_> {
             MenuSetting::Topmost(on) => {
                 placeable()?;
                 window.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
+                self.topmost = on;
                 Ok(true)
             }
             MenuSetting::Camera(on) => self.queue(MenuCommand::Camera(on), setting),
@@ -233,7 +237,7 @@ impl App<'_, '_> {
 
     /// Whether a control is still waiting for the pass thread's acknowledgement (modern pacing only).
     pub(super) fn busy(&self) -> bool {
-        self.hud.as_ref().is_some_and(|hud| hud.pending.is_some())
+        self.settings_in_flight || self.hud.as_ref().is_some_and(|hud| hud.pending.is_some())
     }
 
     pub(super) fn queue(&mut self, command: MenuCommand, setting: MenuSetting) -> Result<bool, String> {
@@ -260,17 +264,25 @@ impl App<'_, '_> {
     /// viewport, the window's client size (not fullscreen, as the original resizes its window) and the shape.
     pub(super) fn sync_canvas(&mut self, config: u8, clip: bool) -> Result<(), String> {
         let canvas = window_size_for(i32::from(config), clip).map_err(|error| error.to_string())?;
-        (self.config, self.clip) = (config, clip);
-        self.viewport = canvas;
-        self.ui_viewport = self.visual.ui_viewport(canvas);
+        self.apply_canvas_clip(canvas, clip)?;
         if let Some((_, presenter)) = self.renderer.as_mut() {
-            presenter.set_canvas(canvas).map_err(|error| format!("canvas {}x{}: {error}", canvas.0, canvas.1))?;
+            if let Err(error) = presenter.set_canvas(canvas) {
+                let error = format!("canvas {}x{}: {error}", canvas.0, canvas.1);
+                if let Err(restore) = presenter.set_canvas(self.viewport) {
+                    eprintln!("warning: restoring the canvas: {restore}");
+                }
+                if let Err(restore) = self.apply_canvas_clip(self.viewport, self.clip) {
+                    eprintln!("warning: restoring the window shape: {restore}");
+                }
+                return Err(error);
+            }
             if let Some(warning) = presenter.take_scale_warning() {
                 eprintln!("warning: {warning}");
             }
         }
-        // Apply decoration and shape changes before requesting the final client size.
-        self.apply_clip()?;
+        (self.config, self.clip) = (config, clip);
+        self.viewport = canvas;
+        self.ui_viewport = self.visual.ui_viewport(canvas);
         if let Some(window) = self.window.as_ref().filter(|window| window.fullscreen().is_none()) {
             let _ = window.request_inner_size(PhysicalSize::new(canvas.0, canvas.1));
         }
@@ -280,26 +292,40 @@ impl App<'_, '_> {
     /// Loads and installs the clipper mask, or removes a shape this run installed and restores decorations.
     /// On enable, shaping uses the undecorated client origin and restores decorations if shape installation fails.
     pub(super) fn apply_clip(&mut self) -> Result<(), String> {
+        self.apply_canvas_clip(self.viewport, self.clip)
+    }
+
+    fn apply_canvas_clip(&mut self, canvas: (u32, u32), clipped: bool) -> Result<(), String> {
         let Some(window) = self.window.clone() else { return Ok(()) };
-        if !self.clip {
+        if !clipped {
+            if self.shaped {
+                shape::set(&window, None)?;
+            }
+            self.shaped = false;
             self.clip_mask = None;
-            let result = if std::mem::take(&mut self.shaped) { shape::set(&window, None) } else { Ok(()) };
             window.set_decorations(true);
-            return result;
+            return Ok(());
         }
         if !shape::supported(&window) {
             return Err("Window&Clip is not supported by this window system".into());
         }
-        let mask = clip_mask(self.content, self.viewport).map_err(|error| error.to_string())?;
-        // Undecorate first so the backend's client offset is the undecorated one; restore on failure.
+        let mask = clip_mask(self.content, canvas).map_err(|error| error.to_string())?;
+        let size = window.inner_size();
+        let (x, y, width, height) = present_rect(canvas, (size.width, size.height))
+            .ok_or_else(|| "window shape needs a nonzero canvas and surface".to_owned())?;
+        let mut rectangles = mask.rectangles((width, height));
+        for (rect_x, rect_y, _, _) in &mut rectangles {
+            *rect_x += x;
+            *rect_y += y;
+        }
         let was_decorated = window.is_decorated();
         window.set_decorations(false);
-        self.clip_mask = Some(mask);
-        if let Err(error) = self.reshape() {
-            self.clip_mask = None;
+        if let Err(error) = shape::set(&window, Some(&rectangles)) {
             window.set_decorations(was_decorated);
             return Err(error);
         }
+        self.clip_mask = Some(mask);
+        self.shaped = true;
         Ok(())
     }
 

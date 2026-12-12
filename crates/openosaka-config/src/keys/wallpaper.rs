@@ -1,6 +1,7 @@
 //! The `[wallpaper]` section of the registry: the wallpaper frontend.
 
 use super::{Key, Kind, Scope, as_text, entry, text_value};
+use crate::reload::Group;
 
 pub(super) static KEYS: &[Key] = &[
     entry(
@@ -36,19 +37,22 @@ pub(super) static KEYS: &[Key] = &[
         "true",
         "Stop drawing and free GPU memory while on battery; false keeps drawing.",
         |s| s.wallpaper.pause_on_battery
-    ),
+    )
+    .frontend(Group::Policy),
     bool_key!(
         "wallpaper.pause_on_power_saver",
         Scope::Wallpaper,
         "true",
         "Stop drawing and free GPU memory while the system's power-saving mode is on; false keeps drawing.",
         |s| s.wallpaper.pause_on_power_saver
-    ),
+    )
+    .frontend(Group::Policy),
     bool_key!(
         "wallpaper.pause_on_fullscreen",
         Scope::Wallpaper,
         "true",
         "Stop drawing while another application is full screen or a window covers the output; false keeps drawing.",
         |s| s.wallpaper.pause_on_fullscreen
-    ),
+    )
+    .frontend(Group::Policy),
 ];

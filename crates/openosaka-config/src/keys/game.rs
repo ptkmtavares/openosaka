@@ -3,6 +3,7 @@
 use toml::Value;
 
 use super::{Key, Kind, Scope, U32_MAX, as_text, as_u32, entry, milli_of, milli_value, mismatch, text_value};
+use crate::reload::{Group, WorldSetting};
 use crate::{Pacing, SaveName};
 
 pub(super) static KEYS: &[Key] = &[
@@ -42,7 +43,7 @@ pub(super) static KEYS: &[Key] = &[
             Ok(())
         },
     )
-    .live(crate::reload::LiveKey::Speed),
+    .frontend(Group::Speed),
     entry(
         "game.speed_presets",
         Scope::Shared,
@@ -89,7 +90,7 @@ pub(super) static KEYS: &[Key] = &[
         "Controls which outfits Osaka can wear; off excludes some outfits.",
         |s| s.game.hirahira
     )
-    .live(crate::reload::LiveKey::Hirahira),
+    .world(WorldSetting::Hirahira),
     bool_key!(
         "game.hidden_content",
         Scope::Shared,
@@ -127,5 +128,5 @@ pub(super) static KEYS: &[Key] = &[
         "auto" => Some(true),
         "manual" => Some(false),
     )
-    .live(crate::reload::LiveKey::Camera),
+    .world(WorldSetting::Camera),
 ];
