@@ -48,7 +48,7 @@ fn recover_below(
 ) -> Result<Option<Member>, AudioError> {
     let logical = format!("sounds/{name}");
     loop {
-        eprintln!("audio: mod `{origin}` sound `{name}` ignored: {error}");
+        tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: mod `{origin}` sound `{name}` ignored: {error}"));
         let Ok(below) = openosaka_content::ContentStore::open_before(content_dir, mods_dir, &origin) else {
             return Ok(None);
         };

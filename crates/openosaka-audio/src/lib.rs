@@ -150,11 +150,14 @@ pub struct Audio {
 /// a silent machine can be diagnosed. Returns the device and its `system / device` name.
 fn find_live(note: &mut impl FnMut(String)) -> Result<(Live, String), AudioError> {
     use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    let mut fallback = false;
     for &id in rodio::cpal::ALL_HOSTS {
         let system = id.name();
         let host = match rodio::cpal::host_from_id(id) {
             Ok(host) => host,
             Err(error) => {
+                tracing::debug!(target: "openosaka::audio", event = "audio.backend_unavailable", backend = system, stage = "host", "Audio backend unavailable");
+                fallback = true;
                 note(format!("audio: {system} unavailable: {error}"));
                 continue;
             }
@@ -173,14 +176,24 @@ fn find_live(note: &mut impl FnMut(String)) -> Result<(Live, String), AudioError
             let name =
                 device.description().map(|desc| desc.name().to_owned()).unwrap_or_else(|_| "unnamed device".to_owned());
             match Live::open(&device) {
-                Ok(live) => return Ok((live, format!("{system} / {name}"))),
-                Err(error) => note(format!("audio: {system} / {name} failed: {error}")),
+                Ok(live) => {
+                    tracing::debug!(target: "openosaka::audio", event = "audio.selected", backend = system, fallback, "Audio backend selected");
+                    return Ok((live, format!("{system} / {name}")));
+                }
+                Err(error) => {
+                    tracing::debug!(target: "openosaka::audio", event = "audio.device_failed", backend = system, stage = "open", "Audio output could not be opened");
+                    fallback = true;
+                    note(format!("audio: {system} / {name} failed: {error}"));
+                }
             }
         }
         if !tried {
+            tracing::debug!(target: "openosaka::audio", event = "audio.backend_unavailable", backend = system, stage = "device", "Audio backend has no output device");
+            fallback = true;
             note(format!("audio: {system} has no output device"));
         }
     }
+    tracing::debug!(target: "openosaka::audio", event = "audio.failed", "No audio output could be opened");
     Err(AudioError::Device)
 }
 
@@ -202,7 +215,10 @@ fn reopen_device() -> Result<Live, String> {
 
 /// [`find_output`] for playback: every failed attempt and the device that works are printed to stderr.
 fn open_device() -> Result<Output, AudioError> {
-    let (output, name) = find_output(&mut |line| eprintln!("{line}"))?;
+    let (output, name) = find_output(&mut |line| {
+        tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("{line}"));
+    })?;
+    // The device's name is a status for the terminal only; the capture records the backend of `audio.selected`.
     eprintln!("audio: playing through {name}");
     Ok(output)
 }
@@ -507,7 +523,9 @@ impl Audio {
         }
         match std::thread::Builder::new().name("ending-music".to_owned()).spawn(decode) {
             Ok(handle) => self.decoding = Some(handle),
-            Err(error) => eprintln!("audio: the ending music cannot be decoded: no thread: {error}"),
+            Err(error) => {
+                tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the ending music cannot be decoded: no thread: {error}"))
+            }
         }
     }
 
@@ -520,15 +538,21 @@ impl Audio {
         let decoded = handle.join();
         let waited = started.elapsed();
         if !finished && waited > MUSIC_WAIT_REPORT {
-            eprintln!("audio: the ending music was still decoding at PlayMusic; waited {waited:?}");
+            tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the ending music was still decoding at PlayMusic; waited {waited:?}"));
         }
         match decoded {
             Ok(Ok(member)) => match prepare(member) {
                 Ok(prepared) => self.buffers.push(prepared),
-                Err(error) => eprintln!("audio: the ending music cannot be used: {error}"),
+                Err(error) => {
+                    tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the ending music cannot be used: {error}"))
+                }
             },
-            Ok(Err(error)) => eprintln!("audio: the ending music cannot be decoded: {error}"),
-            Err(_) => eprintln!("audio: the ending music decode thread panicked"),
+            Ok(Err(error)) => {
+                tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the ending music cannot be decoded: {error}"))
+            }
+            Err(_) => {
+                tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the ending music decode thread panicked"))
+            }
         }
     }
 

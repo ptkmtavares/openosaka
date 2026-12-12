@@ -86,11 +86,15 @@ impl Live {
         let buffer = BufferSize::Fixed(nearest_power_of_two(rate / BUFFER_FRAMES_DIVISOR));
         let error = match Self::with_config(device, &default, buffer) {
             Ok(live) => return Ok(live),
-            Err(error) => error,
+            Err(error) => {
+                tracing::debug!(target: "openosaka::audio", event = "audio.config_fallback", detail = %error, "Default audio configuration failed; trying supported configurations");
+                error
+            }
         };
         if let Ok(configs) = supported_output_configs(device) {
             for config in configs {
                 if let Ok(live) = Self::with_config(device, &config, BufferSize::Default) {
+                    tracing::debug!(target: "openosaka::audio", event = "audio.config_selected", fallback = true, "Fallback audio configuration selected");
                     return Ok(live);
                 }
             }
@@ -194,7 +198,8 @@ impl Output {
                     }
                     Err(error) => {
                         if !self.resume_failed.replace(true) {
-                            eprintln!("audio: the output stream could not be resumed: {error}");
+                            tracing::debug!(target: "openosaka::audio", event = "audio.resume_failed", "Audio stream could not be resumed");
+                            tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the output stream could not be resumed: {error}"));
                         }
                         false
                     }
@@ -208,7 +213,8 @@ impl Output {
                     true
                 }
                 Err(error) => {
-                    eprintln!("audio: the output device could not be opened again, the game stays silent: {error}");
+                    tracing::debug!(target: "openosaka::audio", event = "audio.reopen_failed", "Audio output could not be reopened");
+                    tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the output device could not be opened again, the game stays silent: {error}"));
                     self.state.set(State::Failed);
                     false
                 }
@@ -226,7 +232,8 @@ impl Output {
         match live.stream.pause() {
             Ok(()) => self.state.set(State::Paused),
             Err(error) => {
-                eprintln!("audio: the output stream cannot be paused, it keeps running: {error}");
+                tracing::debug!(target: "openosaka::audio", event = "audio.pause_failed", "Audio stream cannot be paused");
+                tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the output stream cannot be paused, it keeps running: {error}"));
                 self.state.set(State::Unpausable);
             }
         }
@@ -270,7 +277,10 @@ fn build(
             }
         }
     }
-    let on_error = |error: cpal::Error| eprintln!("audio: stream error: {error}");
+    let on_error = |error: cpal::Error| {
+        // Runs on the audio thread, which must not wait for the capture's lock or file: the target is no capture part.
+        tracing::warn!(target: "openosaka::stream", detail = %format_args!("audio: stream error: {error}"));
+    };
     macro_rules! stream_of {
         ($($format:ident => $sample:ty),+ $(,)?) => {
             match format {
