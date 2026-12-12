@@ -266,6 +266,14 @@ impl Cursor {
         if now_rng == rng && now_pose == pose {
             self.matched += 1;
         } else if self.first_divergence.is_none() {
+            tracing::debug!(
+                target: "openosaka::replay",
+                event = "replay.first_divergence",
+                update = u,
+                rng_mismatch = now_rng != rng,
+                pose_mismatch = now_pose != pose,
+                "Replay checkpoint diverged"
+            );
             self.first_divergence = Some(json!({
                 "update": u,
                 "recorded": { "rng": rng, "pose": pose },
@@ -344,8 +352,10 @@ fn planned_stopovers(
 
 /// `debug replay`.
 pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), Box<dyn Error>> {
-    let bundle = Bundle::open(&args.bundle)?;
+    let _span = tracing::info_span!(target: "openosaka::replay", "replay").entered();
     let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
+    openosaka_runtime::diagnostics::configure(&settings);
+    let bundle = Bundle::open(&args.bundle)?;
     let out = args.out.clone().unwrap_or_else(|| PathBuf::from(format!("openosaka-replay-{}", bundle.name)));
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
 
@@ -397,7 +407,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
     let described = started["replay"].clone();
     let local_warning_count = warnings.len();
     for line in described["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        eprintln!("warning: {line}");
+        openosaka_runtime::warning!("replay", "{line}");
         warnings.push(line.to_owned());
     }
 
@@ -445,7 +455,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
     fs::write(&report_path, serde_json::to_string_pretty(&report)?)
         .map_err(|error| format!("{}: {error}", report_path.display()))?;
     for line in &warnings[..local_warning_count] {
-        eprintln!("warning: {line}");
+        openosaka_runtime::warning!("replay", "{line}");
     }
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);

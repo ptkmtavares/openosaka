@@ -349,7 +349,7 @@ fn preset_list(args: &SettingsArgs) -> Result<(), AppError> {
                 "its name is not a preset name (lowercase letters, digits, `-` and `_`, not a Windows device name)"
             }
         };
-        eprintln!("warning: {} is ignored: {reason}", ignored.path.display());
+        openosaka_runtime::warning!("config", "{} is ignored: {reason}", ignored.path.display());
     }
     Ok(())
 }

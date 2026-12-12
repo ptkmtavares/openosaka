@@ -12,7 +12,7 @@ use crate::cli::{ModCommand, ModProfileCommand, ModTemplate};
 fn print_targets(content: &Path, mods: &Path, prefix: Option<&str>, model: Option<&str>) -> Result<(), Box<dyn Error>> {
     let store = openosaka_content::ContentStore::open_with_mods(content, mods)?;
     for warning in store.warnings() {
-        eprintln!("warning: {warning}");
+        openosaka_runtime::warning!("mods", "{warning}");
     }
     if let Some(name) = model {
         let asset = store.load_model(name)?;
@@ -116,6 +116,34 @@ fn print_list(report: &ListReport) {
 }
 
 pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Box<dyn Error>> {
+    let operation = match &command {
+        ModCommand::Add { .. } => "add",
+        ModCommand::Build { check: Some(_), .. } => "check",
+        ModCommand::Build { .. } => "build",
+        ModCommand::Update { .. } => "update",
+        ModCommand::Profile { command: ModProfileCommand::Apply { .. } } => "apply_profile",
+        _ => "other",
+    };
+    let span = tracing::info_span!(target: "openosaka::mods", "mods", operation);
+    span.in_scope(|| {
+        let result = run_inner(settings_args, command);
+        if operation != "other" {
+            match &result {
+                Ok(()) => tracing::debug!(
+                    target: "openosaka::mods", event = "mods.result", operation, outcome = "success",
+                    "Mod operation completed"
+                ),
+                Err(error) => tracing::debug!(
+                    target: "openosaka::mods", event = "mods.result", operation, outcome = "failure",
+                    detail = %error, "Mod operation failed"
+                ),
+            }
+        }
+        result
+    })
+}
+
+fn run_inner(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Box<dyn Error>> {
     let settings = settings_args.load_existing(None)?;
     let content = std::path::absolute(settings.content_path())?;
     let mods = std::path::absolute(settings.mods_dir())?;
@@ -142,7 +170,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
             );
             print_build(&report.build);
             for warning in &report.build.warnings {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("mods", "{warning}");
             }
             println!("Changes take effect the next time OpenOsaka starts.");
         }
@@ -150,7 +178,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
             let report = modpack::check(&content, &mods, &source, pack.as_deref())?;
             print_build(&report);
             for warning in &report.warnings {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("mods", "{warning}");
             }
             println!("Checked {}; not installed", report.id);
             if let Some(path) = pack {
@@ -159,20 +187,27 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
         }
         ModCommand::Build { id, check: None, pack: _ } => {
             let outcome = modpack::build(&content, &mods, id.as_deref())?;
+            tracing::debug!(
+                target: "openosaka::mods",
+                event = "mods.build",
+                built = outcome.reports.len(),
+                failed = outcome.failures.len(),
+                "Mod build finished"
+            );
             if outcome.reports.is_empty() && outcome.failures.is_empty() {
                 println!("no mods installed in {}", mods.display());
             }
             for report in &outcome.reports {
                 print_build(report);
                 for warning in &report.warnings {
-                    eprintln!("warning: {warning}");
+                    openosaka_runtime::warning!("mods", "{warning}");
                 }
             }
             if !outcome.reports.is_empty() {
                 println!("Changes take effect the next time OpenOsaka starts.");
             }
             for warning in &outcome.warnings {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("mods", "{warning}");
             }
             if !outcome.failures.is_empty() {
                 // The mods that passed are already printed; the refused ones are the error (status 1).
@@ -239,7 +274,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
             println!("Previous source: {}", report.previous_source.display());
             print_build(&report.install.build);
             for warning in &report.install.build.warnings {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("mods", "{warning}");
             }
             println!("Changes take effect the next time OpenOsaka starts.");
         }
@@ -255,7 +290,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
                 println!("Exported profile to {}", file.display());
             }
             ModProfileCommand::Apply { file } => {
-                if modpack::apply_profile(&content, &mods, &file)? {
+                let changed = modpack::apply_profile(&content, &mods, &file)?;
+                tracing::debug!(target: "openosaka::mods", event = "mods.profile_applied", changed, "Mod profile processed");
+                if changed {
                     println!("Applied profile {}", file.display());
                     println!("Changes take effect the next time OpenOsaka starts.");
                 } else {
@@ -267,7 +304,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(
             let report = modpack::list(&content, &mods)?;
             print_list(&report);
             for warning in &report.warnings {
-                eprintln!("warning: {warning}");
+                openosaka_runtime::warning!("mods", "{warning}");
             }
         }
     }

@@ -27,6 +27,8 @@ use crate::{AppError, cli::ReportArgs, doctor};
 const DOCTOR_ENTRY: &str = "doctor.json";
 /// What the user is told about the zip's content.
 const PRIVACY: &str = "It contains your settings, file paths and save progress; attach it to the bug report.";
+/// The log chosen with `--include-log` inside the zip.
+const LOG_ENTRY: &str = "diagnostic-log.jsonl";
 
 /// The settings arguments of this process, kept for the crash hook (which has nothing else to find the settings with).
 static ARGS: OnceLock<SettingsArgs> = OnceLock::new();
@@ -40,15 +42,20 @@ pub(crate) fn remember(args: &SettingsArgs) {
 
 /// `openosaka report`.
 pub(crate) fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppError> {
+    if report.list_logs {
+        return Ok(list_logs()?);
+    }
     let state = default_state_dir(openosaka_config::host_env, openosaka_config::IS_WINDOWS)
         .ok_or("no state directory (XDG_STATE_HOME/HOME, LOCALAPPDATA): no sessions are recorded")?;
     let root = state.join(SESSIONS_DIR);
     if report.list {
         return list(&root);
     }
+    let log = report.include_log.as_deref().map(openosaka_runtime::diagnostics::read_capture).transpose()?;
+    let log_file = report.include_log.as_deref().map(log_file_name).transpose()?;
     let session = report.session.as_deref().unwrap_or("latest");
     let dir = if session == "latest" {
-        journal::sessions(&root).pop().ok_or_else(|| format!("no recorded sessions in {}", root.display()))?
+        journal::sessions(&root).pop()
     } else {
         let dir = root.join(session);
         if journal::session_id(session).is_none() || !dir.is_dir() {
@@ -59,15 +66,52 @@ pub(crate) fn run(args: &SettingsArgs, report: ReportArgs) -> Result<(), AppErro
             )
             .into());
         }
-        dir
+        Some(dir)
     };
-    let out = match report.out {
-        Some(out) => out,
-        None => default_out(&dir).ok_or("the session folder has no state directory above it")?,
+    // A log is reported without a session when none was recorded: the run that wrote it may have had its journal off.
+    if dir.is_none() && log.is_none() {
+        return Err(format!("no recorded sessions in {}", root.display()).into());
+    }
+    let out = match (report.out, &dir) {
+        (Some(out), _) => out,
+        (None, Some(dir)) => default_out(dir).ok_or("the session folder has no state directory above it")?,
+        (None, None) => {
+            let file = log_file.as_deref().unwrap_or_default();
+            state.join(REPORTS_DIR).join(format!("openosaka-report-log-{}.zip", file.trim_end_matches(".jsonl")))
+        }
     };
-    package(&dir, args, &out)?;
+    package_with(dir.as_deref(), args, &out, log.as_deref())?;
     println!("{}", out.display());
     println!("{PRIVACY}");
+    if log.is_some() {
+        println!(
+            "The diagnostic log holds event names, levels, timestamps, setting summaries and warning texts. Your home, \
+             settings, state, content and mods folders are replaced by markers; other personal details in a text can remain."
+        );
+    }
+    Ok(())
+}
+
+/// The file name of the log that `--include-log` selects, so two reports of different logs never share a default name.
+fn log_file_name(selected: &str) -> io::Result<String> {
+    if selected != "latest" {
+        return Ok(selected.to_owned());
+    }
+    openosaka_runtime::diagnostics::list_captures()?
+        .pop()
+        .map(|log| log.name)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no diagnostic logs"))
+}
+
+/// One line per diagnostic log, oldest first: `<file>  started <unix>  <bytes> bytes`.
+fn list_logs() -> io::Result<()> {
+    let logs = openosaka_runtime::diagnostics::list_captures()?;
+    if logs.is_empty() {
+        println!("no diagnostic logs (`debug.capture_log = true` records one when the game starts)");
+    }
+    for log in logs {
+        println!("{}  started {}  {} bytes", log.name, log.started_unix, log.bytes);
+    }
     Ok(())
 }
 
@@ -78,7 +122,7 @@ pub(crate) fn on_crash(session: &Path) {
         crate::write_fatal(format_args!("openosaka crashed; the session journal is in {}", session.display()));
         return;
     };
-    match package(session, &args, &out) {
+    match package(session, &args, &out, None) {
         Ok(()) => {
             crate::write_fatal(format_args!("openosaka crashed; bug report saved to {}\n{PRIVACY}", out.display()))
         }
@@ -143,15 +187,27 @@ fn summary(dir: &Path) -> String {
 }
 
 /// Zips the session folder `session` with the doctor report into `out`.
-fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> {
+fn package(session: &Path, args: &SettingsArgs, out: &Path, log: Option<&[u8]>) -> Result<(), Box<dyn Error>> {
+    package_with(Some(session), args, out, log)
+}
+
+/// Zips the session folder, when there is one, with the doctor report and the chosen diagnostic log into `out`.
+fn package_with(
+    session: Option<&Path>,
+    args: &SettingsArgs,
+    out: &Path,
+    log: Option<&[u8]>,
+) -> Result<(), Box<dyn Error>> {
     let parent = out.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    let session_root = session.canonicalize()?;
-    if existing_ancestor(parent)?.starts_with(&session_root) {
+    let session_root = session.map(Path::canonicalize).transpose()?;
+    if let Some(root) = &session_root
+        && existing_ancestor(parent)?.starts_with(root)
+    {
         return Err(format!("report output must be outside the session: {}", out.display()).into());
     }
     fs::create_dir_all(parent)?;
     let parent = parent.canonicalize()?;
-    if parent.starts_with(&session_root) {
+    if session_root.as_ref().is_some_and(|root| parent.starts_with(root)) {
         return Err(format!("report output must be outside the session: {}", out.display()).into());
     }
     let name = out.file_name().ok_or("report output has no file name")?;
@@ -166,7 +222,7 @@ fn package(session: &Path, args: &SettingsArgs, out: &Path) -> Result<(), Box<dy
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let file = options.open(&stage)?;
-    let result = write_zip(session, args, file).and_then(|()| {
+    let result = write_zip(session, args, file, log).and_then(|()| {
         fs::rename(&stage, parent.join(name))?;
         Ok(())
     });
@@ -193,10 +249,21 @@ fn existing_ancestor(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn write_zip(session: &Path, args: &SettingsArgs, file: File) -> Result<(), Box<dyn Error>> {
+fn write_zip(
+    session: Option<&Path>,
+    args: &SettingsArgs,
+    file: File,
+    log: Option<&[u8]>,
+) -> Result<(), Box<dyn Error>> {
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    add_dir(&mut zip, session, "", options)?;
+    if let Some(session) = session {
+        add_dir(&mut zip, session, "", options)?;
+    }
+    if let Some(log) = log {
+        zip.start_file(LOG_ENTRY, options)?;
+        zip.write_all(log)?;
+    }
     zip.start_file(DOCTOR_ENTRY, options)?;
     zip.write_all(serde_json::to_string_pretty(&doctor::Report::collect(args, false).to_json())?.as_bytes())?;
     zip.finish()?.sync_all()?;
@@ -247,7 +314,7 @@ mod tests {
         fs::write(session.join("marks/mark.png"), b"image").unwrap();
         let out = scratch.join("report.zip");
         fs::write(&out, b"old report").unwrap();
-        package(&session, &SettingsArgs::default(), &out).unwrap();
+        package(&session, &SettingsArgs::default(), &out, Some(br#"{"event":"test"}"#)).unwrap();
 
         let mut zip = zip::ZipArchive::new(File::open(out).unwrap()).unwrap();
         for (name, expected) in [("header.json", "header"), ("marks/mark.png", "image")] {
@@ -256,9 +323,12 @@ mod tests {
             assert_eq!(content, expected);
         }
         assert!(zip.by_name(DOCTOR_ENTRY).is_ok());
+        let mut log = String::new();
+        zip.by_name(LOG_ENTRY).unwrap().read_to_string(&mut log).unwrap();
+        assert_eq!(log, r#"{"event":"test"}"#);
         assert_eq!(fs::read_dir(&*scratch).unwrap().count(), 2);
         let nested = scratch.join("new/nested/report.zip");
-        package(&session, &SettingsArgs::default(), &nested).unwrap();
+        package(&session, &SettingsArgs::default(), &nested, None).unwrap();
         assert!(zip::ZipArchive::new(File::open(nested).unwrap()).is_ok());
     }
 
@@ -277,7 +347,7 @@ mod tests {
         fs::write(&out, b"previous report").unwrap();
         for (target, link) in [(&external, session.join("z-external")), (&session, session.join("z-cycle"))] {
             symlink(target, &link).unwrap();
-            let error = package(&session, &SettingsArgs::default(), &out).unwrap_err();
+            let error = package(&session, &SettingsArgs::default(), &out, None).unwrap_err();
             assert!(error.to_string().contains("symbolic link"), "{error}");
             assert!(error.to_string().contains(&link.display().to_string()), "{error}");
             assert_eq!(fs::read(&out).unwrap(), b"previous report");
@@ -285,7 +355,12 @@ mod tests {
         }
         let root_link = scratch.join("linked-session");
         symlink(&session, &root_link).unwrap();
-        assert!(package(&root_link, &SettingsArgs::default(), &out).unwrap_err().to_string().contains("symbolic link"));
+        assert!(
+            package(&root_link, &SettingsArgs::default(), &out, None)
+                .unwrap_err()
+                .to_string()
+                .contains("symbolic link")
+        );
         assert_eq!(fs::read(&out).unwrap(), b"previous report");
         assert_eq!(fs::read(&external).unwrap(), b"private");
         assert_eq!(fs::read_dir(&*scratch).unwrap().count(), 4);
@@ -298,9 +373,9 @@ mod tests {
         fs::create_dir_all(session.join("marks")).unwrap();
         let out = session.join("marks/report.zip");
         fs::write(&out, b"old report").unwrap();
-        assert!(package(&session, &SettingsArgs::default(), &out).is_err());
+        assert!(package(&session, &SettingsArgs::default(), &out, None).is_err());
         assert_eq!(fs::read(&out).unwrap(), b"old report");
-        assert!(package(&session, &SettingsArgs::default(), &session.join("new/nested/report.zip")).is_err());
+        assert!(package(&session, &SettingsArgs::default(), &session.join("new/nested/report.zip"), None).is_err());
         assert!(!session.join("new").exists());
         assert_eq!(fs::read_dir(session.join("marks")).unwrap().count(), 1);
     }
@@ -315,7 +390,7 @@ mod tests {
         fs::create_dir_all(&session).unwrap();
         let alias = scratch.join("alias");
         symlink(&session, &alias).unwrap();
-        assert!(package(&session, &SettingsArgs::default(), &alias.join("new/nested/report.zip")).is_err());
+        assert!(package(&session, &SettingsArgs::default(), &alias.join("new/nested/report.zip"), None).is_err());
         assert_eq!(fs::read_dir(&session).unwrap().count(), 0);
     }
 

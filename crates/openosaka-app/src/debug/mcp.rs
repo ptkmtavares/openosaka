@@ -33,6 +33,7 @@ from list_actions, list_animations and list_items; a wrong name is refused with 
 /// Runs the MCP server on stdio until the client closes it.
 pub(crate) fn run(args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
     let settings = args.load(Some(openosaka_config::Mode::Window))?;
+    openosaka_runtime::diagnostics::configure(&settings);
     let (jobs, requests) = std::sync::mpsc::channel();
     let world = engine::spawn(Setup::new(&settings, args.config.clone()), requests)?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;

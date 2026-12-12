@@ -555,6 +555,12 @@ pub(crate) struct ReportArgs {
     /// Where to write the zip (default: the `reports` folder of the user state directory)
     #[arg(long, value_name = "FILE")]
     pub out: Option<PathBuf>,
+    /// Attach one diagnostic log: its file name in the `logs` folder of the user state directory, or `latest`
+    #[arg(long, value_name = "FILE|latest", conflicts_with = "list")]
+    pub include_log: Option<String>,
+    /// List the diagnostic logs instead, with the file names `--include-log` takes
+    #[arg(long, conflicts_with_all = ["session", "out", "list", "include_log"])]
+    pub list_logs: bool,
 }
 
 #[cfg(test)]

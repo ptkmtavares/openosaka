@@ -21,7 +21,7 @@ impl Server {
     /// `settings` is a scratch settings file, so no user settings are read or created; `content` is optional.
     pub(crate) fn start(settings: &Path, content: Option<&Path>) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_openosaka"));
-        command.args(["debug", "mcp"]).arg("--config").arg(settings);
+        command.args(["debug", "mcp"]).arg("--config").arg(settings).env("OPENOSAKA_LOG", "debug");
         if let Some(content) = content {
             command.arg("--content").arg(content);
         }

@@ -67,7 +67,7 @@ use clap::CommandFactory;
 use cli::{Cli, Command, ImportArgs, ModCommand, PlayArgs};
 use debug_args::{AuditCommand, DebugCommand};
 use openosaka_config::{Mode, Overrides, Settings, cli::SettingsArgs};
-use openosaka_runtime::journal::JournalSpec;
+use openosaka_runtime::{diagnostics, journal::JournalSpec};
 
 /// The session directory of this run, once its journal exists: where the crash hook writes `crash.json`.
 static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -130,6 +130,7 @@ fn main() {
         openosaka_runtime::export_pulse_server()
     };
     let cli = cli::parse();
+    diagnostics::install();
     let launch = if cli.command.is_none() { Launch::Bare } else { Launch::Command };
     report::remember(&cli.settings);
     openosaka_runtime::journal::install_crash_hook(&SESSION_DIR, Some(report::on_crash));
@@ -137,25 +138,32 @@ fn main() {
         Ok(()) => {}
         Err(AppError::NotSetUp(message)) => {
             write_fatal(format_args!("openosaka: {message}"));
+            record_failure(Some(&message));
             show_fatal(launch, &message);
             process::exit(EXIT_NOT_SET_UP);
         }
         #[cfg(feature = "wizard")]
         Err(AppError::Declined(message)) => {
             write_fatal(format_args!("openosaka: {message}"));
+            record_failure(Some(&message));
             desktop_error_shown();
             process::exit(if launch == Launch::Bare { EXIT_NOT_SET_UP } else { 1 });
         }
         #[cfg(feature = "import")]
-        Err(AppError::Reported) => process::exit(1),
+        Err(AppError::Reported) => {
+            record_failure(None);
+            process::exit(1)
+        }
         #[cfg(feature = "wizard")]
         Err(AppError::Shown(message)) => {
             write_fatal(format_args!("openosaka: {message}"));
+            record_failure(Some(&message));
             desktop_error_shown();
             process::exit(1);
         }
         Err(AppError::Other(error)) => {
             write_fatal(format_args!("openosaka: {error}"));
+            record_failure(Some(&error));
             show_fatal(launch, &error.to_string());
             process::exit(1);
         }
@@ -206,7 +214,27 @@ fn show_fatal(launch: Launch, message: &str) {
     expect(dead_code, reason = "used only by builds that leave a feature out")
 )]
 fn compiled_out(feature: &str, request: &str) {
-    eprintln!("warning: {request} is unavailable: this build has no `{feature}` feature");
+    openosaka_runtime::warning!("startup", "{request} is unavailable: this build has no `{feature}` feature");
+}
+
+/// Records that the command ended in failure; `detail` is the text the player is shown.
+fn record_failure(detail: Option<&dyn std::fmt::Display>) {
+    tracing::debug!(
+        target: "openosaka::startup", event = "process.failed", detail = detail.map(tracing::field::display),
+        "OpenOsaka could not complete the command"
+    );
+}
+
+/// Applies the settings to the diagnostics (see [`diagnostics::configure`]).
+fn capture_if_enabled(settings: &Settings) {
+    diagnostics::configure(settings);
+}
+
+/// [`capture_if_enabled`] for a command that has no settings loaded: the existing file is read and none is created.
+fn capture_for(args: &SettingsArgs) {
+    if let Ok(settings) = args.load_existing(None) {
+        capture_if_enabled(&settings);
+    }
 }
 
 /// The `compiled_out` warning, then the error of a command that has nothing left to run.
@@ -229,8 +257,14 @@ fn run(cli: Cli, launch: Launch) -> Result<(), AppError> {
             let paths: Vec<PathBuf> = words.into_iter().map(PathBuf::from).collect();
             open_command(&settings, &paths)
         }
-        Command::Import(args) => import_command(&settings, args),
-        Command::Mod(command) => mod_command(&settings, command),
+        Command::Import(args) => {
+            capture_for(&settings);
+            import_command(&settings, args)
+        }
+        Command::Mod(command) => {
+            capture_for(&settings);
+            mod_command(&settings, command)
+        }
         Command::Config(command) => config_cmd::run(&settings, command),
         Command::Save(command) => save_cmd::run(&settings, command),
         Command::Doctor(args) => doctor::run(&settings, args),
@@ -517,34 +551,59 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         (Ok(capture), Ok(clicks)) => (capture, clicks),
         (Err(message), _) | (_, Err(message)) => cli::usage_error(message),
     };
+    let _span = tracing::info_span!(target: "openosaka::startup", "startup").entered();
     // Read before `load`, which creates the new file and silences it.
     let old_format = old_format_warning(settings_args);
     let mut settings = settings_args.load(Some(Mode::Window))?;
-    // The profile is resolved first: a bad persistence request ends the run before any content or profile is touched.
     let headless_passes = developer.headless;
-    let persistence = settings.persistence(
-        &persistence_args,
-        headless_passes.is_some() || capture.is_some(),
-        openosaka_config::host_env,
-        openosaka_config::IS_WINDOWS,
-    )?;
+    // The plugin records its own run: a wallpaper handoff opens a capture here only when it fails.
+    let wallpaper_handoff = cfg!(feature = "wallpaper") && settings.mode == Mode::Wallpaper;
+    if !wallpaper_handoff {
+        capture_if_enabled(&settings);
+    }
+    tracing::debug!(
+        target: "openosaka::startup", event = "startup.settings",
+        mode = ?settings.mode, headless = headless_passes.is_some(),
+        "Settings loaded"
+    );
+    // The profile is resolved first: a bad persistence request ends the run before any content or profile is touched.
+    let resolve = |settings: &Settings| {
+        settings.persistence(
+            &persistence_args,
+            headless_passes.is_some() || capture.is_some(),
+            openosaka_config::host_env,
+            openosaka_config::IS_WINDOWS,
+        )
+    };
     if settings.mode == Mode::Wallpaper {
         #[cfg(feature = "wallpaper")]
         {
-            if developer.any() || world_seconds.is_some() {
-                return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with app.mode = \"wallpaper\"".into());
+            let handoff = (|| -> Result<(), AppError> {
+                resolve(&settings)?;
+                if developer.any() || world_seconds.is_some() {
+                    return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with app.mode = \"wallpaper\"".into());
+                }
+                content_dir(settings_args, &mut settings, launch)?;
+                run_wallpaper_plugin(&openosaka_config::cli::frontend_args(
+                    settings_args,
+                    seed,
+                    &persistence_args,
+                    sysfs_root.as_deref(),
+                ))
+            })();
+            if handoff.is_err() {
+                capture_if_enabled(&settings);
+                tracing::debug!(
+                    target: "openosaka::startup", event = "wallpaper.handoff_failed",
+                    "The wallpaper plugin could not be started"
+                );
             }
-            content_dir(settings_args, &mut settings, launch)?;
-            return run_wallpaper_plugin(&openosaka_config::cli::frontend_args(
-                settings_args,
-                seed,
-                &persistence_args,
-                sysfs_root.as_deref(),
-            ));
+            return handoff;
         }
         #[cfg(not(feature = "wallpaper"))]
         compiled_out("wallpaper", "app.mode = \"wallpaper\" (running as an ordinary window instead)");
     }
+    let persistence = resolve(&settings)?;
     let content = content_dir(settings_args, &mut settings, launch)?;
     let overrides: Overrides = settings_args.overrides();
     let warnings: Vec<String> = old_format.into_iter().collect();
@@ -604,7 +663,9 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
         wallpaper,
     };
-    println!("{}", settings.describe());
+    if headless_passes.is_some() {
+        println!("{}", settings.describe());
+    }
     Ok(simulate::run(options)?)
 }
 

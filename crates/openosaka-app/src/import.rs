@@ -153,9 +153,11 @@ fn import_game(
     carry: Carry,
     warnings: &mut Vec<String>,
 ) -> Result<(), Box<dyn Error>> {
+    tracing::debug!(target: "openosaka::import", event = "import.stage", stage = "content", "Importing content");
     let Layout { settings_path, content } = layout;
     let outcome = openosaka_import::import_game(source, content)?;
     let manifest = outcome.manifest;
+    tracing::debug!(target: "openosaka::import", event = "import.content", resources = manifest.resources.len(), "Content imported");
     let mut kinds: Vec<(&str, usize)> = Vec::new();
     for resource in &manifest.resources {
         let kind = resource.logical.split('/').next().unwrap_or("");
@@ -170,6 +172,7 @@ fn import_game(
     }
 
     // Preserve keys already present when importing settings.
+    tracing::debug!(target: "openosaka::import", event = "import.stage", stage = "settings", "Importing settings");
     warnings.extend(outcome.warnings);
     let existing = match std::fs::read_to_string(settings_path) {
         Ok(text) => defined_keys(&text).map_err(|message| format!("{}: {message}", settings_path.display()))?,
@@ -249,6 +252,34 @@ pub(crate) fn run_carrying(
     settings_args: &SettingsArgs,
     carry: Carry,
 ) -> Result<SaveImport, Box<dyn Error>> {
+    let _span = tracing::info_span!(target: "openosaka::import", "import").entered();
+    tracing::debug!(target: "openosaka::import", event = "import.stage", stage = "prepare", "Preparing import");
+    let result = run_carrying_inner(args, settings_args, carry);
+    match &result {
+        Ok(save) => {
+            let save = match save {
+                SaveImport::Absent => "absent",
+                SaveImport::PersistenceOff => "persistence_off",
+                SaveImport::Kept => "kept",
+                SaveImport::Installed => "installed",
+            };
+            tracing::debug!(target: "openosaka::import", event = "import.result", outcome = "success", save, "Import completed");
+        }
+        Err(error) => {
+            tracing::debug!(
+                target: "openosaka::import", event = "import.result", outcome = "failure",
+                detail = %error, "Import failed"
+            )
+        }
+    }
+    result
+}
+
+fn run_carrying_inner(
+    args: &ImportArgs,
+    settings_args: &SettingsArgs,
+    carry: Carry,
+) -> Result<SaveImport, Box<dyn Error>> {
     let tables = Tables::of(Ruleset::builtin());
     if args.game.is_none() && args.save.is_none() {
         return Err("import requires --game DIR or --save FILE".into());
@@ -300,6 +331,7 @@ pub(crate) fn run_carrying(
 
     // The legacy save (`--save FILE`, else `<game>/tsu_han.dat`) is read and converted by `openosaka-import` before
     // anything is written, so a bad file fails early.
+    tracing::debug!(target: "openosaka::import", event = "import.stage", stage = "save_conversion", "Converting legacy save");
     let mut warnings = Vec::new();
     let legacy = match (&args.save, source) {
         (Some(path), _) => Some(openosaka_import::legacy_save::read_bounded(path)?),
@@ -325,6 +357,7 @@ pub(crate) fn run_carrying(
     }
 
     // Install the converted legacy save as the profile's native save.
+    tracing::debug!(target: "openosaka::import", event = "import.stage", stage = "save_installation", "Installing legacy save");
     let result = match (legacy, persistence) {
         (None, _) => {
             println!("save: not imported");
@@ -346,7 +379,7 @@ pub(crate) fn run_carrying(
         }
     };
     for warning in &warnings {
-        eprintln!("warning: {warning}");
+        openosaka_runtime::warning!("import", "{warning}");
     }
     Ok(result)
 }

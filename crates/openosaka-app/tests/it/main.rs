@@ -12,6 +12,7 @@ mod assets;
 mod cli;
 mod compiled_out;
 mod content;
+mod diagnostics;
 mod fidelity;
 mod mcp;
 mod mod_authoring;
