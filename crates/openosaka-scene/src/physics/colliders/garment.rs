@@ -360,8 +360,9 @@ impl Garment {
                     if depth <= 0.0 {
                         continue;
                     }
-                    // A push is the whole depth up to half the cap and fades to nothing at the cap: a hard cut would
-                    // flip a point sitting on it between being pushed and left every update.
+                    // A push is the whole depth up to half the cap, and half the cap at most (a point that is deeper works its
+                    // way out over several substeps instead of being flung out at once, or left where a shape that moved past
+                    // it by more than the cap put it, which is how the skirt of a girl who kneels stayed under her thighs).
                     // A point the body drags along (not one it left deep before) is let be pushed `drive` deeper.
                     let travel = if depth <= 0.5 * self.max_push {
                         depth
@@ -370,8 +371,7 @@ impl Garment {
                             let before = math::sub(entered[i], shape.nearest(entered[i]));
                             band - math::dot(before, before).sqrt() <= 0.5 * self.max_push
                         };
-                        let cap = self.max_push + if drove { self.drive } else { 0.0 };
-                        if depth <= 0.5 * cap { depth } else { (cap - depth).max(0.0) }
+                        depth.min(0.5 * (self.max_push + if drove { self.drive } else { 0.0 }))
                     };
                     if travel <= 0.0 {
                         continue;

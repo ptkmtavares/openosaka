@@ -593,18 +593,20 @@ mod tests {
     }
 
     #[test]
-    fn a_capsule_pushes_a_point_out_to_its_radius_and_leaves_a_deep_one_alone() {
+    fn a_capsule_pushes_a_point_out_to_its_radius_and_works_a_deep_one_out_in_steps() {
         let shape = Shape { a: [0.0, 0.0, 0.0], b: [0.0, 10.0, 0.0], radius: 3.0 };
         let mut world = world(&[shape], &[]);
         let mut before = [2.9, 5.0, 0.0];
         let mut point = [2.5, 5.0, 0.0];
         project(&mut world, &mut point, &mut before, 0.0);
         assert!((point[0] - (3.0 + SKIN)).abs() < 1e-5 && point[1] == 5.0, "{point:?}");
-        // Deeper than a free point travels in a substep: already behind the shape, not yanked across it.
+        // Deeper than a free point travels in a substep: pushed out half the cap per round, not yanked across the shape and
+        // not left inside it, where a shape that moved past the point would keep it.
         let mut before = [0.5, 5.0, 0.0];
         let mut point = [0.5, 5.0, 0.0];
         project(&mut world, &mut point, &mut before, 0.0);
-        assert_eq!(point, [0.5, 5.0, 0.0]);
+        let step = 0.5 * GROUP.max_push;
+        assert!((point[0] - (0.5 + ROUNDS as f32 * step)).abs() < 1e-4 && point[1] == 5.0, "{point:?}");
     }
 
     #[test]
@@ -628,11 +630,11 @@ mod tests {
             );
             point[0]
         };
-        // Dragged 2 units in (deeper than the cap of 1.5): left alone without the allowance, pushed back with it.
-        assert_eq!(moved(3.5, 1.0, 0.0), 1.0);
-        assert!(moved(3.5, 1.0, 2.0) > 2.0);
-        // The same depth, but already there at the start of the substep: the allowance does not pull it out.
-        assert_eq!(moved(1.0, 1.0, 2.0), 1.0);
+        // Dragged 3 units in (deeper than the cap of 1.5): pushed out by half the cap per round without the allowance, by more
+        // with it.
+        assert!(moved(3.5, 0.5, 2.0) > moved(3.5, 0.5, 0.0));
+        // The same depth, but already there at the start of the substep: the allowance does not apply.
+        assert_eq!(moved(0.5, 0.5, 2.0), moved(0.5, 0.5, 0.0));
     }
 
     #[test]

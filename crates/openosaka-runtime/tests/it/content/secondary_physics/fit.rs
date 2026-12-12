@@ -6,7 +6,7 @@ use openosaka_core::math::{length, sub};
 use super::skin::triangle_distance;
 use super::{
     Command, SEED, Session, SessionConfig, SessionError, Vec3, clip, content, dress_vertices, natural_samples, options,
-    walk,
+    run, walk,
 };
 
 /// The drawn dress of the natural run of `seed` at each of `ticks` (ascending).
@@ -42,6 +42,38 @@ fn the_skirt_stays_over_her_thighs_when_she_sits_on_the_chair_and_the_bed() {
         let drift = drift_from_the_original(seed, &ticks);
         println!("{name}: the dress is {drift:.2} u from the original's on average while she sits");
         assert!(drift <= limit, "{name}: the skirt is {drift:.2} u from where the original's is (limit {limit})");
+    }
+}
+
+/// The skirt must lie over her thighs when she kneels at the electric fan (`senpukiOn00`, then `senpuki00`) and when she
+/// sits on the floor at the kotatsu (`kotatsuIn00`, then `kotatsu00`), as the original's does, not slip behind them as she
+/// goes down and leave her lap bare. Per case: the item that is granted, the two clips, and the tick from which she kneels
+/// or sits. The limit is the mean distance of the dress vertices from the original's from then to the end of the run, the
+/// same yardstick as [`SIT_DRIFT`].
+const FLOOR_SIT: [(&str, &str, [&str; 2], usize); 2] =
+    [("fan", "senpuki", ["senpukiOn00", "senpuki00"], 540), ("kotatsu", "kotatsu", ["kotatsuIn00", "kotatsu00"], 540)];
+const FLOOR_SIT_DRIFT: f32 = 8.0;
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_skirt_stays_over_her_thighs_when_she_kneels_at_the_fan_and_sits_at_the_kotatsu() {
+    let ticks = 2000;
+    for (name, item, clips, from) in FLOOR_SIT {
+        let setup = [Command::GrantItem(item.into())];
+        let script = [clip(clips[0], 20_000), clip(clips[1], 15_000)];
+        let (modern, original) = (run(true, &setup, &script, ticks, true), run(false, &setup, &script, ticks, true));
+        let distances: Vec<f32> = modern[from..]
+            .iter()
+            .zip(&original[from..])
+            .step_by(20)
+            .flat_map(|(a, b)| a.dress.iter().zip(&b.dress).map(|(a, b)| length(sub(*a, *b))))
+            .collect();
+        let drift = distances.iter().sum::<f32>() / distances.len() as f32;
+        println!("{name}: the dress is {drift:.2} u from the original's on average on the floor");
+        assert!(
+            drift <= FLOOR_SIT_DRIFT,
+            "{name}: the skirt is {drift:.2} u from where the original's is (limit {FLOOR_SIT_DRIFT})"
+        );
     }
 }
 
