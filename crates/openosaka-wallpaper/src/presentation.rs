@@ -395,7 +395,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     if let Some(to) = self.shared.take_reprojection()
                         && let Some(frame) = self.frame.as_mut()
                     {
-                        frame.scene.reproject(&to);
+                        to.apply(frame);
                     }
                     match openosaka_runtime::window_size_for(
                         i32::from(applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)),
@@ -648,6 +648,11 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 output.context = pooled.context;
             }
             let Some(presenter) = output.presenter.as_mut() else { continue };
+            if presenter.canvas() != frame.canvas {
+                presenter
+                    .set_canvas(frame.canvas)
+                    .map_err(|error| format!("canvas {}x{}: {error}", frame.canvas.0, frame.canvas.1))?;
+            }
             let context = self.pool.context_mut(output.context);
             let mut drawn = context
                 .draw_shared(presenter, self.assets, &frame.scene, None)

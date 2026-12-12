@@ -341,6 +341,11 @@ impl Presenter {
         self.resize_targets()
     }
 
+    /// The virtual original canvas the content rectangle preserves the aspect of.
+    pub fn canvas(&self) -> (u32, u32) {
+        self.canvas
+    }
+
     /// Changes how the canvas fits the surface (`display.fit`): the content rectangle and scene target follow it.
     pub fn set_fit(&mut self, fit: Fit) -> Result<(), RenderError> {
         if fit != self.fit {

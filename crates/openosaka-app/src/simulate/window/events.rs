@@ -104,7 +104,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 if let Some(to) = self.shared.take_reprojection()
                     && let Some(frame) = self.presentation.frame.as_mut()
                 {
-                    frame.scene.reproject(&to);
+                    to.apply(frame);
                 }
                 let pending = self.hud.as_mut().and_then(|hud| hud.pending.take_if(|(pending, _)| *pending == id));
                 match (pending, error) {
@@ -514,7 +514,7 @@ impl App<'_, '_> {
             if let Some(to) = self.shared.take_reprojection()
                 && let Some(frame) = self.presentation.frame.as_mut()
             {
-                frame.scene.reproject(&to);
+                to.apply(frame);
             }
             let config = if resolution {
                 applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)

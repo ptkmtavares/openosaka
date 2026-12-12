@@ -24,7 +24,7 @@ use super::input::CameraPointer;
 use super::lighting::LampTransition;
 use super::passes::interaction;
 use super::profile::{self, ProfileError};
-use super::shared::{Frame, MenuCommand, MenuValues};
+use super::shared::{CanvasMove, Frame, MenuCommand, MenuValues};
 use super::transition::{PoseBoundary, Step, Transition};
 use crate::journal::{EntryKind, Journal, MenuEntry, PointerInput};
 use crate::persistence::ProfileStore;
@@ -730,6 +730,7 @@ impl<'s> Autonomous<'s> {
             real_us: 0,
             cut: true,
             previous: None,
+            canvas: self.overlays.viewport,
         })
     }
 
@@ -744,6 +745,16 @@ impl<'s> Autonomous<'s> {
             tv_live: self.overlays.shop_roots.tv(SHOP_LIVE_UPDATES),
         };
         self.scene.reprojection(projection(self.overlays.viewport).aspect, ui).map_err(WorldError::from)
+    }
+
+    /// The canvas in pixels the scene is projected for.
+    pub fn canvas(&self) -> (u32, u32) {
+        self.overlays.viewport
+    }
+
+    /// [`Autonomous::reprojection`] with the canvas it is for, to apply to a frame with [`CanvasMove::apply`].
+    pub fn canvas_move(&mut self) -> Result<CanvasMove, WorldError> {
+        Ok(CanvasMove::new(self.reprojection()?, self.overlays.viewport))
     }
 }
 

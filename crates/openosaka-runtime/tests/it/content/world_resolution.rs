@@ -32,9 +32,11 @@ fn catch_up_then_resolution_reprojects_the_shown_frame_only() {
             shown.scene.revision,
         );
         let shown_updates = shown.updates;
+        let old_canvas = shown.canvas;
         world.apply_menu(MenuCommand::Resolution(2))?;
-        let to = world.reprojection()?;
-        shown.scene.reproject(&to);
+        world.canvas_move()?.apply(&mut shown);
+        assert_ne!(shown.canvas, old_canvas, "the frame moves to the canvas it was reprojected for");
+        assert_eq!(shown.canvas, world.canvas());
         assert_eq!((world.sim.updates(), world.sim.rng_state()), (updates_now, rng_now));
         assert_eq!(shown.updates, shown_updates);
         assert_eq!(shown.scene.camera.view, view);

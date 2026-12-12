@@ -36,7 +36,9 @@ pub use passes::{Interaction, PASS_THREAD, modern_passes, snapshot};
 pub use profile::{ProfileError, install_profile_image};
 pub(crate) use profile::{fresh_image, validate_image};
 pub use reload::{Applied, Reloaded};
-pub use shared::{CommandQueueError, FinishOnUnwind, Frame, MenuCommand, MenuValues, Shared, Wake, end_passes};
+pub use shared::{
+    CanvasMove, CommandQueueError, FinishOnUnwind, Frame, MenuCommand, MenuValues, Shared, Wake, end_passes,
+};
 pub use shared::{MAX_BLEND_TICKS, PreviousFrame};
 pub use spawn::spawn_passes;
 

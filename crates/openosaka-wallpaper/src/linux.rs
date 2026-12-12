@@ -328,7 +328,7 @@ fn event_loop(
                 if let Some(to) = shared.take_reprojection()
                     && let Some(frame) = frame.as_mut()
                 {
-                    frame.scene.reproject(&to);
+                    to.apply(frame);
                 }
                 match openosaka_runtime::window_size_for(
                     i32::from(applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)),

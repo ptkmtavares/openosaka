@@ -36,6 +36,28 @@ pub struct Frame<'s> {
     /// The frame published just before this one that the presenter never took (the mailbox keeps the newest two):
     /// with `publish_span` set, the real state at most [`MAX_BLEND_TICKS`] ticks earlier, to blend from.
     pub previous: Option<PreviousFrame<'s>>,
+    /// The canvas in pixels the scene is projected for. A presenter draws the frame into a content rectangle of this
+    /// canvas, so a frame and its presenter agree even when a canvas change reaches them in a different order.
+    pub canvas: (u32, u32),
+}
+
+/// A canvas change for a frame that is already out of the mailbox: its new projection and canvas.
+#[derive(Debug)]
+pub struct CanvasMove {
+    reprojection: Reprojection,
+    canvas: (u32, u32),
+}
+
+impl CanvasMove {
+    pub(super) const fn new(reprojection: Reprojection, canvas: (u32, u32)) -> Self {
+        Self { reprojection, canvas }
+    }
+
+    /// Projects `frame` for the new canvas and records it as the frame's own.
+    pub fn apply(&self, frame: &mut Frame<'_>) {
+        frame.scene.reproject(&self.reprojection);
+        frame.canvas = self.canvas;
+    }
 }
 
 /// What the presenter blends from: a published scene and when/at which update it was published.
@@ -159,7 +181,7 @@ pub struct Shared<'s> {
     /// Signalled when `control` changes or the stop flag is set.
     changed: Condvar,
     /// The newest reprojection not yet applied to a frame: see [`Shared::take_reprojection`].
-    reprojection: Mutex<Option<Reprojection>>,
+    reprojection: Mutex<Option<CanvasMove>>,
 }
 
 /// The control state both threads read and write under [`Shared::control`].
@@ -307,7 +329,7 @@ impl<'s> Shared<'s> {
     }
 
     /// The newest reprojection not applied to a mailbox frame: apply it to the frame the frontend is showing.
-    pub fn take_reprojection(&self) -> Option<Reprojection> {
+    pub fn take_reprojection(&self) -> Option<CanvasMove> {
         lock(&self.reprojection, "reprojection slot").take()
     }
 
@@ -444,10 +466,10 @@ impl<'s> Shared<'s> {
 
     /// Hands the frame shown, which was projected for the previous canvas, the projection of the current one.
     pub(super) fn reproject(&self, world: &mut Autonomous<'s>) -> Result<(), WorldError> {
-        let to = world.reprojection()?;
+        let to = world.canvas_move()?;
         let mut slot = lock(&self.slot, "frame mailbox");
         match slot.as_mut() {
-            Some(frame) => frame.scene.reproject(&to),
+            Some(frame) => to.apply(frame),
             None => *lock(&self.reprojection, "reprojection slot") = Some(to),
         }
         Ok(())

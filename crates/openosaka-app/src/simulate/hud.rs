@@ -244,9 +244,9 @@ impl App<'_, '_> {
         if let Some(world) = self.world.as_deref_mut() {
             world.apply_menu(command).map_err(|error| error.to_string())?;
             if matches!(command, MenuCommand::Resolution(_) | MenuCommand::Clip(_)) {
-                let to = world.reprojection().map_err(|error| error.to_string())?;
+                let to = world.canvas_move().map_err(|error| error.to_string())?;
                 if let Some(frame) = self.presentation.frame.as_mut() {
-                    frame.scene.reproject(&to);
+                    to.apply(frame);
                 }
             }
             return Ok(true);

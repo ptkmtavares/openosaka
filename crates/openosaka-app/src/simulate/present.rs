@@ -309,6 +309,13 @@ impl App<'_, '_> {
             None
         };
         let Some((context, presenter)) = self.renderer.as_mut() else { return Ok(()) };
+        // A frame is drawn for the canvas it was projected for, whatever order the canvas change reached the world
+        // and this presenter in.
+        if presenter.canvas() != frame.canvas {
+            presenter
+                .set_canvas(frame.canvas)
+                .map_err(|error| format!("canvas {}x{}: {error}", frame.canvas.0, frame.canvas.1))?;
+        }
         // Interpolation: until the newest game state is fully reached, draw the state `t` of the way from what was
         // on screen when it arrived (or, when the two cannot blend, keep that state). `t` advances with real time over
         // the interval between the two updates.

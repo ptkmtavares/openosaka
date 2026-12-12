@@ -446,6 +446,7 @@ pub fn snapshot<'s>(world: &mut Autonomous<'s>) -> Result<Frame<'s>, WorldError>
         real_us: 0,
         cut: std::mem::take(&mut world.cut),
         previous: None,
+        canvas: world.overlays.viewport,
     })
 }
 

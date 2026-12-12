@@ -483,6 +483,11 @@ impl Wall {
             }
             out.applied = physical;
             let Some(presenter) = &mut out.presenter else { continue };
+            if presenter.canvas() != frame.canvas {
+                presenter
+                    .set_canvas(frame.canvas)
+                    .map_err(|error| format!("{}: canvas {}x{}: {error}", out.name, frame.canvas.0, frame.canvas.1))?;
+            }
             // The callback is requested before the draw's commit, so it fires for this frame.
             let wl_surface = out.layer.wl_surface();
             if !out.cover.pending() {
