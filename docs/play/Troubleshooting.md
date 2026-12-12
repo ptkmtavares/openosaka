@@ -47,3 +47,45 @@ now is not included. A crash packages its session by itself.
 
 The zip contains your settings, the file paths on your machine and your save progress. Read it before you share it if
 that matters to you.
+
+## Diagnostic messages
+
+Warnings and errors appear on stderr, and so does a short `info:` line about how a window run started (the window, the
+save, the sound) and about each setting that changes while the game runs. `OPENOSAKA_LOG` shows more of one part of the
+game:
+
+```sh
+OPENOSAKA_LOG=openosaka::graphics=debug openosaka
+```
+
+The parts are `startup`, `graphics`, `audio`, `saves`, `import`, `mods`, `replay`, `config`, `window` and `tools`,
+written `openosaka::NAME`; `openosaka::mods=debug,openosaka::saves=warn` combines several. A part left out keeps its
+default: warnings and errors, and `info` for `startup`, `audio`, `saves` and `config`.
+
+To see every message, use the level `trace`. A bare level replaces all the defaults; `openosaka=trace` only raises the game's own:
+
+```sh
+OPENOSAKA_LOG=trace openosaka           # every message, including those of libraries that report this way
+OPENOSAKA_LOG=openosaka=trace openosaka # every message of the game, the libraries keep their defaults
+OPENOSAKA_LOG=off openosaka             # no diagnostic messages; fatal errors and status lines still print
+```
+
+Messages that the graphics library (`wgpu`) writes through the `log` crate are not shown at any level.
+
+To keep a log for a bug report, set `debug.capture_log = true` and start the game, `openosaka import`, `openosaka mod`
+or `openosaka debug replay`. The start prints the file it writes (`diagnostic log: ...`). The file holds one JSON line
+per event with its time, level, the part of the game, the event name, the steps it happened in and a few summary fields.
+Warnings and failures carry their text, in which the folders of your home, settings, state, content and mods are replaced
+by `~`, `<config>`, `<state>`, `<content>` and `<mods>`. The text of a graphics or sound failure can name your graphics
+card or sound device, as the `doctor` output in a report does. Other personal details in a text can remain, so read the
+log before you share it. The log records the same events whatever `OPENOSAKA_LOG` says, so
+`OPENOSAKA_LOG=trace openosaka --set debug.capture_log=true` shows everything on the terminal and keeps the log.
+Eight logs are kept, each at most 2 MiB; a log that reaches the limit stops. Events before the settings are read are kept
+in memory and written when the log opens; a failure to read the settings itself is not recorded.
+
+```sh
+openosaka report --list-logs            # the logs, with their start time and size
+openosaka report --include-log latest   # or a file name from the list
+```
+
+`--include-log` adds the log to the zip as `diagnostic-log.jsonl`. A report made by a crash never includes a log.
