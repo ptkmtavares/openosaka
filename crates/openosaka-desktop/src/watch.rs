@@ -30,7 +30,7 @@ impl FileWatch {
         match Self::watch(path, changed) {
             Ok(watch) => Some(watch),
             Err(error) => {
-                eprintln!("warning: cannot watch settings at {}: {error}", path.display());
+                tracing::warn!(target: "openosaka::config", event = "config.warning", detail = %format_args!("cannot watch settings at {}: {error}", path.display()));
                 None
             }
         }
@@ -56,7 +56,9 @@ impl FileWatch {
                 let _ = notify_signal.try_send(());
             }
             Ok(_) => {}
-            Err(error) => eprintln!("warning: settings watch at {}: {error}", notify_entry.display()),
+            Err(error) => {
+                tracing::warn!(target: "openosaka::config", event = "config.warning", detail = %format_args!("settings watch at {}: {error}", notify_entry.display()))
+            }
         })?;
         watcher.watch(parent, RecursiveMode::NonRecursive)?;
         // The file could have changed between startup's read and registration.
@@ -66,7 +68,7 @@ impl FileWatch {
         let worker = thread::Builder::new().name("osaka-settings".into()).spawn(move || {
             debounce(&events, &stopping, || {
                 if let Err(error) = refresh_target(&mut watcher, &entry, &target) {
-                    eprintln!("warning: cannot watch the target of {}: {error}", entry.display());
+                    tracing::warn!(target: "openosaka::config", event = "config.warning", detail = %format_args!("cannot watch the target of {}: {error}", entry.display()));
                 }
                 changed();
             });

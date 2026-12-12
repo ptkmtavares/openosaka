@@ -178,7 +178,7 @@ impl Tray {
             path.and_then(|path| match std::path::absolute(&path) {
                 Ok(absolute) => Some(absolute),
                 Err(error) => {
-                    eprintln!("warning: cannot resolve {}: {error}", path.display());
+                    tracing::warn!(target: "openosaka::window", event = "window.warning", detail = %format_args!("cannot resolve {}: {error}", path.display()));
                     None
                 }
             })
@@ -206,7 +206,7 @@ impl Tray {
         match platform::NativeTray::new(frontend, available, speed, on_pick) {
             Ok(native) => Some(Self { native }),
             Err(error) => {
-                eprintln!("warning: cannot create the OpenOsaka system tray: {error}");
+                tracing::warn!(target: "openosaka::window", event = "window.warning", detail = %format_args!("cannot create the OpenOsaka system tray: {error}"));
                 None
             }
         }
@@ -223,7 +223,7 @@ impl Tray {
 fn open_in_background(path: Option<&std::path::Path>, folder: bool) {
     let Some(path) = path else { return };
     if let Err(error) = open(path.to_path_buf(), folder) {
-        eprintln!("warning: cannot open {}: {error}", path.display());
+        tracing::warn!(target: "openosaka::window", event = "window.warning", detail = %format_args!("cannot open {}: {error}", path.display()));
     }
 }
 
@@ -235,14 +235,14 @@ fn open(path: PathBuf, folder: bool) -> io::Result<()> {
     let program = "explorer.exe";
     thread::Builder::new().name("openosaka-opener".into()).spawn(move || {
         if folder && let Err(error) = std::fs::create_dir_all(&path) {
-            eprintln!("warning: cannot create {}: {error}", path.display());
+            tracing::warn!(target: "openosaka::window", event = "window.warning", detail = %format_args!("cannot create {}: {error}", path.display()));
             return;
         }
         match Command::new(program).arg(&path).status() {
-            Err(error) => eprintln!("warning: opening {} with {program}: {error}", path.display()),
+            Err(error) => tracing::warn!(target: "openosaka::window", event = "window.warning", detail = %format_args!("opening {} with {program}: {error}", path.display())),
             #[cfg(target_os = "linux")]
             Ok(status) if !status.success() => {
-                eprintln!("warning: opening {} with {program}: {status}", path.display())
+                tracing::warn!(target: "openosaka::window", event = "window.warning", detail = %format_args!("opening {} with {program}: {status}", path.display()))
             }
             Ok(_) => {}
         }
