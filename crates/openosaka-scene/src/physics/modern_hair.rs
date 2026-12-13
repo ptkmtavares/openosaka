@@ -508,9 +508,9 @@ fn fill(probes: &mut [Vec3; PROBES], guides: &[Vec3]) {
     }
 }
 
-/// Takes a projection's result back: the guides it moved, and a segment whose middle it moved shifts with it (a middle
-/// carried by a root takes its free end with it twice over, since the root does not move). The shift is a teleport, not a
-/// speed: the velocities of the guides it moved stay as they were.
+/// Takes a projection's result back. A midpoint moves its free ends only for the contact they have not already
+/// resolved. A pinned end cannot move, so the other end takes twice the remaining shift. The midpoint shifts keep
+/// the velocities of both ends unchanged.
 fn take(
     points: &mut [Vec3],
     previous: &mut [Vec3],
@@ -525,10 +525,17 @@ fn take(
     points[..GUIDES].copy_from_slice(&probes[..GUIDES]);
     previous[..GUIDES].copy_from_slice(&probes_before[..GUIDES]);
     for (index, &(a, b)) in HAIR_TOPOLOGY.iter().enumerate() {
-        let delta = math::sub(probes[GUIDES + index], middles[index]);
-        if delta == [0.0; 3] {
+        let target = probes[GUIDES + index];
+        let push = math::sub(target, middles[index]);
+        if push == [0.0; 3] {
             continue;
         }
+        let normal = math::normalize(push, f32::EPSILON);
+        let remaining = math::dot(math::sub(target, midpoint(points[a], points[b])), normal);
+        if remaining <= 0.0 {
+            continue;
+        }
+        let delta = math::scale(normal, remaining);
         if HAIR_ANCHORS.contains(&a) {
             let delta = math::scale(delta, 2.0);
             if allows(b, points[b], delta) {

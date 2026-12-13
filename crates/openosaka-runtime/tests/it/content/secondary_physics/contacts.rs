@@ -230,6 +230,27 @@ fn the_hair_stays_out_of_the_arms_while_she_washes_her_hands() {
     assert!(deepest <= BODY_LIMIT, "the hair is {deepest:.2} u inside the arms or the torso");
 }
 
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_right_lock_keeps_its_length_and_hangs_down_after_she_sits_up_in_bed() {
+    let clips = ["sleep01", "sleepUp00"].map(|action| Command::ForceAction {
+        action: action.into(),
+        params: Vec::new(),
+        timing: Timing::Next,
+    });
+    let seen = run(true, &[], &clips, 540, false);
+    let right_link = |tick: &Tick| {
+        let [joint, tip] = [tick.guides[2], tick.guides[3]];
+        length(core::array::from_fn(|axis| tip[axis] - joint[axis]))
+    };
+    // Use the free strand before the clips start as the length reference, with allowance for contact.
+    let rest = right_link(&seen[0]);
+    let peak = seen.iter().map(right_link).fold(0.0, f32::max);
+    assert!(peak <= 1.35 * rest, "the right lock stretched to {peak:.2} from {rest:.2}");
+    let after = seen.last().expect("the clips ran").guides;
+    assert!(after[3][1] < after[2][1], "the right lock points up: {:?} to {:?}", after[2], after[3]);
+}
+
 /// Deepest the hair may be inside a body shape (units): the capsules are a fit to the skin, not the skin, and the
 /// pinned roots sit inside the arm in some clips.
 const BODY_LIMIT: f32 = 2.1;
