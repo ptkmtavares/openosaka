@@ -62,12 +62,13 @@ fn is_separator(c: char) -> bool {
     matches!(c, '/' | '\\')
 }
 
-/// How far `root` reaches from the start of `text`: either kind of separator matches a run of separators, and on
-/// Windows letters match whatever their case.
+/// How far `root` reaches from the start of `text`: a run of separators in either matches a run of separators in the
+/// other, whichever kind they are, and on Windows letters match whatever their case.
 fn match_len(text: &str, root: &str) -> Option<usize> {
     let mut chars = text.char_indices().peekable();
+    let mut wanted_chars = root.chars().peekable();
     let mut end = 0;
-    for wanted in root.chars() {
+    while let Some(wanted) = wanted_chars.next() {
         let (index, found) = chars.next()?;
         let same = (is_separator(wanted) && is_separator(found))
             || wanted == found
@@ -77,9 +78,9 @@ fn match_len(text: &str, root: &str) -> Option<usize> {
         }
         end = index + found.len_utf8();
         if is_separator(wanted) {
-            while let Some(&(next, extra)) = chars.peek().filter(|(_, c)| is_separator(*c)) {
+            while wanted_chars.next_if(|&c| is_separator(c)).is_some() {}
+            while let Some((next, extra)) = chars.next_if(|&(_, c)| is_separator(c)) {
                 end = next + extra.len_utf8();
-                chars.next();
             }
         }
     }
@@ -119,11 +120,13 @@ mod tests {
     fn registered_folders_are_replaced_whole_and_longest_first() {
         remember_root(Path::new("/srv/osaka-test/content/"), "<content>");
         remember_root(Path::new("/srv/osaka-test"), "<test>");
+        remember_root(Path::new("\\\\?\\srv\\osaka-verbatim"), "<verbatim>");
         let cases = [
             ("mod `a` in /srv/osaka-test/content/mods/a.zip: bad", "mod `a` in <content>/mods/a.zip: bad"),
             ("cannot read '/srv/osaka-test': denied", "cannot read '<test>': denied"),
             ("/srv/osaka-testing/x is another folder", "/srv/osaka-testing/x is another folder"),
             ("could not open \\srv\\\\osaka-test//content/a.zip", "could not open <content>/a.zip"),
+            ("a verbatim \\\\?\\srv\\osaka-verbatim\\x", "a verbatim <verbatim>\\x"),
         ];
         for (text, expected) in cases {
             assert_eq!(redact(text), expected, "{text}");
