@@ -1,0 +1,8 @@
+# Verification and troubleshooting
+
+Read [`Example-Mods.md`](../../../docs/modding/Example-Mods.md), [`Troubleshooting.md`](../../../docs/modding/Troubleshooting.md) and [what a build proves](../../../docs/modding/Limits-and-Safety.md#what-mod-build-does-not-prove). Use only the tests that match the feature.
+
+1. Check the source with `openosaka mod build --check <source>` against the intended imported content and isolated mod stack. Validate CLI flags with `--help`. For rules, the `debug rules` commands listed in [Rules](../../../docs/modding/Rules.md#writing-and-checking-rules) expose types, diff, dump and the generated reference. Keep editor-generated files out of the package.
+2. Install the archive you intend to deliver, not just the working directory. Check `mod list` for the intended version, resource origins, rule changes and diagnostics. Check freshness after any source edit and restart the session to pick up a rebuild. For interoperability, test the intended dependency order and inspect conflicts.
+3. Run `openosaka debug` for available trace, capture and MCP recipes. In an isolated session, hold the seed and inputs constant for comparisons. Force or drive the smallest sequence that exposes the change, then exercise any automatic selection, visible rendering, audio, or save behavior the user will actually encounter. Check an adjacent condition where the effect must not happen.
+4. Report the exact package, the scope checked, and any behavior you could not observe. Keep corroborating artifacts such as a capture or trace outside the package. Distinguish a successful build, a successful dispatch, an inspected render, and audible playback.

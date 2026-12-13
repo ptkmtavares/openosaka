@@ -51,7 +51,7 @@ impl Tree {
     /// A fresh mod: source folder `mods/<id>` (a `mod.toml` and one file per resource), converted layer
     /// `mods/.built/<id>` and a matching `build.toml`.
     pub(crate) fn install(&self, id: &str, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
-        self.install_api(id, 1, resources, cursors);
+        self.install_api(id, openosaka_content::MOD_API, resources, cursors);
     }
 
     /// [`install`](Self::install) with the manifest API `api` in the `mod.toml` of the source and of the layer.
@@ -78,7 +78,9 @@ impl Tree {
         let built = self.mods().join(".built").join(id);
         write_layer(&built, resources, cursors);
         std::fs::write(built.join("mod.toml"), mod_toml).expect("write built mod.toml");
-        BuildRecord { api: 1, importer: "0.1.0".to_owned(), sources }.write(&built).expect("write build.toml");
+        BuildRecord { api: openosaka_content::BUILD_API, importer: "0.1.0".to_owned(), sources }
+            .write(&built)
+            .expect("write build.toml");
     }
 
     pub(crate) fn built(&self, id: &str) -> PathBuf {

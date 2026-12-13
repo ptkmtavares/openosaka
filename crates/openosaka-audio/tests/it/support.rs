@@ -19,7 +19,7 @@ pub(crate) fn write_mod_layer(root: &Path, id: &str, sources: &[(&str, Vec<u8>)]
         })
         .collect();
     std::fs::create_dir_all(built.join("sounds")).expect("layer dirs");
-    std::fs::write(built.join("mod.toml"), format!("api = 1\nid = \"{id}\"\nname = \"Sounds\"\nversion = \"1.0.0\"\n"))
+    std::fs::write(built.join("mod.toml"), format!("api = 4\nid = \"{id}\"\nname = \"Sounds\"\nversion = \"1.0.0\"\n"))
         .expect("mod.toml");
     let mut manifest = String::from("format = 1\ncursors = []\n");
     for (name, bytes) in sounds {
@@ -31,7 +31,7 @@ pub(crate) fn write_mod_layer(root: &Path, id: &str, sources: &[(&str, Vec<u8>)]
         ));
     }
     std::fs::write(built.join("content.toml"), manifest).expect("content.toml");
-    BuildRecord { api: 1, importer: "audio-test-fixture".to_owned(), sources: recorded }
+    BuildRecord { api: openosaka_content::BUILD_API, importer: "audio-test-fixture".to_owned(), sources: recorded }
         .write(&built)
         .expect("build.toml");
     std::fs::write(root.join("mods/order.txt"), format!("{id}\n")).expect("order.txt");

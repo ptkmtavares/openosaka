@@ -1,13 +1,15 @@
 # Rules
 
-A mod with `api = 3` can change what the actor decides to do: the odds of a gate, which scripts a choice may pick and with
+A mod can change what the actor decides to do: the odds of a gate, which scripts a choice may pick and with
 what weight, what a script queues, and which script replaces another. It can also change what the shop sells and the
 wardrobe holds, the TV shop's and the ending's timing, the sound cues, the lighting and the clock. Rules are Luau text
 files in the `rules/` folder of the mod.
 
+For an edit you can copy and test, start with [Rule recipes](Rule-Recipes.md).
+
 ```text
 my-mod/
-  mod.toml            api = 3
+  mod.toml
   rules/
     10-gates.luau
     20-choices.luau
@@ -43,10 +45,8 @@ an error that names the file.
 
 ## Types a mod may use
 
-The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`, `choice`, `choice_stage`, `choice_record`,
-`replace`, `script`, `command`, `item`, `accessory`, `garment`, `shop`, `ending`, `item_model`, `item_handle`, `shop_card`,
-`clothing_sprite`, `end_texture`, `end_material`, `overlay_light`, `light_owner`, `cue`, `sound_cue`, `sound_element`,
-`palette`, `time_fade` and `world`) with each of their fields. The game checks these limits when the rules load:
+The [Rules reference](Rules-Reference.md) lists the prototypes and fields the game exposes. The game checks these
+limits when rules load:
 
 - A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
 - Every stage keeps one record of the original layer with no `when` and a fixed weight, so a pick always has an answer.
@@ -55,13 +55,12 @@ The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`,
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
 - A record's `key` and a replacement's `from` and `to` must name scripts that exist.
 
-The model sets and the models the scene finds by role are not open to mods. `action`, `face` and `audio_event` require
-manifest API 4.
+The model sets and the models the scene finds by role are not open to mods.
 
 ## Actions, faces and audio events
 
-Set `api = 4` in `mod.toml`. Use `<mod-id>:<slug>` when adding an action, face or audio event. Other mods can edit or
-remove it by that name. A clip or sound uses its exact resource name without its folder or extension.
+Use `<mod-id>:<slug>` when adding an action, face or audio event. Other mods can edit or remove it by that name.
+A clip or sound uses its exact resource name without its folder or extension.
 
 ```lua
 data:extend {
@@ -84,7 +83,7 @@ data:extend {
   `slot` value. Use distinct slots from 13 through 255. Removing a face does not renumber the others; the stock slots
   1 through 12 must stay, but their images can change.
 - An `audio_event` uses an effect from `sounds/` of at most ten seconds. Use `trigger = "manual"` and queue it with
-  `a.sound(name)`, or bind it to a selector listed in [Sounds](Sounds.md#event-sounds-api-2). A manual event plays when
+  `a.sound(name)`, or bind it to a selector listed in [Sounds](Sounds.md#event-sounds). A manual event plays when
   its command is reached, without taking the place of an actor action.
 
 Remove or change references before you remove the entry they name. References in data fields are checked when a mod
@@ -234,8 +233,8 @@ recording's.
 
 ## Writing and checking rules
 
-`openosaka mod init my-mod my-mod --template rules` creates a project with `api = 3` and a rule file that changes one
-weight. The commands that help while you write:
+`openosaka mod init my-mod my-mod --template rules` creates a project with a rule file that changes one weight.
+The commands that help while you write:
 
 - `openosaka mod build --check my-mod` loads the rule files against the built-in rules and the mods before it in the load
   order, and reports the first error with its file. `--pack out.zip` also writes the archive.

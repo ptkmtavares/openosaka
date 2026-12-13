@@ -49,7 +49,7 @@ openosaka mod list
 `mod.toml`:
 
 ```toml
-api = 1
+api = 4
 id = "material-tweak"
 name = "Example material-tweak"
 version = "1.0.0"

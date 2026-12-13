@@ -163,7 +163,11 @@ fn refused_mods_name_what_is_wrong() {
             &[("textures/A.ktx2", &white), ("textures/a.ktx2", &white)],
             &["textures/A.ktx2", "textures/a.ktx2"],
         ),
-        case("behavior", &[("mod.toml", behavior.as_bytes()), ("textures/WHITETEX.ktx2", &white)], &["[behavior]"]),
+        case(
+            "behavior",
+            &[("mod.toml", behavior.as_bytes()), ("textures/WHITETEX.ktx2", &white)],
+            &["unknown field", "behavior"],
+        ),
         case("bad-id", &[("mod.toml", mod_toml("Bad Id").as_bytes())], &["invalid"]),
         patch("ghost-name", "models/OSAKA.materials.toml", "[[material]]\nname = \"nope\"\nalpha = 0.5\n", "nope"),
         patch(

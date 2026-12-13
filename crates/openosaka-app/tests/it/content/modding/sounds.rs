@@ -7,7 +7,7 @@ use openosaka_runtime::session::{Command, EventKind, Session, SessionConfig, Tim
 use openosaka_testkit::Scratch;
 
 fn declaration(root: &Path, name: &str, body: &str) {
-    fs::write(root.join("sound-events").join(format!("{name}.toml")), format!("{body}\nsound = \"tap\"\n"))
+    fs::write(root.join("rules").join(format!("{name}.luau")), format!("data:extend {{ {{ type = 'audio_event', name = 'effects:{name}', sound = 'openosaka-mod/effects/tap', {body} }} }}\n"))
         .expect("write sound event");
 }
 
@@ -22,27 +22,27 @@ fn install_fixture(content: &Path, root: &Path, mods: &Path) {
     )
     .expect("single animated variant");
     fs::remove_file(decor.join("anims/openosaka-mod/effects/decor/marker/still.glb")).expect("remove unused clip");
-    fs::rename(sound.join("sound-events"), decor.join("sound-events")).expect("move event declarations");
+    fs::rename(sound.join("rules"), decor.join("rules")).expect("move event declarations");
     fs::rename(sound.join("sounds"), decor.join("sounds")).expect("move generated sound");
     for (name, body) in [
-        ("frame", "event = \"action-frame\"\naction = \"stand\"\nframe = 1"),
-        ("offer", "event = \"shop-offer\"\nitem = \"greenCap\""),
-        ("purchase", "event = \"shop-purchase\"\nitem = \"greenCap\""),
-        ("worn", "event = \"item-worn\"\nitem = \"greenCap\""),
-        ("shown", "event = \"item-shown\"\nitem = \"furin\""),
-        ("cycle", "event = \"decor-cycle\"\ndecor = \"marker\"\nclip = \"bob\""),
+        ("frame", "trigger = 'action-frame', action = 'stand', frame = 1"),
+        ("offer", "trigger = 'shop-offer', item = 'greenCap'"),
+        ("purchase", "trigger = 'shop-purchase', item = 'greenCap'"),
+        ("worn", "trigger = 'item-worn', item = 'greenCap'"),
+        ("shown", "trigger = 'item-shown', item = 'furin'"),
+        ("cycle", "trigger = 'decor-cycle', decor = 'effects:marker', clip = 'bob'"),
     ] {
         declaration(&decor, name, body);
     }
     modpack::add(content, mods, &decor).expect("install event and decor pack");
-    let later = root.join("later-source");
-    modpack::init_sound_event("later", &later).expect("second sound starter");
-    modpack::add(content, mods, &later).expect("install overriding sound pack");
+    let bonus = root.join("bonus-source");
+    modpack::init_sound_event("bonus", &bonus).expect("second sound starter");
+    modpack::add(content, mods, &bonus).expect("install a second listener after effects");
 }
 
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn an_overridden_event_sound_is_warned_once() {
+fn an_event_can_use_an_overridden_sound() {
     let scratch = crate::support::Scratch::exclusive("sound-event-warning").unwrap();
     let content = openosaka_testkit::content();
     let mods = scratch.join("mods");
@@ -53,7 +53,7 @@ fn an_overridden_event_sound_is_warned_once() {
     let shadow = scratch.join("shadow-source");
     let sounds = shadow.join("sounds/openosaka-mod/owner");
     fs::create_dir_all(&sounds).unwrap();
-    fs::write(shadow.join("mod.toml"), "api = 1\nid = \"shadow\"\nname = \"shadow\"\nversion = \"1.0.0\"\n").unwrap();
+    fs::write(shadow.join("mod.toml"), "api = 4\nid = \"shadow\"\nname = \"shadow\"\nversion = \"1.0.0\"\n").unwrap();
     fs::copy(owner.join("sounds/openosaka-mod/owner/tap.wav"), sounds.join("tap.wav")).unwrap();
     modpack::add(&content, &mods, &shadow).unwrap();
 
@@ -65,10 +65,9 @@ fn an_overridden_event_sound_is_warned_once() {
         .args(["--set", &format!("paths.mods={}", mods.display()), "--persistence", "off", "--headless", "1"])
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
-    let warning = "warning: sound-events/owner/stand: the sound belongs to another layer";
-    assert_eq!(stderr.lines().filter(|line| line.contains(warning)).count(), 1, "{stderr}");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let store = ContentStore::open_with_mods(&content, &mods).unwrap();
+    assert_eq!(store.origin("sounds/openosaka-mod/owner/tap"), Some(openosaka_content::Origin::Mod("shadow")));
 }
 
 /// A supplementary sound request of one update.
@@ -170,12 +169,12 @@ fn mod_platform_world_sound_events_follow_real_dispatches() {
     let mods = scratch.join("mods");
     install_fixture(&content, &scratch, &mods);
     let enabled = ContentStore::open_with_mods(&content, &mods).expect("open enabled content");
-    assert_eq!(enabled.sound_events().len(), 8, "all authored selectors are admitted");
+    assert_eq!(openosaka_rules::Ruleset::with_mods(enabled.mod_rules()).expect("rules").tables().audio_events.len(), 8);
     let observations = run(&enabled);
     let expected: &[&[&str]] = &[
-        &["later:stand"],
-        &["later:stand", "effects:frame"],
-        &["later:stand", "effects:frame"],
+        &["bonus:tap", "effects:tap"],
+        &["bonus:tap", "effects:tap", "effects:frame"],
+        &["bonus:tap", "effects:tap", "effects:frame"],
         &["effects:offer"],
         &["effects:purchase"],
         &["effects:worn"],
@@ -203,7 +202,7 @@ fn mod_platform_world_sound_events_follow_real_dispatches() {
     }
 
     modpack::set_enabled(&mods, "effects", false).expect("disable effects");
-    modpack::set_enabled(&mods, "later", false).expect("disable override");
+    modpack::set_enabled(&mods, "bonus", false).expect("disable second listener");
     let disabled = ContentStore::open_with_mods(&content, &mods).expect("reopen without packs");
     let stock = run(&disabled);
     assert_eq!(observations.len(), stock.len());

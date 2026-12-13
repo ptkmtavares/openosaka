@@ -7,7 +7,6 @@ use openosaka_rules::{Difference, ModRulesError, Ruleset, diff};
 fn mod_rules(id: &str, files: &[(&str, &str)]) -> ModRules {
     ModRules {
         id: id.to_owned(),
-        api: openosaka_content::RULES_MANIFEST_API,
         files: files
             .iter()
             .map(|(name, source)| RuleFile { name: format!("{id}/{name}.luau"), source: (*source).to_owned() })
@@ -24,9 +23,7 @@ fn refusal(mods: &[ModRules]) -> ModRulesError {
 }
 
 fn registry_mod(id: &str, source: &str) -> ModRules {
-    let mut rules = mod_rules(id, &[("registries", source)]);
-    rules.api = openosaka_content::mods::REGISTRY_MANIFEST_API;
-    rules
+    mod_rules(id, &[("registries", source)])
 }
 
 #[test]
@@ -87,8 +84,6 @@ fn api4_registries_refuse_ambiguous_or_required_edits() {
         let error = refusal(&[registry_mod("bad", source)]);
         assert!(error.to_string().contains(expected), "{error}");
     }
-    let api3 = mod_rules("old", &[("face", r#"data:remove { type = "face", name = "face_1" }"#)]);
-    assert!(refusal(&[api3]).to_string().contains("requires manifest API 4"));
 }
 
 #[test]

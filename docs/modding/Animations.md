@@ -9,7 +9,7 @@ GLB is glTF in a single file.
 
 The file is `anims/<GROUP>.glb`. With the name of a base clip it replaces that clip; list `<content>/base/anims/` for
 those names. A replacement can differ in ASCII case and keeps the base spelling. With a distinct name it supplies a clip
-that [an API 4 action](Rules.md#actions-faces-and-audio-events) can play without replacing a base clip; the action
+that [a Luau action](Rules.md#actions-faces-and-audio-events) can play without replacing a base clip; the action
 must use the clip's exact spelling. Only `.glb` files are accepted under `anims/`.
 
 There are two ways to provide one:
@@ -167,9 +167,9 @@ A replacement model for something that carries cue nodes must keep those node na
 ## The `osaka_face` selector
 
 The face selector is a texture track on `osaka_face` (`target_type` 3, component 14). Values 1 through 12 select
-`textures/OSAKA_FACE_1` through `textures/OSAKA_FACE_12` unless a rule changes the image. API 4
-[face rules](Rules.md#actions-faces-and-audio-events) can register additional selector slots. An unregistered value
-uses the legacy clamp to 1 through 12. Only scalar tracks can write this selector.
+`textures/OSAKA_FACE_1` through `textures/OSAKA_FACE_12` unless a rule changes the image.
+[Face rules](Rules.md#actions-faces-and-audio-events) can register additional selector slots. An unregistered value
+is clamped to 1 through 12. Only scalar tracks can write this selector.
 
 ## What is not checked
 

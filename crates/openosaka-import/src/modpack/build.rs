@@ -17,22 +17,17 @@ use openosaka_content::anim::decode_glb_anim;
 use openosaka_content::contract::{validate_model, validate_osaka_model};
 use openosaka_content::model::decode_glb_model;
 use openosaka_content::mods::{
-    MAX_DECORATION_BYTES, MAX_DECORATIONS, MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventSelector,
-    parse_decoration, parse_sound_event, validate_decoration_clip, validate_decoration_model,
+    MAX_DECORATION_BYTES, MAX_DECORATIONS, parse_decoration, validate_decoration_clip, validate_decoration_model,
     validate_decoration_textures,
 };
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
-use openosaka_content::sound::decode_opus_sound;
 use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
 use openosaka_rules::{Ruleset, scene_node_names};
-use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods, items::ItemKind, registry::Kind};
+use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-
-/// The documented 10-second event-sound limit at the decoded Opus rate of 48 kHz. Source: `docs/modding/Sounds.md`.
-const MAX_SOUND_EVENT_FRAMES: usize = 480_000;
 
 /// What `mod build` produced for one mod.
 #[derive(Debug)]
@@ -206,7 +201,6 @@ const ROUTES: &[Route] = &[
     Route { dir: "models", exts: &["toml"], convert: model_materials },
     Route { dir: "models", exts: MODEL_COMPANIONS, convert: model_companion },
     Route { dir: "decor", exts: &["toml"], convert: decoration_file },
-    Route { dir: "sound-events", exts: &["toml"], convert: decoration_file },
     Route { dir: rules_in::DIR, exts: &["luau"], convert: rule_file },
     Route { dir: "anims", exts: &["glb"], convert: anim_glb },
     Route { dir: "textures", exts: TEXTURE_EXTS, convert: texture_file },
@@ -516,7 +510,7 @@ pub(super) fn convert_to(
     // The declarations of a mod are checked against the built-in tables: the types of the plain tables are not open to
     // mods, so no earlier layer can have changed them.
     let tables = Tables::of(Ruleset::builtin());
-    write_layer(&store, &tables, id, source, staging, &manifest_bytes, manifest.api)
+    write_layer(&store, &tables, id, source, staging, &manifest_bytes)
 }
 
 /// Writes the whole layer into `staging`; nothing outside `staging` changes.
@@ -527,7 +521,6 @@ fn write_layer(
     source: &mut ModSource,
     staging: &Path,
     manifest: &[u8],
-    api: u32,
 ) -> Result<BuildReport> {
     /// Who made a resource of the layer.
     struct Taken {
@@ -546,9 +539,6 @@ fn write_layer(
     let mut model_paths = HashSet::new();
     let mut clip_models = HashMap::new();
     for rel in files.iter().filter(|rel| rel.starts_with("decor/")) {
-        if api < 2 {
-            return Err(reject(format!("{rel}: room decorations require manifest API 2 or later")));
-        }
         let slug = rel
             .strip_prefix("decor/")
             .and_then(|s| s.rsplit_once('.'))
@@ -588,95 +578,9 @@ fn write_layer(
         }
         decorations.insert(slug.to_owned(), decor);
     }
-    let mut sound_events = BTreeMap::new();
-    let mut sound_selectors = std::collections::BTreeSet::new();
-    let mut sound_paths = HashSet::new();
-    for rel in files.iter().filter(|rel| rel.starts_with("sound-events/")) {
-        if api < 2 {
-            return Err(reject(format!("{rel}: sound events require manifest API 2 or later")));
-        }
-        let slug = rel
-            .strip_prefix("sound-events/")
-            .and_then(|s| s.rsplit_once('.'))
-            .filter(|(slug, ext)| !slug.contains('/') && ext.eq_ignore_ascii_case("toml"))
-            .map(|(slug, _)| slug)
-            .ok_or_else(|| reject(format!("{rel}: expected sound-events/<slug>.toml")))?;
-        if sound_events.len() >= MAX_SOUND_EVENTS {
-            return Err(reject(format!("{rel}: too many sound events")));
-        }
-        let bytes = source.read(rel)?;
-        if bytes.len() > MAX_SOUND_EVENT_BYTES {
-            return Err(reject(format!("{rel}: declaration exceeds {MAX_SOUND_EVENT_BYTES} bytes")));
-        }
-        let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
-        let binding = parse_sound_event(id, slug, text).map_err(|e| reject(format!("{rel}: {e}")))?;
-        if !sound_selectors.insert(binding.selector.clone()) {
-            return Err(reject(format!("{rel}: duplicate sound-event selector")));
-        }
-        let stem = format!("sounds/{}", binding.member);
-        let paths: Vec<_> = files
-            .iter()
-            .filter(|path| source_extension(path, &stem, "wav") || source_extension(path, &stem, "opus"))
-            .collect();
-        if paths.len() != 1 {
-            return Err(reject(format!("{rel}: expected exactly one owned sound {stem}.wav or .opus")));
-        }
-        sound_paths.insert(paths[0].clone());
-        match &binding.selector {
-            SoundEventSelector::ActionStart { action } | SoundEventSelector::ActionFrame { action, .. } => {
-                let entry = tables
-                    .base_entries()
-                    .iter()
-                    .find(|entry| entry.action == action.as_str())
-                    .ok_or_else(|| reject(format!("{rel}: unknown action {action:?}")))?;
-                if matches!(&binding.selector, SoundEventSelector::ActionFrame { .. })
-                    && !matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper)
-                {
-                    return Err(reject(format!("{rel}: action {action:?} has no clip cursor")));
-                }
-            }
-            SoundEventSelector::DecorCycle { decor, clip } => {
-                let valid = decorations
-                    .values()
-                    .find(|entry| &entry.id == decor)
-                    .and_then(|entry| entry.animation.as_ref())
-                    .is_some_and(|cycle| {
-                        cycle.variants.iter().any(|variant| variant.clip.rsplit('/').next() == Some(clip.as_str()))
-                    });
-                if !valid {
-                    return Err(reject(format!("{rel}: unknown owned decoration variant {decor}/{clip}")));
-                }
-            }
-            SoundEventSelector::ShopOffer { item }
-            | SoundEventSelector::ShopPurchase { item }
-            | SoundEventSelector::ItemWorn { item }
-            | SoundEventSelector::ItemShown { item } => {
-                let kind = tables
-                    .receivers()
-                    .iter()
-                    .find(|(key, _, _)| *key == item.as_str())
-                    .map(|(_, kind, _)| *kind)
-                    .ok_or_else(|| reject(format!("{rel}: unknown receiver {item:?}")))?;
-                if matches!(&binding.selector, SoundEventSelector::ItemWorn { .. })
-                    && !matches!(kind, ItemKind::Accessory | ItemKind::Clothing)
-                    || matches!(&binding.selector, SoundEventSelector::ItemShown { .. }) && kind != ItemKind::RoomItem
-                {
-                    return Err(reject(format!("{rel}: receiver {item:?} has the wrong class")));
-                }
-            }
-        }
-        sound_events.insert(slug.to_owned(), binding);
-    }
-    if api >= 2 {
-        for rel in &files {
-            if rel.to_ascii_lowercase().starts_with("sounds/openosaka-mod/") && !sound_paths.contains(rel) {
-                return Err(reject(format!("{rel}: private sound has no matching binding in this pack")));
-            }
-        }
-    }
     for rel in &files {
         for prefix in ["models/openosaka-mod/", "anims/openosaka-mod/", "textures/openosaka-mod/"] {
-            if api >= 2 && rel.to_ascii_lowercase().starts_with(prefix) {
+            if rel.to_ascii_lowercase().starts_with(prefix) {
                 let owned = decorations.values().any(|decor| {
                     model_paths.contains(rel)
                         || clip_models.contains_key(rel)
@@ -697,7 +601,7 @@ fn write_layer(
             }
         }
     }
-    let ruleset = rules_in::check(id, api, &files, source, ctx.store)?;
+    let ruleset = rules_in::check(id, &files, source, ctx.store)?;
     // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
@@ -747,7 +651,7 @@ fn write_layer(
             let clip = decode_glb_anim(&group, &converted).map_err(content_error)?;
             validate_decoration_clip(&model, &clip).map_err(|e| reject(format!("{rel}: target {model_name}: {e}")))?;
             vec![Output { logical: format!("anims/{group}"), ext: "glb", bytes: converted, derived: false }]
-        } else if matches!(route.dir, "decor" | "sound-events" | rules_in::DIR) {
+        } else if matches!(route.dir, "decor" | rules_in::DIR) {
             let ext = if route.dir == rules_in::DIR { "luau" } else { "toml" };
             vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext, bytes, derived: false }]
         } else {
@@ -793,34 +697,6 @@ fn write_layer(
             taken.contains_key(&format!("textures/{texture}").to_ascii_lowercase())
         })
         .map_err(|e| reject(format!("decor/{slug}.toml: {}: {e}", file.display())))?;
-    }
-    for (slug, binding) in &sound_events {
-        let declaration = format!("sound-events/{slug}.toml");
-        let file = staging.join(format!("sounds/{}.opus", binding.member));
-        let sound = decode_opus_sound(&binding.member, &std::fs::read(&file)?)
-            .map_err(|e| reject(format!("{declaration}: {}: {e}", file.display())))?;
-        if sound.samples.len() / usize::from(sound.channels) > MAX_SOUND_EVENT_FRAMES {
-            return Err(reject(format!("{declaration}: {} exceeds 10 seconds", file.display())));
-        }
-        if let SoundEventSelector::ActionFrame { action, frame } = &binding.selector {
-            let entry = tables
-                .base_entries()
-                .iter()
-                .find(|entry| entry.action == action.as_str())
-                .ok_or_else(|| reject(format!("{declaration}: unknown action {action}")))?;
-            let path = staging.join(format!("anims/{}.glb", entry.group));
-            let clip = if path.is_file() {
-                decode_glb_anim(entry.group, &std::fs::read(&path)?).map_err(content_error)?
-            } else {
-                store.load_anim(entry.group).map_err(content_error)?
-            };
-            if f64::from(*frame) >= f64::from(clip.period) {
-                return Err(reject(format!(
-                    "{declaration}: frame {frame} is not below {} period {}",
-                    entry.group, clip.period
-                )));
-            }
-        }
     }
     let source = source.into_inner();
 

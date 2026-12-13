@@ -24,12 +24,8 @@ const MAX_CYCLE_TICKS: u32 = 36_000;
 const MAX_VARIANTS: usize = 16;
 /// Bounds the relative selection weight of a variant.
 const MAX_VARIANT_WEIGHT: u16 = 1000;
-/// First supported manifest API.
-const MIN_MANIFEST_API: u32 = 1;
-/// The first manifest API that permits rule files.
-pub const RULES_MANIFEST_API: u32 = 3;
-/// The first manifest API that lets mods register actions, faces and audio events.
-pub const REGISTRY_MANIFEST_API: u32 = 4;
+/// The supported mod manifest API.
+pub const MOD_API: u32 = 4;
 
 /// Strict root manifest shared by the importer and runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -84,15 +80,10 @@ impl ModManifest {
     }
     /// Parses and validates a manifest, refusing unsupported versions and fields.
     pub fn parse(text: &str) -> Result<Self> {
-        let table: toml::Table = text.parse().map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
-        let table_has_requires = table.contains_key("requires");
-        if table.contains_key("behavior") {
-            return Err(ContentError::Contract("mod.toml: [behavior] is reserved and unsupported".into()));
-        }
-        let raw: Self = table.try_into().map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
-        if !(MIN_MANIFEST_API..=REGISTRY_MANIFEST_API).contains(&raw.api) {
+        let raw: Self = toml::from_str(text).map_err(|e| ContentError::Format(format!("invalid mod.toml: {e}")))?;
+        if raw.api != MOD_API {
             return Err(ContentError::Contract(format!(
-                "mod.toml: api = {} is unsupported (expected {MIN_MANIFEST_API} through {REGISTRY_MANIFEST_API})",
+                "mod.toml: api = {} is unsupported (expected {MOD_API})",
                 raw.api
             )));
         }
@@ -110,9 +101,6 @@ impl ModManifest {
                     "mod.toml: `{key}` must contain 1 to {MAX_NAME_CHARS} characters and no control characters"
                 )));
             }
-        }
-        if raw.api == MIN_MANIFEST_API && table_has_requires {
-            return Err(ContentError::Contract("mod.toml: requires needs API 2".into()));
         }
         if raw.requires.len() > MAX_REQUIREMENTS {
             return Err(ContentError::Contract(format!("mod.toml: at most {MAX_REQUIREMENTS} requirements")));
@@ -159,10 +147,6 @@ pub struct RoomDecoration {
     /// Optional cycle; absent for static decorations.
     pub animation: Option<AnimationCycle>,
 }
-/// Maximum bytes in one sound-event declaration.
-pub const MAX_SOUND_EVENT_BYTES: usize = 16 * 1024;
-/// Maximum sound-event declarations in one pack.
-pub const MAX_SOUND_EVENTS: usize = 32;
 
 /// Maximum bytes in one rule file of a mod.
 pub const MAX_RULE_FILE_BYTES: usize = 256 * 1024;
@@ -183,14 +167,12 @@ pub struct RuleFile {
 pub struct ModRules {
     /// The mod that owns the files.
     pub id: String,
-    /// The manifest API that governs what these files may declare.
-    pub api: u32,
     /// The files, in lexicographic order of their names.
     pub files: Vec<RuleFile>,
 }
 
 /// A presentation event and its exact selector.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SoundEventSelector {
     /// An accepted action dispatch.
     ActionStart {
@@ -231,62 +213,6 @@ pub enum SoundEventSelector {
         /// Case-sensitive receiver key.
         item: String,
     },
-}
-
-/// A qualified binding and its supplementary sound member.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SoundEventBinding {
-    /// Qualified `<pack>:<slug>` identity.
-    pub id: String,
-    /// Sound member key without `sounds/`.
-    pub member: String,
-    /// Exact event selector.
-    pub selector: SoundEventSelector,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "event", rename_all = "kebab-case", deny_unknown_fields)]
-enum RawSoundEvent {
-    ActionStart { action: String, sound: String },
-    ActionFrame { action: String, frame: u32, sound: String },
-    DecorCycle { decor: String, clip: String, sound: String },
-    ShopOffer { item: String, sound: String },
-    ShopPurchase { item: String, sound: String },
-    ItemWorn { item: String, sound: String },
-    ItemShown { item: String, sound: String },
-}
-
-/// Parses a strict sound-event declaration and qualifies its private names.
-pub fn parse_sound_event(id: &str, slug: &str, text: &str) -> Result<SoundEventBinding> {
-    let error = |message: &str| ContentError::Contract(format!("sound-events/{id}/{slug}.toml: {message}"));
-    if !is_valid_slug(id) || !is_valid_slug(slug) {
-        return Err(error("invalid owner or slug"));
-    }
-    if text.len() > MAX_SOUND_EVENT_BYTES {
-        return Err(error(&format!("declaration exceeds {MAX_SOUND_EVENT_BYTES} bytes")));
-    }
-    let raw: RawSoundEvent = toml::from_str(text).map_err(|e| error(&e.to_string()))?;
-    let (selector, sound) = match raw {
-        RawSoundEvent::ActionStart { action, sound } => (SoundEventSelector::ActionStart { action }, sound),
-        RawSoundEvent::ActionFrame { action, frame, sound } if frame > 0 => {
-            (SoundEventSelector::ActionFrame { action, frame }, sound)
-        }
-        RawSoundEvent::ActionFrame { .. } => return Err(error("frame must be positive")),
-        RawSoundEvent::DecorCycle { decor, clip, sound } => {
-            if !is_valid_slug(&decor) || !is_valid_slug(&clip) {
-                return Err(error("invalid decoration or clip slug"));
-            }
-            (SoundEventSelector::DecorCycle { decor: format!("{id}:{decor}"), clip }, sound)
-        }
-        RawSoundEvent::ShopOffer { item, sound } => (SoundEventSelector::ShopOffer { item }, sound),
-        RawSoundEvent::ShopPurchase { item, sound } => (SoundEventSelector::ShopPurchase { item }, sound),
-        RawSoundEvent::ItemWorn { item, sound } => (SoundEventSelector::ItemWorn { item }, sound),
-        RawSoundEvent::ItemShown { item, sound } => (SoundEventSelector::ItemShown { item }, sound),
-    };
-    if !is_valid_slug(&sound) {
-        return Err(error("invalid sound slug"));
-    }
-    Ok(SoundEventBinding { id: format!("{id}:{slug}"), member: format!("openosaka-mod/{id}/{sound}"), selector })
 }
 
 #[derive(Deserialize)]
@@ -490,23 +416,6 @@ mod tests {
             let ticket = animation_ticket(7, "decor/first/lamp", ordinal, total);
             assert!(ticket < 4);
             assert_eq!(ticket, animation_ticket(7, "decor/first/lamp", ordinal, total));
-        }
-    }
-
-    #[test]
-    fn mod_sound_event_parser_rejects_inexact_selectors() {
-        let valid =
-            parse_sound_event("pack", "cycle", "event = 'decor-cycle'\ndecor = 'lamp'\nclip = 'bob'\nsound = 'tap'\n")
-                .expect("binding");
-        assert_eq!(valid.selector, SoundEventSelector::DecorCycle { decor: "pack:lamp".into(), clip: "bob".into() });
-        for text in [
-            "event = 'action-start'\naction = 'stand'\nsound = 'tap'\nframe = 1\n",
-            "event = 'action-frame'\naction = 'stand'\nsound = 'tap'\nframe = 0\n",
-            "event = 'item-cycle'\nitem = 'x'\nclip = 'bob'\nsound = 'tap'\n",
-            "event = 'action-start'\naction = 'stand'\nsound = '../tap'\n",
-            "event = 'decor-cycle'\ndecor = 'other:lamp'\nclip = 'bob'\nsound = 'tap'\n",
-        ] {
-            assert!(parse_sound_event("pack", "event", text).is_err(), "{text}");
         }
     }
 

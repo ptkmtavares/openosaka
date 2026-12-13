@@ -1,13 +1,11 @@
-//! `rules/<name>.luau`: the rule files of a mod (manifest API 3). A file is Luau text; the build proves the rules load
+//! `rules/<name>.luau`: the rule files of a mod. A file is Luau text; the build proves the rules load
 //! with the mod's files added to the layers before it, the way the game will run them, and keeps the text.
 
 use super::install::ModSource;
 use super::reject;
 use crate::Result;
 use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, mods::RoomDecoration, sound::decode_opus_sound};
-use openosaka_content::{
-    ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RULES_MANIFEST_API, RuleFile, is_valid_slug,
-};
+use openosaka_content::{ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile, is_valid_slug};
 use openosaka_rules::{Assets, Ruleset, scene_node_names};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -20,18 +18,14 @@ pub(super) const DIR: &str = "rules";
 /// then the rule files of the layers `store` holds (the ones before this mod in the order), then this mod's.
 pub(super) fn check(
     id: &str,
-    api: u32,
     files: &[String],
     source: &mut ModSource,
     store: &ContentStore,
 ) -> Result<Option<Ruleset>> {
-    let mut mine = ModRules { id: id.to_owned(), api, files: Vec::new() };
+    let mut mine = ModRules { id: id.to_owned(), files: Vec::new() };
     let mut listed: Vec<(&str, &str)> = Vec::new();
     for rel in files {
         let Some(rest) = rel.strip_prefix("rules/") else { continue };
-        if api < RULES_MANIFEST_API {
-            return Err(reject(format!("{rel}: rules require manifest API {RULES_MANIFEST_API}")));
-        }
         let slug = rest
             .rsplit_once('.')
             .filter(|(slug, ext)| ext.eq_ignore_ascii_case("luau") && is_valid_slug(slug))

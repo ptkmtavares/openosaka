@@ -2,13 +2,10 @@
 use std::num::NonZeroU32;
 
 use openosaka_content::{
-    ContentStore, Origin,
-    mods::{SoundEventBinding, SoundEventSelector, animation_ticket},
+    ContentStore,
+    mods::{SoundEventSelector, animation_ticket},
 };
 use openosaka_sim::{Tables, items::ItemKind, registry::Kind, simulation::Simulation};
-
-/// Maximum duration of a mod event sound, in seconds. Source: `docs/modding/Sounds.md`.
-const MAX_MOD_SOUND_SECONDS: usize = 10;
 
 /// The simulation condition that plays a mod's sound. Indices are positions in `Tables::base_entries()` (actions) or
 /// `Tables::receivers()` (items).
@@ -63,7 +60,7 @@ struct Binding {
 pub(super) struct SoundEvents<'r> {
     /// The rows of the rules the indices of the bindings refer to.
     tables: &'r Tables<'r>,
-    /// The bindings, ordered by id.
+    /// Binding ID order breaks ties between triggers on the same action witness or update.
     bindings: Vec<Binding>,
     /// The item the shop offered at the previous dispatch.
     offer: Option<usize>,
@@ -75,58 +72,17 @@ pub(super) struct SoundEvents<'r> {
     pub(super) recorded: Option<Vec<(String, String)>>,
 }
 
-/// Why a mod's sound binding is not admitted.
-enum Rejection {
-    /// The member belongs to another layer than the binding.
-    ForeignMember,
-    /// The member cannot be decoded.
-    Undecodable,
-    /// The sound is longer than [`MAX_MOD_SOUND_SECONDS`].
-    TooLong,
-    /// The selector names no action, item or decoration cycle this game has, or one it cannot trigger on.
-    Selector,
-}
-
-impl Rejection {
-    /// The text of the `warning:` line.
-    fn reason(&self) -> &'static str {
-        match self {
-            Self::ForeignMember => "the sound belongs to another layer",
-            Self::Undecodable => "the sound cannot be decoded",
-            Self::TooLong => "the sound is longer than ten seconds",
-            Self::Selector => "unavailable or invalid selector",
-        }
-    }
-}
-
 impl<'r> SoundEvents<'r> {
-    /// Resolves the bindings the mods declared; `None` when there are none or none is admitted. A rejected binding
-    /// warns on stderr. Of two bindings with one selector the later wins. Without mods nothing here runs, and a trial
-    /// world never builds this (it would decode every sound and warn a second time).
+    /// Resolves the events declared by rules; `None` when there are none or none is admitted.
     pub(super) fn new(tables: &'r Tables<'r>, content: &ContentStore, sim: &mut Simulation<'_>) -> Option<Self> {
-        let sources = content.sound_events();
         let declared = &tables.ruleset().tables().audio_events;
-        if sources.is_empty() && declared.is_empty() {
+        if declared.is_empty() {
             return None;
         }
-        let mut bindings = Vec::new();
-        for (position, source) in sources.iter().enumerate() {
-            if sources[position + 1..].iter().any(|later| later.selector == source.selector) {
-                continue;
-            }
-            let trigger = match resolve(tables, content, source) {
-                Ok(trigger) => trigger,
-                Err(rejection) => {
-                    crate::warning!("audio", "sound-events/{}: {}", source.id.replace(':', "/"), rejection.reason());
-                    continue;
-                }
-            };
-            let latched = gate(tables, &trigger, sim);
-            bindings.push(Binding { id: source.id.clone(), member: source.member.clone(), trigger, latched });
-        }
+        let mut bindings = Vec::with_capacity(declared.len());
         for source in declared {
             let trigger = match &source.selector {
-                Some(selector) => match trigger_of(tables, content, selector, true) {
+                Some(selector) => match trigger_of(tables, content, selector) {
                     Some(trigger) => trigger,
                     None => {
                         crate::warning!("audio", "audio-event/{}: unavailable or invalid selector", source.name);
@@ -141,7 +97,7 @@ impl<'r> SoundEvents<'r> {
         if bindings.is_empty() {
             return None;
         }
-        bindings.sort_by(|a, b| a.id.cmp(&b.id));
+        bindings.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         if bindings.iter().any(|binding| {
             matches!(binding.trigger, Trigger::Manual | Trigger::ActionStart(_) | Trigger::ActionFrame(..))
         }) {
@@ -274,34 +230,9 @@ fn gate(tables: &Tables<'_>, trigger: &Trigger, sim: &Simulation<'_>) -> bool {
     }
 }
 
-/// Whether a sound of `frames` sample frames at `sample_rate` exceeds [`MAX_MOD_SOUND_SECONDS`].
-fn exceeds_limit(frames: usize, sample_rate: u32) -> bool {
-    usize::try_from(sample_rate).map_or(true, |rate| frames > MAX_MOD_SOUND_SECONDS.saturating_mul(rate))
-}
-
-/// Resolves one binding of a mod: the sound must belong to the layer that declares it, decode and stay short, and the
-/// selector must name something this game has.
-fn resolve(tables: &Tables<'_>, content: &ContentStore, source: &SoundEventBinding) -> Result<Trigger, Rejection> {
-    let owner = source.id.split_once(':').ok_or(Rejection::Selector)?.0;
-    if content.origin(&format!("sounds/{}", source.member)) != Some(Origin::Mod(owner)) {
-        return Err(Rejection::ForeignMember);
-    }
-    let sound = content.load_sound(&source.member).map_err(|_| Rejection::Undecodable)?;
-    let frames = sound.samples.len() / usize::from(sound.channels);
-    if exceeds_limit(frames, sound.sample_rate) {
-        return Err(Rejection::TooLong);
-    }
-    trigger_of(tables, content, &source.selector, false).ok_or(Rejection::Selector)
-}
-
 /// The trigger a selector names, or `None` when this game has no such action, item or cycle clip.
-fn trigger_of(
-    tables: &Tables<'_>,
-    content: &ContentStore,
-    selector: &SoundEventSelector,
-    include_hidden: bool,
-) -> Option<Trigger> {
-    let entries = || tables.base_entries().iter().chain(tables.hidden_entries().iter().filter(|_| include_hidden));
+fn trigger_of(tables: &Tables<'_>, content: &ContentStore, selector: &SoundEventSelector) -> Option<Trigger> {
+    let entries = || tables.base_entries().iter().chain(tables.hidden_entries().iter());
     let action = |name: &str| entries().position(|entry| entry.action == name);
     match selector {
         SoundEventSelector::ActionStart { action: name } => action(name).map(Trigger::ActionStart),
@@ -351,28 +282,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn base_sound_is_not_owned_by_a_mod_named_base() {
-        let root = openosaka_testkit::Scratch::new("sound-owner");
-        let base = root.join("content/base");
-        std::fs::create_dir_all(base.join("sounds")).expect("base dirs");
-        let sound = base.join("sounds/TAP.opus");
-        std::fs::write(&sound, b"not opus").expect("sound");
-        let digest = openosaka_content::hash_file(&sound).expect("hash");
-        let manifest = format!(
-            "format = 1\ncursors = []\n\n[[resources]]\nlogical = \"sounds/TAP\"\nfile = \"sounds/TAP.opus\"\nblake3 = \"{digest}\"\n"
-        );
-        std::fs::write(base.join("content.toml"), manifest).expect("manifest");
-        let store = ContentStore::open_with_mods(&root.join("content"), &root.join("mods")).expect("store");
-        let binding = SoundEventBinding {
-            id: "base:tap".into(),
-            member: "TAP".into(),
-            selector: SoundEventSelector::ActionStart { action: "unused".into() },
-        };
-        let tables = Tables::of(openosaka_rules::Ruleset::builtin());
-        assert!(matches!(resolve(&tables, &store, &binding), Err(Rejection::ForeignMember)));
-    }
-
-    #[test]
     fn mod_sound_event_frame_crossings_ignore_rewinds_and_start_boundaries() {
         for (from, to, expected) in [
             (0.0, 5.0, true),
@@ -393,13 +302,5 @@ mod tests {
         assert!(!cycle_boundary(Some(8), 10, 10));
         assert!(!cycle_boundary(None, 10, 10));
         assert!(!cycle_boundary(Some(10), 10, 10));
-    }
-
-    #[test]
-    fn a_mod_sound_longer_than_the_limit_is_rejected_at_any_sample_rate() {
-        assert!(!exceeds_limit(480_000, 48_000));
-        assert!(exceeds_limit(480_001, 48_000));
-        assert!(!exceeds_limit(160_000, 16_000));
-        assert!(exceeds_limit(160_001, 16_000));
     }
 }

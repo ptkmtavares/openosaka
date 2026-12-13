@@ -1,0 +1,12 @@
+# Audio
+
+Read [`Sounds.md`](../../../docs/modding/Sounds.md), [Animation cue nodes](../../../docs/modding/Animations.md#sound-cues) and [Luau audio events](../../../docs/modding/Rules.md#actions-faces-and-audio-events).
+
+- Replace a stock sound or ending music in `sounds/` at its existing logical name. Use `cue` to retarget a dispatch key
+  and `sound_cue` or `sound_element` for scene traversal and gating. Keep required sounds and cue nodes when replacing
+  an asset that carries them.
+- Register a qualified `audio_event` in `rules/` and put its clip in `sounds/`. Bind it to a selector or queue a
+  manual event with `a.sound(name)`. Check the selector fields and case-sensitive references against the guide.
+- Verify the actual trigger and check that coincident events do not mask a stock cue or one another.
+
+Trace the trigger and playback event, then listen in an audio-enabled game run to check level, timing and repetition. A debug trace proves dispatch, not audible output.

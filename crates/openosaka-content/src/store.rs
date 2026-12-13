@@ -4,8 +4,7 @@ use crate::mods::{
     MAX_DECORATION_BYTES, MAX_DECORATIONS, ModManifest, RoomDecoration, parse_decoration, validate_decoration_clip,
     validate_decoration_model, validate_decoration_textures,
 };
-use crate::mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RULES_MANIFEST_API, RuleFile};
-use crate::mods::{MAX_SOUND_EVENT_BYTES, MAX_SOUND_EVENTS, SoundEventBinding, SoundEventSelector, parse_sound_event};
+use crate::mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile};
 use crate::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use crate::{ClipGroup, ClipMask, ContentError, CursorImage, DecodedTexture, Member, ModInfo, ModelAsset, Result};
 use serde::Deserialize;
@@ -203,7 +202,6 @@ pub struct ContentStore {
     mods: Vec<ModInfo>,
     warnings: Vec<String>,
     decorations: Vec<RoomDecoration>,
-    sound_events: Vec<SoundEventBinding>,
     rules: Vec<ModRules>,
     /// Canonical spelling -> current provider; sorted by canonical spelling (the order `list_prefix` returns).
     resources: BTreeMap<String, Entry>,
@@ -257,7 +255,6 @@ impl ContentStore {
             mods: Vec::new(),
             warnings: Vec::new(),
             decorations: Vec::new(),
-            sound_events: Vec::new(),
             rules: Vec::new(),
             resources: BTreeMap::new(),
             canonical: BTreeMap::new(),
@@ -294,12 +291,11 @@ impl ContentStore {
                 continue;
             }
             match load_layer(mods_dir, id, &store.mods) {
-                Ok(LoadedLayer { info, manifest, decorations, sound_events, rules }) => {
+                Ok(LoadedLayer { info, manifest, decorations, rules }) => {
                     store.roots.push(info.root.clone());
                     store.mods.push(info);
                     store.merge(store.roots.len() - 1, manifest);
                     store.decorations.extend(decorations);
-                    store.sound_events.extend(sound_events);
                     store.rules.extend(rules);
                 }
                 Err(reason) => warnings.push(format!("mod `{id}` ignored: {reason}")),
@@ -346,11 +342,6 @@ impl ContentStore {
     /// Admitted decorations in layer and slug order.
     pub fn room_decorations(&self) -> &[RoomDecoration] {
         &self.decorations
-    }
-
-    /// Admitted sound bindings in layer and declaration order.
-    pub fn sound_events(&self) -> &[SoundEventBinding] {
-        &self.sound_events
     }
 
     /// The rule files of the applied mods that have any, in layer order: what the rules of the session are built from
@@ -686,7 +677,6 @@ struct LoadedLayer {
     info: ModInfo,
     manifest: LayerManifest,
     decorations: Vec<RoomDecoration>,
-    sound_events: Vec<SoundEventBinding>,
     rules: Option<ModRules>,
 }
 
@@ -704,7 +694,7 @@ fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::R
         Err(e) => return Err(format!("{e}; {rebuild}")),
     };
     if record.api != BUILD_API {
-        return Err(format!("build.toml api {} is not supported (expected {BUILD_API})", record.api));
+        return Err(format!("build.toml api {} is not supported (expected {BUILD_API}); {rebuild}", record.api));
     }
     let folder = mods_dir.join(id);
     let zip = mods_dir.join(format!("{id}.zip"));
@@ -730,27 +720,22 @@ fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::R
         Ok(false) => return Err(format!("the source changed since the last build; {rebuild}")),
         Err(e) => return Err(format!("source unreadable: {e}")),
     }
-    let decorations = read_decorations(&built, id, info.api, &manifest)?;
-    let sound_events = read_sound_events(&built, id, info.api, &manifest, &decorations)?;
-    let rules = read_rules(&built, id, info.api, &manifest)?;
+    let decorations = read_decorations(&built, id, &manifest)?;
+    let rules = read_rules(&built, id, &manifest)?;
     Ok(LoadedLayer {
         info: ModInfo { id: info.id, name: info.name, version: info.version, root: built },
         manifest,
         decorations,
-        sound_events,
         rules,
     })
 }
 
-/// The resources `<namespace>/<id>/<slug>` of `manifest` with the extension `ext_wanted`, sorted by name. `min_api` is
-/// the first manifest API that permits the namespace.
+/// The resources `<namespace>/<id>/<slug>` of `manifest` with the extension `ext_wanted`, sorted by name.
 fn declarations<'a>(
     manifest: &'a LayerManifest,
     namespace: &str,
     ext_wanted: &str,
     id: &str,
-    api: u32,
-    min_api: u32,
     max: usize,
 ) -> std::result::Result<Vec<(&'a str, &'a str)>, String> {
     let kind = format!("{namespace}/");
@@ -771,8 +756,8 @@ fn declarations<'a>(
         entries.push((logical.as_str(), file.as_str()));
     }
     entries.sort_unstable_by_key(|entry| entry.0);
-    if entries.len() > max || (api < min_api && !entries.is_empty()) {
-        return Err(format!("{namespace} declarations require API {min_api} or later and at most {max} entries"));
+    if entries.len() > max {
+        return Err(format!("{namespace}: at most {max} declarations are allowed"));
     }
     Ok(entries)
 }
@@ -798,10 +783,9 @@ fn has_owned_file(manifest: &LayerManifest, root: &Path, logical: &str, extensio
 fn read_decorations(
     root: &Path,
     id: &str,
-    api: u32,
     manifest: &LayerManifest,
 ) -> std::result::Result<Vec<RoomDecoration>, String> {
-    let declarations = declarations(manifest, "decor", "toml", id, api, 2, MAX_DECORATIONS)?;
+    let declarations = declarations(manifest, "decor", "toml", id, MAX_DECORATIONS)?;
     let mut result = Vec::with_capacity(declarations.len());
     for (logical, file) in declarations {
         let slug = &logical["decor/".len() + id.len() + 1..];
@@ -821,52 +805,9 @@ fn read_decorations(
     Ok(result)
 }
 
-fn read_sound_events(
-    root: &Path,
-    id: &str,
-    api: u32,
-    manifest: &LayerManifest,
-    decorations: &[RoomDecoration],
-) -> std::result::Result<Vec<SoundEventBinding>, String> {
-    let declarations = declarations(manifest, "sound-events", "toml", id, api, 2, MAX_SOUND_EVENTS)?;
-    let mut result = Vec::with_capacity(declarations.len());
-    let mut selectors = BTreeSet::new();
-    for (logical, file) in declarations {
-        let slug = &logical["sound-events/".len() + id.len() + 1..];
-        let text = read_declaration(root, file, MAX_SOUND_EVENT_BYTES)?;
-        let binding = parse_sound_event(id, slug, &text).map_err(|e| format!("{file}: {e}"))?;
-        if !selectors.insert(binding.selector.clone()) {
-            return Err(format!("{file}: duplicate selector"));
-        }
-        let sound = format!("sounds/{}", binding.member);
-        if !has_owned_file(manifest, root, &sound, "opus") {
-            return Err(format!("{file}: missing owned sound {sound}.opus"));
-        }
-        if let SoundEventSelector::DecorCycle { decor, clip } = &binding.selector {
-            let valid = decorations
-                .iter()
-                .find(|entry| &entry.id == decor)
-                .and_then(|entry| entry.animation.as_ref())
-                .is_some_and(|cycle| {
-                    cycle.variants.iter().any(|variant| variant.clip.rsplit('/').next() == Some(clip.as_str()))
-                });
-            if !valid {
-                return Err(format!("{file}: missing owned decoration variant {decor}/{clip}"));
-            }
-        }
-        result.push(binding);
-    }
-    Ok(result)
-}
-
 /// The rule files of the layer `id`, in the lexicographic order of their names; `None` for a layer without any.
-fn read_rules(
-    root: &Path,
-    id: &str,
-    api: u32,
-    manifest: &LayerManifest,
-) -> std::result::Result<Option<ModRules>, String> {
-    let declarations = declarations(manifest, "rules", "luau", id, api, RULES_MANIFEST_API, MAX_RULE_FILES)?;
+fn read_rules(root: &Path, id: &str, manifest: &LayerManifest) -> std::result::Result<Option<ModRules>, String> {
+    let declarations = declarations(manifest, "rules", "luau", id, MAX_RULE_FILES)?;
     if declarations.is_empty() {
         return Ok(None);
     }
@@ -879,7 +820,7 @@ fn read_rules(
         }
         files.push(RuleFile { name: format!("{id}/{slug}.luau"), source });
     }
-    Ok(Some(ModRules { id: id.to_owned(), api, files }))
+    Ok(Some(ModRules { id: id.to_owned(), files }))
 }
 
 #[cfg(test)]
@@ -907,29 +848,9 @@ mod tests {
             ],
             cursors: Vec::new(),
         };
-        assert!(read_decorations(&scratch, "a", 1, &manifest).is_err());
-        assert!(read_decorations(&scratch, "a", 2, &manifest).is_err());
+        assert!(read_decorations(&scratch, "a", &manifest).is_err());
         manifest.resources.push(resource("anims/openosaka-mod/a/decor/lamp/bob", "bob.glb", "glb"));
-        assert_eq!(read_decorations(&scratch, "a", 2, &manifest).expect("valid declaration")[0].id, "a:lamp");
-        assert!(read_decorations(&scratch, "b", 2, &manifest).is_err());
-    }
-
-    #[test]
-    fn mod_sound_event_admission_requires_owned_sound_and_strict_declarations() {
-        let scratch = openosaka_testkit::Scratch::new("sound-event-admission");
-        std::fs::write(scratch.join("event.toml"), "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n")
-            .expect("declaration");
-        std::fs::write(scratch.join("tap.opus"), b"sound").expect("sound");
-        let mut manifest = LayerManifest {
-            resources: vec![resource("Sound-Events/A/start", "event.toml", "toml")],
-            cursors: Vec::new(),
-        };
-        assert!(read_sound_events(&scratch, "a", 1, &manifest, &[]).is_err());
-        assert!(read_sound_events(&scratch, "a", 2, &manifest, &[]).is_err());
-        manifest.resources.push(resource("sounds/openosaka-mod/a/tap", "tap.opus", "opus"));
-        let bindings = read_sound_events(&scratch, "a", 2, &manifest, &[]).expect("valid event");
-        assert_eq!(bindings[0].member, "openosaka-mod/a/tap");
-        manifest.resources.push(resource("sound-events/a/duplicate", "event.toml", "toml"));
-        assert!(read_sound_events(&scratch, "a", 2, &manifest, &[]).is_err());
+        assert_eq!(read_decorations(&scratch, "a", &manifest).expect("valid declaration")[0].id, "a:lamp");
+        assert!(read_decorations(&scratch, "b", &manifest).is_err());
     }
 }

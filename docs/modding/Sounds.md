@@ -34,7 +34,7 @@ An `.opus` file you provide must decode with the game's loader, contain samples,
 
 The base content has 25 sounds: 24 effect sounds and the ending music. A mod can replace these sounds; if a
 replacement fails to load, the game reports it on stderr and uses the sound of the layer below instead of stopping.
-Supplementary sounds attached to events are described in "Event sounds (API 2)" below.
+To play a separate effect when something happens, declare an [audio event](#event-sounds).
 
 | Sound (`sounds/<name>`) | Played by cue |
 |---|---|
@@ -60,36 +60,30 @@ Supplementary sounds attached to events are described in "Event sounds (API 2)" 
 The ending music is decoded in the background when the ending starts. A replacement may be up to 10 minutes long, like
 any other sound.
 
-## Event sounds (API 2)
+## Event sounds
 
-An event sound plays when something happens, for example when the actor starts an action. Run
-`openosaka mod init ID DIRECTORY --template sound-event` to create a starting example.
+Put a sound of at most ten seconds in `sounds/` and declare it in a Luau file under `rules/`. The `sound` field is
+the exact path inside `sounds/`, without its extension. For example, with `id = "stand-tap"` and `sounds/tap.wav`:
 
-Put a short sound at `sounds/openosaka-mod/<id>/<sound>.wav` or `.opus` and a binding at
-`sound-events/<slug>.toml`. The sound must be at most 10 seconds after conversion. For example:
-
-```toml
-event = "action-start"
-action = "stand"
-sound = "tap"
+```lua
+data:extend {
+  { type = "audio_event", name = "stand-tap:tap", sound = "tap", trigger = "action-start", action = "stand" },
+}
 ```
 
-The `event` key selects what triggers the sound. Action and item names are case-sensitive. The selectors are:
+The `trigger` field selects when it plays. Action and item names are case-sensitive.
 
 - `action-start`, with `action`.
-- `action-frame`, with `action` and a positive `frame` below the clip's period. It supports clip and wrapper actions and
-  fires at most once per activation.
-- `decor-cycle`, with same-pack `decor` and `clip` slugs. It fires when that visible decoration selects the named
-  variant.
+- `action-frame`, with `action` and a positive `frame` below the clip's period. It supports clip and wrapper actions.
+- `decor-cycle`, with a qualified `decor` name (`<mod-id>:<slug>`) and `clip` slug. It fires when the visible decoration
+  selects that clip.
 - `shop-offer` and `shop-purchase`, with `item`.
 - `item-worn`, with an accessory or clothing `item`.
 - `item-shown`, with a room-object `item`.
+- `manual`, with no selector fields. Queue it in a script with `a.sound("stand-tap:tap")`.
 
-Bindings (the `.toml` files) play alongside stock cues; they do not replace them. When several enabled packs bind the same selector,
-the last pack in load order wins. A pack can contain at most 32 bindings.
-
-API 4 also supports [named Luau audio events](Rules.md#actions-faces-and-audio-events). These use the same effect
-length limit and can observe these selectors or be queued explicitly with `a.sound(name)`.
+Event sounds play alongside stock cues. Use the [sound recipe](Asset-Recipes.md#make-an-effect-and-play-it-on-an-event)
+to install a starter and check when it plays.
 
 ## Example
 

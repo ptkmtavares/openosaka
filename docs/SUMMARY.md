@@ -27,6 +27,8 @@
 
 # Making mods
 
+- [Asset recipes](modding/Asset-Recipes.md)
+- [Rule recipes](modding/Rule-Recipes.md)
 - [Mod manifest](modding/Mod-Manifest.md)
 - [Mod layout](modding/Mod-Layout.md)
 - [Textures and UI](modding/Textures-and-UI.md)

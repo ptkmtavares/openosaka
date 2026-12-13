@@ -1,0 +1,9 @@
+# Secondary physics
+
+Read [`Secondary-Physics.md`](../../../docs/modding/Secondary-Physics.md), [`Models.md`](../../../docs/modding/Models.md) and [`Model-Extras.md`](../../../docs/modding/Model-Extras.md) before editing model extras.
+
+- Choose the descriptor part that controls the effect: node capsules, room volumes, body contact mesh, or material cloth profile. Check live guides and contact geometry for hair; do not invent tuning fields absent from the format.
+- When a model supplies an explicit descriptor it replaces that model's built-in descriptor as a whole. Inventory the capsules, volumes and body geometry to keep before writing even one block. Use a whole model, not a mesh patch, for physics changes.
+- Keep target bones, material palettes, cloth links and vertex layouts compatible. A descriptor that validates in its source model may still have a collider skipped when the actor cannot resolve a bone in the merged world.
+
+Render a movement that reaches the contact under test and inspect the physics summary and stderr for missing bindings. Confirm cloth pins, body or room contacts and hair guides where relevant.

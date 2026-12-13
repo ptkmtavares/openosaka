@@ -204,21 +204,22 @@ fn mod_with_behavior_section_or_unknown_api_is_ignored() {
     }
     let mod_toml =
         |id: &str, api: u32, extra: &str| format!("api = {api}\nid = \"{id}\"\nname = \"n\"\nversion = \"1\"\n{extra}");
-    std::fs::write(t.built("behavior").join("mod.toml"), mod_toml("behavior", 1, "\n[behavior]\nscript = \"x\"\n"))
+    std::fs::write(t.built("behavior").join("mod.toml"), mod_toml("behavior", 4, "\n[behavior]\nscript = \"x\"\n"))
         .expect("write");
     std::fs::write(t.built("api2").join("mod.toml"), mod_toml("api2", 2, "")).expect("write");
     std::fs::write(t.built("api3").join("mod.toml"), mod_toml("api3", 3, "")).expect("write");
     std::fs::write(t.built("api4").join("mod.toml"), mod_toml("api4", 4, "")).expect("write");
-    std::fs::write(t.built("wrongid").join("mod.toml"), mod_toml("other", 1, "")).expect("write");
+    std::fs::write(t.built("wrongid").join("mod.toml"), mod_toml("other", 4, "")).expect("write");
     std::fs::remove_file(t.built("notoml").join("mod.toml")).expect("remove");
     let mut record = BuildRecord::read(&t.built("buildapi2")).expect("read build.toml");
-    record.api = 2;
+    record.api = 1;
     record.write(&t.built("buildapi2")).expect("write build.toml");
     t.order("behavior\napi2\napi3\napi4\nbuildapi2\nwrongid\nnotoml\ngood\n");
     let store = t.open();
 
-    assert_eq!(ids(&store), ["api2", "api3", "good"]);
-    assert_eq!(store.warnings().len(), 5, "{:?}", store.warnings());
+    assert_eq!(ids(&store), ["api4", "good"]);
+    assert_eq!(store.warnings().len(), 6, "{:?}", store.warnings());
+    assert!(store.warnings().iter().any(|warning| warning.contains("openosaka mod build buildapi2")));
     assert_eq!(store.origin("textures/FACE"), Some(Origin::Mod("good")));
 }
 
@@ -232,7 +233,7 @@ fn the_rule_files_of_applied_mods_are_read_in_name_order() {
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
     t.install_api(
         "tuner",
-        3,
+        4,
         &[
             ("rules/tuner/20-second", "luau", RULES_B.as_bytes()),
             ("rules/tuner/10-first", "luau", RULES_A.as_bytes()),
@@ -240,7 +241,7 @@ fn the_rule_files_of_applied_mods_are_read_in_name_order() {
         ],
         &[],
     );
-    t.install_api("quiet", 3, &[("textures/OK", "ktx2", b"quiet")], &[]);
+    t.install_api("quiet", 4, &[("textures/OK", "ktx2", b"quiet")], &[]);
     t.order("tuner\nquiet\n");
     let store = t.open();
 
@@ -254,16 +255,16 @@ fn the_rule_files_of_applied_mods_are_read_in_name_order() {
 }
 
 #[test]
-fn rules_in_a_mod_older_than_api_3_or_misnamed_leave_the_mod_out() {
+fn rules_in_a_mod_with_an_old_api_or_misnamed_leave_the_mod_out() {
     let t = Tree::new("rules-refused");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
     t.install_api("old", 2, &[("rules/old/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("alien", 3, &[("rules/other/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("loud", 3, &[("rules/loud/Shout", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("text", 3, &[("rules/text/a", "txt", RULES_A.as_bytes())], &[]);
-    t.install_api("big", 3, &[("rules/big/a", "luau", &vec![b' '; 256 * 1024 + 1])], &[]);
-    t.install_api("binary", 3, &[("rules/binary/a", "luau", &[0xff, 0xfe])], &[]);
-    t.install_api("fine", 3, &[("rules/fine/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("alien", 4, &[("rules/other/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("loud", 4, &[("rules/loud/Shout", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("text", 4, &[("rules/text/a", "txt", RULES_A.as_bytes())], &[]);
+    t.install_api("big", 4, &[("rules/big/a", "luau", &vec![b' '; 256 * 1024 + 1])], &[]);
+    t.install_api("binary", 4, &[("rules/binary/a", "luau", &[0xff, 0xfe])], &[]);
+    t.install_api("fine", 4, &[("rules/fine/a", "luau", RULES_A.as_bytes())], &[]);
     t.order("old\nalien\nloud\ntext\nbig\nbinary\nfine\n");
     let store = t.open();
 
@@ -276,9 +277,9 @@ fn rules_in_a_mod_older_than_api_3_or_misnamed_leave_the_mod_out() {
 fn the_rules_fingerprint_tells_the_applied_rules_apart() {
     let t = Tree::new("fingerprint");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
-    t.install_api("tuner", 3, &[("rules/tuner/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("other", 3, &[("rules/other/a", "luau", RULES_B.as_bytes())], &[]);
-    t.install_api("plain", 3, &[("textures/OK", "ktx2", b"plain")], &[]);
+    t.install_api("tuner", 4, &[("rules/tuner/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("other", 4, &[("rules/other/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("plain", 4, &[("textures/OK", "ktx2", b"plain")], &[]);
     t.order("plain\n");
     assert_eq!(t.open().rules_fingerprint(), None);
     t.order("tuner\n");
@@ -297,9 +298,9 @@ fn the_rules_fingerprint_tells_the_applied_rules_apart() {
 fn leaving_a_mod_out_leaves_its_dependents_out_too() {
     let t = Tree::new("without");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
-    t.install_api("root", 3, &[("rules/root/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("leaf", 3, &[("rules/leaf/a", "luau", RULES_B.as_bytes())], &[]);
-    t.install_api("free", 3, &[("rules/free/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("root", 4, &[("rules/root/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("leaf", 4, &[("rules/leaf/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("free", 4, &[("rules/free/a", "luau", RULES_B.as_bytes())], &[]);
     for (id, text) in [("leaf", "[[requires]]\nid = \"root\"\n")] {
         for dir in [t.built(id), t.mods().join(id)] {
             let path = dir.join("mod.toml");
@@ -378,7 +379,7 @@ fn zip_source_freshness_hashes_the_zip() {
     let zip = t.mods().join("z.zip");
     std::fs::write(&zip, b"PK-not-really-a-zip-but-hashed-as-bytes").expect("write zip");
     let record = BuildRecord {
-        api: 1,
+        api: openosaka_content::BUILD_API,
         importer: "0.1.0".to_owned(),
         sources: vec![SourceHash { path: "z.zip".to_owned(), blake3: hash_file(&zip).expect("hash zip") }],
     };

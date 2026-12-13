@@ -18,7 +18,6 @@ use crate::read::{only_fields, required_text, tables, text};
 use crate::registry;
 use crate::vm::{ScriptError, Vm};
 use mlua::{Table, Value};
-use openosaka_content::mods::REGISTRY_MANIFEST_API;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -28,8 +27,6 @@ use std::rc::Rc;
 pub struct SourceFile<'a> {
     /// The mod that owns the file, `None` for the game's own rules. A mod may only touch the types that are open to mods.
     pub owner: Option<&'a str>,
-    /// The manifest API of the owner, or zero for a built-in file.
-    pub api: u32,
     /// The name errors give the file.
     pub name: &'a str,
     /// The Luau text.
@@ -39,7 +36,7 @@ pub struct SourceFile<'a> {
 impl<'a> SourceFile<'a> {
     /// A file of the game's own rules.
     pub const fn builtin(name: &'a str, source: &'a str) -> Self {
-        Self { owner: None, api: 0, name, source }
+        Self { owner: None, name, source }
     }
 }
 
@@ -113,7 +110,6 @@ struct Store {
     file: Rc<str>,
     /// The mod whose file is running, `None` while the game's own files run.
     owner: Option<Rc<str>>,
-    api: u32,
     touches: Vec<Touch>,
 }
 
@@ -137,11 +133,6 @@ impl Store {
                 "{what}: the type `{kind}` is not open to mods (mod `{owner}` may use {})",
                 registry::moddable_names()
             ))),
-            Some(owner) if registry::expanded_kind(kind) && self.api < REGISTRY_MANIFEST_API => {
-                Err(mlua::Error::runtime(format!(
-                    "{what}: `{kind}` requires manifest API {REGISTRY_MANIFEST_API} in mod `{owner}`"
-                )))
-            }
             _ => Ok(()),
         }
     }
@@ -386,7 +377,6 @@ impl DataStage {
                 let mut store = self.store.borrow_mut();
                 store.file = Rc::from(file.name);
                 store.owner = file.owner.map(Rc::from);
-                store.api = file.api;
             }
             vm.run_file(file.name, file.source)?;
         }

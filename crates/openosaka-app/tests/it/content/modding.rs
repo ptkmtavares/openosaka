@@ -13,11 +13,11 @@ use openosaka_import::modpack;
 use openosaka_runtime::session::{Session, SessionConfig, WorldState};
 use serde_json::Value;
 
-/// A source folder `<scratch>/source/<id>` with an API 3 `mod.toml` and the rule file `rules/<file>.luau`.
+/// A source folder `<scratch>/source/<id>` with a `mod.toml` and the rule file `rules/<file>.luau`.
 fn rules_mod(scratch: &Path, id: &str, file: &str, rules: &str) -> PathBuf {
     let source = scratch.join("source").join(id);
     fs::create_dir_all(source.join("rules")).unwrap();
-    fs::write(source.join("mod.toml"), format!("api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))
+    fs::write(source.join("mod.toml"), format!("api = 4\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))
         .unwrap();
     fs::write(source.join("rules").join(format!("{file}.luau")), rules).unwrap();
     source

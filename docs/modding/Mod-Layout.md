@@ -15,8 +15,8 @@ my-mod/
   textures/                     textures of models
   ui/                           UI images, cursors, masks
   sounds/                       sounds
-  decor/                        API 2 room-decoration declarations
-  rules/                        API 3 rule files
+  decor/                        room decoration declarations
+  rules/                        Luau rule files
 ```
 
 ## Accepted files
@@ -35,8 +35,8 @@ glTF/GLB.
 | `textures/` | `<name>.png` or `<name>.ktx2` | A KTX2 texture `textures/<name>`. | [Textures-and-UI](Textures-and-UI.md) |
 | `ui/` | `<name>.png` or `<name>.ktx2` | A KTX2 UI image `ui/<name>`; `ui/clip_<n>` is a mask. | [Textures-and-UI](Textures-and-UI.md) |
 | `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds.md) |
-| `decor/` | `<slug>.toml` | An API 2 room decoration using the corresponding private model and clips. | See below |
-| `rules/` | `<name>.luau` | An API 3 rule file: Luau text that changes the rules. `<name>` is 1 to 64 characters: lowercase letters and digits, and `_` or `-` after the first character. The files run in name order. | [Rules](Rules.md) |
+| `decor/` | `<slug>.toml` | A room decoration using the corresponding private model and clips. | See below |
+| `rules/` | `<name>.luau` | Luau text that changes the rules. `<name>` is 1 to 64 characters: lowercase letters and digits, and `_` or `-` after the first character. The files run in name order. | [Rules](Rules.md) |
 
 Notes:
 
@@ -82,7 +82,7 @@ After `mod add`, `openosaka mod list` prints `(replaces base)` next to each reso
 already has. If a resource you meant to replace is not marked, you probably misspelled its name; it was added as a new
 resource that nothing uses.
 
-## Room decorations (API 2)
+## Room decorations
 
 Create a starter with `openosaka mod init my-mod ./my-mod --template decor`. A declaration at `decor/<slug>.toml`
 places its paired full model at `models/openosaka-mod/<id>/decor/<slug>.glb` or `.gltf`. Its required
@@ -100,9 +100,9 @@ their declaring mod and cannot be patched by another pack.
 
 ## Adding versus replacing
 
-A mod can replace resources the game already uses. A new texture is useful when something refers to it: a material
-patch (`texture = "textures/MYTEX"`) or a whole model that carries its own images. API 2 also supports declared
-room decorations; an otherwise unreferenced model, sound or animation is not used. See [Overview](Overview.md).
+A replacement uses a name that the base content already uses. An added resource needs something that refers to it, such
+as a material patch that names a texture, a room decoration that names a private clip, or a Luau action, face or audio
+event. Follow an [asset recipe](Asset-Recipes.md) to create the resource and its binding together.
 
 ## Where next
 

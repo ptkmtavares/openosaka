@@ -1,0 +1,108 @@
+# Asset recipes
+
+Make a texture, animate a joint, bind a sound, or place a decoration. Keep the files in a source folder; OpenOsaka converts them when you install or build the mod.
+
+## Use a test mods directory
+
+Run the commands from a separate working directory and create an empty file named `recipe-settings.toml` there. Keep your imported content where it is. Add `--content <DIR>` to the commands if the game needs the path to your imported content. Use the same settings and mods directory for each command.
+
+For a source folder you create by hand, put this `mod.toml` at its root. Use the ID and display name for your recipe.
+
+```toml
+api = 4
+id = "ink-shadow"
+name = "Ink shadow"
+version = "0.1.0"
+```
+
+Check and install that folder as follows. For the other recipes, substitute their source folder and ZIP name.
+
+```sh
+openosaka mod build --config recipe-settings.toml --set paths.mods=./recipe-mods --check ./ink-shadow --pack ./ink-shadow.zip
+openosaka mod add --config recipe-settings.toml --set paths.mods=./recipe-mods ./ink-shadow.zip
+openosaka mod list --config recipe-settings.toml --set paths.mods=./recipe-mods
+```
+
+Use a fresh ZIP output path after an edit. Run `mod update` with that ZIP instead of `mod add` once the ID is installed. Restart the game to see the change. For a private test run with no writes to a save, use:
+
+```sh
+openosaka play --config recipe-settings.toml --set paths.mods=./recipe-mods --persistence off
+```
+
+## Draw a texture and use it on a model
+
+1. In an image editor, draw a soft purple spot on a transparent background. Export an RGBA PNG at `ink-shadow/textures/INK_SHADOW.png`. Make the edge fully transparent so the floor shows through.
+2. Run `openosaka mod targets --model OSAKA` with the same content and test settings. Find the material `maruKage_m0`, the round shadow under Osaka. Write `ink-shadow/models/OSAKA.materials.toml`:
+
+```toml
+[[material]]
+name = "maruKage_m0"
+texture = "textures/INK_SHADOW"
+```
+
+3. Check, pack and install the mod. In `mod list`, look for `textures/INK_SHADOW` and the material patch. Start the game and look under Osaka's feet. If the texture is listed but nothing changes, check that the patch targets the material and has not been discarded by a later whole-model replacement.
+
+To replace a texture directly, find its logical name in `<content>/base/content.toml` and use the same name for your PNG. A direct replacement needs no material patch. For example, `textures/OSAKA_FACE_1.png` replaces the stock image used by face slot 1 unless a rule remaps it. See [Textures and UI](Textures-and-UI.md) for masks, cursors and image conversion.
+
+## Animate a joint and register an action
+
+Use a one-second head nod to learn the path from a keyframe to a playable action. It drives one joint; it is not a full-body pose.
+
+1. Create `head-nod/mod.toml` using the manifest above with `id = "head-nod"` and `name = "Head nod"`.
+2. In your animation editor, create one animated node named `head` to match the actor joint. In Blender you can use an Empty. Key its local rotation at the start, halfway through and at the end: neutral, a small forward nod, neutral. Keep the translation and scale unkeyed. Export just that node and one animation in glTF Binary format as `head-nod/anims/head-nod--nod.glb`. Use linear interpolation. See [glTF animation conversion](Animations.md#converting-a-gltf-animation) for the supported channels and times.
+3. Write `head-nod/rules/nod.luau`:
+
+```lua
+data:extend {
+  { type = "action", name = "head-nod:nod", kind = "clip", group = "head-nod--nod", zero_root = false },
+}
+```
+
+4. Check and install the folder or ZIP. `mod list` should show `anims/head-nod--nod` without `(replaces base)` and `+ action` for `head-nod:nod`. This registers the clip for playback; it does not change what Osaka picks on her own.
+5. With a debug-enabled build, save these two lines as `try-nod.jsonl` outside the mod:
+
+```jsonl
+{"tool":"set_autonomy","args":{"enabled":false}}
+{"tool":"force_action","args":{"action":"head-nod:nod","params":["1000t"],"timing":"now"}}
+```
+
+```sh
+openosaka debug capture --config recipe-settings.toml --set paths.mods=./recipe-mods --seed 7 --scenario try-nod.jsonl --at 2,30,55 --out ./nod-frames --sheet
+```
+
+Compare the middle frame with the early and late ones. If the action starts but the pose is static, check the exported node name and whether the GLB contains rotation keys. For an autonomous trigger, follow [Rule recipes](Rule-Recipes.md#give-osaka-a-branch-of-her-own). For exact face or visibility tracks, see [Animations](Animations.md#openosaka_scalar_tracks).
+
+## Make an effect and play it on an event
+
+```sh
+openosaka mod init --config recipe-settings.toml --set paths.mods=./recipe-mods stand-tap ./stand-tap --template sound-event
+```
+
+The starter includes a short tone at `stand-tap/sounds/openosaka-mod/stand-tap/tap.wav` and a rule in
+`stand-tap/rules/sound.luau`:
+
+```lua
+data:extend {
+  { type = "audio_event", name = "stand-tap:tap", sound = "openosaka-mod/stand-tap/tap",
+    trigger = "action-start", action = "stand" },
+}
+```
+
+1. Record or synthesize a short sound and export it as PCM WAV. Replace `tap.wav` with your file, keeping the name. This binding plays the effect when the `stand` action starts.
+2. Check and install the package. To trigger it without waiting for Osaka's autonomous choices, copy the scenario from the animation recipe and set `action` to `stand`. Save as `try-tap.jsonl`.
+
+```sh
+openosaka debug trace --config recipe-settings.toml --set paths.mods=./recipe-mods --seed 7 --scenario try-tap.jsonl --updates 10 --with events --out ./tap-trace.jsonl
+```
+
+3. Find the `mod_sound` event for `stand-tap:tap` in the trace. Start the game with sound on and listen when she stands to check the sound itself.
+
+For a stock sound replacement, export under that sound's logical name in `sounds/` and omit the event binding. For a sound explicitly queued by a Luau script, use a named [audio event](Rules.md#actions-faces-and-audio-events). [Sounds](Sounds.md) lists the formats and selectors.
+
+## Place a decoration
+
+```sh
+openosaka mod init --config recipe-settings.toml --set paths.mods=./recipe-mods room-marker ./room-marker --template decor
+```
+
+Check and install `room-marker` once before changing it. Move the marker by editing `position` in `room-marker/decor/marker.toml`. Replace its paired GLB under `models/openosaka-mod/room-marker/decor/` with a rigid model of your own. If you keep its clips, preserve the node names they animate. To make a static decoration, remove `cycle_ticks` and the `[[animations]]` entries and omit the unused clips. Rebuild and check the placement in the room. Use a [room item](Rules.md#items-clothes-the-shop-and-the-ending) instead if it should appear only after purchase.

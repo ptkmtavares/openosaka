@@ -28,6 +28,11 @@ Before implementing a user-requested change, ask numbered questions in one round
 - MCP (`openosaka debug mcp`) is a thin adapter over the runtime `Session`: no second simulation, no gameplay bypass. A new debug capability is a `Session` `Command` variant first, then a tool.
 - The `openosaka-app` command line is one clap derive tree in `crates/openosaka-app/src/cli.rs`; every command is always present and a build without its feature answers with `compiled_out`. Shared arguments are `openosaka_config::cli::{SettingsArgs, PersistenceArgs}`. A setting is a `Key` in `crates/openosaka-config/src/keys/<section>.rs` (one module per section of the settings file), not a new flag.
 
+## Modding API
+
+- Load [openosaka-modding](.agents/skills/openosaka-modding/SKILL.md) to author mods or change the public modding surface.
+- Review the skill in the same change as any public mod format, manifest gate, Luau contract or mod command change, even without an API version bump. Follow its [API maintenance checklist](.agents/skills/openosaka-modding/api-maintenance.md) to update the affected topics and verify the public contract.
+
 ## Code
 
 Hard rules; the bracket names the check that enforces each.

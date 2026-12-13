@@ -8,7 +8,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// Version of the build record written to [`BUILD_RECORD_FILE`].
-pub const BUILD_API: u32 = 1;
+pub const BUILD_API: u32 = 2;
 /// The load order of the mods, in the mods directory.
 pub const ORDER_FILE: &str = "order.txt";
 /// Maximum load-order text size, bounding memory when reading a user-controlled file.

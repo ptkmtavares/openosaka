@@ -4,7 +4,7 @@ The manifest is the file `mod.toml` that names your mod. Every mod has one at it
 root of the zip). It is the only required file.
 
 ```toml
-api = 1
+api = 4
 id = "blue-dress"
 name = "Blue dress"
 version = "1.0.0"
@@ -12,7 +12,7 @@ version = "1.0.0"
 
 | Key | Type | Rule |
 |---|---|---|
-| `api` | integer | `1` for replacement packs, `2` for room decorations and sound-event bindings, `3` for Luau rules, or `4` for Luau actions, faces and audio events. Missing or unsupported versions are refused. |
+| `api` | integer | `4`. The game refuses any other value. |
 | `id` | string | The identifier of the mod: `[a-z0-9][a-z0-9_-]{0,63}` (1 to 64 characters; lowercase letters and digits, and `_` or `-` after the first character). |
 | `name` | string | Display name shown by `openosaka mod list`. 1 to 128 characters, no control characters, not blank. |
 | `version` | string | Free-form version text, shown by `mod list`. Same rules as `name`. |
@@ -21,8 +21,7 @@ All four keys are required. The file must be UTF-8 and at most 64 KiB.
 
 ## Rules
 
-- Unknown keys are refused. `[[requires]]` needs API 2 or higher.
-- A `[behavior]` section is refused for every API version.
+- Unknown keys are refused.
 - The `id` is the name of the installed mod: `mod add` installs it as `mods/<id>` (or `mods/<id>.zip`) whatever the
   folder or zip you passed was called. From then on `mod build` requires the installed folder or zip to carry that same
   name.
@@ -31,7 +30,7 @@ All four keys are required. The file must be UTF-8 and at most 64 KiB.
 
 ## Dependencies
 
-API 2 and higher support up to 32 prerequisites:
+List up to 32 prerequisites:
 
 ```toml
 [[requires]]

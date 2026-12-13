@@ -41,7 +41,6 @@ pub(crate) const FUNCTION_FILES: usize = 5;
 #[derive(Debug)]
 struct OwnedFile {
     owner: Option<String>,
-    api: u32,
     name: Cow<'static, str>,
     source: Cow<'static, str>,
 }
@@ -112,18 +111,12 @@ fn builtin() -> Ruleset {
 fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
     let mut files: Vec<OwnedFile> = BUILTIN_FILES
         .iter()
-        .map(|&(name, source)| OwnedFile {
-            owner: None,
-            api: 0,
-            name: Cow::Borrowed(name),
-            source: Cow::Borrowed(source),
-        })
+        .map(|&(name, source)| OwnedFile { owner: None, name: Cow::Borrowed(name), source: Cow::Borrowed(source) })
         .collect();
     for rules in mods {
         for file in &rules.files {
             files.push(OwnedFile {
                 owner: Some(rules.id.clone()),
-                api: rules.api,
                 name: Cow::Owned(file.name.clone()),
                 source: Cow::Owned(file.source.clone()),
             });
@@ -142,7 +135,7 @@ fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
 fn sources(files: &[OwnedFile]) -> Vec<SourceFile<'_>> {
     files
         .iter()
-        .map(|file| SourceFile { owner: file.owner.as_deref(), api: file.api, name: &file.name, source: &file.source })
+        .map(|file| SourceFile { owner: file.owner.as_deref(), name: &file.name, source: &file.source })
         .collect()
 }
 

@@ -1,0 +1,10 @@
+# Room decorations
+
+Read [Room decorations](../../../docs/modding/Mod-Layout.md#room-decorations) and [`Animations.md`](../../../docs/modding/Animations.md). Use the decoration template for a known-good source layout.
+
+- Put the TOML declaration in `decor/` and bind it to its paired private rigid model. Choose a room position in the
+  game's coordinate system. Add private clips, an ordered weighted list and a cycle duration only for an animated decoration.
+- Keep the model and clips in the owner's namespace. Animation channels target the paired model's named transforms. A decoration is visual only; use [Items, shop and ending](items-shop-ending.md) for a purchasable object and [Secondary physics](physics.md) for the supported collider surface.
+- For a cycle sound, verify the selector and ownership limits in [Audio](audio.md).
+
+Capture placement and visibility in the room. For animation, verify each intended variant at a cycle boundary, its timing, and the static path if the pack contains static props too.

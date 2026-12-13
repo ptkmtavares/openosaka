@@ -458,7 +458,6 @@ mod tests {
     fn mod_with(id: &str, source: &str) -> ModRules {
         ModRules {
             id: id.to_owned(),
-            api: openosaka_content::RULES_MANIFEST_API,
             files: vec![RuleFile { name: format!("{id}/rules.luau"), source: source.to_owned() }],
         }
     }

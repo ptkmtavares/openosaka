@@ -1,4 +1,4 @@
-//! Mods with rule files (manifest API 3): the build checks them, the store reads them, and the session's rules are the
+//! Mods with rule files: the build checks them, the store reads them, and the session's rules are the
 //! built-in ones with the mods' calls applied, without original game content.
 use crate::support::modpack::error;
 use openosaka_content::ContentStore;
@@ -17,7 +17,7 @@ fn tree(name: &str) -> (openosaka_testkit::Scratch, PathBuf) {
     (root, mods)
 }
 
-/// A mod source folder under `from`: an API 3 `mod.toml` and the rule files `(file name, text)`.
+/// A mod source folder under `from` with its manifest and rule files `(file name, text)`.
 fn rules_mod(from: &Path, id: &str, api: u32, files: &[(&str, &[u8])]) -> PathBuf {
     let dir = from.join(id);
     fs::create_dir_all(dir.join("rules")).unwrap();
@@ -42,7 +42,7 @@ fn a_built_mod_changes_the_rules_of_the_session() {
     let source = rules_mod(
         &root.join("sources"),
         "tuner",
-        3,
+        4,
         &[
             ("20-tune.luau", br#"data:modify { type = "gate", name = "shared_gate", chance = 0.9 }"#),
             ("10-add.luau", GATE.as_bytes()),
@@ -71,7 +71,7 @@ fn two_mods_that_change_the_same_prototype_are_listed_as_a_conflict() {
     let (root, mods) = tree("rules-mod-conflict");
     let change = |chance: &str| format!(r#"data:modify {{ type = "gate", name = "dance_monkey", chance = {chance} }}"#);
     for (id, chance) in [("calm", "0.1"), ("wild", "0.9")] {
-        let source = rules_mod(&root.join("sources"), id, 3, &[("gate.luau", change(chance).as_bytes())]);
+        let source = rules_mod(&root.join("sources"), id, 4, &[("gate.luau", change(chance).as_bytes())]);
         modpack::add(&root, &mods, &source).unwrap();
     }
     let opened = ContentStore::open_with_mods(&root, &mods).unwrap();
@@ -88,20 +88,20 @@ fn two_mods_that_change_the_same_prototype_are_listed_as_a_conflict() {
 fn the_build_refuses_rules_that_cannot_run_and_names_the_file() {
     let (root, mods) = tree("rules-mod-refused");
     for (case, api, name, bytes, wanted) in [
-        ("an API 2 mod", 2, "a.luau", GATE.as_bytes(), "require manifest API 3"),
-        ("a name with capitals", 3, "Shout.luau", GATE.as_bytes(), "expected rules/<name>.luau"),
-        ("not UTF-8", 3, "a.luau", &[0xff, 0xfe][..], "not UTF-8"),
-        ("a syntax error", 3, "a.luau", b"data:extend {".as_slice(), "a.luau"),
+        ("an API 2 mod", 2, "a.luau", GATE.as_bytes(), "expected 4"),
+        ("a name with capitals", 4, "Shout.luau", GATE.as_bytes(), "expected rules/<name>.luau"),
+        ("not UTF-8", 4, "a.luau", &[0xff, 0xfe][..], "not UTF-8"),
+        ("a syntax error", 4, "a.luau", b"data:extend {".as_slice(), "a.luau"),
         (
             "a type not open to mods",
-            3,
+            4,
             "a.luau",
             br#"data:modify { type = "model_role", name = "tv", model = "T" }"#.as_slice(),
             "is not open to mods",
         ),
         (
             "a prototype that is not there",
-            3,
+            4,
             "a.luau",
             br#"data:modify { type = "gate", name = "nobody", chance = 1 }"#.as_slice(),
             "no gate `nobody` is declared",
@@ -120,10 +120,10 @@ fn a_mod_whose_rules_stop_loading_is_left_out_and_the_others_keep_playing() {
     let (root, mods) = tree("rules-mod-skip");
     // Both mods declare the same gate. Each builds on its own: the second is built while the first is not in the order,
     // which a later reordering can undo.
-    let second = rules_mod(&root.join("sources"), "second", 3, &[("gate.luau", GATE.as_bytes())]);
+    let second = rules_mod(&root.join("sources"), "second", 4, &[("gate.luau", GATE.as_bytes())]);
     modpack::add(&root, &mods, &second).unwrap();
     modpack::set_enabled(&mods, "second", false).unwrap();
-    let first = rules_mod(&root.join("sources"), "first", 3, &[("gate.luau", GATE.as_bytes())]);
+    let first = rules_mod(&root.join("sources"), "first", 4, &[("gate.luau", GATE.as_bytes())]);
     modpack::add(&root, &mods, &first).unwrap();
     modpack::set_enabled(&mods, "second", true).unwrap();
 

@@ -27,20 +27,18 @@ fn the_content_writer_accepts_patch_logical_names() {
 }
 
 #[test]
-fn mod_sound_event_build_checks_selectors_and_sound_duration() {
+fn mod_audio_event_build_checks_selectors_and_sound_duration() {
     use crate::support::mod_inputs::wav;
-    use crate::support::modpack::write_mod;
     let cases = [
-        ("valid", "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n", 480, true),
-        ("unknown action", "event = 'action-start'\naction = 'Stand'\nsound = 'tap'\n", 480, false),
-        ("wrong class", "event = 'item-shown'\nitem = 'greenCap'\nsound = 'tap'\n", 480, false),
-        ("extra selector", "event = 'shop-offer'\nitem = 'greenCap'\naction = 'stand'\nsound = 'tap'\n", 480, false),
-        ("zero marker", "event = 'action-frame'\naction = 'stand'\nframe = 0\nsound = 'tap'\n", 480, false),
-        ("at duration limit", "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n", 480_000, true),
-        ("one frame too long", "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n", 480_001, false),
-        ("too long", "event = 'action-start'\naction = 'stand'\nsound = 'tap'\n", 481_000, false),
+        ("valid", "trigger = 'action-start', action = 'stand'", 480, true),
+        ("unknown action", "trigger = 'action-start', action = 'Stand'", 480, false),
+        ("wrong class", "trigger = 'item-shown', item = 'greenCap'", 480, false),
+        ("extra selector", "trigger = 'shop-offer', item = 'greenCap', action = 'stand'", 480, false),
+        ("zero marker", "trigger = 'action-frame', action = 'stand', frame = 0", 480, false),
+        ("at duration limit", "trigger = 'action-start', action = 'stand'", 480_000, true),
+        ("too long", "trigger = 'action-start', action = 'stand'", 481_000, false),
     ];
-    for (name, declaration, frames, valid) in cases {
+    for (name, selector, frames, valid) in cases {
         let scratch = openosaka_testkit::Scratch::new("sound-event-build");
         let content = scratch.join("content");
         openosaka_import::ContentWriter::new(&content.join("base"))
@@ -48,14 +46,17 @@ fn mod_sound_event_build_checks_selectors_and_sound_duration() {
             .finish(Vec::new(), Vec::new())
             .expect("base");
         let source = scratch.join("source");
-        let manifest = b"api = 2\nid = 'test'\nname = 'Test'\nversion = '1'\n";
+        let manifest = b"api = 4\nid = 'test'\nname = 'Test'\nversion = '1'\n";
         let sound = wav(1, 48_000, &vec![0; frames]);
+        let declaration = format!(
+            "data:extend {{ {{ type = 'audio_event', name = 'test:tap', sound = 'openosaka-mod/test/tap', {selector} }} }}"
+        );
         write_mod(
             &source,
             "test",
             &[
                 ("mod.toml", manifest),
-                ("sound-events/start.toml", declaration.as_bytes()),
+                ("rules/sound.luau", declaration.as_bytes()),
                 ("sounds/openosaka-mod/test/tap.wav", &sound),
             ],
         );
@@ -63,57 +64,10 @@ fn mod_sound_event_build_checks_selectors_and_sound_duration() {
         assert_eq!(result.is_ok(), valid, "{name}: {result:?}");
         if valid {
             let store = ContentStore::open_with_mods(&content, &scratch.join("mods")).expect("store");
-            assert_eq!(store.sound_events().len(), 1);
-        }
-    }
-}
-
-#[test]
-fn mod_sound_event_count_and_declaration_size_limits() {
-    use crate::support::mod_inputs::wav;
-
-    for (count, size, expected_error) in [
-        (32, 0, None),
-        (33, 0, Some("too many sound events")),
-        (1, 16_384, None),
-        (1, 16_385, Some("declaration exceeds 16384 bytes")),
-    ] {
-        let scratch = openosaka_testkit::Scratch::new("sound-event-limits");
-        let content = scratch.join("content");
-        openosaka_import::ContentWriter::new(&content.join("base"))
-            .expect("writer")
-            .finish(Vec::new(), Vec::new())
-            .expect("base");
-        let source = scratch.join("source");
-        let sound = wav(1, 48_000, &[0; 480]);
-        write_mod(
-            &source,
-            "test",
-            &[
-                ("mod.toml", b"api = 2\nid = 'test'\nname = 'Test'\nversion = '1'\n"),
-                ("sounds/openosaka-mod/test/tap.wav", &sound),
-            ],
-        );
-        let events = source.join("sound-events");
-        std::fs::create_dir(&events).unwrap();
-        let tables = openosaka_sim::Tables::of(openosaka_rules::Ruleset::builtin());
-        for (index, entry) in tables.base_entries().iter().take(count).enumerate() {
-            let mut text = format!("event = 'action-start'\naction = '{}'\nsound = 'tap'\n", entry.action);
-            if size > 0 {
-                text.push('#');
-                text.push_str(&"x".repeat(size - text.len()));
-            }
-            std::fs::write(events.join(format!("event-{index:02}.toml")), text).unwrap();
-        }
-        let mods = scratch.join("mods");
-        let result = openosaka_import::modpack::add(&content, &mods, &source);
-        if let Some(expected) = expected_error {
-            let message = result.expect_err("over-limit event").to_string();
-            assert!(message.contains(expected), "{message}");
-        } else {
-            result.expect("within event limits");
-            let store = ContentStore::open_with_mods(&content, &mods).expect("store");
-            assert_eq!(store.sound_events().len(), count);
+            assert_eq!(
+                openosaka_rules::Ruleset::with_mods(store.mod_rules()).expect("rules").tables().audio_events[0].name,
+                "test:tap"
+            );
         }
     }
 }
@@ -185,7 +139,11 @@ fn invalid_mod_sources_are_refused_without_installing() {
         ("badktx", &[("textures/bad.ktx2", b"not a ktx2 file")], &["textures/bad.ktx2"]),
         ("badopus", &[("sounds/bad.opus", b"OggS truncated")], &["sounds/bad.opus"]),
         ("badglb", &[("anims/bad.glb", b"glTF")], &["anims/bad.glb"]),
-        ("behavior", &[("mod.toml", behavior.as_bytes()), ("textures/WHITETEX.ktx2", &white)], &["[behavior]"]),
+        (
+            "behavior",
+            &[("mod.toml", behavior.as_bytes()), ("textures/WHITETEX.ktx2", &white)],
+            &["unknown field", "behavior"],
+        ),
     ];
     for (id, files, names) in cases {
         let message = scratch.refused(id, files);

@@ -4,7 +4,7 @@ use super::build::{BuildReport, convert_to, in_mod};
 use super::install::{LIMITS, ModSource};
 use super::reject;
 use crate::Result;
-use openosaka_content::{BuildRecord, MANIFEST_FILE};
+use openosaka_content::{BuildRecord, MANIFEST_FILE, MOD_API};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -31,7 +31,7 @@ pub fn init(id: &str, directory: &Path) -> Result<()> {
         made_models = true;
         let mut file = OpenOptions::new().write(true).create_new(true).open(&manifest)?;
         made_manifest = true;
-        write!(file, "api = 1\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n")?;
+        write!(file, "api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n")?;
         let mut file = OpenOptions::new().write(true).create_new(true).open(&patch)?;
         made_patch = true;
         file.write_all(b"[[material]]\nname = \"maruKage_m0\"\nrgba = [0.2, 0.4, 0.6, 1.0]\n")?;
@@ -64,7 +64,7 @@ pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
     let mut files = Vec::new();
     let result = (|| {
         let entries: Vec<(String, Vec<u8>)> = vec![
-            (MANIFEST_FILE.into(), format!("api = 2\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes()),
+            (MANIFEST_FILE.into(), format!("api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes()),
             ("decor/marker.toml".into(), b"position = [0.0, 25.0, 0.0]\ncycle_ticks = 120\n\n[[animations]]\nclip = \"still\"\nweight = 3\n\n[[animations]]\nclip = \"bob\"\nweight = 1\n".to_vec()),
             (format!("models/openosaka-mod/{id}/decor/marker.glb"), model),
             (format!("anims/openosaka-mod/{id}/decor/marker/still.glb"), still),
@@ -126,7 +126,7 @@ pub fn init_rules(id: &str, directory: &Path) -> Result<()> {
         fs::create_dir(&rules)?;
         let mut file = OpenOptions::new().write(true).create_new(true).open(&manifest)?;
         made.push(manifest.clone());
-        write!(file, "api = 3\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n")?;
+        write!(file, "api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n")?;
         let mut file = OpenOptions::new().write(true).create_new(true).open(&starter)?;
         made.push(starter.clone());
         file.write_all(STARTER_RULES.as_bytes())?;
@@ -173,11 +173,11 @@ pub fn init_sound_event(id: &str, directory: &Path) -> Result<()> {
         let entries = [
             (
                 MANIFEST_FILE.to_owned(),
-                format!("api = 2\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes(),
+                format!("api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes(),
             ),
             (
-                "sound-events/stand.toml".to_owned(),
-                b"event = \"action-start\"\naction = \"stand\"\nsound = \"tap\"\n".to_vec(),
+                "rules/sound.luau".to_owned(),
+                format!("data:extend {{ {{ type = \"audio_event\", name = \"{id}:tap\", sound = \"openosaka-mod/{id}/tap\", trigger = \"action-start\", action = \"stand\" }} }}\n").into_bytes(),
             ),
             (format!("sounds/openosaka-mod/{id}/tap.wav"), wav),
         ];

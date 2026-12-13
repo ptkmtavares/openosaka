@@ -1,28 +1,19 @@
 # Compatibility
 
-What keeps working when you update OpenOsaka, and what does not. OpenOsaka is before 1.0: the promises below are the
-ones it keeps; everything else may change, and a change is named in the release notes.
+OpenOsaka reads the file formats and settings supported by the running build.
 
 ## Saves
 
-- A save records its schema number. A build reads every schema it knows, so a save written by an older release opens in
-  a newer one.
-- A build that meets a schema newer than it knows refuses the file with an error and leaves it untouched. It never
-  guesses and never rewrites it.
-- A release that changes the schema migrates old saves forward, once, when it first saves. Copy a save folder before
-  moving to an older release; an older release cannot read a newer schema.
+- The game reads its current native save schema. If the schema does not match, the game reports the version
+  and leaves the file untouched.
 
 ## Settings and presets
 
-- The settings file is strict: an unknown section or key is an error, not ignored. Because of that, a key is renamed or
-  removed only after one release in which the old name still works and prints a warning that names the new one.
-- The built-in presets `original` and `default` can gain keys.
+- Unknown sections and keys are errors. Use `openosaka config show --all` to list the settings of the running build.
 
 ## Mods
 
-- A mod declares an `api` number in `mod.toml`. A game refuses a mod with an `api` higher than it supports, and says so;
-  it never loads part of it.
-- Every `api` level is a superset of the lower ones: a mod written for `api` 1 or 2 keeps loading in later games.
+- A mod's `api` in `mod.toml` must match the build's [mod manifest format](modding/Mod-Manifest.md).
 - A built mod layer is tied to the game's conversion rules. After an update that changes them the game asks you to run
   `openosaka mod build` again; it never reads a stale layer.
 
@@ -42,5 +33,4 @@ ones it keeps; everything else may change, and a change is named in the release 
 
 ## Command line
 
-- Until 1.0 a command or option can change; the release notes list each change. Settings are the stable way to configure
-  the game: prefer `openosaka config` and the settings file to scripting flags.
+- Run `openosaka --help` or a subcommand's `--help` for the options the running build accepts.

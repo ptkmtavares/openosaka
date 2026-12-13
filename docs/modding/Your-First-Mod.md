@@ -21,8 +21,8 @@ openosaka mod targets --model OSAKA
 
 `mod init` creates the folder `my-first-mod` with two files. You can edit either one with a text editor.
 
-- `mod.toml` names the mod. This starter uses `api = 1`; `id` is the mod's identifier (lowercase letters, digits, `_` and `-`);
-  see [Mod-Manifest](Mod-Manifest.md).
+- `mod.toml` names the mod. The `id` is its identifier (lowercase letters, digits, `_` and `-`); see
+  [Mod-Manifest](Mod-Manifest.md).
 - `models/OSAKA.materials.toml` is a *material patch* for the model `models/OSAKA`. It tints the shadow. Each
   `[[material]]` entry picks a material of the model by `name` and changes it. Here `rgba` sets the colour, as red,
   green, blue and alpha between 0 and 1. See [Material-Patches](Material-Patches.md) for every key.
@@ -128,6 +128,8 @@ command. See [Installing-Mods](Installing-Mods.md).
 
 ## Next steps
 
+- Build a texture, clip, sound or decoration with the [asset recipes](Asset-Recipes.md).
+- Change a choice or write a behavior with the [rule recipes](Rule-Recipes.md).
 - Change the texture of a material: add `texture = "textures/MYTEX"` to the entry, with a `textures/MYTEX.png` in the
   mod ([Textures-and-UI](Textures-and-UI.md)).
 - Replace a sound or a texture of the base game: [Mod-Layout](Mod-Layout.md) explains how to find the name of a resource.
