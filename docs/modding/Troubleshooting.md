@@ -57,7 +57,7 @@ A refusal names the file, node or material that caused it, and `mod add` leaves 
 
 | Message | Fix |
 |---|---|
-| `mod.toml: api = ... is unsupported` | Set `api = 4` and use the files listed in [Mod-Layout](Mod-Layout.md). |
+| `mod.toml: api = ... is unsupported` | Set `api = 5` and use the files listed in [Mod-Layout](Mod-Layout.md). |
 | `invalid mod.toml: unknown field ...` | Check the accepted keys in [Mod-Manifest](Mod-Manifest.md). |
 | `mod.toml: invalid id "Bad" (use ...)` | Use lowercase letters, digits, `_` and `-` ([Mod-Manifest](Mod-Manifest.md)). |
 | `mod <id> is already installed at ...; edit it there and run openosaka mod build <id>, or remove it first` | `mod add` never overwrites. Rebuild the installed copy, or remove it ([Installing-Mods](Installing-Mods.md)). |

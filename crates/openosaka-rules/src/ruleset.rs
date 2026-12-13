@@ -129,6 +129,14 @@ fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
     let rules = ruleset.rules()?;
     rules.check_gates_read_by_the_game()?;
     rules.check_removed_actions(&ruleset.tables, &ruleset.touches)?;
+    for binding in &ruleset.tables.marker_scripts {
+        if rules.script_key(&binding.script).is_none() {
+            return Err(ScriptError::invalid(format!(
+                "marker_script `{}` names an unavailable script `{}`",
+                binding.name, binding.script
+            )));
+        }
+    }
     Ok(ruleset)
 }
 

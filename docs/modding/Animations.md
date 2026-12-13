@@ -131,6 +131,34 @@ a skin joint), or the game refuses the track. Use only the pairs above.
 A clip converted from a glTF animation only has node components 0 to 8. To drive a render gate, the face selector or a material,
 you have to write the extension yourself.
 
+## Animation markers
+
+An `animation_marker` names a point on an existing or mod-provided character clip. Its `clip` is the exact animation
+resource name without `anims/` or `.glb`. Its `frame` is a positive whole number strictly below the clip period in
+60 Hz frames. Name the marker `<mod-id>:<slug>`.
+
+Bind a marker to an existing script with `marker_script`. For example, with a sound at `sounds/tap.wav`:
+
+```lua
+data:extend {
+  { type = "animation_marker", name = "example:step", clip = "osakaWalk04", frame = 12 },
+  { type = "audio_event", name = "example:tap", sound = "tap", trigger = "manual" },
+  { type = "script", name = "example:react", run = function(a)
+    a.sound("example:tap")
+  end },
+  { type = "marker_script", name = "example:step-reaction",
+    marker = "example:step", script = "example:react" },
+}
+```
+
+The marker, binding and script names use the qualified `<mod-id>:<slug>` form. Frame 12 is an example point, not a
+measured foot contact. Crossings fire only when the clip advances, in playback order; binding names break ties at the
+same point. Reactions still run with autonomy off, but not while the simulation is paused.
+
+The script uses the same actor operations as other [scripts](Rules.md#actions-faces-and-audio-events). It runs after the
+animation controller advances. Sound requests and expression cues are applied on that update; queued actions start no
+earlier than the next update. Asset and prototype declarations still run when the mod loads.
+
 ## Sound cues
 
 A cue is a named sound event of the game. Cue nodes fire sounds: they are nodes of the animated models named after a cue.

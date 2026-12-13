@@ -12,8 +12,8 @@ fn mod_profile_dependencies_and_atomic_application() {
     ContentWriter::new(&content.join("base")).expect("writer").finish(Vec::new(), Vec::new()).expect("base");
     let foundation = scratch.join("foundation-source");
     let dependent = scratch.join("dependent-source");
-    let base_manifest = b"api = 4\nid = 'foundation'\nname = 'Foundation'\nversion = '1'\n";
-    let dependent_manifest = b"api = 4\nid = 'dependent'\nname = 'Dependent'\nversion = '2'\n[[requires]]\nid = 'foundation'\nversion = '1'\n";
+    let base_manifest = b"api = 5\nid = 'foundation'\nname = 'Foundation'\nversion = '1'\n";
+    let dependent_manifest = b"api = 5\nid = 'dependent'\nname = 'Dependent'\nversion = '2'\n[[requires]]\nid = 'foundation'\nversion = '1'\n";
     write_mod(&foundation, "foundation", &[("mod.toml", base_manifest)]);
     write_mod(&dependent, "dependent", &[("mod.toml", dependent_manifest)]);
     assert!(modpack::add(&content, &mods, &dependent).is_err());
@@ -69,7 +69,7 @@ fn mod_profile_moves_between_folder_and_zip_without_changing_priority() {
     let second = root.join("second-source");
     let omitted = root.join("omitted-source");
     let first_manifest = mod_toml("a");
-    let second_manifest = "api = 4\nid = 'b'\nname = 'B'\nversion = '1'\n[[requires]]\nid = 'a'\nversion = '1.0.0'\n";
+    let second_manifest = "api = 5\nid = 'b'\nname = 'B'\nversion = '1'\n[[requires]]\nid = 'a'\nversion = '1.0.0'\n";
     let red = Img::from_fn(4, 4, png::ColorType::Rgba, |_, _| [255, 0, 0, 255]).png();
     let blue = Img::from_fn(4, 4, png::ColorType::Rgba, |_, _| [0, 0, 255, 255]).png();
     let green = Img::from_fn(4, 4, png::ColorType::Rgba, |_, _| [0, 255, 0, 255]).png();

@@ -74,13 +74,15 @@ data:extend {
 The `trigger` field selects when it plays. Action and item names are case-sensitive.
 
 - `action-start`, with `action`.
-- `action-frame`, with `action` and a positive `frame` below the clip's period. It supports clip and wrapper actions.
 - `decor-cycle`, with a qualified `decor` name (`<mod-id>:<slug>`) and `clip` slug. It fires when the visible decoration
   selects that clip.
 - `shop-offer` and `shop-purchase`, with `item`.
 - `item-worn`, with an accessory or clothing `item`.
 - `item-shown`, with a room-object `item`.
 - `manual`, with no selector fields. Queue it in a script with `a.sound("stand-tap:tap")`.
+
+To play a sound at a point inside a clip, call a manual event from a
+[marker script](Animations.md#animation-markers).
 
 Event sounds play alongside stock cues. Use the [sound recipe](Asset-Recipes.md#make-an-effect-and-play-it-on-an-event)
 to install a starter and check when it plays.

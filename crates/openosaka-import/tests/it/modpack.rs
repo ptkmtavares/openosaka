@@ -34,7 +34,7 @@ fn mod_audio_event_build_checks_selectors_and_sound_duration() {
         ("unknown action", "trigger = 'action-start', action = 'Stand'", 480, false),
         ("wrong class", "trigger = 'item-shown', item = 'greenCap'", 480, false),
         ("extra selector", "trigger = 'shop-offer', item = 'greenCap', action = 'stand'", 480, false),
-        ("zero marker", "trigger = 'action-frame', action = 'stand', frame = 0", 480, false),
+        ("retired trigger", "trigger = 'action-frame', action = 'stand', frame = 1", 480, false),
         ("at duration limit", "trigger = 'action-start', action = 'stand'", 480_000, true),
         ("too long", "trigger = 'action-start', action = 'stand'", 481_000, false),
     ];
@@ -46,7 +46,7 @@ fn mod_audio_event_build_checks_selectors_and_sound_duration() {
             .finish(Vec::new(), Vec::new())
             .expect("base");
         let source = scratch.join("source");
-        let manifest = b"api = 4\nid = 'test'\nname = 'Test'\nversion = '1'\n";
+        let manifest = b"api = 5\nid = 'test'\nname = 'Test'\nversion = '1'\n";
         let sound = wav(1, 48_000, &vec![0; frames]);
         let declaration = format!(
             "data:extend {{ {{ type = 'audio_event', name = 'test:tap', sound = 'openosaka-mod/test/tap', {selector} }} }}"

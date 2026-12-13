@@ -7,6 +7,9 @@ Read [`Sounds.md`](../../../docs/modding/Sounds.md), [Animation cue nodes](../..
   an asset that carries them.
 - Register a qualified `audio_event` in `rules/` and put its clip in `sounds/`. Bind it to a selector or queue a
   manual event with `a.sound(name)`. Check the selector fields and case-sensitive references against the guide.
+- For a sound tied to a movement inside a clip, call a manual event from an
+  [animation marker script](../../../docs/modding/Animations.md#animation-markers). Verify the crossing against the
+  movement itself and check that it repeats with the clip.
 - Verify the actual trigger and check that coincident events do not mask a stock cue or one another.
 
 Trace the trigger and playback event, then listen in an audio-enabled game run to check level, timing and repetition. A debug trace proves dispatch, not audible output.

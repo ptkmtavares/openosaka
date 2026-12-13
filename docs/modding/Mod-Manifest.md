@@ -4,7 +4,7 @@ The manifest is the file `mod.toml` that names your mod. Every mod has one at it
 root of the zip). It is the only required file.
 
 ```toml
-api = 4
+api = 5
 id = "blue-dress"
 name = "Blue dress"
 version = "1.0.0"
@@ -12,7 +12,7 @@ version = "1.0.0"
 
 | Key | Type | Rule |
 |---|---|---|
-| `api` | integer | `4`. The game refuses any other value. |
+| `api` | integer | `5`. The game refuses any other value. |
 | `id` | string | The identifier of the mod: `[a-z0-9][a-z0-9_-]{0,63}` (1 to 64 characters; lowercase letters and digits, and `_` or `-` after the first character). |
 | `name` | string | Display name shown by `openosaka mod list`. 1 to 128 characters, no control characters, not blank. |
 | `version` | string | Free-form version text, shown by `mod list`. Same rules as `name`. |

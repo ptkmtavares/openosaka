@@ -24,8 +24,17 @@ fn install_fixture(content: &Path, root: &Path, mods: &Path) {
     fs::remove_file(decor.join("anims/openosaka-mod/effects/decor/marker/still.glb")).expect("remove unused clip");
     fs::rename(sound.join("rules"), decor.join("rules")).expect("move event declarations");
     fs::rename(sound.join("sounds"), decor.join("sounds")).expect("move generated sound");
+    fs::write(
+        decor.join("rules/marker.luau"),
+        "data:extend {
+           { type = 'animation_marker', name = 'effects:stand', clip = 'osakaStand01', frame = 1 },
+           { type = 'marker_script', name = 'effects:stand-tap', marker = 'effects:stand', script = 'effects:tap' },
+           { type = 'script', name = 'effects:tap', run = function(a) a.sound('effects:frame') end },
+         }\n",
+    )
+    .expect("stand marker");
     for (name, body) in [
-        ("frame", "trigger = 'action-frame', action = 'stand', frame = 1"),
+        ("frame", "trigger = 'manual'"),
         ("offer", "trigger = 'shop-offer', item = 'greenCap'"),
         ("purchase", "trigger = 'shop-purchase', item = 'greenCap'"),
         ("worn", "trigger = 'item-worn', item = 'greenCap'"),
@@ -53,7 +62,7 @@ fn an_event_can_use_an_overridden_sound() {
     let shadow = scratch.join("shadow-source");
     let sounds = shadow.join("sounds/openosaka-mod/owner");
     fs::create_dir_all(&sounds).unwrap();
-    fs::write(shadow.join("mod.toml"), "api = 4\nid = \"shadow\"\nname = \"shadow\"\nversion = \"1.0.0\"\n").unwrap();
+    fs::write(shadow.join("mod.toml"), "api = 5\nid = \"shadow\"\nname = \"shadow\"\nversion = \"1.0.0\"\n").unwrap();
     fs::copy(owner.join("sounds/openosaka-mod/owner/tap.wav"), sounds.join("tap.wav")).unwrap();
     modpack::add(&content, &mods, &shadow).unwrap();
 
@@ -215,4 +224,143 @@ fn mod_platform_world_sound_events_follow_real_dispatches() {
         );
         assert_eq!(modified.cues, base.cues, "supplementary events leave stock cues unchanged in phase {phase}");
     }
+}
+
+fn install_marker_fixture(content: &Path, root: &Path, mods: &Path, frame: u32) {
+    let source = root.join(format!("marker-{frame}"));
+    modpack::init_sound_event("marker", &source).expect("sound starter");
+    fs::write(
+        source.join("rules/marker.luau"),
+        format!(
+            "data:extend {{ \
+             {{ type = 'animation_marker', name = 'marker:beat', clip = 'osakaStand01', frame = {frame} }}, \
+             {{ type = 'audio_event', name = 'marker:beat', sound = 'openosaka-mod/marker/tap', trigger = 'manual' }}, \
+             {{ type = 'marker_script', name = 'marker:listen', marker = 'marker:beat', script = 'marker:sound' }}, \
+             {{ type = 'marker_script', name = 'marker:queue', marker = 'marker:beat', script = 'marker:wait' }}, \
+             {{ type = 'script', name = 'marker:sound', run = function(a) a.sound('marker:beat') end }}, \
+             {{ type = 'script', name = 'marker:wait', run = function(a) a.emit('wait', '7t') end }} \
+             }}\n"
+        ),
+    )
+    .expect("write marker listeners");
+    modpack::add(content, mods, &source).expect("install marker pack");
+}
+
+fn marker_observations(store: &ContentStore, interrupt: Option<usize>) -> Vec<usize> {
+    Session::with(store, &SessionConfig::new(7), |session| {
+        session.command(Command::SetAutonomy(false)).expect("disable autonomy");
+        session
+            .command(Command::PlayClip { clip: "stand".into(), duration_ms: 30000, timing: Timing::Now })
+            .expect("play repeated stand");
+        let mut occurrences = Vec::new();
+        for tick in 0..800 {
+            if interrupt == Some(tick) {
+                session
+                    .command(Command::PlayClip { clip: "sleep".into(), duration_ms: 30000, timing: Timing::Now })
+                    .expect("interrupt stand");
+            }
+            session.step(1)?;
+            let sound = session
+                .drain_events()
+                .any(|event| matches!(&event.kind, EventKind::ModSound { binding, .. } if binding == "marker:beat"));
+            if sound {
+                occurrences.push(tick);
+                assert!(
+                    session.state().queue.iter().any(|action| action == "wait"),
+                    "a second listener queues a normal action"
+                );
+            }
+        }
+        Ok(occurrences)
+    })
+    .expect("marker session")
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn shifted_animation_markers_run_multiple_scripts_without_surviving_interruptions() {
+    let scratch = Scratch::new("animation-marker-scripts");
+    let content = openosaka_testkit::content();
+    let mut beats = Vec::new();
+    for frame in [5, 20] {
+        let mods = scratch.join(format!("mods-{frame}"));
+        install_marker_fixture(&content, &scratch, &mods, frame);
+        let store = ContentStore::open_with_mods(&content, &mods).expect("open marker content");
+        let occurrences = marker_observations(&store, None);
+        assert!(occurrences.len() >= 3, "frame {frame} repeats over several clip cycles: {occurrences:?}");
+        let interrupted = marker_observations(&store, Some(occurrences[0] + 1));
+        assert_eq!(interrupted, occurrences[..1], "interrupted clip emits no further marker sounds");
+        beats.push(occurrences);
+    }
+    assert_ne!(beats[0][0], beats[1][0], "moving the marker moves the reactions");
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_marker_on_an_authored_clip_dispatches_during_playback() {
+    let scratch = Scratch::new("authored-clip-marker");
+    let content = openosaka_testkit::content();
+    let source = scratch.join("source");
+    let mods = scratch.join("mods");
+    modpack::init_sound_event("marker", &source).expect("sound starter");
+    fs::create_dir(source.join("anims")).expect("create clips directory");
+    let mut json = br#"{
+      "asset":{"version":"2.0"},
+      "nodes":[{"name":"osakaRoot"}],
+      "buffers":[{"byteLength":32}],
+      "bufferViews":[{"buffer":0,"byteLength":8},{"buffer":0,"byteOffset":8,"byteLength":24}],
+      "accessors":[
+        {"bufferView":0,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},
+        {"bufferView":1,"componentType":5126,"count":2,"type":"VEC3"}
+      ],
+      "animations":[{"channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}],
+        "samplers":[{"input":0,"output":1,"interpolation":"LINEAR"}]}]
+    }"#
+    .to_vec();
+    json.resize(json.len().next_multiple_of(4), b' ');
+    let bin: Vec<_> = [0.0_f32, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0].into_iter().flat_map(f32::to_le_bytes).collect();
+    let mut glb = b"glTF".to_vec();
+    glb.extend(2_u32.to_le_bytes());
+    glb.extend(u32::try_from(28 + json.len() + bin.len()).unwrap().to_le_bytes());
+    for (kind, bytes) in [(b"JSON", &json), (b"BIN\0", &bin)] {
+        glb.extend(u32::try_from(bytes.len()).unwrap().to_le_bytes());
+        glb.extend(kind);
+        glb.extend(bytes);
+    }
+    fs::write(source.join("anims/marker--move.glb"), glb).expect("write authored clip");
+    fs::write(
+        source.join("rules/sound.luau"),
+        "data:extend {
+           { type = 'action', name = 'marker:move', group = 'marker--move', kind = 'clip', zero_root = false },
+           { type = 'animation_marker', name = 'marker:beat', clip = 'marker--move', frame = 12 },
+           { type = 'audio_event', name = 'marker:tap', sound = 'openosaka-mod/marker/tap', trigger = 'manual' },
+           { type = 'marker_script', name = 'marker:listen', marker = 'marker:beat', script = 'marker:tap' },
+           { type = 'script', name = 'marker:tap', run = function(a) a.sound('marker:tap') end },
+         }",
+    )
+    .expect("write marker rules");
+    modpack::add(&content, &mods, &source).expect("install authored clip");
+    let store = ContentStore::open_with_mods(&content, &mods).expect("load authored clip");
+    Session::with(&store, &SessionConfig::new(7), |session| {
+        session.command(Command::SetAutonomy(false)).expect("disable autonomy");
+        session
+            .command(Command::PlayClip { clip: "marker:move".into(), duration_ms: 1000, timing: Timing::Now })
+            .expect("play mod clip");
+        session.step(2)?;
+        assert!(!session.drain_events().any(|event| matches!(event.kind, EventKind::ModSound { .. })));
+        session.command(Command::SetPaused(true)).expect("pause");
+        session.step(120)?;
+        assert!(!session.drain_events().any(|event| matches!(event.kind, EventKind::ModSound { .. })));
+        session.command(Command::SetPaused(false)).expect("resume");
+        session.step(30)?;
+        assert_eq!(
+            session
+                .drain_events()
+                .filter(|event| matches!(&event.kind, EventKind::ModSound { binding, .. } if binding == "marker:tap"))
+                .count(),
+            1
+        );
+        Ok(())
+    })
+    .expect("play authored clip");
 }

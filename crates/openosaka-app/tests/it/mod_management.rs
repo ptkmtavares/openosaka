@@ -21,7 +21,7 @@ fn success(scratch: &Scratch, args: &[&str]) -> Result<Output, Box<dyn Error>> {
 
 fn source(path: &Path, id: &str, version: &str) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(path)?;
-    fs::write(path.join("mod.toml"), format!("api = 4\nid = \"{id}\"\nname = \"{id}\"\nversion = \"{version}\"\n"))?;
+    fs::write(path.join("mod.toml"), format!("api = 5\nid = \"{id}\"\nname = \"{id}\"\nversion = \"{version}\"\n"))?;
     Ok(())
 }
 
@@ -54,7 +54,7 @@ fn order_changes_and_removal_work_without_imported_content() -> TestResult {
     assert!(!mods.join("a").exists());
     assert_eq!(
         fs::read(mods.join(".recovery/a-1/a/mod.toml"))?,
-        b"api = 4\nid = \"a\"\nname = \"a\"\nversion = \"1\"\n"
+        b"api = 5\nid = \"a\"\nname = \"a\"\nversion = \"1\"\n"
     );
     assert!(!fs::read_to_string(order)?.lines().any(|line| line == "a"));
     Ok(())

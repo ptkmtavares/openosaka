@@ -25,7 +25,7 @@ const MAX_VARIANTS: usize = 16;
 /// Bounds the relative selection weight of a variant.
 const MAX_VARIANT_WEIGHT: u16 = 1000;
 /// The supported mod manifest API.
-pub const MOD_API: u32 = 4;
+pub const MOD_API: u32 = 5;
 
 /// Strict root manifest shared by the importer and runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -178,13 +178,6 @@ pub enum SoundEventSelector {
     ActionStart {
         /// Case-sensitive registry action.
         action: String,
-    },
-    /// A forward crossing of a native action cursor.
-    ActionFrame {
-        /// Case-sensitive registry action.
-        action: String,
-        /// Positive native cursor marker.
-        frame: u32,
     },
     /// A decoration selects a variant at a cycle boundary.
     DecorCycle {

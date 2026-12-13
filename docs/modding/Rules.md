@@ -59,8 +59,8 @@ The model sets and the models the scene finds by role are not open to mods.
 
 ## Actions, faces and audio events
 
-Use `<mod-id>:<slug>` when adding an action, face or audio event. Other mods can edit or remove it by that name.
-A clip or sound uses its exact resource name without its folder or extension.
+Use `<mod-id>:<slug>` when adding an action, face, audio event, animation marker or marker script. Other mods can edit or
+remove it by that name. A clip or sound uses its exact resource name without its folder or extension.
 
 ```lua
 data:extend {
@@ -85,6 +85,8 @@ data:extend {
 - An `audio_event` uses an effect from `sounds/` of at most ten seconds. Use `trigger = "manual"` and queue it with
   `a.sound(name)`, or bind it to a selector listed in [Sounds](Sounds.md#event-sounds). A manual event plays when
   its command is reached, without taking the place of an actor action.
+- An `animation_marker` identifies a frame on a character clip. A `marker_script` binds it to a script. See
+  [Animation markers](Animations.md#animation-markers) for the fields and an example.
 
 Remove or change references before you remove the entry they name. References in data fields are checked when a mod
 loads. A name computed by a script is checked when that command runs.

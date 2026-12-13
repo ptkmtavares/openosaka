@@ -9,7 +9,6 @@ use crate::clothing::AppearanceState;
 use crate::controller::{ActionWitness, Controller, ControllerError, Objects};
 use crate::ending::{self, EndingScene, SceneStep};
 use crate::layer::Layers;
-use crate::predicate::command_predicate;
 use crate::registry::{self, RegistryError};
 use crate::shop::{Shop, ShopInput, ShopView};
 use crate::sound::SoundGraph;
@@ -23,6 +22,7 @@ use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_core::math::Vec3;
 use openosaka_rules::declared::{Rules, Selection};
 
+mod marker;
 pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, RoutineError};
 
@@ -458,6 +458,7 @@ pub struct Simulation<'a> {
     /// Ordered audio events not yet drained; output only, never read by simulation logic.
     audio: Vec<AudioEvent<'a>>,
     action_witnesses: Option<Vec<ActionWitness>>,
+    marker_scripts: Option<marker::MarkerScripts>,
     /// Sound property nodes of the scene models (`props`), walked after every update callback.
     sound: SoundGraph<'a>,
     /// Audit hook: root preparation (the autonomous script chooser) is skipped; only queued commands run.
@@ -514,6 +515,7 @@ impl<'a> Simulation<'a> {
             .iter()
             .map(|&(name, _)| tables.receivers().iter().position(|&(key, _, _)| key == name))
             .collect();
+        let marker_scripts = marker::MarkerScripts::new(tables, &registry.objects, start.layers, &rules);
         let mut simulation = Self {
             tables,
             rng,
@@ -544,6 +546,7 @@ impl<'a> Simulation<'a> {
             last_dt: 0.0,
             audio: Vec::with_capacity(crate::audio_event::AUDIO_EVENTS_HINT),
             action_witnesses: None,
+            marker_scripts,
             sound,
             scripted_only: false,
         };
@@ -695,21 +698,7 @@ impl<'a> Simulation<'a> {
         }
         self.actor.advance_face(actor_dt);
         let kotatsu = active("kotatsu");
-        let mut predicate = |state: &ActorState<'_>, context: &str, command: &Command| {
-            command_predicate(state, context, command, kotatsu)
-        };
-        if let Some(events) = &mut self.action_witnesses {
-            let mut observe = |event| events.push(event);
-            self.controller.update_with_witness(
-                actor_dt,
-                &mut self.objects,
-                &mut self.actor,
-                &mut predicate,
-                Some(&mut observe),
-            )?;
-        } else {
-            self.controller.update(actor_dt, &mut self.objects, &mut self.actor, &mut predicate)?;
-        }
+        self.update_actor_and_markers(actor_dt, kotatsu, offline)?;
         // The bodies queue nothing, so the events are read in place and the queue keeps its room.
         for index in 0..self.actor.callbacks.len() {
             let event = self.actor.callbacks[index];

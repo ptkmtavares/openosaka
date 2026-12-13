@@ -92,7 +92,7 @@ pub(crate) fn synthetic_sound() -> Vec<u8> {
 }
 
 pub(crate) fn mod_toml(id: &str) -> String {
-    format!("api = 4\nid = \"{id}\"\nname = \"Mod {id}\"\nversion = \"1.0.0\"\n")
+    format!("api = 5\nid = \"{id}\"\nname = \"Mod {id}\"\nversion = \"1.0.0\"\n")
 }
 
 /// A mod source folder with its `mod.toml` and `files` (`(path, bytes)`).

@@ -42,7 +42,7 @@ fn a_built_mod_changes_the_rules_of_the_session() {
     let source = rules_mod(
         &root.join("sources"),
         "tuner",
-        4,
+        5,
         &[
             ("20-tune.luau", br#"data:modify { type = "gate", name = "shared_gate", chance = 0.9 }"#),
             ("10-add.luau", GATE.as_bytes()),
@@ -71,7 +71,7 @@ fn two_mods_that_change_the_same_prototype_are_listed_as_a_conflict() {
     let (root, mods) = tree("rules-mod-conflict");
     let change = |chance: &str| format!(r#"data:modify {{ type = "gate", name = "dance_monkey", chance = {chance} }}"#);
     for (id, chance) in [("calm", "0.1"), ("wild", "0.9")] {
-        let source = rules_mod(&root.join("sources"), id, 4, &[("gate.luau", change(chance).as_bytes())]);
+        let source = rules_mod(&root.join("sources"), id, 5, &[("gate.luau", change(chance).as_bytes())]);
         modpack::add(&root, &mods, &source).unwrap();
     }
     let opened = ContentStore::open_with_mods(&root, &mods).unwrap();
@@ -88,20 +88,20 @@ fn two_mods_that_change_the_same_prototype_are_listed_as_a_conflict() {
 fn the_build_refuses_rules_that_cannot_run_and_names_the_file() {
     let (root, mods) = tree("rules-mod-refused");
     for (case, api, name, bytes, wanted) in [
-        ("an API 2 mod", 2, "a.luau", GATE.as_bytes(), "expected 4"),
-        ("a name with capitals", 4, "Shout.luau", GATE.as_bytes(), "expected rules/<name>.luau"),
-        ("not UTF-8", 4, "a.luau", &[0xff, 0xfe][..], "not UTF-8"),
-        ("a syntax error", 4, "a.luau", b"data:extend {".as_slice(), "a.luau"),
+        ("an API 2 mod", 2, "a.luau", GATE.as_bytes(), "expected 5"),
+        ("a name with capitals", 5, "Shout.luau", GATE.as_bytes(), "expected rules/<name>.luau"),
+        ("not UTF-8", 5, "a.luau", &[0xff, 0xfe][..], "not UTF-8"),
+        ("a syntax error", 5, "a.luau", b"data:extend {".as_slice(), "a.luau"),
         (
             "a type not open to mods",
-            4,
+            5,
             "a.luau",
             br#"data:modify { type = "model_role", name = "tv", model = "T" }"#.as_slice(),
             "is not open to mods",
         ),
         (
             "a prototype that is not there",
-            4,
+            5,
             "a.luau",
             br#"data:modify { type = "gate", name = "nobody", chance = 1 }"#.as_slice(),
             "no gate `nobody` is declared",
@@ -120,10 +120,10 @@ fn a_mod_whose_rules_stop_loading_is_left_out_and_the_others_keep_playing() {
     let (root, mods) = tree("rules-mod-skip");
     // Both mods declare the same gate. Each builds on its own: the second is built while the first is not in the order,
     // which a later reordering can undo.
-    let second = rules_mod(&root.join("sources"), "second", 4, &[("gate.luau", GATE.as_bytes())]);
+    let second = rules_mod(&root.join("sources"), "second", 5, &[("gate.luau", GATE.as_bytes())]);
     modpack::add(&root, &mods, &second).unwrap();
     modpack::set_enabled(&mods, "second", false).unwrap();
-    let first = rules_mod(&root.join("sources"), "first", 4, &[("gate.luau", GATE.as_bytes())]);
+    let first = rules_mod(&root.join("sources"), "first", 5, &[("gate.luau", GATE.as_bytes())]);
     modpack::add(&root, &mods, &first).unwrap();
     modpack::set_enabled(&mods, "second", true).unwrap();
 
@@ -136,5 +136,9 @@ fn a_mod_whose_rules_stop_loading_is_left_out_and_the_others_keep_playing() {
     let warning = content.warnings().iter().find(|warning| warning.starts_with("mod `second` ignored")).unwrap();
     assert!(warning.contains("its rules do not load") && warning.contains("declared twice"), "{warning}");
     assert_eq!(gate(resolution.ruleset(), "shared_gate"), Some(f64::from(0.4f32)));
+    let asset = rules_mod(&root.join("sources"), "asset", 5, &[]);
+    fs::create_dir_all(asset.join("sounds")).unwrap();
+    fs::write(asset.join("sounds/HELI2.wav"), crate::support::mod_inputs::wav(1, 48_000, &[0; 480])).unwrap();
+    modpack::add(&root, &mods, &asset).expect("an unrelated asset pack builds despite the broken earlier chain");
     assert_ne!(opened.rules_fingerprint(), content.rules_fingerprint());
 }

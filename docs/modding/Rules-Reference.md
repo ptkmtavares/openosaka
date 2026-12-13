@@ -277,6 +277,24 @@ An expression texture at a stable selector value. The twelve built-in slots stay
 | `slot` | whole number | yes | The selector value; new expressions use 13 through 255. |
 | `texture` | catalog name of an image | yes | The image in the textures catalog. |
 
+### `animation_marker`
+
+A named point on a character animation clip.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `clip` | name of a clip group | yes | The exact character clip group. |
+| `frame` | whole number | yes | A positive frame strictly below the clip period. |
+
+### `marker_script`
+
+A script invoked when an animation marker is reached.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `marker` | the name of a `animation_marker` | yes | The qualified animation marker. |
+| `script` | the name of a `script` | yes | The qualified script. |
+
 ### `audio_event`
 
 A sound played by a script or by a supported event.
@@ -286,7 +304,6 @@ A sound played by a script or by a supported event.
 | `sound` | string | yes | The sound member name without the sounds/ prefix. |
 | `trigger` | string | yes | The event trigger; use manual to play it from a script. |
 | `action` | the name of a `action` | no | The registered action for an action trigger. |
-| `frame` | whole number | no | The clip frame for an action-frame trigger. |
 | `item` | the name of a `item` | no | The item for a shop or item trigger. |
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |

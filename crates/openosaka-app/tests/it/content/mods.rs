@@ -67,7 +67,7 @@ fn base_bytes(rel: &str) -> Vec<u8> {
 }
 
 fn mod_toml(id: &str) -> String {
-    format!("api = 4\nid = \"{id}\"\nname = \"Example {id}\"\nversion = \"1.0.0\"\n")
+    format!("api = 5\nid = \"{id}\"\nname = \"Example {id}\"\nversion = \"1.0.0\"\n")
 }
 
 fn write_files(dir: &Path, files: &[(&str, &[u8])]) {

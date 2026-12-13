@@ -105,6 +105,10 @@ pub trait Action {
     fn clip_cursor(&self) -> Option<f32> {
         None
     }
+    /// Playback period of the clip owned by this action, in animation frames.
+    fn clip_period(&self) -> Option<f32> {
+        None
+    }
     /// Mutable action state for a routine checkpoint, or `None` for unsupported custom objects.
     fn routine_state(&self) -> Option<[u32; 16]> {
         None
@@ -374,6 +378,9 @@ impl<'a> Objects<'a> {
     /// Walk motion of the object at `index`, if it is a walk.
     pub fn walk_motion(&self, index: usize) -> Option<WalkMotion> {
         self.entries[index].1.walk_motion()
+    }
+    pub(crate) fn clip_period(&self, index: usize) -> Option<f32> {
+        self.entries[index].1.clip_period()
     }
 }
 

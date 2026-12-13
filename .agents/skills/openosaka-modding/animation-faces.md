@@ -9,6 +9,9 @@ Read [`Animations.md`](../../../docs/modding/Animations.md) and [Actions, faces 
   native channels, render gates or the face selector. Check time units, period, component, target type and node names.
   A missing node can yield an inert track even after a clean build.
 - Decide whether root motion is relative to the actor or positioned at a room mark. Check the approach, heading, clip entry, repeats and exit in a real session. For generated motion, keep the authoring source and put only accepted assets in the package.
+- Bind a script to an [animation marker](../../../docs/modding/Animations.md#animation-markers) in `rules/`. Keep marker
+  declarations separate from their bindings and from the GLB. Drive the clip through the crossing and the next cycle;
+  check that the script's effects occur at the intended point.
 - For an existing expression, replace its image or edit its `face` texture. For a new expression, bind a free supported slot and drive it with the face selector or a supported command. Keep the required stock slots and ensure nothing selects a removed slot.
 
 Check a forced activation and the autonomous path. For visibly complex motion, inspect a continuous capture and consecutive frames around transitions. Check the rendered rig and silhouette as well as numeric poses: a joint angle alone does not prove hand orientation, contact or absence of clipping.

@@ -204,12 +204,12 @@ fn mod_with_behavior_section_or_unknown_api_is_ignored() {
     }
     let mod_toml =
         |id: &str, api: u32, extra: &str| format!("api = {api}\nid = \"{id}\"\nname = \"n\"\nversion = \"1\"\n{extra}");
-    std::fs::write(t.built("behavior").join("mod.toml"), mod_toml("behavior", 4, "\n[behavior]\nscript = \"x\"\n"))
+    std::fs::write(t.built("behavior").join("mod.toml"), mod_toml("behavior", 5, "\n[behavior]\nscript = \"x\"\n"))
         .expect("write");
     std::fs::write(t.built("api2").join("mod.toml"), mod_toml("api2", 2, "")).expect("write");
     std::fs::write(t.built("api3").join("mod.toml"), mod_toml("api3", 3, "")).expect("write");
     std::fs::write(t.built("api4").join("mod.toml"), mod_toml("api4", 4, "")).expect("write");
-    std::fs::write(t.built("wrongid").join("mod.toml"), mod_toml("other", 4, "")).expect("write");
+    std::fs::write(t.built("wrongid").join("mod.toml"), mod_toml("other", 5, "")).expect("write");
     std::fs::remove_file(t.built("notoml").join("mod.toml")).expect("remove");
     let mut record = BuildRecord::read(&t.built("buildapi2")).expect("read build.toml");
     record.api = 1;
@@ -217,8 +217,8 @@ fn mod_with_behavior_section_or_unknown_api_is_ignored() {
     t.order("behavior\napi2\napi3\napi4\nbuildapi2\nwrongid\nnotoml\ngood\n");
     let store = t.open();
 
-    assert_eq!(ids(&store), ["api4", "good"]);
-    assert_eq!(store.warnings().len(), 6, "{:?}", store.warnings());
+    assert_eq!(ids(&store), ["good"]);
+    assert_eq!(store.warnings().len(), 7, "{:?}", store.warnings());
     assert!(store.warnings().iter().any(|warning| warning.contains("openosaka mod build buildapi2")));
     assert_eq!(store.origin("textures/FACE"), Some(Origin::Mod("good")));
 }
@@ -233,7 +233,7 @@ fn the_rule_files_of_applied_mods_are_read_in_name_order() {
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
     t.install_api(
         "tuner",
-        4,
+        5,
         &[
             ("rules/tuner/20-second", "luau", RULES_B.as_bytes()),
             ("rules/tuner/10-first", "luau", RULES_A.as_bytes()),
@@ -241,7 +241,7 @@ fn the_rule_files_of_applied_mods_are_read_in_name_order() {
         ],
         &[],
     );
-    t.install_api("quiet", 4, &[("textures/OK", "ktx2", b"quiet")], &[]);
+    t.install_api("quiet", 5, &[("textures/OK", "ktx2", b"quiet")], &[]);
     t.order("tuner\nquiet\n");
     let store = t.open();
 
@@ -259,12 +259,12 @@ fn rules_in_a_mod_with_an_old_api_or_misnamed_leave_the_mod_out() {
     let t = Tree::new("rules-refused");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
     t.install_api("old", 2, &[("rules/old/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("alien", 4, &[("rules/other/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("loud", 4, &[("rules/loud/Shout", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("text", 4, &[("rules/text/a", "txt", RULES_A.as_bytes())], &[]);
-    t.install_api("big", 4, &[("rules/big/a", "luau", &vec![b' '; 256 * 1024 + 1])], &[]);
-    t.install_api("binary", 4, &[("rules/binary/a", "luau", &[0xff, 0xfe])], &[]);
-    t.install_api("fine", 4, &[("rules/fine/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("alien", 5, &[("rules/other/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("loud", 5, &[("rules/loud/Shout", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("text", 5, &[("rules/text/a", "txt", RULES_A.as_bytes())], &[]);
+    t.install_api("big", 5, &[("rules/big/a", "luau", &vec![b' '; 256 * 1024 + 1])], &[]);
+    t.install_api("binary", 5, &[("rules/binary/a", "luau", &[0xff, 0xfe])], &[]);
+    t.install_api("fine", 5, &[("rules/fine/a", "luau", RULES_A.as_bytes())], &[]);
     t.order("old\nalien\nloud\ntext\nbig\nbinary\nfine\n");
     let store = t.open();
 
@@ -277,9 +277,9 @@ fn rules_in_a_mod_with_an_old_api_or_misnamed_leave_the_mod_out() {
 fn the_rules_fingerprint_tells_the_applied_rules_apart() {
     let t = Tree::new("fingerprint");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
-    t.install_api("tuner", 4, &[("rules/tuner/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("other", 4, &[("rules/other/a", "luau", RULES_B.as_bytes())], &[]);
-    t.install_api("plain", 4, &[("textures/OK", "ktx2", b"plain")], &[]);
+    t.install_api("tuner", 5, &[("rules/tuner/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("other", 5, &[("rules/other/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("plain", 5, &[("textures/OK", "ktx2", b"plain")], &[]);
     t.order("plain\n");
     assert_eq!(t.open().rules_fingerprint(), None);
     t.order("tuner\n");
@@ -298,9 +298,9 @@ fn the_rules_fingerprint_tells_the_applied_rules_apart() {
 fn leaving_a_mod_out_leaves_its_dependents_out_too() {
     let t = Tree::new("without");
     t.base(&[("textures/FACE", "ktx2", b"base")], &[]);
-    t.install_api("root", 4, &[("rules/root/a", "luau", RULES_A.as_bytes())], &[]);
-    t.install_api("leaf", 4, &[("rules/leaf/a", "luau", RULES_B.as_bytes())], &[]);
-    t.install_api("free", 4, &[("rules/free/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("root", 5, &[("rules/root/a", "luau", RULES_A.as_bytes())], &[]);
+    t.install_api("leaf", 5, &[("rules/leaf/a", "luau", RULES_B.as_bytes())], &[]);
+    t.install_api("free", 5, &[("rules/free/a", "luau", RULES_B.as_bytes())], &[]);
     for (id, text) in [("leaf", "[[requires]]\nid = \"root\"\n")] {
         for dir in [t.built(id), t.mods().join(id)] {
             let path = dir.join("mod.toml");

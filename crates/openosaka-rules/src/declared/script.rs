@@ -66,7 +66,13 @@ pub struct ScriptDef {
 impl Declared {
     pub(super) fn declare_script(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
         only_fields(prototype, &registry::accepted("script"), what)?;
-        check_name(what, name, true)?;
+        if let Some((namespace, slug)) = name.split_once(':') {
+            if !openosaka_content::is_valid_slug(namespace) || !openosaka_content::is_valid_slug(slug) {
+                return Err(ScriptError::invalid(format!("{what}: the script name must use `<mod>:<slug>`")));
+            }
+        } else {
+            check_name(what, name, true)?;
+        }
         let Some(run) = read::function(prototype, "run", what)? else {
             return Err(ScriptError::invalid(format!("{what}: `run` is missing")));
         };

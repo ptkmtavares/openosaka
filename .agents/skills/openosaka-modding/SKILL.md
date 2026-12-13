@@ -13,7 +13,7 @@ description: Use when creating, editing, packaging, testing, or troubleshooting 
 |---|---|
 | Manifest, API, dependencies, templates, packaging, install, load order, profiles, recovery | [Packages](packages.md) |
 | Gates, decisions, conditions, weights, action scripts, replacements, commands, RNG | [Actor behavior](behavior.md) |
-| Actor clips, animation conversion, action registration, root motion, expression textures and slots | [Animation and faces](animation-faces.md) |
+| Actor clips, animation conversion, action registration, animation markers, root motion and faces | [Animation and faces](animation-faces.md) |
 | Inventory, accessories, garments, TV shop, room items, item models and cards, ending and credits | [Items, shop and ending](items-shop-ending.md) |
 | Actor, garment, room, furniture or prop model; skinning, Blender, mesh or material patch | [Models and patches](models-patches.md) |
 | Model textures, UI images, cursors, masks and splash assets | [Textures and UI](textures-ui.md) |

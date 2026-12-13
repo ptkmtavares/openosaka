@@ -9,7 +9,7 @@ Run the commands from a separate working directory and create an empty file name
 For a source folder you create by hand, put this `mod.toml` at its root. Use the ID and display name for your recipe.
 
 ```toml
-api = 4
+api = 5
 id = "ink-shadow"
 name = "Ink shadow"
 version = "0.1.0"

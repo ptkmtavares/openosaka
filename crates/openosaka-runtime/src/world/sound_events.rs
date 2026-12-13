@@ -5,7 +5,7 @@ use openosaka_content::{
     ContentStore,
     mods::{SoundEventSelector, animation_ticket},
 };
-use openosaka_sim::{Tables, items::ItemKind, registry::Kind, simulation::Simulation};
+use openosaka_sim::{Tables, items::ItemKind, simulation::Simulation};
 
 /// The simulation condition that plays a mod's sound. Indices are positions in `Tables::base_entries()` (actions) or
 /// `Tables::receivers()` (items).
@@ -15,8 +15,6 @@ enum Trigger {
     Manual,
     /// The action starts.
     ActionStart(usize),
-    /// The action's clip crosses the frame.
-    ActionFrame(usize, u32),
     /// The TV shop offers the item.
     Offer(usize),
     /// The item is bought.
@@ -31,15 +29,14 @@ enum Trigger {
 
 impl Trigger {
     /// The order same-update triggers play in. Action-queue triggers keep command order; the others follow by kind.
-    fn rank(&self) -> (u8, u32) {
+    fn rank(&self) -> u8 {
         match self {
-            Self::Manual | Self::ActionStart(_) => (0, 0),
-            Self::ActionFrame(_, frame) => (1, *frame),
-            Self::Offer(_) => (2, 0),
-            Self::Purchase(_) => (3, 0),
-            Self::Worn(_) => (4, 0),
-            Self::Shown(_) => (5, 0),
-            Self::Cycle { .. } => (6, 0),
+            Self::Manual | Self::ActionStart(_) => 0,
+            Self::Offer(_) => 1,
+            Self::Purchase(_) => 2,
+            Self::Worn(_) => 3,
+            Self::Shown(_) => 4,
+            Self::Cycle { .. } => 5,
         }
     }
 }
@@ -51,8 +48,7 @@ struct Binding {
     /// The `sounds/` member the binding plays.
     member: String,
     trigger: Trigger,
-    /// The edge detector of the trigger: for `ActionFrame`, whether the frame was already crossed since the action's
-    /// last dispatch; for `Worn` and `Shown`, the gate value of the previous update (initially that of the start).
+    /// Previous gate for `Worn` and `Shown`.
     latched: bool,
 }
 
@@ -98,9 +94,7 @@ impl<'r> SoundEvents<'r> {
             return None;
         }
         bindings.sort_unstable_by(|a, b| a.id.cmp(&b.id));
-        if bindings.iter().any(|binding| {
-            matches!(binding.trigger, Trigger::Manual | Trigger::ActionStart(_) | Trigger::ActionFrame(..))
-        }) {
+        if bindings.iter().any(|binding| matches!(binding.trigger, Trigger::Manual | Trigger::ActionStart(_))) {
             sim.enable_action_witnesses(true);
         }
         let offer = offered(tables, sim);
@@ -131,17 +125,6 @@ impl<'r> SoundEvents<'r> {
                         Trigger::ActionStart(action),
                         openosaka_sim::controller::ActionWitness::Dispatch { index: current },
                     ) if action == current => self.pending.push(index),
-                    (
-                        Trigger::ActionFrame(action, _),
-                        openosaka_sim::controller::ActionWitness::Dispatch { index: current },
-                    ) if action == current => binding.latched = false,
-                    (
-                        Trigger::ActionFrame(action, frame),
-                        openosaka_sim::controller::ActionWitness::Frame { index: current, from, to },
-                    ) if action == current && !binding.latched && crosses(*from, *to, *frame) => {
-                        binding.latched = true;
-                        self.pending.push(index);
-                    }
                     (Trigger::Manual, openosaka_sim::controller::ActionWitness::Sound { name })
                         if name.as_str() == binding.id =>
                     {
@@ -155,7 +138,7 @@ impl<'r> SoundEvents<'r> {
         let charge = sim.take_shop_charge().and_then(|key| receiver(self.tables, key));
         for (index, binding) in self.bindings.iter_mut().enumerate() {
             let fire = match &binding.trigger {
-                Trigger::Manual | Trigger::ActionStart(_) | Trigger::ActionFrame(..) => false,
+                Trigger::Manual | Trigger::ActionStart(_) => false,
                 Trigger::Offer(item) => offer == Some(*item) && offer != self.offer,
                 Trigger::Purchase(item) => charge == Some(*item),
                 Trigger::Worn(_) | Trigger::Shown(_) => {
@@ -189,11 +172,6 @@ impl<'r> SoundEvents<'r> {
             }
         }
     }
-}
-
-/// Whether the frame `frame` lies in `(from, to]`: a clip that rewinds, or starts on the frame, does not cross it.
-fn crosses(from: f32, to: f32, frame: u32) -> bool {
-    from < frame as f32 && frame as f32 <= to
 }
 
 /// Whether `tick` is a cycle boundary of a cycle of `ticks` ticks that the previous dispatch (`previous`) reached
@@ -236,15 +214,6 @@ fn trigger_of(tables: &Tables<'_>, content: &ContentStore, selector: &SoundEvent
     let action = |name: &str| entries().position(|entry| entry.action == name);
     match selector {
         SoundEventSelector::ActionStart { action: name } => action(name).map(Trigger::ActionStart),
-        SoundEventSelector::ActionFrame { action: name, frame } => {
-            let index = action(name)?;
-            let entry = entries().nth(index)?;
-            if !matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper) || *frame == 0 {
-                return None;
-            }
-            let period = openosaka_sim::controller::content_clip_period(content, entry.group).ok()?;
-            ((*frame as f32) < period.trunc()).then_some(Trigger::ActionFrame(index, *frame))
-        }
         SoundEventSelector::ShopOffer { item } => receiver(tables, item).map(Trigger::Offer),
         SoundEventSelector::ShopPurchase { item } => receiver(tables, item).map(Trigger::Purchase),
         SoundEventSelector::ItemWorn { item } => receiver(tables, item)
@@ -280,20 +249,6 @@ fn trigger_of(tables: &Tables<'_>, content: &ContentStore, selector: &SoundEvent
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn mod_sound_event_frame_crossings_ignore_rewinds_and_start_boundaries() {
-        for (from, to, expected) in [
-            (0.0, 5.0, true),
-            (4.0, 8.0, true),
-            (5.0, 8.0, false),
-            (5.0, 5.0, false),
-            (8.0, 4.0, false),
-            (6.0, 9.0, false),
-        ] {
-            assert_eq!(crosses(from, to, 5), expected, "{from} -> {to}");
-        }
-    }
 
     #[test]
     fn mod_sound_event_cycle_requires_a_traversed_boundary() {

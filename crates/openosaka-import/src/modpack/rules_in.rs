@@ -21,6 +21,7 @@ pub(super) fn check(
     files: &[String],
     source: &mut ModSource,
     store: &ContentStore,
+    opened: &ContentStore,
 ) -> Result<Option<Ruleset>> {
     let mut mine = ModRules { id: id.to_owned(), files: Vec::new() };
     let mut listed: Vec<(&str, &str)> = Vec::new();
@@ -38,7 +39,7 @@ pub(super) fn check(
         }
         listed.push((rel, slug));
     }
-    if listed.is_empty() {
+    if listed.is_empty() && store.mod_rules().is_empty() {
         return Ok(None);
     }
     listed.sort_unstable_by_key(|&(_, slug)| slug);
@@ -51,8 +52,39 @@ pub(super) fn check(
         mine.files.push(RuleFile { name: format!("{id}/{slug}.luau"), source: text });
     }
     let mut chain = store.mod_rules().to_vec();
-    chain.push(mine);
+    // The store was resolved before the build, so its rules and assets describe the same admitted layers.
+    if !mine.files.is_empty() {
+        if !std::ptr::eq(store, opened) {
+            check_rule_order(opened, &mine)?;
+        }
+        chain.push(mine);
+    }
     Ruleset::with_mods(&chain).map(Some).map_err(|error| reject(error.to_string()))
+}
+
+/// Startup assembles rules before discarding layers with bad assets. A candidate must not conflict
+/// with their declarations, even though their assets are unavailable to this build.
+fn check_rule_order(opened: &ContentStore, candidate: &ModRules) -> Result<()> {
+    let mut reduced = None;
+    loop {
+        let store = reduced.as_ref().unwrap_or(opened);
+        let mut chain = store.mod_rules().to_vec();
+        chain.push(candidate.clone());
+        match Ruleset::with_mods(&chain) {
+            Ok(_) => return Ok(()),
+            Err(error) => {
+                let Some(id) = error.mod_id().filter(|&id| id != candidate.id) else {
+                    return Err(reject(error.to_string()));
+                };
+                let next =
+                    store.without_mods(&[(id, "its rules do not load")]).map_err(|err| reject(err.to_string()))?;
+                if next.mods().len() == store.mods().len() {
+                    return Err(reject(error.to_string()));
+                }
+                reduced = Some(next);
+            }
+        }
+    }
 }
 
 /// The assets of the layer being built: what its own files produced, then what the earlier layers hold. The scene nodes
@@ -143,7 +175,7 @@ impl Assets for Staged<'_> {
     }
 
     fn canonical_name(&self, logical: &str) -> Option<&str> {
-        self.output(logical).or_else(|| self.store.canonical_name(logical))
+        self.store.canonical_name(logical).or_else(|| self.output(logical))
     }
 
     fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool {

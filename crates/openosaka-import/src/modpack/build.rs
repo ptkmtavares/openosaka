@@ -23,7 +23,7 @@ use openosaka_content::mods::{
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
-use openosaka_rules::{Ruleset, scene_node_names};
+use openosaka_rules::{Assets, Ruleset, scene_node_names};
 use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -504,18 +504,21 @@ pub(super) fn convert_to(
     if manifest.id != id {
         return Err(reject(format!("the {MANIFEST_FILE} ID (`{}`) does not match `{id}`", manifest.id)));
     }
-    let store = ContentStore::open_before(content_dir, mods_dir, id)
+    let opened = ContentStore::open_before(content_dir, mods_dir, id)
         .map_err(|e| reject(format!("base content at {}: {e}; run `openosaka import` first", content_dir.display())))?;
+    let resolution = openosaka_rules::resolve(&opened).map_err(|error| reject(error.to_string()))?;
+    let store = resolution.content(&opened);
     manifest.check_requirements(store.mods()).map_err(|e| reject(e.to_string()))?;
     // The declarations of a mod are checked against the built-in tables: the types of the plain tables are not open to
     // mods, so no earlier layer can have changed them.
     let tables = Tables::of(Ruleset::builtin());
-    write_layer(&store, &tables, id, source, staging, &manifest_bytes)
+    write_layer(store, &opened, &tables, id, source, staging, &manifest_bytes)
 }
 
 /// Writes the whole layer into `staging`; nothing outside `staging` changes.
 fn write_layer(
     store: &ContentStore,
+    opened: &ContentStore,
     tables: &Tables<'_>,
     id: &str,
     source: &mut ModSource,
@@ -601,7 +604,7 @@ fn write_layer(
             }
         }
     }
-    let ruleset = rules_in::check(id, &files, source, ctx.store)?;
+    let ruleset = rules_in::check(id, &files, source, store, opened)?;
     // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
@@ -685,6 +688,21 @@ fn write_layer(
     let provided = validate_models(store, staging, &outputs)?;
     if let Some(ruleset) = &ruleset {
         let assets = rules_in::Staged::new(store, ruleset, provided, &outputs, staging, &decorations);
+        for marker in &ruleset.tables().animation_markers {
+            let logical = format!("anims/{}", marker.clip);
+            if outputs.iter().any(|(name, _)| name.eq_ignore_ascii_case(&logical))
+                && (assets.canonical_name(&logical) != Some(logical.as_str())
+                    || !assets
+                        .animation(&marker.clip)
+                        .and_then(|clip| clip.controller_period())
+                        .is_some_and(|period| f64::from(marker.frame) < f64::from(period)))
+            {
+                return Err(reject(format!(
+                    "rules: animation_marker `{}` is invalid for replacement clip `{}`",
+                    marker.name, marker.clip
+                )));
+            }
+        }
         if let Some(missing) = ruleset.missing_assets(&assets).into_iter().find(|missing| missing.owner == id) {
             return Err(reject(format!("rules: {}", missing.what)));
         }

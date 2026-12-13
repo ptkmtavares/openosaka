@@ -560,6 +560,26 @@ pub(crate) const KINDS: &[Kind] = &[
         ],
     },
     Kind {
+        name: "animation_marker",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A named point on a character animation clip.",
+        fields: &[
+            field("clip", Shape::ClipGroup, true, "The exact character clip group."),
+            field("frame", Shape::Whole, true, "A positive frame strictly below the clip period."),
+        ],
+    },
+    Kind {
+        name: "marker_script",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A script invoked when an animation marker is reached.",
+        fields: &[
+            field("marker", Shape::Name("animation_marker"), true, "The qualified animation marker."),
+            field("script", Shape::Name("script"), true, "The qualified script."),
+        ],
+    },
+    Kind {
         name: "audio_event",
         family: Family::Tables,
         moddable: true,
@@ -568,7 +588,6 @@ pub(crate) const KINDS: &[Kind] = &[
             field("sound", Shape::Text, true, "The sound member name without the sounds/ prefix."),
             field("trigger", Shape::Text, true, "The event trigger; use manual to play it from a script."),
             field("action", Shape::Name("action"), false, "The registered action for an action trigger."),
-            field("frame", Shape::Whole, false, "The clip frame for an action-frame trigger."),
             field("item", Shape::Name("item"), false, "The item for a shop or item trigger."),
             field("decor", Shape::Text, false, "The qualified decoration name for a decor-cycle trigger."),
             field("clip", Shape::Text, false, "The clip slug for a decor-cycle trigger."),
@@ -585,7 +604,7 @@ pub(crate) const KINDS: &[Kind] = &[
 
 /// Whether a mod needs the registry API to use this type.
 pub(crate) fn expanded_kind(name: &str) -> bool {
-    matches!(name, "action" | "face" | "audio_event")
+    matches!(name, "action" | "face" | "audio_event" | "animation_marker" | "marker_script")
 }
 
 /// The type `kind`, or `None` for a type the rules do not have.

@@ -80,8 +80,9 @@ pub fn resolve(opened: &ContentStore) -> Result<Resolution, ResolveError> {
                     return Ok(Resolution { reduced, ruleset: Some(ruleset), skipped });
                 };
                 let reason = format!("its rules name an asset the content lacks: {}", missing.what);
+                let owner = ruleset.marker_replacement_owner(current, &missing).unwrap_or(missing.owner);
                 let script = ScriptError::invalid(missing.what);
-                (missing.owner, reason, script)
+                (owner, reason, script)
             }
             Err(ModRulesError::Mod { id, error }) => {
                 let reason = format!("its rules do not load: {error}");

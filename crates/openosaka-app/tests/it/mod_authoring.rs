@@ -175,7 +175,7 @@ fn sound_event_starter_checks_and_packs() -> TestResult {
     let archive = scratch.path().join("sound.zip");
     success(&scratch, &["init", "sound-pack", path(&project), "--template", "sound-event"])?;
     let manifest = fs::read_to_string(project.join("mod.toml"))?;
-    assert!(manifest.contains("api = 4"));
+    assert!(manifest.contains("api = 5"));
     let event = fs::read_to_string(project.join("rules/sound.luau"))?;
     assert!(event.contains("action = \"stand\""));
     assert!(project.join("sounds/openosaka-mod/sound-pack/tap.wav").is_file());
@@ -192,7 +192,7 @@ fn rules_starter_installs_and_the_diff_shows_its_change() -> TestResult {
     base(&scratch)?;
     let project = scratch.path().join("rules-source");
     success(&scratch, &["init", "fewer", path(&project), "--template", "rules"])?;
-    assert!(fs::read_to_string(project.join("mod.toml"))?.contains("api = 4"));
+    assert!(fs::read_to_string(project.join("mod.toml"))?.contains("api = 5"));
     assert!(project.join("rules/10-fewer-dances.luau").is_file());
     success(&scratch, &["build", "--check", path(&project)])?;
     let diff = |scratch: &Scratch| -> Result<String, Box<dyn Error>> {
@@ -258,7 +258,7 @@ fn whole_model_clip_and_sound_replacements_resolve_from_folder_and_pack() -> Tes
     fs::create_dir_all(project.join("models"))?;
     fs::create_dir_all(project.join("anims"))?;
     fs::create_dir_all(project.join("sounds"))?;
-    fs::write(project.join("mod.toml"), "api = 4\nid = \"replacements\"\nname = \"replacements\"\nversion = \"1\"\n")?;
+    fs::write(project.join("mod.toml"), "api = 5\nid = \"replacements\"\nname = \"replacements\"\nversion = \"1\"\n")?;
     let model =
         fs::read_to_string(scratch.path().join("fixture/model.gltf"))?.replace("maruKage_m0", "replacementMaterial");
     fs::write(project.join("models/TEST_PROP.gltf"), model)?;

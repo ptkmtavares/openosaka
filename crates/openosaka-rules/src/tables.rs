@@ -14,7 +14,7 @@ mod shop;
 mod sound;
 mod world;
 
-pub use audio_events::AudioEventDef;
+pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
 pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName};
 pub use faces::FaceDef;
 pub use items::{
@@ -50,6 +50,10 @@ pub struct TableDefs {
     pub faces: Vec<FaceDef>,
     /// Added presentation sounds and their triggers.
     pub audio_events: Vec<AudioEventDef>,
+    /// Named points on character animation clips.
+    pub animation_markers: Vec<MarkerDef>,
+    /// Scripts bound to animation markers.
+    pub marker_scripts: Vec<MarkerScriptDef>,
     /// The wardrobe in the original's registry order.
     pub garments: Vec<GarmentDef>,
     /// The body node variants.
@@ -215,14 +219,8 @@ impl TableDefs {
         }
         for event in &self.audio_events {
             let invalid_reference = match &event.selector {
-                Some(SoundEventSelector::ActionStart { action } | SoundEventSelector::ActionFrame { action, .. }) => {
-                    let frame = matches!(&event.selector, Some(SoundEventSelector::ActionFrame { .. }));
-                    (!self.actions.iter().any(|entry| {
-                        entry.name == *action
-                            && (!frame
-                                || matches!(entry.kind, ActionKindDef::Clip { .. } | ActionKindDef::Wrapper { .. }))
-                    }))
-                    .then_some(("action", action))
+                Some(SoundEventSelector::ActionStart { action }) => {
+                    (!self.actions.iter().any(|entry| entry.name == *action)).then_some(("action", action))
                 }
                 Some(
                     SoundEventSelector::ShopOffer { item }
@@ -246,6 +244,14 @@ impl TableDefs {
                 return invalid(format!("audio_event `{}` names an unavailable {kind} `{name}`", event.name));
             }
         }
+        for binding in &self.marker_scripts {
+            if !self.animation_markers.iter().any(|marker| marker.name == binding.marker) {
+                return invalid(format!(
+                    "marker_script `{}` names an unavailable marker `{}`",
+                    binding.name, binding.marker
+                ));
+            }
+        }
         Ok(())
     }
 }
@@ -258,6 +264,8 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "action" => items::declare_action(defs, prototype, name, what),
         "face" => faces::declare_face(defs, prototype, name, what),
         "audio_event" => audio_events::declare_audio_event(defs, prototype, name, what),
+        "animation_marker" => audio_events::declare_marker(defs, prototype, name, what),
+        "marker_script" => audio_events::declare_marker_script(defs, prototype, name, what),
         "garment" => items::declare_garment(defs, prototype, name, what),
         "alternative" => items::declare_alternative(defs, prototype, name, what),
         "sound_cue" => sound::declare_sound_cue(defs, prototype, name, what),

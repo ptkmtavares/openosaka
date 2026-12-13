@@ -19,8 +19,11 @@ pub(crate) fn write_mod_layer(root: &Path, id: &str, sources: &[(&str, Vec<u8>)]
         })
         .collect();
     std::fs::create_dir_all(built.join("sounds")).expect("layer dirs");
-    std::fs::write(built.join("mod.toml"), format!("api = 4\nid = \"{id}\"\nname = \"Sounds\"\nversion = \"1.0.0\"\n"))
-        .expect("mod.toml");
+    std::fs::write(
+        built.join("mod.toml"),
+        format!("api = {}\nid = \"{id}\"\nname = \"Sounds\"\nversion = \"1.0.0\"\n", openosaka_content::MOD_API),
+    )
+    .expect("mod.toml");
     let mut manifest = String::from("format = 1\ncursors = []\n");
     for (name, bytes) in sounds {
         let file = built.join(format!("sounds/{name}.opus"));

@@ -174,7 +174,7 @@ impl Store {
         let after = text(prototype, "after", "a prototype").map_err(invalid)?;
         let before = text(prototype, "before", "a prototype").map_err(invalid)?;
         if let Some(owner) = self.owner.as_deref()
-            && registry::expanded_kind(&kind)
+            && (registry::expanded_kind(&kind) || (kind == "script" && name.contains(':')))
         {
             if !name
                 .split_once(':')

@@ -776,6 +776,9 @@ impl Action for ClipAction<'_> {
     fn clip_cursor(&self) -> Option<f32> {
         Some(self.clip.cursor())
     }
+    fn clip_period(&self) -> Option<f32> {
+        Some(self.tracks.period())
+    }
     fn routine_state(&self) -> Option<[u32; 16]> {
         let mut state = [0; 16];
         state[..3].copy_from_slice(&self.clip.routine_words());
@@ -865,6 +868,9 @@ impl Action for WrapperAction<'_> {
     fn clip_cursor(&self) -> Option<f32> {
         self.clip.clip_cursor()
     }
+    fn clip_period(&self) -> Option<f32> {
+        self.clip.clip_period()
+    }
     fn routine_state(&self) -> Option<[u32; 16]> {
         self.clip.routine_state()
     }
@@ -943,6 +949,9 @@ impl Action for WalkAction<'_> {
     }
     fn clip_cursor(&self) -> Option<f32> {
         Some(self.walk.clip.cursor())
+    }
+    fn clip_period(&self) -> Option<f32> {
+        Some(self.tracks.period())
     }
     fn routine_state(&self) -> Option<[u32; 16]> {
         let mut state = [0; 16];

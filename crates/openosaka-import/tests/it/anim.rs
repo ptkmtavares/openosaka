@@ -120,9 +120,9 @@ fn mod_build_rejects_unequal_periods_only_for_runtime_constrained_groups() {
 
 #[cfg(feature = "mods")]
 #[test]
-fn api4_actions_check_native_periods_before_installing() {
+fn api5_actions_check_native_periods_before_installing() {
     let scratch = crate::support::modpack::Scratch::synthetic("registered-action-period");
-    let manifest = b"api = 4\nid = \"dance\"\nname = \"Dance\"\nversion = \"1\"\n";
+    let manifest = b"api = 5\nid = \"dance\"\nname = \"Dance\"\nversion = \"1\"\n";
     let rules = br#"data:extend {
         { type = "action", name = "dance:clip", kind = "clip", group = "dance--clip", zero_root = false },
     }"#;
@@ -144,6 +144,104 @@ fn api4_actions_check_native_periods_before_installing() {
     scratch
         .build_mod("dance", &[("mod.toml", manifest), ("rules/actions.luau", rules), ("anims/dance--clip.glb", &clip)])
         .expect("a compatible clip registers without replacing a base asset");
+}
+
+#[cfg(feature = "mods")]
+#[test]
+fn animation_marker_contract_checks_clip_period_and_bindings() {
+    let clip = clip_with_periods("dance--clip", 2.5, 2.5);
+    let cases = [
+        ("valid", "clip = 'dance--clip', frame = 2", "dance:beat", "dance:react", true),
+        ("zero frame", "clip = 'dance--clip', frame = 0", "dance:beat", "dance:react", false),
+        ("fractional frame", "clip = 'dance--clip', frame = 1.5", "dance:beat", "dance:react", false),
+        ("at period", "clip = 'dance--clip', frame = 3", "dance:beat", "dance:react", false),
+        ("wrong case", "clip = 'Dance--Clip', frame = 1", "dance:beat", "dance:react", false),
+        ("missing clip", "clip = 'missing', frame = 1", "dance:beat", "dance:react", false),
+        ("missing marker", "clip = 'dance--clip', frame = 1", "dance:missing", "dance:react", false),
+        ("unqualified marker", "clip = 'dance--clip', frame = 1", "beat", "dance:react", false),
+        ("missing script", "clip = 'dance--clip', frame = 1", "dance:beat", "dance:missing", false),
+        ("unqualified script", "clip = 'dance--clip', frame = 1", "dance:beat", "stand", false),
+    ];
+    for (case, marker, marker_ref, script_ref, valid) in cases {
+        let scratch = crate::support::modpack::Scratch::synthetic("animation-marker");
+        let rules = format!(
+            "data:extend {{ {{ type = 'animation_marker', name = 'dance:beat', {marker} }}, {{ type = 'script', name = 'dance:react', run = function(a) end }}, {{ type = 'marker_script', name = 'dance:binding', marker = '{marker_ref}', script = '{script_ref}' }} }}"
+        );
+        let result =
+            scratch.build_mod("dance", &[("rules/marker.luau", rules.as_bytes()), ("anims/dance--clip.glb", &clip)]);
+        assert_eq!(result.is_ok(), valid, "{case}: {result:?}");
+    }
+    let scratch = crate::support::modpack::Scratch::synthetic("marker-period-boundary");
+    let clip = clip_with_periods("dance--clip", 2.0, 2.0);
+    let rules = b"data:extend { { type = 'animation_marker', name = 'dance:beat', clip = 'dance--clip', frame = 2 } }";
+    assert!(scratch.build_mod("dance", &[("rules/marker.luau", rules), ("anims/dance--clip.glb", &clip)]).is_err());
+}
+
+#[cfg(feature = "mods")]
+#[test]
+fn marker_bindings_accept_cross_mod_references_and_clip_replacements_are_checked() {
+    let scratch = crate::support::modpack::Scratch::synthetic("marker-cross-mod");
+    let clip = clip_with_periods("dance--clip", 3.0, 3.0);
+    let rules = b"data:extend { { type = 'animation_marker', name = 'dance:beat', clip = 'dance--clip', frame = 2 }, { type = 'script', name = 'dance:react', run = function(a) end } }";
+    scratch.build_mod("dance", &[("rules/marker.luau", rules), ("anims/dance--clip.glb", &clip)]).unwrap();
+    let binding = b"data:extend { { type = 'marker_script', name = 'other:binding', marker = 'dance:beat', script = 'dance:react' } }";
+    scratch.build_mod("other", &[("rules/binding.luau", binding)]).unwrap();
+    let short = clip_with_periods("dance--clip", 2.0, 2.0);
+    assert!(scratch.build_mod("replacement", &[("anims/dance--clip.glb", &short)]).is_err());
+    let valid = clip_with_periods("dance--clip", 4.0, 4.0);
+    scratch.build_mod("replacement", &[("anims/dance--clip.glb", &valid)]).unwrap();
+}
+
+#[cfg(feature = "mods")]
+#[test]
+fn resolution_and_build_share_admitted_marker_layers() {
+    let scratch = crate::support::modpack::Scratch::synthetic("marker-layer-recovery");
+    let short = clip_with_periods("provider--clip", 2.0, 2.0);
+    let long = clip_with_periods("provider--clip", 3.0, 3.0);
+    scratch.build_mod("short", &[("anims/provider--clip.glb", &short)]).unwrap();
+    scratch.build_mod("shorter", &[("anims/provider--clip.glb", &short)]).unwrap();
+    scratch.build_mod("provider", &[("anims/provider--clip.glb", &long)]).unwrap();
+    let owned = clip_with_periods("marker--owned", 3.0, 3.0);
+    let rules = b"data:extend {
+        { type = 'animation_marker', name = 'marker:beat', clip = 'provider--clip', frame = 2 },
+        { type = 'script', name = 'marker:react', run = function(a) end },
+        { type = 'script', name = 'late_collision', run = function(a) end },
+    }";
+    scratch.build_mod("marker", &[("rules/marker.luau", rules), ("anims/marker--owned.glb", &owned)]).unwrap();
+    let manifest = b"api = 5\nid = 'dependent'\nname = 'Dependent'\nversion = '1'\n[[requires]]\nid = 'marker'\n";
+    let binding = b"data:extend { { type = 'marker_script', name = 'dependent:binding', marker = 'marker:beat', script = 'marker:react' } }";
+    scratch.build_mod("dependent", &[("mod.toml", manifest), ("rules/binding.luau", binding)]).unwrap();
+    std::fs::write(scratch.mods().join("order.txt"), "provider\nmarker\ndependent\nshort\nshorter\n").unwrap();
+    let store = scratch.store();
+    let resolved = openosaka_rules::resolve(&store).unwrap();
+    assert_eq!(resolved.skipped(), &["shorter", "short"]);
+    let admitted = resolved.content(&store);
+    assert!(admitted.mods().iter().any(|info| info.id == "marker"));
+    assert!(admitted.mods().iter().any(|info| info.id == "dependent"));
+
+    std::fs::write(scratch.mods().join("provider/anims/provider--clip.glb"), &short).unwrap();
+    openosaka_import::modpack::build(&scratch.content(), &scratch.mods(), Some("provider")).unwrap();
+    let store = scratch.store();
+    let resolved = openosaka_rules::resolve(&store).unwrap();
+    assert!(resolved.skipped().iter().any(|id| id == "marker"));
+    assert!(!resolved.content(&store).mods().iter().any(|info| info.id == "dependent"));
+    let candidate =
+        b"data:extend { { type = 'animation_marker', name = 'candidate:beat', clip = 'marker--owned', frame = 1 } }";
+    assert!(scratch.build_mod("candidate", &[("rules/marker.luau", candidate)]).is_err());
+    let needs_marker =
+        b"api = 5\nid = 'needs-marker'\nname = 'Needs marker'\nversion = '1'\n[[requires]]\nid = 'marker'\n";
+    assert!(scratch.build_mod("needs-marker", &[("mod.toml", needs_marker)]).is_err());
+    let conflicting = b"data:extend { { type = 'script', name = 'late_collision', run = function(a) end } }";
+    let error = scratch.build_mod("conflicting", &[("rules/conflict.luau", conflicting)]).unwrap_err();
+    assert!(error.to_string().contains("late_collision"), "{error}");
+}
+
+#[cfg(feature = "mods")]
+#[test]
+fn marker_audio_selector_is_rejected() {
+    let scratch = crate::support::modpack::Scratch::synthetic("marker-audio");
+    let rules = b"data:extend { { type = 'audio_event', name = 'dance:step', sound = 'openosaka-mod/dance/step', trigger = 'animation-marker', marker = 'dance:beat' } }";
+    assert!(scratch.build_mod("dance", &[("rules/marker.luau", rules)]).is_err());
 }
 
 #[cfg(feature = "mods")]

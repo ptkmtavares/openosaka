@@ -1,0 +1,201 @@
+//! Marker scripts resolved against the action objects of this world.
+use super::{Simulation, SimulationError, World, decision};
+use crate::action::{Command, FACE_COMMAND};
+use crate::controller::{ActionWitness, Objects};
+use crate::layer::Layers;
+use crate::predicate::command_predicate;
+use crate::tables::Tables;
+use openosaka_rules::declared::{Rules, ScriptDef};
+
+struct Marker<S> {
+    frame: u32,
+    name: String,
+    script: S,
+}
+
+struct Timeline<S> {
+    period: f64,
+    markers: Vec<Marker<S>>,
+}
+
+impl<S> Timeline<S> {
+    fn crossed<E>(&self, from: f32, to: f32, mut run: impl FnMut(&S) -> Result<(), E>) -> Result<(), E> {
+        if from >= to || to <= 0.0 {
+            return Ok(());
+        }
+        let (from, to) = (f64::from(from.max(0.0)), f64::from(to));
+        let first_lap = (from / self.period).floor() as u64;
+        let last_lap = (to / self.period).floor() as u64;
+        for lap in first_lap..=last_lap {
+            let base = lap as f64 * self.period;
+            let first = self.markers.partition_point(|marker| base + f64::from(marker.frame) <= from);
+            for marker in &self.markers[first..] {
+                if base + f64::from(marker.frame) > to {
+                    break;
+                }
+                run(&marker.script)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct MarkerScripts {
+    timelines: Vec<Option<Timeline<ScriptDef>>>,
+    pub(super) commands: Vec<Command>,
+}
+
+impl MarkerScripts {
+    pub(super) fn new(tables: &Tables<'_>, objects: &Objects<'_>, layers: Layers, rules: &Rules) -> Option<Self> {
+        let defs = tables.ruleset().tables();
+        if defs.marker_scripts.is_empty() {
+            return None;
+        }
+        let mut timelines = Vec::new();
+        for (index, entry) in tables.entries(layers).enumerate() {
+            let mut markers = Vec::new();
+            if let Some(period) = objects.clip_period(index).filter(|period| *period > 0.0 && period.is_finite()) {
+                for binding in &defs.marker_scripts {
+                    let Some(marker) = defs.animation_markers.iter().find(|marker| marker.name == binding.marker)
+                    else {
+                        continue;
+                    };
+                    if marker.clip != entry.group || f64::from(marker.frame) >= f64::from(period) {
+                        continue;
+                    }
+                    let Some(script) = rules.script(&binding.script) else { continue };
+                    markers.push(Marker { frame: marker.frame, name: binding.name.clone(), script: script.clone() });
+                }
+                if !markers.is_empty() {
+                    markers.sort_unstable_by(|a, b| (a.frame, &a.name).cmp(&(b.frame, &b.name)));
+                    timelines.push(Some(Timeline { period: f64::from(period), markers }));
+                    continue;
+                }
+            }
+            timelines.push(None);
+        }
+        timelines.iter().any(Option::is_some).then(|| Self { timelines, commands: Vec::new() })
+    }
+
+    pub(super) fn crossed<E>(
+        &self,
+        index: usize,
+        from: f32,
+        to: f32,
+        run: impl FnMut(&ScriptDef) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if let Some(Some(timeline)) = self.timelines.get(index) {
+            timeline.crossed(from, to, run)?;
+        }
+        Ok(())
+    }
+}
+
+impl Simulation<'_> {
+    pub(super) fn update_actor_and_markers(
+        &mut self,
+        actor_dt: f32,
+        kotatsu: bool,
+        offline: bool,
+    ) -> Result<(), SimulationError> {
+        let mut predicate = |state: &crate::actor::ActorState<'_>, context: &str, command: &Command| {
+            command_predicate(state, context, command, kotatsu)
+        };
+        let mut frame = None;
+        let has_markers = self.marker_scripts.is_some();
+        if self.action_witnesses.is_some() || has_markers {
+            let events = &mut self.action_witnesses;
+            let mut observe = |event| {
+                if has_markers && let ActionWitness::Frame { index, from, to } = &event {
+                    frame = Some((*index, *from, *to));
+                }
+                if let Some(events) = events {
+                    events.push(event);
+                }
+            };
+            self.controller.update_with_witness(
+                actor_dt,
+                &mut self.objects,
+                &mut self.actor,
+                &mut predicate,
+                Some(&mut observe),
+            )?;
+        } else {
+            self.controller.update(actor_dt, &mut self.objects, &mut self.actor, &mut predicate)?;
+        }
+        if let Some((index, from, to)) = frame
+            && let Some(mut markers) = self.marker_scripts.take()
+        {
+            let items = &self.items;
+            let world = World {
+                seconds: self.clock.seconds,
+                context_flag: self.context_flag,
+                active: &|key| items.active(key),
+                candidate_registry: &items.candidates,
+                chiyo_mimi: items.chiyo_mimi(),
+                action_origins: &self.origins,
+                layers: self.layers,
+                rules: &self.rules,
+            };
+            let mut commands = std::mem::take(&mut markers.commands);
+            markers.crossed(index, from, to, |script| {
+                commands.clear();
+                let actor = decision(&self.brain, &world);
+                crate::script::ActionCall { rules: &self.rules, actor: &actor }.run(
+                    script,
+                    &mut self.rng,
+                    &mut commands,
+                )?;
+                for command in &commands {
+                    if command.name.is_audio_event() {
+                        if !offline && let Some(events) = &mut self.action_witnesses {
+                            events.push(ActionWitness::Sound { name: command.name.clone() });
+                        }
+                    } else if command.name == FACE_COMMAND {
+                        self.actor.show_face(command.params)?;
+                    } else {
+                        self.controller.push(command, &self.objects);
+                    }
+                }
+                Ok::<(), SimulationError>(())
+            })?;
+            markers.commands = commands;
+            self.marker_scripts = Some(markers);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marker_scripts_follow_crossings_and_laps() {
+        let timeline = Timeline {
+            period: 10.5,
+            markers: vec![
+                Marker { frame: 2, name: "a".into(), script: "a" },
+                Marker { frame: 2, name: "b".into(), script: "b" },
+                Marker { frame: 8, name: "c".into(), script: "c" },
+            ],
+        };
+        for (from, to, expected) in [
+            (0.0, 2.0, &["a", "b"][..]),
+            (2.0, 2.0, &[]),
+            (8.0, 2.0, &[]),
+            (2.0, 8.0, &["c"]),
+            (8.0, 12.4, &[]),
+            (8.0, 12.5, &["a", "b"]),
+            (7.0, 23.0, &["c", "a", "b", "c", "a", "b"]),
+        ] {
+            let mut visited = Vec::new();
+            let result: Result<(), ()> = timeline.crossed(from, to, |script| {
+                visited.push(*script);
+                Ok(())
+            });
+            assert!(result.is_ok());
+            assert_eq!(visited, expected, "{from} -> {to}");
+        }
+    }
+}

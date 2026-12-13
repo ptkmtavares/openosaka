@@ -95,6 +95,20 @@ fn face_ranges(clip: &ClipGroup) -> impl Iterator<Item = (u32, u32)> + '_ {
             (segment.base.min(end) as u32, segment.base.max(end) as u32)
         })
 }
+
+fn marker_problem(name: &str, clip: &str) -> String {
+    format!("animation_marker `{name}` must name clip `{clip}` exactly and a frame below its period")
+}
+
+fn marker_valid(assets: &dyn Assets, clip: &str, frame: u32) -> bool {
+    let logical = format!("anims/{clip}");
+    assets.canonical_name(&logical) == Some(logical.as_str())
+        && assets
+            .animation(clip)
+            .and_then(|clip| clip.controller_period())
+            .is_some_and(|period| f64::from(frame) < f64::from(period))
+}
+
 impl Ruleset {
     /// The references that the prototypes the mods declared or changed make to assets `assets` does not hold, in the
     /// order of the mods' calls. Each names the mod that last set the field. The built-in prototypes are not checked: the
@@ -159,6 +173,15 @@ impl Ruleset {
         let touches = self.touches();
         let edited =
             |kind: &str, name: &str| touches.iter().rev().find(|touch| touch.kind == kind && touch.name == name);
+        for marker in &tables.animation_markers {
+            let Some(change) = edited("animation_marker", &marker.name) else { continue };
+            if !marker_valid(assets, &marker.clip, marker.frame) {
+                missing.push(MissingAsset {
+                    owner: change.owner.clone(),
+                    what: marker_problem(&marker.name, &marker.clip),
+                });
+            }
+        }
         for event in &tables.audio_events {
             let Some(change) = edited("audio_event", &event.name) else { continue };
             let reject = |missing: &mut Vec<MissingAsset>, owner: &str, what: String| {
@@ -182,23 +205,6 @@ impl Ruleset {
                 );
             }
             match &event.selector {
-                Some(SoundEventSelector::ActionFrame { action, frame }) => {
-                    if let Some(entry) = tables.actions.iter().find(|entry| entry.name == *action)
-                        && !assets
-                            .animation(&entry.group)
-                            .and_then(|clip| clip.controller_period())
-                            .is_some_and(|period| f64::from(*frame) < f64::from(period.trunc()))
-                    {
-                        let source = edited("action", action).filter(|touch| {
-                            touch.operation == Operation::Add || touch.fields.iter().any(|field| field == "group")
-                        });
-                        reject(
-                            missing,
-                            source.map_or(&change.owner, |touch| &touch.owner),
-                            format!("frame `{frame}` must be below the period of action `{action}`"),
-                        );
-                    }
-                }
                 Some(SoundEventSelector::DecorCycle { decor, clip }) if !assets.has_decoration_clip(decor, clip) => {
                     reject(missing, &change.owner, format!("unknown decoration clip `{decor}/{clip}`"));
                 }
@@ -260,6 +266,34 @@ impl Ruleset {
                 }
             }
         }
+    }
+
+    pub(crate) fn marker_replacement_owner(&self, store: &ContentStore, missing: &MissingAsset) -> Option<String> {
+        for marker in &self.tables().animation_markers {
+            if missing.what != marker_problem(&marker.name, &marker.clip) {
+                continue;
+            }
+            let logical = format!("anims/{}", marker.clip);
+            let openosaka_content::Origin::Mod(replacement) = store.origin(&logical)? else { return None };
+            let owner_at = store.mods().iter().position(|info| info.id == missing.owner)?;
+            let mut provider = replacement.to_owned();
+            let mut reduced = None;
+            loop {
+                let provider_at = store.mods().iter().position(|info| info.id == provider)?;
+                if provider_at <= owner_at {
+                    return None;
+                }
+                let current = reduced.as_ref().unwrap_or(store);
+                let earlier = current.without_mods(&[(&provider, "checking the replaced clip")]).ok()?;
+                if marker_valid(&ContentAssets::new(&earlier, self), &marker.clip, marker.frame) {
+                    return Some(replacement.to_owned());
+                }
+                let openosaka_content::Origin::Mod(next) = earlier.origin(&logical)? else { return None };
+                provider = next.to_owned();
+                reduced = Some(earlier);
+            }
+        }
+        None
     }
 
     /// The asset references of the prototype `kind` `name` as the tables hold it, with the field of each.
