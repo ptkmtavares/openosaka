@@ -308,11 +308,10 @@ fn run_carrying_inner(
     let persistence = save_target(&settings, args.saves_dir.clone())?;
     if let Some(p) = &persistence {
         if let Some(game) = game {
-            ensure_outside(game, &p.saves.root, "saves directory")?;
+            ensure_outside(game, &p.saves, "saves directory")?;
         }
-        // An earlier profile becomes the `default` save first, so that "already has a save" is told truthfully; a save
-        // other than `default` must exist, as for a run, so that a mistyped `game.save` makes nothing.
-        let saves = Saves::open(&p.saves, &tables)?;
+        // A save other than `default` must exist, as for a run, so a mistyped `game.save` makes nothing.
+        let saves = Saves::at(&p.saves, &tables);
         if p.save.as_str() != SaveName::DEFAULT && !saves.exists(&p.save) {
             return Err(openosaka_runtime::ProfileError::UnknownSave(p.save.clone()).into());
         }
@@ -411,7 +410,7 @@ mod tests {
         let from_file = save_target(&settings, None).unwrap().unwrap();
         assert_eq!(from_file.dir(), dir.join("from-file").join("second"), "the save that plays gets the import");
         let cli = save_target(&settings, Some(PathBuf::from("from-cli"))).unwrap().unwrap();
-        assert_eq!(cli.saves.root, PathBuf::from("from-cli"));
+        assert_eq!(cli.saves, PathBuf::from("from-cli"));
         assert!(!cli.recover);
     }
 

@@ -21,7 +21,7 @@
 //! `%APPDATA%/OpenOsaka/settings.toml`); an absent default file means defaults, an explicit `--config` file must
 //! exist for [`Settings::load`]. [`Settings::load_or_create`] (the game and the wallpaper) first writes
 //! [`default_settings_text`], every key commented out with its default, to a file that does not exist yet, and never
-//! overwrites one. A `settings.conf` of the old flat format is not read: it only produces a warning.
+//! overwrites one.
 
 mod binding;
 mod defaults;
@@ -52,15 +52,15 @@ pub use options::{
     TextureCompression, UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{
-    IS_WINDOWS, Persistence, REPORTS_DIR, SaveName, SavesDir, UserFolders, default_path, default_reports_dir,
-    default_state_dir, host_env,
+    IS_WINDOWS, Persistence, REPORTS_DIR, SaveName, UserFolders, default_path, default_reports_dir, default_state_dir,
+    host_env,
 };
 pub use scope::{Address, Scope, locate};
 pub use sections::{
     AudioSettings, ColorSettings, ControlSettings, DebugSettings, DragSettings, FrameSettings, GameSettings,
     GraphicsSettings, MENU_NAVIGATION_KEYS, WallpaperSettings, WindowSettings,
 };
-pub use settings::{Overrides, Settings, defined_keys, old_format_warning, parse};
+pub use settings::{Overrides, Settings, defined_keys, parse};
 pub use write::{Change, Publication, Rejection, SettingsWriteError};
 
 #[cfg(test)]
@@ -343,21 +343,6 @@ mod tests {
         let loaded = Settings::load_or_create(Some(&path), None).unwrap();
         assert_eq!(loaded.audio.volume, Settings::default().audio.volume);
         assert!(!path.exists());
-    }
-
-    /// The old flat file is never read: a missing `settings.toml` next to a `settings.conf` only yields a warning.
-    #[test]
-    fn an_old_settings_conf_next_to_a_missing_toml_is_only_a_warning() {
-        let scratch = openosaka_testkit::Scratch::new("old-format");
-        let toml = scratch.join("settings.toml");
-        assert_eq!(old_format_warning(&toml), None);
-        std::fs::write(scratch.join("settings.conf"), "volume=7\n").unwrap();
-        let warning = old_format_warning(&toml).unwrap();
-        assert!(warning.starts_with("warning: ") && warning.contains("settings.conf uses the old settings format"));
-        assert!(warning.contains(&format!("settings now live in {}", toml.display())), "{warning}");
-        std::fs::write(&toml, "").unwrap();
-        assert_eq!(old_format_warning(&toml), None, "an existing settings.toml silences it");
-        assert_eq!(Settings::load(Some(&toml), None).unwrap().audio.volume, Settings::default().audio.volume);
     }
 
     #[test]
@@ -826,14 +811,12 @@ mod tests {
         let state = Path::new(ABSOLUTE).join("openosaka");
         let on = resolve("", PersistenceArgs::default(), false, STATE).unwrap().unwrap();
         assert_eq!(on.dir(), state.join("saves").join("default"));
-        assert_eq!(on.saves.legacy, Some(state), "a profile directly in the state directory is the one to adopt");
         assert!(!on.recover);
         let file_dir = resolve("[paths]\nsaves = \"p\"\n", PersistenceArgs::default(), false, STATE).unwrap().unwrap();
-        assert_eq!(file_dir.saves.root, PathBuf::from("/cfg dir/p"));
-        assert_eq!(file_dir.saves.legacy, None, "a directory the user chose has nothing to adopt");
+        assert_eq!(file_dir.saves, PathBuf::from("/cfg dir/p"));
         let cli_dir = PersistenceArgs { saves_dir: Some("c".into()), ..Default::default() };
         assert_eq!(
-            resolve("[paths]\nsaves = \"p\"\n", cli_dir, false, STATE).unwrap().unwrap().saves.root,
+            resolve("[paths]\nsaves = \"p\"\n", cli_dir, false, STATE).unwrap().unwrap().saves,
             PathBuf::from("c")
         );
         assert!(resolve("[game]\npersistence = false\n", PersistenceArgs::default(), false, STATE).unwrap().is_none());

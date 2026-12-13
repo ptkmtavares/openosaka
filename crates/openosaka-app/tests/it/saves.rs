@@ -186,33 +186,22 @@ fn a_save_leaves_as_a_file_and_comes_back_only_when_it_is_one() -> TestResult {
     Ok(())
 }
 
-/// What a player of an older build has: one profile directly in the state directory. It becomes the `default` save
-/// the first time anything opens the saves, whole and once.
 #[test]
-fn the_profile_of_the_earlier_layout_becomes_the_default_save() -> TestResult {
-    let scratch = Scratch::new("saves-adopt")?;
+fn named_saves_leave_direct_state_files_untouched() -> TestResult {
+    let scratch = Scratch::new("saves-direct-files")?;
     save(&scratch, &["create", "source"])?;
-    let source = scratch.state().join("saves/source");
     let state = scratch.state();
-    std::fs::copy(source.join("save.openosaka"), state.join("save.openosaka"))?;
-    std::fs::copy(source.join("save.openosaka"), state.join("save.openosaka.bak"))?;
-    std::fs::write(state.join("save.lock"), "")?;
-
-    let (names, _, document) = listed(&scratch)?;
-    assert_eq!(names, ["default", "source"]);
-    assert_eq!(
-        (document["saves"][0]["state"].as_str(), document["saves"][0]["backup"].as_bool()),
-        (Some("ready"), Some(true))
-    );
-    for left in ["save.openosaka", "save.openosaka.bak", "save.lock"] {
-        assert!(!state.join(left).exists(), "{left} moved with the save");
+    let image = std::fs::read(state.join("saves/source/save.openosaka"))?;
+    for name in ["save.openosaka", "save.openosaka.bak", "save.lock"] {
+        std::fs::write(state.join(name), &image)?;
     }
-    assert_eq!(listed(&scratch)?.0, ["default", "source"], "the second look finds nothing to move");
 
-    // A profile directly in the state directory is never moved over a default save that already exists.
-    std::fs::copy(source.join("save.openosaka"), state.join("save.openosaka"))?;
-    refused(&scratch, &["list"], 1, "already exists")?;
-    assert!(state.join("save.openosaka").exists(), "neither profile is lost");
+    assert_eq!(listed(&scratch)?.0, ["source"]);
+    save(&scratch, &["create", "default"])?;
+    assert_eq!(listed(&scratch)?.0, ["default", "source"]);
+    for name in ["save.openosaka", "save.openosaka.bak", "save.lock"] {
+        assert_eq!(std::fs::read(state.join(name))?, image, "{name}");
+    }
     Ok(())
 }
 

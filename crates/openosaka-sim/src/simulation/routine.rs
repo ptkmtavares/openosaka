@@ -26,9 +26,8 @@ impl std::error::Error for RoutineError {}
 
 /// Maximum encoded checkpoint size, independent of input lengths.
 pub const MAX_ROUTINE_IMAGE_SIZE: usize = 4 * 1024 * 1024;
-const MAGIC: &[u8; 8] = b"OSROUT01";
-const FACE_BLOCK: u32 = u32::from_le_bytes(*b"FACE");
-const FACE_VERSION: u32 = 1;
+/// Format identifier for the checkpoint, including its active face cues.
+const MAGIC: &[u8; 8] = b"OSROUT02";
 
 pub(crate) const MAX_ROUTINE_CUES: usize = 4096;
 
@@ -228,8 +227,6 @@ impl<'a> Simulation<'a> {
         }
         self.actor.pose.write_routine(&mut out)?;
         self.controller.write_routine(&self.objects, &mut out)?;
-        out.u32(FACE_BLOCK);
-        out.u32(FACE_VERSION);
         self.actor.write_face_routine(&mut out)?;
         out.finish()
     }
@@ -339,17 +336,7 @@ impl<'a> Simulation<'a> {
         };
         self.actor.pose.read_routine(&mut input)?;
         self.controller.read_routine(&mut self.objects, &mut input)?;
-        if input.offset == input.bytes.len() {
-            self.actor.clear_face_routine();
-        } else {
-            if input.u32()? != FACE_BLOCK {
-                return Err(RoutineError::Invalid);
-            }
-            if input.u32()? != FACE_VERSION {
-                return Err(RoutineError::Version);
-            }
-            self.actor.read_face_routine(&mut input)?;
-        }
+        self.actor.read_face_routine(&mut input)?;
         input.finish()?;
         self.actor.accumulator = crate::root::RootAccumulator::default();
         self.actor.callbacks.clear();
@@ -493,7 +480,7 @@ mod tests {
         restored.advance_face(500_000.0);
         assert_eq!(face(&restored), 2.0);
 
-        original.clear_face_routine();
+        let mut original = actor(&model);
         original.show_face(Params::floats(&[0.0, 4.0, 16_777_216.0])).unwrap();
         original.advance_face(16_777_200.0);
         let mut out = Writer::new();

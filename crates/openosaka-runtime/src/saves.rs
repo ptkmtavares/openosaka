@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use openosaka_config::{SaveName, SavesDir};
+use openosaka_config::SaveName;
 use openosaka_content::native_save::{MAX_FILE_SIZE, parse_native_save};
 use openosaka_scene::scene::SceneSetup;
 use openosaka_sim::Tables;
@@ -167,15 +167,6 @@ impl<'t> Saves<'t> {
         Self { root: root.to_owned(), tables }
     }
 
-    /// The saves directory of `dir`, after adopting the profile that sits directly in the folder `dir.legacy` names, if any.
-    pub fn open(dir: &SavesDir, tables: &'t Tables<'t>) -> Result<Self, SavesError> {
-        let saves = Self::at(&dir.root, tables);
-        if let Some(legacy) = &dir.legacy {
-            saves.adopt(legacy)?;
-        }
-        Ok(saves)
-    }
-
     /// The folder of the save `name`, which may not exist.
     pub fn dir_of(&self, name: &SaveName) -> PathBuf {
         self.root.join(name.as_str())
@@ -185,17 +176,6 @@ impl<'t> Saves<'t> {
     pub fn exists(&self, name: &SaveName) -> bool {
         let dir = self.dir_of(name);
         fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir()) && holds_save(&dir)
-    }
-
-    /// Moves the one profile that sits directly in the folder `legacy` into the `default` save. Nothing happens
-    /// when `legacy` holds no save. A `default` save that already has a file of its own stops the move and nothing is
-    /// changed, so neither profile is lost.
-    pub fn adopt(&self, legacy: &Path) -> Result<(), ProfileError> {
-        if !holds_save(legacy) {
-            return Ok(());
-        }
-        let adopted = lease(legacy).and_then(|held| held.move_into(&self.dir_of(&SaveName::default())));
-        adopted.map_err(|source| ProfileError::Adopt { from: legacy.to_owned(), source })
     }
 
     /// The names of the saves that exist, in order.
@@ -636,72 +616,5 @@ mod tests {
         });
         assert_eq!(fs::read(file).unwrap(), image(321));
         assert_eq!(fs::read(old_part).unwrap(), b"abandoned");
-    }
-
-    /// One profile directly in the state directory, the single profile a player of an older build has.
-    fn legacy_profile(scratch: &Scratch, balance: u32) -> PathBuf {
-        let state = scratch.join("state");
-        install_profile_image(tables(), &state, &image(balance)).unwrap();
-        state
-    }
-
-    #[test]
-    fn the_earlier_profile_moves_to_the_default_save_with_its_backup_and_kept_copies() {
-        let (scratch, saves) = saves("saves-adopt");
-        let state = legacy_profile(&scratch, 777);
-        fs::write(state.join(BACKUP), image(700)).unwrap();
-        fs::write(state.join(".save.openosaka.12.34.5.corrupt"), "kept").unwrap();
-        fs::write(state.join("settings.toml"), "not ours").unwrap();
-
-        saves.adopt(&state).unwrap();
-        assert_eq!(balance(&saves, "default"), 777);
-        let default = saves.dir_of(&SaveName::default());
-        assert_eq!(fs::read(default.join(BACKUP)).unwrap(), image(700));
-        assert!(default.join(".save.openosaka.12.34.5.corrupt").exists());
-        assert!(!state.join(PRIMARY).exists() && !state.join(BACKUP).exists(), "moved, not copied");
-        assert!(state.join("settings.toml").exists(), "what is not a save stays");
-
-        saves.adopt(&state).expect("a second call has nothing to move");
-        assert_eq!(balance(&saves, "default"), 777);
-    }
-
-    #[test]
-    fn the_earlier_profile_is_never_moved_over_a_default_save_that_exists() {
-        let (scratch, saves) = saves("saves-adopt-conflict");
-        let state = legacy_profile(&scratch, 777);
-        seed(&saves, "default", 5);
-        let error = saves.adopt(&state).unwrap_err().to_string();
-        assert!(error.contains("already exists"), "{error}");
-        assert_eq!(balance(&saves, "default"), 5);
-        assert!(state.join(PRIMARY).exists(), "neither profile is lost");
-
-        let empty = Saves::at(&scratch.join("saves-without-a-profile"), tables());
-        empty.adopt(&scratch.join("no-such-dir")).expect("nothing to adopt is not an error");
-    }
-
-    /// A move that stopped after the backup leaves the primary where the next start looks; it finishes the move.
-    #[test]
-    fn an_interrupted_adoption_finishes_at_the_next_start() {
-        let (scratch, saves) = saves("saves-adopt-resume");
-        let state = legacy_profile(&scratch, 777);
-        fs::write(state.join(BACKUP), image(700)).unwrap();
-        let default = saves.dir_of(&SaveName::default());
-        fs::create_dir_all(&default).unwrap();
-        fs::rename(state.join(BACKUP), default.join(BACKUP)).unwrap();
-
-        saves.adopt(&state).unwrap();
-        assert_eq!(balance(&saves, "default"), 777);
-        assert_eq!(fs::read(default.join(BACKUP)).unwrap(), image(700));
-        assert!(!state.join(PRIMARY).exists());
-    }
-
-    #[test]
-    fn an_earlier_profile_that_a_session_has_open_is_not_moved() {
-        let (scratch, saves) = saves("saves-adopt-busy");
-        let state = legacy_profile(&scratch, 777);
-        let setup = SceneSetup::source();
-        let _held = ProfileStore::open(&state, &[], false, |bytes| validate_image(tables(), bytes, &setup)).unwrap();
-        assert!(matches!(saves.adopt(&state), Err(ProfileError::Adopt { source: StoreError::Busy { .. }, .. })));
-        assert!(state.join(PRIMARY).exists());
     }
 }

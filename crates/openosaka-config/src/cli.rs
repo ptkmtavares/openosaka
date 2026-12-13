@@ -194,7 +194,7 @@ pub fn switch_args(
         Some(content),
         seed,
         Some(persistence.is_some()),
-        persistence.map(|p| p.saves.root.as_path()),
+        persistence.map(|p| p.saves.as_path()),
         sysfs_root,
         Handover::Switch,
     );

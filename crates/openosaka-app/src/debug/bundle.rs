@@ -11,8 +11,7 @@ use std::{
 
 use openosaka_config::{Settings, keys};
 use openosaka_runtime::journal::{
-    self, CRASH_FILE, Entry, EntryKind, HEADER_FILE, Header, JOURNAL_FILE, JOURNAL_FORMAT, START_IMAGE_FILE,
-    START_ROUTINE_FILE, UNSET,
+    self, CRASH_FILE, Entry, EntryKind, HEADER_FILE, Header, JOURNAL_FILE, START_ROUTINE_FILE, UNSET,
 };
 use serde_json::Value;
 use zip::{ZipArchive, result::ZipError};
@@ -46,7 +45,7 @@ pub(super) struct Bundle {
     pub entries: Vec<Entry>,
     /// The native save the world started from; `None` for a fresh start.
     pub start_image: Option<Vec<u8>>,
-    /// The resolved modern routine at session start; absent in older recordings.
+    /// The resolved start state if the session ran a modern routine.
     pub start_routine: Option<Arc<[u8]>>,
     pub marks: Vec<Mark>,
     /// `crash.json`, when the session ended with a panic.
@@ -137,7 +136,6 @@ impl Bundle {
             .map_or_else(|| "session".to_owned(), |name| name.to_string_lossy().into_owned());
 
         let header_bytes = source.require(HEADER_FILE)?;
-        check_format(&header_bytes)?;
         let header = journal::parse_header(&header_bytes).map_err(|error| error.to_string())?;
         let mut entries = journal::parse_entries(source.require(JOURNAL_FILE)?).map_err(|error| error.to_string())?;
         // Stable: the entries of one update keep their file order, the state check first.
@@ -145,9 +143,16 @@ impl Bundle {
 
         let start_image = match &header.profile.start_image {
             Some(file) => Some(source.require(file).map_err(|error| format!("{error} (header.profile.start_image)"))?),
-            None => source.read(START_IMAGE_FILE)?,
+            None => None,
         };
-        let start_routine = source.read_bounded(START_ROUTINE_FILE, MAX_START_ROUTINE_BYTES)?.map(Arc::from);
+        let start_routine = if header.start_routine {
+            let bytes = source
+                .read_bounded(START_ROUTINE_FILE, MAX_START_ROUTINE_BYTES)?
+                .ok_or_else(|| format!("no {START_ROUTINE_FILE} in the session (header.start_routine)"))?;
+            Some(Arc::from(bytes))
+        } else {
+            None
+        };
         let mut marks = Vec::new();
         for entry in &entries {
             if let EntryKind::Mark { index, screenshot } = &entry.kind {
@@ -175,12 +180,11 @@ impl Bundle {
         self.entries.iter().rev().find(|entry| matches!(entry.kind, EntryKind::End { .. }))
     }
 
-    /// The settings the session ran with, rebuilt from the header's registry map. A key this build does not know (the
-    /// session came from a newer build) and the `paths.*` keys (they name the recorder's files) are skipped.
+    /// The effective settings from the header. The `paths.*` keys name files on the recorder's system and are skipped.
     pub(super) fn settings(&self) -> Result<Settings, String> {
         let mut settings = Settings::default();
         for (name, literal) in &self.header.settings {
-            let Some(key) = keys::key(name) else { continue };
+            let key = keys::key(name).ok_or_else(|| format!("unknown header setting `{name}`"))?;
             if literal == UNSET || key.section() == "paths" {
                 continue;
             }
@@ -188,20 +192,10 @@ impl Bundle {
             key.apply(&mut settings, &value, Path::new(""))
                 .map_err(|error| format!("header setting `{name}`: {error}"))?;
         }
-        Ok(settings)
-    }
-}
-
-/// The header is refused when its `format` is not [`JOURNAL_FORMAT`]; this runs before the header is deserialized, so
-/// a newer format with other fields still gets this message.
-fn check_format(header: &[u8]) -> Result<(), String> {
-    let value: Value = serde_json::from_slice(header).map_err(|error| format!("{HEADER_FILE}: {error}"))?;
-    match value.get("format").and_then(Value::as_u64) {
-        Some(format) if format == u64::from(JOURNAL_FORMAT) => Ok(()),
-        Some(format) => {
-            Err(format!("journal format {format} is not supported by this build (expects {JOURNAL_FORMAT})"))
+        if let Some(key) = keys::keys().find(|key| !self.header.settings.contains_key(key.name)) {
+            return Err(format!("missing header setting `{}`", key.name));
         }
-        None => Err(format!("{HEADER_FILE}: no `format`; expected journal format {JOURNAL_FORMAT}")),
+        Ok(settings)
     }
 }
 
@@ -213,7 +207,7 @@ pub(super) fn literal_value(literal: &str) -> Result<toml::Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bundle, Source, SourceKind, check_format, literal_value};
+    use super::{Bundle, Source, SourceKind, literal_value};
 
     #[test]
     fn directory_members_cannot_escape_the_session() {
@@ -275,13 +269,19 @@ mod tests {
     }
 
     #[test]
-    fn another_journal_format_is_refused_with_the_format() {
-        assert_eq!(
-            check_format(br#"{"format": 2, "anything": 1}"#).unwrap_err(),
-            "journal format 2 is not supported by this build (expects 1)"
-        );
-        assert!(check_format(br#"{"format": 1}"#).is_ok());
-        assert!(check_format(b"{}").unwrap_err().contains("no `format`"));
+    fn a_recorded_routine_requires_its_start_state() {
+        use openosaka_runtime::journal::{Header, Journal};
+
+        let scratch = openosaka_testkit::Scratch::fixture("bundle-missing-routine");
+        let mut header =
+            Header::new("window", openosaka_runtime::build_info(&[]), &openosaka_config::Settings::default());
+        header.start_routine = true;
+        let journal = Journal::create(scratch.as_ref(), &header, None).unwrap();
+        let error = Bundle::open(scratch.as_ref()).err().unwrap();
+        assert!(error.contains("no start.routine in the session"), "{error}");
+
+        journal.write_start_routine(b"resolved").unwrap();
+        assert_eq!(Bundle::open(scratch.as_ref()).unwrap().start_routine.as_deref(), Some(&b"resolved"[..]));
     }
 
     #[test]
@@ -293,14 +293,13 @@ mod tests {
     }
 
     #[test]
-    fn invalid_header_setting_names_the_key() {
-        let mut header = openosaka_runtime::journal::Header::new(
+    fn invalid_header_settings_name_the_key() {
+        let header = openosaka_runtime::journal::Header::new(
             "headless",
             openosaka_runtime::build_info(&[]),
             &openosaka_config::Settings::default(),
         );
-        header.settings.insert("game.speed".into(), "\"fast\"".into());
-        let bundle = Bundle {
+        let mut bundle = Bundle {
             name: "session".into(),
             header,
             entries: Vec::new(),
@@ -309,7 +308,13 @@ mod tests {
             marks: Vec::new(),
             crash: None,
         };
+        for (name, value) in [("game.speed", "\"fast\""), ("game.unknown", "true")] {
+            bundle.header.settings.insert(name.into(), value.into());
+            let error = bundle.settings().unwrap_err();
+            assert!(error.contains(&format!("header setting `{name}`")), "{error}");
+            bundle.header.settings.remove(name);
+        }
         let error = bundle.settings().unwrap_err();
-        assert!(error.contains("header setting `game.speed`"), "{error}");
+        assert!(error.contains("missing header setting `game.speed`"), "{error}");
     }
 }

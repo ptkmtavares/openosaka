@@ -37,8 +37,7 @@ The file is organised in sections, each with one purpose:
 - `[debug]`.
 
 Every setting is a `section.key`, for example `frame.present_mode = "immediate"`. Unknown sections, unknown keys and
-values of the wrong type are errors that name the key. A `settings.conf` of the old flat format is not read; the
-program only warns about it.
+values of the wrong type are errors that name the key.
 
 ## Change a setting
 

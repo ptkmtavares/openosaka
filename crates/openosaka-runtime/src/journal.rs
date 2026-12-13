@@ -6,7 +6,7 @@
 //! |---|---|
 //! | `header.json` | [`Header`]: build, settings, content, mods, profile, seed, warnings |
 //! | `start.osaka` | the native save the world started from (absent for a fresh start) |
-//! | `start.routine` | resolved modern routine bytes for replay (absent for older recordings) |
+//! | `start.routine` | resolved start state when the session runs a modern routine |
 //! | `journal.jsonl` | one [`Entry`] per line, in the order they happened |
 //! | `marks/mark-<n>.png` | the screenshot of each in-game bug mark (`controls.report_key`) |
 //! | `crash.json` | the panic that ended the session ([`install_crash_hook`]) |
@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use crate::{BuildInfo, world::MenuCommand};
 
 /// The version of the journal's files; a replay refuses a session with another one.
-pub const JOURNAL_FORMAT: u32 = 1;
+pub const JOURNAL_FORMAT: u32 = 2;
 /// The directory under the state directory that holds the sessions.
 pub const SESSIONS_DIR: &str = "sessions";
 /// The session's header file.
@@ -83,6 +83,7 @@ pub struct ContentInfo {
     /// The content directory.
     pub path: String,
     /// BLAKE3 hex of its manifest ([`content_fingerprint`]); `None` when it could not be read.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub fingerprint: Option<String>,
 }
 
@@ -101,9 +102,11 @@ pub struct ModEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileInfo {
     /// The profile directory; `None` for a stateless run.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub dir: Option<String>,
     /// The file in the session directory that holds the save the world started from; `None` for a fresh start (a
     /// stateless run, an empty profile or `game.initialize`).
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub start_image: Option<String>,
     /// `game.initialize` was on.
     pub initialize: bool,
@@ -127,10 +130,14 @@ pub struct Header {
     /// The seed of the simulation (the resolved one when it was drawn at random).
     pub seed: u32,
     /// `--world-seconds`.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub world_seconds: Option<f32>,
+    /// The session started from a resolved routine stored in `start.routine`.
+    pub start_routine: bool,
     /// Every registry key with its effective value as a TOML literal, or [`UNSET`].
     pub settings: BTreeMap<String, String>,
     /// The settings file the values came from.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub settings_file: Option<String>,
     /// The command-line overrides (`--set key=value`, `--content dir`) that were applied over the file.
     pub overrides: Vec<String>,
@@ -140,9 +147,10 @@ pub struct Header {
     pub mods: Vec<ModEntry>,
     /// The digest of the rule files of the applied mods (`ContentStore::rules_fingerprint`); `None` when no applied mod
     /// has rules. A replay runs the same rules only when it matches.
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub rules: Option<String>,
     /// Why the world ran on the base content alone: the mods' layers and the error that made the world fail to build.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub fallback: Option<String>,
     /// The profile.
     pub profile: ProfileInfo,
@@ -152,8 +160,8 @@ pub struct Header {
 
 impl Header {
     /// The header of a session of `frontend` that runs `settings` on `build`. The caller fills what only it knows
-    /// (`overrides`, `world_seconds`, `profile.dir`, `warnings`); the world fills the seed, the mods, their rules, the
-    /// fallback and the start image when it is built.
+    /// (`overrides`, `world_seconds`, `profile.dir`); the world fills the seed, the mods, their rules, the
+    /// fallback and the start state when it is built.
     pub fn new(frontend: &str, build: BuildInfo, settings: &Settings) -> Self {
         let content = settings.content_path();
         Self {
@@ -165,6 +173,7 @@ impl Header {
             frontend: frontend.to_owned(),
             seed: 0,
             world_seconds: None,
+            start_routine: false,
             settings: settings_map(settings),
             settings_file: settings.source.as_ref().map(|path| path.display().to_string()),
             overrides: Vec::new(),
@@ -196,21 +205,19 @@ pub struct JournalSpec {
     pub dir: PathBuf,
     /// How many session directories to keep under its parent, this one included ([`prune`]).
     pub keep: usize,
-    /// The header; `seed`, `mods`, `rules`, `fallback` and `profile.start_image` are filled by the world.
+    /// The world fills the seed, applied mods and rules, fallback, and start state.
     pub header: Header,
 }
 
 impl JournalSpec {
     /// The journal of a play session of `frontend` running `settings` on `build`: a new session directory under the
     /// user state directory, keeping `debug.journal_keep` sessions. `overrides` are the command-line values applied
-    /// over the file and `warnings` the `warning:` lines the start printed so far. `None` when `debug.journal` is
-    /// off, or (with a `warning:` line) when there is no state directory.
+    /// over the file. `None` when `debug.journal` is off, or (with a `warning:` line) when there is no state directory.
     pub fn for_play(
         frontend: &str,
         build: BuildInfo,
         settings: &Settings,
         overrides: &openosaka_config::Overrides,
-        warnings: Vec<String>,
     ) -> Option<Self> {
         if !settings.debug.journal {
             return None;
@@ -227,7 +234,6 @@ impl JournalSpec {
             .map(|(key, value)| format!("--set {key}={value}"))
             .chain(overrides.content.iter().map(|content| format!("--content {}", content.display())))
             .collect();
-        header.warnings = warnings;
         Some(Self { dir: session_dir(&state), keep: settings.debug.journal_keep as usize, header })
     }
 }
@@ -565,6 +571,8 @@ fn write_crash(dir: &Path, info: &PanicHookInfo<'_>) -> io::Result<()> {
 pub enum JournalError {
     /// `header.json` is not a header.
     Header(serde_json::Error),
+    /// The session uses a journal format other than [`JOURNAL_FORMAT`].
+    Format(u32),
     /// A complete line of `journal.jsonl` is not an entry.
     Entry {
         /// The 1-based line of the file.
@@ -587,6 +595,9 @@ impl std::fmt::Display for JournalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Header(error) => write!(f, "{HEADER_FILE}: {error}"),
+            Self::Format(format) => {
+                write!(f, "journal format {format} is not supported by this build (expects {JOURNAL_FORMAT})")
+            }
             Self::Entry { line, source } => write!(f, "{JOURNAL_FILE}: line {line}: {source}"),
             Self::Read { path, source } => write!(f, "{}: {source}", path.display()),
             Self::NotUtf8 => write!(f, "{JOURNAL_FILE}: not valid UTF-8"),
@@ -599,13 +610,21 @@ impl std::error::Error for JournalError {
         match self {
             Self::Header(source) | Self::Entry { source, .. } => Some(source),
             Self::Read { source, .. } => Some(source),
-            Self::NotUtf8 => None,
+            Self::Format(_) | Self::NotUtf8 => None,
         }
     }
 }
 
-/// Parses a `header.json`.
+/// Parses a `header.json` of the current journal format.
 pub fn parse_header(bytes: &[u8]) -> Result<Header, JournalError> {
+    #[derive(Deserialize)]
+    struct Format {
+        format: u32,
+    }
+    let Format { format } = serde_json::from_slice(bytes).map_err(JournalError::Header)?;
+    if format != JOURNAL_FORMAT {
+        return Err(JournalError::Format(format));
+    }
     serde_json::from_slice(bytes).map_err(JournalError::Header)
 }
 
@@ -649,6 +668,20 @@ mod tests {
 
     fn header() -> Header {
         Header::new("headless", crate::build_info(&[]), &Settings::default())
+    }
+
+    #[test]
+    fn replay_metadata_requires_explicit_null_for_absent_state() {
+        let header = header();
+        let intact = serde_json::to_value(&header).unwrap();
+        assert_eq!(parse_header(&serde_json::to_vec(&intact).unwrap()).unwrap(), header);
+        for (section, field) in [("", "rules"), ("", "world_seconds"), ("/profile", "start_image")] {
+            let mut incomplete = intact.clone();
+            let object = incomplete.pointer_mut(section).unwrap().as_object_mut().unwrap();
+            assert!(object.remove(field).unwrap().is_null());
+            let error = parse_header(&serde_json::to_vec(&incomplete).unwrap()).unwrap_err();
+            assert!(error.to_string().contains(field), "{error}");
+        }
     }
 
     fn every_kind() -> Vec<EntryKind> {

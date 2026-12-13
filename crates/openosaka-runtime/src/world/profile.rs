@@ -41,13 +41,6 @@ pub enum ProfileError {
     AlreadySaved(PathBuf),
     /// The save this run was asked to play does not exist; only the `default` save is made by the game itself.
     UnknownSave(SaveName),
-    /// A profile that sat directly in the state directory could not become the `default` save.
-    Adopt {
-        /// The earlier profile directory.
-        from: PathBuf,
-        /// Why it could not be moved.
-        source: StoreError,
-    },
 }
 
 impl std::fmt::Display for ProfileError {
@@ -65,13 +58,6 @@ impl std::fmt::Display for ProfileError {
                 f,
                 "no save named `{name}`; `openosaka save create {name}` makes it and `openosaka save list` shows the saves that exist"
             ),
-            Self::Adopt { from, source } => {
-                write!(f, "moving the profile in {} to the `default` save: {source}", from.display())?;
-                if matches!(source, StoreError::Occupied { .. }) {
-                    f.write_str("; keep one of the two profiles and move the other away")?;
-                }
-                Ok(())
-            }
         }
     }
 }
@@ -83,7 +69,6 @@ impl std::error::Error for ProfileError {
             Self::Native(error) | Self::Encode(error) => Some(error),
             Self::FreshStart(error) => Some(error),
             Self::SavedCamera(error) => Some(error),
-            Self::Adopt { source, .. } => Some(source),
             Self::AlreadySaved(_) | Self::UnknownSave(_) => None,
         }
     }
@@ -200,9 +185,8 @@ pub(super) fn initialize(
 
 /// Opens the profile (when enabled) and selects the initial progression source: the profile's native save, else the
 /// original's verified fresh start ([`fresh_image`]), which is also the source whenever `initialize` asks for it (the
-/// profile is opened and locked all the same). A profile sitting directly in the state directory is adopted as the
-/// `default` save first, and any other save must exist. `protected` paths can never become the profile directory. The
-/// `profile:` lines go to `console`.
+/// profile is opened and locked all the same). Any save other than `default` must exist. `protected` paths can never
+/// become the profile directory. The `profile:` lines go to `console`.
 pub(super) fn open(
     tables: &Tables<'_>,
     persistence: Option<&Persistence>,
@@ -214,10 +198,7 @@ pub(super) fn open(
     let Some(persistence) = persistence else {
         return Ok((None, Source::Fresh(Arc::new(fresh_image(tables, setup)?))));
     };
-    let saves = Saves::at(&persistence.saves.root, tables);
-    if let Some(legacy) = &persistence.saves.legacy {
-        saves.adopt(legacy)?;
-    }
+    let saves = Saves::at(&persistence.saves, tables);
     if persistence.save.as_str() != SaveName::DEFAULT && !saves.exists(&persistence.save) {
         return Err(ProfileError::UnknownSave(persistence.save.clone()));
     }
@@ -595,20 +576,18 @@ mod tests {
         assert_eq!(source.parse(&setup).unwrap().progress().balance, 42);
     }
 
-    /// The profile that the previous layout kept directly in the state directory becomes the `default` save, so the
-    /// player's progress is still there after the update.
     #[test]
-    fn a_profile_of_the_earlier_layout_becomes_the_default_save() {
+    fn opening_a_named_save_leaves_direct_state_files_untouched() {
         let tables = tables();
-        let (tmp, setup) = (Tmp::new("adopt"), setup());
+        let (tmp, setup) = (Tmp::new("direct-state-files"), setup());
         let state = tmp.dir();
-        install_profile_image(&tables, &state, &image(STOCK, 777)).unwrap();
-        let mut persistence = on(state.join("saves"));
-        persistence.saves.legacy = Some(state.clone());
+        let direct = image(STOCK, 777);
+        install_profile_image(&tables, &state, &direct).unwrap();
+        let persistence = on(state.join("saves"));
+        install_profile_image(&tables, &persistence.dir(), &image(STOCK, 42)).unwrap();
 
         let (_store, source) = open(Some(&persistence), &[], &setup, Console::silent()).unwrap();
-        assert_eq!(source.parse(&setup).unwrap().progress().balance, 777);
-        assert!(!state.join("save.openosaka").exists(), "moved, not copied");
-        assert!(state.join("saves/default/save.openosaka").exists());
+        assert_eq!(source.parse(&setup).unwrap().progress().balance, 42);
+        assert_eq!(std::fs::read(state.join("save.openosaka")).unwrap(), direct);
     }
 }

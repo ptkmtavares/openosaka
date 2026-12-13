@@ -552,8 +552,6 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         (Err(message), _) | (_, Err(message)) => cli::usage_error(message),
     };
     let _span = tracing::info_span!(target: "openosaka::startup", "startup").entered();
-    // Read before `load`, which creates the new file and silences it.
-    let old_format = old_format_warning(settings_args);
     let mut settings = settings_args.load(Some(Mode::Window))?;
     let headless_passes = developer.headless;
     // The plugin records its own run: a wallpaper handoff opens a capture here only when it fails.
@@ -606,13 +604,12 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     let persistence = resolve(&settings)?;
     let content = content_dir(settings_args, &mut settings, launch)?;
     let overrides: Overrides = settings_args.overrides();
-    let warnings: Vec<String> = old_format.into_iter().collect();
     let frontend = match (headless_passes, &capture) {
         (Some(_), _) => "headless",
         (None, Some(_)) => "capture",
         (None, None) => "window",
     };
-    let journal = JournalSpec::for_play(frontend, build_info(), &settings, &overrides, warnings);
+    let journal = JournalSpec::for_play(frontend, build_info(), &settings, &overrides);
     if let Some(journal) = &journal {
         // Set once per process: nothing else sets it before this point.
         drop(SESSION_DIR.set(journal.dir.clone()));
@@ -669,22 +666,12 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     Ok(simulate::run(options)?)
 }
 
-/// The old-settings-format warning that loading the settings is about to print (the default file is created by the
-/// load, which silences it afterwards).
-fn old_format_warning(args: &SettingsArgs) -> Option<String> {
-    if args.config.is_some() {
-        return None;
-    }
-    let path = openosaka_config::default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
-    openosaka_config::old_format_warning(&path)
-}
-
 /// `debug crash-test`: starts a session journal with no world and panics, to try the crash report.
 #[cfg(feature = "debug")]
 #[expect(clippy::panic, reason = "the command exists to panic: it tests the crash hook")]
 fn crash_test(settings_args: &SettingsArgs) -> Result<(), AppError> {
     let settings = settings_args.load_existing(Some(Mode::Window))?;
-    let spec = JournalSpec::for_play("crash-test", build_info(), &settings, &settings_args.overrides(), Vec::new())
+    let spec = JournalSpec::for_play("crash-test", build_info(), &settings, &settings_args.overrides())
         .ok_or("the session journal is off (debug.journal = false, or there is no state directory)")?;
     drop(SESSION_DIR.set(spec.dir.clone()));
     let _journal = openosaka_runtime::journal::Journal::create(&spec.dir, &spec.header, None)?;

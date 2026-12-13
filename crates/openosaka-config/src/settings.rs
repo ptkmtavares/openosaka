@@ -1,5 +1,5 @@
 //! The resolved settings: [`Settings`] and its defaults, the command-line [`Overrides`], loading and first-run creation
-//! of the file, the parser, and the warning for the old flat format.
+//! of the file, and the parser.
 
 use crate::error::SettingsError;
 use crate::options::{Fit, Mode, VisualOptions};
@@ -142,18 +142,12 @@ impl Settings {
     /// [`Settings::load`] for the frontends: a settings file that does not exist yet (the explicit one, else the
     /// default-location one) is first created from [`default_settings_text`](crate::default_settings_text), so the
     /// first run leaves a documented file to edit. An existing file is never touched, and a file that another
-    /// frontend created at the same moment is the one that is read. Without an explicit file, an old `settings.conf`
-    /// next to the missing default `settings.toml` is reported with a `warning:` (it is not read). Failing to
-    /// create the file prints a `warning:` and the run goes on with the defaults.
+    /// frontend created at the same moment is the one that is read. Failing to create the file prints a `warning:`
+    /// and the run goes on with the defaults.
     pub fn load_or_create(explicit: Option<&Path>, surface: Option<Mode>) -> io::Result<Self> {
         let Some(path) = explicit.map(Path::to_path_buf).or_else(|| default_path(host_env, IS_WINDOWS)) else {
             return Ok(Self { surface, ..Self::default() });
         };
-        if explicit.is_none()
-            && let Some(warning) = old_format_warning(&path)
-        {
-            tracing::warn!(target: "openosaka::config", event = "config.warning", detail = %warning.trim_start_matches("warning: "));
-        }
         if matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound) {
             match write::create_default(&path) {
                 Ok(()) => {
@@ -299,18 +293,6 @@ impl Settings {
             None => String::new(),
         }
     }
-}
-
-/// Warns when `settings.toml` is absent and an unsupported flat `settings.conf` is present beside it.
-pub fn old_format_warning(settings: &Path) -> Option<String> {
-    let old = settings.with_extension("conf");
-    (!settings.exists() && old.is_file()).then(|| {
-        format!(
-            "warning: {} uses the old settings format and is no longer read; settings now live in {} (see `openosaka config explain`)",
-            old.display(),
-            settings.display()
-        )
-    })
 }
 
 fn invalid(error: SettingsError) -> io::Error {

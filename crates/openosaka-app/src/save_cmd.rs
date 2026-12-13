@@ -29,7 +29,7 @@ pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppEr
     let settings = args.load_existing(None)?;
     let dir = settings.saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
     let tables = Tables::of(Ruleset::builtin());
-    let saves = Saves::open(&dir, &tables)?;
+    let saves = Saves::at(&dir, &tables);
     let playing = &settings.game.save;
     match command {
         SaveCommand::List { json } => list(&saves, playing, json),

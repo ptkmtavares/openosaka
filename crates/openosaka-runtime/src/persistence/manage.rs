@@ -8,9 +8,7 @@ use std::time::SystemTime;
 
 use super::error::{Publication, StoreError, ValidationError, io_err, unsafe_path};
 use super::image::{Loaded, load};
-use super::layout::{
-    BACKUP, LOCK, PRIMARY, QUARANTINE_SUFFIX, SAVE_FILES, check_entry, create_private_dir, is_save_file, is_stray,
-};
+use super::layout::{BACKUP, LOCK, PRIMARY, check_entry, is_save_file};
 
 /// What the primary save of a profile holds.
 #[derive(Debug)]
@@ -168,33 +166,6 @@ impl Lease {
         drop(lock);
         remove_lock(&dir)?;
         fs::remove_dir(&dir).map_err(|error| io_err(&dir, "remove directory", error, Publication::NotPublished))
-    }
-
-    /// Moves the profile's files (the backup, the primary and the malformed copies a recovery kept) into the directory
-    /// `to`, created if needed, and drops its lock file. A file that would replace one already in `to` stops the move
-    /// before anything is moved ([`StoreError::Occupied`]). The primary goes last, so an interrupted move leaves it where
-    /// the next attempt finds it.
-    pub fn move_into(self, to: &Path) -> Result<(), StoreError> {
-        let Self { lock, dir } = self;
-        let mut files = Vec::new();
-        for entry in list(&dir)? {
-            let name = entry.file_name();
-            let kept_copy = is_stray(&name) && name.to_string_lossy().ends_with(QUARANTINE_SUFFIX);
-            if SAVE_FILES.iter().any(|file| name == *file) || kept_copy {
-                files.push(name);
-            }
-        }
-        files.sort_by_key(|name| name == PRIMARY);
-        if let Some(taken) = files.iter().map(|name| to.join(name)).find(|path| fs::symlink_metadata(path).is_ok()) {
-            return Err(StoreError::Occupied { path: taken });
-        }
-        create_private_dir(to)?;
-        for name in &files {
-            let (from, destination) = (dir.join(name), to.join(name));
-            fs::rename(&from, &destination).map_err(|error| io_err(&from, "move", error, Publication::NotPublished))?;
-        }
-        drop(lock);
-        remove_lock(&dir)
     }
 }
 

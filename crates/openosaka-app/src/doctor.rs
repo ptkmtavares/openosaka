@@ -98,7 +98,7 @@ impl Report {
     pub(crate) fn collect(args: &SettingsArgs, gpu: bool) -> Self {
         let loaded = args.load_existing(Some(Mode::Window));
         let settings = loaded.as_ref().ok();
-        let mut checks = vec![build_check(), settings_check(args, &loaded)];
+        let mut checks = vec![build_check(), settings_check(&loaded)];
         if let Some(settings) = settings {
             let content = settings.content_dir().map_err(|error| error.to_string());
             checks.push(content_check(&content));
@@ -185,7 +185,7 @@ fn build_check() -> Check {
     )
 }
 
-fn settings_check(args: &SettingsArgs, loaded: &io::Result<Settings>) -> Check {
+fn settings_check(loaded: &io::Result<Settings>) -> Check {
     let default = || openosaka_config::default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS);
     let settings = match loaded {
         Ok(settings) => settings,
@@ -195,12 +195,6 @@ fn settings_check(args: &SettingsArgs, loaded: &io::Result<Settings>) -> Check {
             );
         }
     };
-    if let Some(warning) = crate::old_format_warning(args) {
-        let detail = warning.strip_prefix("warning: ").unwrap_or(&warning).to_owned();
-        return Check::new("settings", Status::Warn, detail).with_fix(
-            "set what you need again with `openosaka config set KEY VALUE` (`openosaka config explain` lists the keys)",
-        );
-    }
     match &settings.source {
         Some(path) => Check::ok("settings", format!("{} (valid)", path.display())),
         None => Check::ok(
@@ -298,21 +292,13 @@ fn profile_check(settings: &Settings) -> Check {
                 return Check::new(
                     "profile",
                     Status::Fail,
-                    format!("game.save is `{name}`, which is not a save in {}", persistence.saves.root.display()),
+                    format!("game.save is `{name}`, which is not a save in {}", persistence.saves.display()),
                 )
                 .with_fix(format!(
                     "`openosaka save create {name}` makes it, or `openosaka save use NAME` picks another save"
                 ));
             }
-            let earlier = persistence.saves.legacy.as_ref().filter(|legacy| legacy.join(PRIMARY).exists());
-            match earlier {
-                Some(legacy) => format!(
-                    "save `{}`, no save yet; the profile in {} moves here at the next start",
-                    persistence.save,
-                    legacy.display()
-                ),
-                None => format!("save `{}`, no save yet", persistence.save),
-            }
+            format!("save `{}`, no save yet", persistence.save)
         }
         Err(error) => {
             return Check::new("profile", Status::Fail, format!("{}: {error}", dir.join(PRIMARY).display())).with_fix(

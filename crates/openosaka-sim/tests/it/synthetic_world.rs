@@ -149,32 +149,20 @@ fn routine_queue_limit_is_symmetric_between_capture_and_restore() {
 }
 
 #[test]
-fn legacy_routine_clears_running_face_cues_and_rejects_broken_extensions() {
+fn routine_refuses_an_old_format_and_requires_face_state() {
+    use openosaka_sim::simulation::RoutineError;
+
     let world = World::new();
     let mut sim = world.simulation(7);
     sim.set_scripted_only(true);
-    let empty = sim.routine_image().unwrap();
-    let legacy = &empty[..empty.len() - 12];
-    assert!(sim.push_command(&Command { name: "face".into(), params: Params::floats(&[0.0, 4.0, 1000.0]) }));
-    assert!(sim.push_command(&Command { name: "wait".into(), params: Params::floats(&[1000.0]) }));
-    sim.step_routine(INTERVAL_MS).unwrap();
-    let active = sim.routine_image().unwrap();
-    assert!(active.len() > empty.len());
-    sim.restore_routine(legacy).unwrap();
-    assert_eq!(sim.routine_image().unwrap(), empty);
-
-    let face_block = active.windows(4).rposition(|bytes| bytes == b"FACE").unwrap();
-    for end in [face_block + 1, face_block + 4, active.len() - 1] {
-        let mut target = world.simulation(9);
-        assert!(target.restore_routine(&active[..end]).is_err(), "length {end}");
+    let mut image = sim.routine_image().unwrap();
+    let end = image.len();
+    // The cue count is the last word when there are no active face cues.
+    for cutoff in [end - 4, end - 1] {
+        assert_eq!(world.simulation(9).restore_routine(&image[..cutoff]), Err(RoutineError::Invalid));
     }
-    let mut invalid_version = empty.clone();
-    let offset = legacy.len() + 4;
-    invalid_version[offset..offset + 4].copy_from_slice(&2u32.to_le_bytes());
-    assert!(matches!(
-        world.simulation(9).restore_routine(&invalid_version),
-        Err(openosaka_sim::simulation::RoutineError::Version)
-    ));
+    image[..8].copy_from_slice(b"OSROUT01");
+    assert_eq!(world.simulation(9).restore_routine(&image), Err(RoutineError::Version));
 }
 
 #[test]

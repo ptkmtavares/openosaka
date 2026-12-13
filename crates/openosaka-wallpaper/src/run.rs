@@ -13,7 +13,6 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use openosaka_config::{
     Binding, ControlSettings, Overrides, Pacing, Persistence, Settings,
     cli::{PersistenceArgs, SettingsArgs},
-    default_path, old_format_warning,
 };
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
@@ -165,13 +164,9 @@ impl WallpaperCli {
     /// The run these arguments describe: the settings file with the command-line overrides, the imported content
     /// directory and the resolved profile (ordinary runs default on).
     pub(crate) fn into_run(self) -> Result<Run, io::Error> {
-        let old_format = default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS)
-            .filter(|_| self.settings.config.is_none())
-            .and_then(|path| old_format_warning(&path));
         let settings = self.settings.load(Some(openosaka_config::Mode::Wallpaper))?;
         openosaka_runtime::diagnostics::configure(&settings);
         tracing::debug!(target: "openosaka::startup", event = "startup.settings", mode = "wallpaper", "Settings loaded");
-        let warnings: Vec<String> = old_format.into_iter().collect();
         let persistence = settings
             .persistence(&self.persistence, false, openosaka_config::host_env, openosaka_config::IS_WINDOWS)
             .map_err(invalid)?;
@@ -180,7 +175,6 @@ impl WallpaperCli {
             openosaka_runtime::build_info(&[]),
             &settings,
             &self.settings.overrides(),
-            warnings,
         );
         let content = settings.content_dir().map_err(invalid)?;
         #[cfg(target_os = "linux")]

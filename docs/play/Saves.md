@@ -74,13 +74,5 @@ Each save is a folder of the saves directory, which is `saves` in the [state dir
 (Linux `~/.local/state/openosaka/saves`, Windows `%LOCALAPPDATA%\OpenOsaka\saves`). The setting `paths.saves`, or
 `--saves-dir DIR` for one run of `play`, puts them somewhere else; every save is then a folder of that directory.
 
-A build from before named saves kept one profile directly in the state directory. The first time the game, `openosaka
-import` or any `openosaka save` command opens the saves, that profile, with its backup, becomes the `default` save. It is
-moved, not copied, and never over a `default` save that already exists: in that case the command stops and both stay where
-they are, so keep one and move the other away.
-
-Only the state directory is adopted. If you had set a custom directory for the old profile, point `paths.saves` at a
-folder and move the old `save.openosaka` into its `default` subfolder yourself.
-
 To import the save of the original game (`tsu_han.dat`) into the save that plays, see [Installing](Installing.md); like
 a run, `import` refuses a `game.save` other than `default` that does not exist.

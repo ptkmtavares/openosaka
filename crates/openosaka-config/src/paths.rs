@@ -68,7 +68,7 @@ impl UserFolders {
     /// The folders of `persistence` (`None` is persistence off) in the environment of this process.
     pub fn of(persistence: Option<&Persistence>) -> Self {
         Self {
-            saves: persistence.map(|persistence| persistence.saves.root.clone()),
+            saves: persistence.map(|persistence| persistence.saves.clone()),
             reports: default_reports_dir(host_env, IS_WINDOWS),
         }
     }
@@ -118,21 +118,11 @@ impl std::str::FromStr for SaveName {
     }
 }
 
-/// The directory that holds the saves, one folder per save, and the folder where a single profile may sit directly.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SavesDir {
-    /// The directory of the saves.
-    pub root: PathBuf,
-    /// The default state directory when `root` is the default saves directory: a profile sitting directly in it is
-    /// adopted as the `default` save. `None` for a directory the user chose.
-    pub legacy: Option<PathBuf>,
-}
-
 /// A resolved, enabled profile: the save of this run and the one-shot startup action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Persistence {
     /// Where the saves live.
-    pub saves: SavesDir,
+    pub saves: PathBuf,
     /// The save that this run reads and writes.
     pub save: SaveName,
     /// Explicitly restore the backup over a malformed or missing primary.
@@ -140,14 +130,14 @@ pub struct Persistence {
 }
 
 impl Persistence {
-    /// The save `save` of the directory `root`, with nothing to adopt and no recovery.
+    /// The save `save` of the directory `root`, with no recovery.
     pub fn new(root: PathBuf, save: SaveName) -> Self {
-        Self { saves: SavesDir { root, legacy: None }, save, recover: false }
+        Self { saves: root, save, recover: false }
     }
 
     /// The directory of the save of this run: the files of its profile live here.
     pub fn dir(&self) -> PathBuf {
-        self.saves.root.join(self.save.as_str())
+        self.saves.join(self.save.as_str())
     }
 }
 
@@ -158,12 +148,12 @@ impl Settings {
         cli: Option<PathBuf>,
         env: impl Fn(&str) -> Option<OsString>,
         windows: bool,
-    ) -> Result<SavesDir, SettingsError> {
+    ) -> Result<PathBuf, SettingsError> {
         if let Some(root) = cli.or_else(|| self.saves.clone()) {
-            return Ok(SavesDir { root, legacy: None });
+            return Ok(root);
         }
         let state = default_state_dir(env, windows).ok_or(SettingsError::NoStateDir)?;
-        Ok(SavesDir { root: state.join(SAVES_DIR), legacy: Some(state) })
+        Ok(state.join(SAVES_DIR))
     }
 
     /// Resolves the effective profile. Ordinary (windowed/wallpaper) runs default to on; `stateless`

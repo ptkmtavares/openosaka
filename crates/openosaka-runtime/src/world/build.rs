@@ -198,7 +198,7 @@ impl<'s> WorldInput<'s> {
         scene.load_committed_camera(self.progress.camera_words)?;
         self.console
             .say(format_args!("camera restored {:08x?} balance {}", self.progress.camera_words, self.progress.balance));
-        // Only the world that runs resolves the mods' sound events: a trial would decode every sound and warn twice.
+        // Only the running world needs the audio dispatch state.
         let sound_events =
             if keep { super::sound_events::SoundEvents::new(self.tables, self.content, &mut sim) } else { None };
         let mut world = Autonomous {
@@ -418,11 +418,10 @@ fn setup_failed<E>(error: impl Into<WorldError>) -> Failure<E> {
 /// Loads the content data, then calls `run` with the resulting [`WorldInput`] (the world borrows the loaded
 /// data, so it cannot be returned).
 ///
-/// A mod that passed `openosaka mod build` can still make the world fail to assemble (a garment bone that a later
-/// OSAKA replacement lost, a layer written by an older importer). The game must not stay down: when loading the
-/// content or assembling a trial world with the mods fails, the error is printed to stderr naming the layers and the
-/// world is built once more from the base content alone ([`WorldInput::fallback`] carries the message). If that
-/// fails too, its error is returned. Without mods nothing is retried and no trial world is built.
+/// A mod that passed `openosaka mod build` can still make the world fail to assemble, for example if a later OSAKA
+/// replacement removes a bone its garment uses. A content or trial assembly error names the layers on stderr.
+/// The world retries with base content alone and [`WorldInput::fallback`] carries the message. If that fails too,
+/// its error is returned. Without mods nothing is retried and no trial world is built.
 pub fn with_world<R, E: From<WorldError>>(
     spec: WorldSpec<'_>,
     run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
@@ -696,7 +695,15 @@ where
     }
     // The session journal is created last, once the world is certain to run (not for a failed trial).
     input.journal = spec.journal.as_ref().and_then(|journal| {
-        open_journal(journal, spec, basis, seed, input.fallback.as_deref(), source_save.start_image())
+        open_journal(
+            journal,
+            spec,
+            basis,
+            seed,
+            input.fallback.as_deref(),
+            source_save.start_image(),
+            input.routine.is_some(),
+        )
     });
     // A headless run already prints these facts on its console; the other frontends show them on stderr.
     macro_rules! start_event {
@@ -775,11 +782,13 @@ fn open_journal(
     seed: u32,
     fallback: Option<&str>,
     start_image: Option<&[u8]>,
+    start_routine: bool,
 ) -> Option<Arc<Journal>> {
     let content = basis.content;
     let mut header = journal.header.clone();
     header.seed = seed;
     header.world_seconds = spec.world_seconds;
+    header.start_routine = start_routine;
     header.fallback = fallback.map(str::to_owned);
     header.mods = content
         .mods()

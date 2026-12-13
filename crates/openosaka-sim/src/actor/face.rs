@@ -121,10 +121,6 @@ impl<'a> ActorState<'a> {
         Ok(())
     }
 
-    pub(crate) fn clear_face_routine(&mut self) {
-        self.face_cues.clear();
-    }
-
     /// Advances the cues by `dt` milliseconds and drops the ones that are over.
     pub(crate) fn advance_face(&mut self, dt: f32) {
         for cue in &mut self.face_cues {
