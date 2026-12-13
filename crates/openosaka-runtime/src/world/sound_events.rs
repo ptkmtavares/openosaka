@@ -14,6 +14,8 @@ const MAX_MOD_SOUND_SECONDS: usize = 10;
 /// `Tables::receivers()` (items).
 #[derive(Clone)]
 enum Trigger {
+    /// A script explicitly emits this event.
+    Manual,
     /// The action starts.
     ActionStart(usize),
     /// The action's clip crosses the frame.
@@ -31,16 +33,16 @@ enum Trigger {
 }
 
 impl Trigger {
-    /// The order same-update triggers play in: by kind (declaration order), then by frame, then by binding index.
-    fn rank(&self, index: usize) -> (u8, u32, usize) {
+    /// The order same-update triggers play in. Action-queue triggers keep command order; the others follow by kind.
+    fn rank(&self) -> (u8, u32) {
         match self {
-            Self::ActionStart(_) => (0, 0, index),
-            Self::ActionFrame(_, frame) => (1, *frame, index),
-            Self::Offer(_) => (2, 0, index),
-            Self::Purchase(_) => (3, 0, index),
-            Self::Worn(_) => (4, 0, index),
-            Self::Shown(_) => (5, 0, index),
-            Self::Cycle { .. } => (6, 0, index),
+            Self::Manual | Self::ActionStart(_) => (0, 0),
+            Self::ActionFrame(_, frame) => (1, *frame),
+            Self::Offer(_) => (2, 0),
+            Self::Purchase(_) => (3, 0),
+            Self::Worn(_) => (4, 0),
+            Self::Shown(_) => (5, 0),
+            Self::Cycle { .. } => (6, 0),
         }
     }
 }
@@ -103,7 +105,8 @@ impl<'r> SoundEvents<'r> {
     /// world never builds this (it would decode every sound and warn a second time).
     pub(super) fn new(tables: &'r Tables<'r>, content: &ContentStore, sim: &mut Simulation<'_>) -> Option<Self> {
         let sources = content.sound_events();
-        if sources.is_empty() {
+        let declared = &tables.ruleset().tables().audio_events;
+        if sources.is_empty() && declared.is_empty() {
             return None;
         }
         let mut bindings = Vec::new();
@@ -121,12 +124,27 @@ impl<'r> SoundEvents<'r> {
             let latched = gate(tables, &trigger, sim);
             bindings.push(Binding { id: source.id.clone(), member: source.member.clone(), trigger, latched });
         }
+        for source in declared {
+            let trigger = match &source.selector {
+                Some(selector) => match trigger_of(tables, content, selector, true) {
+                    Some(trigger) => trigger,
+                    None => {
+                        crate::warning!("audio", "audio-event/{}: unavailable or invalid selector", source.name);
+                        continue;
+                    }
+                },
+                None => Trigger::Manual,
+            };
+            let latched = gate(tables, &trigger, sim);
+            bindings.push(Binding { id: source.name.clone(), member: source.sound.clone(), trigger, latched });
+        }
         if bindings.is_empty() {
             return None;
         }
         bindings.sort_by(|a, b| a.id.cmp(&b.id));
-        if bindings.iter().any(|binding| matches!(binding.trigger, Trigger::ActionStart(_) | Trigger::ActionFrame(..)))
-        {
+        if bindings.iter().any(|binding| {
+            matches!(binding.trigger, Trigger::Manual | Trigger::ActionStart(_) | Trigger::ActionFrame(..))
+        }) {
             sim.enable_action_witnesses(true);
         }
         let offer = offered(tables, sim);
@@ -152,20 +170,25 @@ impl<'r> SoundEvents<'r> {
         self.pending.clear();
         for witness in sim.take_action_witnesses() {
             for (index, binding) in self.bindings.iter_mut().enumerate() {
-                match (&binding.trigger, witness) {
+                match (&binding.trigger, &witness) {
                     (
                         Trigger::ActionStart(action),
                         openosaka_sim::controller::ActionWitness::Dispatch { index: current },
-                    ) if *action == current => self.pending.push(index),
+                    ) if action == current => self.pending.push(index),
                     (
                         Trigger::ActionFrame(action, _),
                         openosaka_sim::controller::ActionWitness::Dispatch { index: current },
-                    ) if *action == current => binding.latched = false,
+                    ) if action == current => binding.latched = false,
                     (
                         Trigger::ActionFrame(action, frame),
                         openosaka_sim::controller::ActionWitness::Frame { index: current, from, to },
-                    ) if *action == current && !binding.latched && crosses(from, to, *frame) => {
+                    ) if action == current && !binding.latched && crosses(*from, *to, *frame) => {
                         binding.latched = true;
+                        self.pending.push(index);
+                    }
+                    (Trigger::Manual, openosaka_sim::controller::ActionWitness::Sound { name })
+                        if name.as_str() == binding.id =>
+                    {
                         self.pending.push(index);
                     }
                     _ => {}
@@ -176,7 +199,7 @@ impl<'r> SoundEvents<'r> {
         let charge = sim.take_shop_charge().and_then(|key| receiver(self.tables, key));
         for (index, binding) in self.bindings.iter_mut().enumerate() {
             let fire = match &binding.trigger {
-                Trigger::ActionStart(_) | Trigger::ActionFrame(..) => false,
+                Trigger::Manual | Trigger::ActionStart(_) | Trigger::ActionFrame(..) => false,
                 Trigger::Offer(item) => offer == Some(*item) && offer != self.offer,
                 Trigger::Purchase(item) => charge == Some(*item),
                 Trigger::Worn(_) | Trigger::Shown(_) => {
@@ -198,7 +221,7 @@ impl<'r> SoundEvents<'r> {
         }
         self.offer = offer;
         self.sampled_tick = Some(tick);
-        self.pending.sort_unstable_by_key(|&index| self.bindings[index].trigger.rank(index));
+        self.pending.sort_by_key(|&index| self.bindings[index].trigger.rank());
         for &index in &self.pending {
             let binding = &self.bindings[index];
             #[cfg(feature = "audio")]
@@ -268,17 +291,23 @@ fn resolve(tables: &Tables<'_>, content: &ContentStore, source: &SoundEventBindi
     if exceeds_limit(frames, sound.sample_rate) {
         return Err(Rejection::TooLong);
     }
-    trigger_of(tables, content, &source.selector).ok_or(Rejection::Selector)
+    trigger_of(tables, content, &source.selector, false).ok_or(Rejection::Selector)
 }
 
 /// The trigger a selector names, or `None` when this game has no such action, item or cycle clip.
-fn trigger_of(tables: &Tables<'_>, content: &ContentStore, selector: &SoundEventSelector) -> Option<Trigger> {
-    let action = |name: &str| tables.base_entries().iter().position(|entry| entry.action == name);
+fn trigger_of(
+    tables: &Tables<'_>,
+    content: &ContentStore,
+    selector: &SoundEventSelector,
+    include_hidden: bool,
+) -> Option<Trigger> {
+    let entries = || tables.base_entries().iter().chain(tables.hidden_entries().iter().filter(|_| include_hidden));
+    let action = |name: &str| entries().position(|entry| entry.action == name);
     match selector {
         SoundEventSelector::ActionStart { action: name } => action(name).map(Trigger::ActionStart),
         SoundEventSelector::ActionFrame { action: name, frame } => {
             let index = action(name)?;
-            let entry = &tables.base_entries()[index];
+            let entry = entries().nth(index)?;
             if !matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper) || *frame == 0 {
                 return None;
             }

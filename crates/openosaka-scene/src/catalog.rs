@@ -94,6 +94,10 @@ impl<'r> Catalog<'r> {
         }
     }
 
+    pub(crate) fn faces(&self) -> &[openosaka_rules::tables::FaceDef] {
+        &self.defs.faces
+    }
+
     /// The settings menu's measurements and node tables.
     pub(crate) fn menu_layout(&self) -> &Layout<'r> {
         &self.menu

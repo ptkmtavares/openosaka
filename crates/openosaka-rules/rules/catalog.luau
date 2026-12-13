@@ -1,6 +1,21 @@
 -- The scene's asset catalogs: which models the scene loads, which model and scene element each item receiver owns, and which
 -- textures the shop and the ending bind. Names are the content's catalog names (uppercase) or the registry's keys.
 
+data:extend {
+  { type = "face", name = "face_1", slot = 1, texture = "OSAKA_FACE_1" },
+  { type = "face", name = "face_2", slot = 2, texture = "OSAKA_FACE_2" },
+  { type = "face", name = "face_3", slot = 3, texture = "OSAKA_FACE_3" },
+  { type = "face", name = "face_4", slot = 4, texture = "OSAKA_FACE_4" },
+  { type = "face", name = "face_5", slot = 5, texture = "OSAKA_FACE_5" },
+  { type = "face", name = "face_6", slot = 6, texture = "OSAKA_FACE_6" },
+  { type = "face", name = "face_7", slot = 7, texture = "OSAKA_FACE_7" },
+  { type = "face", name = "face_8", slot = 8, texture = "OSAKA_FACE_8" },
+  { type = "face", name = "face_9", slot = 9, texture = "OSAKA_FACE_9" },
+  { type = "face", name = "face_10", slot = 10, texture = "OSAKA_FACE_10" },
+  { type = "face", name = "face_11", slot = 11, texture = "OSAKA_FACE_11" },
+  { type = "face", name = "face_12", slot = 12, texture = "OSAKA_FACE_12" },
+}
+
 -- Models the reference (fixture replay) scene loads; the garment models installed for the autonomous simulation's
 -- appearance; and the source models the autonomous scene uses, which include every `004e550c` item model, all loaded at
 -- startup by the original (`0042cd60`).

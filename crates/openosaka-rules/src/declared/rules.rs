@@ -1,10 +1,12 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
 use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
+use crate::layer::{Layer, Layers};
+use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
 use crate::stage::{DataStage, SourceFile};
 use crate::vm::{ScriptError, Vm};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// The name of the choice an actor with nothing queued picks its next script from.
@@ -46,6 +48,8 @@ pub struct Rules {
     vm: Vm,
     declared: Declared,
     script_index: HashMap<Arc<str>, usize>,
+    mod_actions: HashMap<String, Layer>,
+    manual_audio_events: HashSet<String>,
     supplier_guard: f64,
 }
 
@@ -77,7 +81,26 @@ impl Rules {
         let script_index: HashMap<Arc<str>, usize> =
             declared.scripts().iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
         declared.check_keys(|key| key.is_empty() || script_index.contains_key(key))?;
-        Ok(Self { vm, declared, script_index, supplier_guard })
+        let mut mod_actions = HashMap::new();
+        let mut manual_audio_events = HashSet::new();
+        for prototype in prototypes.iter().filter(|prototype| prototype.name.contains(':')) {
+            match prototype.kind.as_str() {
+                "action" => {
+                    let layer = read::text(&prototype.table, "layer", &prototype.name)?
+                        .as_deref()
+                        .and_then(Layer::from_name)
+                        .unwrap_or(Layer::Original);
+                    mod_actions.insert(prototype.name.clone(), layer);
+                }
+                "audio_event"
+                    if read::text(&prototype.table, "trigger", &prototype.name)?.as_deref() == Some("manual") =>
+                {
+                    manual_audio_events.insert(prototype.name.clone());
+                }
+                _ => {}
+            }
+        }
+        Ok(Self { vm, declared, script_index, supplier_guard, mod_actions, manual_audio_events })
     }
 
     /// Fails when a gate that the functions of the built-in rules read is missing.
@@ -88,6 +111,37 @@ impl Rules {
             ))),
             None => Ok(()),
         }
+    }
+
+    /// Refuses removal of an action referenced by a retained command or by the built-in command producers.
+    pub(crate) fn check_removed_actions(
+        &self,
+        tables: &crate::tables::TableDefs,
+        touches: &[crate::stage::Touch],
+    ) -> Result<(), ScriptError> {
+        for touch in
+            touches.iter().filter(|touch| touch.kind == "action" && touch.operation == crate::stage::Operation::Remove)
+        {
+            let name = touch.name.as_str();
+            if !tables.actions.iter().any(|action| action.name == name)
+                && (self.command(name).is_some()
+                    || words_after(BUILTIN_FILES[4].1, "name = \"").any(|stock| stock == name)
+                    || matches!(name, "walk" | "walkSleep00"))
+            {
+                return Err(ScriptError::invalid(format!("action `{name}` is still used by a command")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a qualified clip action exists in the layers the script can play.
+    pub fn has_mod_action(&self, name: &str, layers: Layers) -> bool {
+        self.mod_actions.get(name).is_some_and(|&layer| layers.includes(layer))
+    }
+
+    /// Whether the named presentation event accepts an explicit script emission.
+    pub fn has_manual_audio_event(&self, name: &str) -> bool {
+        self.manual_audio_events.contains(name)
     }
 
     /// The VM that runs the functions of the rules.

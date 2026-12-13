@@ -20,7 +20,7 @@ fn a_manifest_with_a_bad_id_api_or_behavior_section_is_refused() {
     }
     let with_behavior = format!("{}\n[behavior]\nscript = \"x.lua\"\n", mod_toml("x"));
     let cases: [(&str, &str, &[&str]); 7] = [
-        ("api 4", "api = 4\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api = 4", "expected 1, 2 or 3"]),
+        ("api 5", "api = 5\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api = 5", "expected 1 through 4"]),
         ("no api", "id = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api"]),
         ("string api", "api = \"1\"\nid = \"x\"\nname = \"X\"\nversion = \"1\"\n", &["api"]),
         ("behavior", &with_behavior, &["[behavior]"]),

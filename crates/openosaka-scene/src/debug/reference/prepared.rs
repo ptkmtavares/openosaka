@@ -398,8 +398,7 @@ impl<'source> SceneState<'source> {
                     "queue-inputs sequence {queue_sequence}: source face selector is outside signed-int range"
                 )));
             }
-            let decremented = (selector.trunc() as i32).saturating_sub(1);
-            if decremented < 0 { 0 } else { (decremented as usize).min(resource.frames.len() - 1) }
+            resource.face_frame(selector.trunc() as i32)
         } else if resource.frames.len() == 1 {
             0
         } else {

@@ -780,7 +780,7 @@ fn write_layer(
     }
     let provided = validate_models(store, staging, &outputs)?;
     if let Some(ruleset) = &ruleset {
-        let assets = rules_in::Staged::new(store, ruleset, provided, &outputs);
+        let assets = rules_in::Staged::new(store, ruleset, provided, &outputs, staging, &decorations);
         if let Some(missing) = ruleset.missing_assets(&assets).into_iter().find(|missing| missing.owner == id) {
             return Err(reject(format!("rules: {}", missing.what)));
         }

@@ -7,6 +7,7 @@ use openosaka_rules::{Difference, ModRulesError, Ruleset, diff};
 fn mod_rules(id: &str, files: &[(&str, &str)]) -> ModRules {
     ModRules {
         id: id.to_owned(),
+        api: openosaka_content::RULES_MANIFEST_API,
         files: files
             .iter()
             .map(|(name, source)| RuleFile { name: format!("{id}/{name}.luau"), source: (*source).to_owned() })
@@ -20,6 +21,74 @@ fn gate_of(ruleset: &Ruleset, name: &str) -> Option<f64> {
 
 fn refusal(mods: &[ModRules]) -> ModRulesError {
     Ruleset::with_mods(mods).expect_err("the mods break the rules")
+}
+
+fn registry_mod(id: &str, source: &str) -> ModRules {
+    let mut rules = mod_rules(id, &[("registries", source)]);
+    rules.api = openosaka_content::mods::REGISTRY_MANIFEST_API;
+    rules
+}
+
+#[test]
+fn api4_registries_compose_and_allow_unused_entries_to_be_removed() {
+    let first = registry_mod(
+        "dance",
+        r#"
+        data:extend {
+            { type = "action", name = "dance:dance", kind = "clip", group = "dance", zero_root = false },
+            { type = "face", name = "dance:smile", slot = 13, texture = "SMILE" },
+            { type = "face", name = "dance:blink", slot = 21, texture = "BLINK" },
+            { type = "audio_event", name = "dance:beat", sound = "beat", trigger = "action-start", action = "dance:dance" },
+        }"#,
+    );
+    let patch = registry_mod(
+        "patch",
+        r#"
+        data:modify { type = "action", name = "dance:dance", group = "fast-dance" }
+        data:modify { type = "face", name = "dance:blink", texture = "SLOW_BLINK" }
+        data:modify { type = "audio_event", name = "dance:beat", sound = "quiet-beat" }
+        data:remove { type = "face", name = "dance:smile" }
+        data:remove { type = "action", name = "segwayOffP03" }"#,
+    );
+    let mut mods = vec![first, patch];
+    let checked = Ruleset::with_mods(&mods).expect("the registry edits apply");
+    let tables = checked.tables();
+    assert!(tables.actions.iter().any(|entry| entry.name == "dance:dance" && entry.group == "fast-dance"));
+    assert!(!tables.actions.iter().any(|entry| entry.name == "segwayOffP03"));
+    assert!(!tables.faces.iter().any(|face| face.slot == 13));
+    assert!(
+        tables.faces.iter().any(|face| face.name == "dance:blink" && face.slot == 21 && face.texture == "SLOW_BLINK")
+    );
+    assert_eq!(tables.audio_events[0].sound, "quiet-beat");
+    mods.push(registry_mod("conflict", r#"data:remove { type = "action", name = "dance:dance" }"#));
+    assert!(refusal(&mods).to_string().contains("dance:beat"));
+    mods[2] = registry_mod(
+        "cleanup",
+        r#"
+        data:remove { type = "audio_event", name = "dance:beat" }
+        data:remove { type = "action", name = "dance:dance" }"#,
+    );
+    let checked = Ruleset::with_mods(&mods).expect("removing the last reference is allowed");
+    assert!(checked.tables().audio_events.is_empty());
+    assert!(!checked.tables().actions.iter().any(|entry| entry.name == "dance:dance"));
+}
+
+#[test]
+fn api4_registries_refuse_ambiguous_or_required_edits() {
+    for (source, expected) in [
+        (r#"data:remove { type = "action", name = "stand" }"#, "still used"),
+        (r#"data:remove { type = "face", name = "face_1" }"#, "required face"),
+        (
+            r#"data:extend { { type = "action", name = "other:dance", kind = "clip", group = "d", zero_root = false } }"#,
+            "bad:<slug>",
+        ),
+        (r#"data:extend { { type = "face", name = "bad:smile", slot = 1, texture = "SMILE" } }"#, "declared twice"),
+    ] {
+        let error = refusal(&[registry_mod("bad", source)]);
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+    let api3 = mod_rules("old", &[("face", r#"data:remove { type = "face", name = "face_1" }"#)]);
+    assert!(refusal(&[api3]).to_string().contains("requires manifest API 4"));
 }
 
 #[test]
@@ -81,7 +150,6 @@ fn a_mod_cannot_touch_a_type_that_is_not_open_to_mods() {
     for call in [
         r#"data:modify { type = "model_set", name = "autonomous", models = { "X" } }"#,
         r#"data:remove { type = "model_role", name = "tv" }"#,
-        r#"data:extend { { type = "action", name = "anything" } }"#,
     ] {
         let error = refusal(&[mod_rules("sneaky", &[("rules", call)])]);
         assert_eq!(error.mod_id(), Some("sneaky"), "{call}");

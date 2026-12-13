@@ -256,6 +256,41 @@ The scene root that carries the room's point light. There is one, named `renderP
 |---|---|---|---|
 | `root_scalars` | list of 9 numbers | yes | The root's translation, rotation and scale, three numbers each, in that order. |
 
+### `action`
+
+An actor action. A mod adds a clip under its own name or edits the clip group of a registered action.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"clip"` | yes | The kind of an action added by a mod. |
+| `group` | name of a clip group | yes | The animation clip group. |
+| `zero_root` | boolean | yes | Use an absolute root instead of starting at the actor's position. |
+| `teleports` | boolean | no | Cut the presentation at the transition. |
+| `layer` | `"original"` or `"openosaka"` | no | When the action is available. |
+
+### `face`
+
+An expression texture at a stable selector value. The twelve built-in slots stay available.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `slot` | whole number | yes | The selector value; new expressions use 13 through 255. |
+| `texture` | catalog name of an image | yes | The image in the textures catalog. |
+
+### `audio_event`
+
+A sound played by a script or by a supported event.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `sound` | string | yes | The sound member name without the sounds/ prefix. |
+| `trigger` | string | yes | The event trigger; use manual to play it from a script. |
+| `action` | the name of a `action` | no | The registered action for an action trigger. |
+| `frame` | whole number | no | The clip frame for an action-frame trigger. |
+| `item` | the name of a `item` | no | The item for a shop or item trigger. |
+| `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
+| `clip` | string | no | The clip slug for a decor-cycle trigger. |
+
 ## Facts
 
 A condition, a weight and a stage receive the facts `f`.
@@ -291,6 +326,7 @@ The `run` function of a script receives the actor `a`.
 | `layer` | `(name: Layer) -> boolean` | Whether the layer `"original"` or `"openosaka"` is played. |
 | `emit` | `(name: string, ...(string | number)) -> ()` | Queues the command `name` with parameters, which are strings or numbers. |
 | `cue` | `(name: string) -> ()` | Queues the command `name` without parameters. |
+| `sound` | `(name: string) -> ()` | Queues a manual `audio_event` for playback in command order. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |
 | `walk_to` | `(object: string, blend: Blend) -> ()` | Queues a walk to the stored origin of the action object `object`. |

@@ -68,6 +68,7 @@ pub const ACTOR: &[Member] = &[
         "Queues the command `name` with parameters, which are strings or numbers.",
     ),
     member("cue", "(name: string) -> ()", "Queues the command `name` without parameters."),
+    member("sound", "(name: string) -> ()", "Queues a manual `audio_event` for playback in command order."),
     member(
         "walk",
         "(x: number, z: number, blend: Blend) -> ()",

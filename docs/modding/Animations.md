@@ -3,14 +3,14 @@
 An animation mod changes how the actor or an object moves. For example, `anims/osakaWalk04.glb` replaces the walk
 animation named `osakaWalk04`.
 
-An animation mod replaces a clip: one recorded movement, such as a walk or a pose. A clip is made of tracks, and a track is
-a curve that drives one value (for example the x position of a node) over time. glTF is an open 3D file format that
-animation tools export, and a GLB is glTF in a single file.
+An animation clip is one recorded movement, such as a walk or a pose. A clip is made of tracks. Each track drives one
+value, such as the x position of a node, over time. glTF is an open 3D file format that animation tools export, and a
+GLB is glTF in a single file.
 
-The file is `anims/<GROUP>.glb`. `<GROUP>` is the name of an existing clip; list `<content>/base/anims/` to see them. The
-game asks for a clip by the spelling the base content uses, and `mod build` writes that spelling into the converted file, so
-`anims/osakawalk04.glb` still replaces `osakaWalk04`. Only `.glb` files are accepted under `anims/`. A mod replaces existing
-clips; it cannot add new actions (see [Overview](Overview.md)).
+The file is `anims/<GROUP>.glb`. With the name of a base clip it replaces that clip; list `<content>/base/anims/` for
+those names. A replacement can differ in ASCII case and keeps the base spelling. With a distinct name it supplies a clip
+that [an API 4 action](Rules.md#actions-faces-and-audio-events) can play without replacing a base clip; the action
+must use the clip's exact spelling. Only `.glb` files are accepted under `anims/`.
 
 There are two ways to provide one:
 
@@ -166,11 +166,10 @@ A replacement model for something that carries cue nodes must keep those node na
 
 ## The `osaka_face` selector
 
-The face of `OSAKA` is a numbered texture sequence, `textures/OSAKA_FACE_1` to `textures/OSAKA_FACE_12`. A clip selects the
-frame with a texture track on the target `osaka_face` (`target_type` 3, component 14), whose value is the frame number (1
-selects `OSAKA_FACE_1`; the whole part is used and a value outside 1 to 12 is clamped). Replacing a frame is a plain texture
-replacement (see [Textures and UI](Textures-and-UI.md)); the selector itself can only be written with
-`OPENOSAKA_scalar_tracks`.
+The face selector is a texture track on `osaka_face` (`target_type` 3, component 14). Values 1 through 12 select
+`textures/OSAKA_FACE_1` through `textures/OSAKA_FACE_12` unless a rule changes the image. API 4
+[face rules](Rules.md#actions-faces-and-audio-events) can register additional selector slots. An unregistered value
+uses the legacy clamp to 1 through 12. Only scalar tracks can write this selector.
 
 ## What is not checked
 

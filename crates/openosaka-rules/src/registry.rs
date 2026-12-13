@@ -531,7 +531,49 @@ pub(crate) const KINDS: &[Kind] = &[
             "The root's translation, rotation and scale, three numbers each, in that order.",
         )],
     },
-    closed("action"),
+    Kind {
+        name: "action",
+        family: Family::Tables,
+        moddable: true,
+        summary: "An actor action. A mod adds a clip under its own name or edits the clip group of a registered action.",
+        fields: &[
+            field("kind", Shape::OneOf(&["clip"]), true, "The kind of an action added by a mod."),
+            field("group", Shape::ClipGroup, true, "The animation clip group."),
+            field(
+                "zero_root",
+                Shape::Boolean,
+                true,
+                "Use an absolute root instead of starting at the actor's position.",
+            ),
+            field("teleports", Shape::Boolean, false, "Cut the presentation at the transition."),
+            field("layer", Shape::Layer, false, "When the action is available."),
+        ],
+    },
+    Kind {
+        name: "face",
+        family: Family::Tables,
+        moddable: true,
+        summary: "An expression texture at a stable selector value. The twelve built-in slots stay available.",
+        fields: &[
+            field("slot", Shape::Whole, true, "The selector value; new expressions use 13 through 255."),
+            field("texture", Shape::CatalogTexture, true, "The image in the textures catalog."),
+        ],
+    },
+    Kind {
+        name: "audio_event",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A sound played by a script or by a supported event.",
+        fields: &[
+            field("sound", Shape::Text, true, "The sound member name without the sounds/ prefix."),
+            field("trigger", Shape::Text, true, "The event trigger; use manual to play it from a script."),
+            field("action", Shape::Name("action"), false, "The registered action for an action trigger."),
+            field("frame", Shape::Whole, false, "The clip frame for an action-frame trigger."),
+            field("item", Shape::Name("item"), false, "The item for a shop or item trigger."),
+            field("decor", Shape::Text, false, "The qualified decoration name for a decor-cycle trigger."),
+            field("clip", Shape::Text, false, "The clip slug for a decor-cycle trigger."),
+        ],
+    },
     closed("alternative"),
     closed("model_set"),
     closed("model_role"),
@@ -540,6 +582,11 @@ pub(crate) const KINDS: &[Kind] = &[
     closed("menu_button"),
     closed("menu_dialog"),
 ];
+
+/// Whether a mod needs the registry API to use this type.
+pub(crate) fn expanded_kind(name: &str) -> bool {
+    matches!(name, "action" | "face" | "audio_event")
+}
 
 /// The type `kind`, or `None` for a type the rules do not have.
 pub(crate) fn kind(name: &str) -> Option<&'static Kind> {

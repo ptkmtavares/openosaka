@@ -13,6 +13,7 @@ pub struct Name(Repr);
 enum Repr {
     Fixed(&'static str),
     Shared(Arc<str>),
+    AudioEvent(Arc<str>),
 }
 
 impl Name {
@@ -26,11 +27,19 @@ impl Name {
         Self(Repr::Shared(text.into()))
     }
 
+    pub(crate) fn audio_event(text: impl Into<Arc<str>>) -> Self {
+        Self(Repr::AudioEvent(text.into()))
+    }
+
+    pub(crate) fn is_audio_event(&self) -> bool {
+        matches!(self.0, Repr::AudioEvent(_))
+    }
+
     /// The text of the name.
     pub fn as_str(&self) -> &str {
         match &self.0 {
             Repr::Fixed(text) => text,
-            Repr::Shared(text) => text,
+            Repr::Shared(text) | Repr::AudioEvent(text) => text,
         }
     }
 }
@@ -69,7 +78,7 @@ impl std::hash::Hash for Name {
 
 impl PartialEq for Name {
     fn eq(&self, other: &Self) -> bool {
-        self.as_str() == other.as_str()
+        self.is_audio_event() == other.is_audio_event() && self.as_str() == other.as_str()
     }
 }
 
@@ -77,13 +86,13 @@ impl Eq for Name {}
 
 impl PartialEq<str> for Name {
     fn eq(&self, other: &str) -> bool {
-        self.as_str() == other
+        !self.is_audio_event() && self.as_str() == other
     }
 }
 
 impl PartialEq<&str> for Name {
     fn eq(&self, other: &&str) -> bool {
-        self.as_str() == *other
+        self == *other
     }
 }
 

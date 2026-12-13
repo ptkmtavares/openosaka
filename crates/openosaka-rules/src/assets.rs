@@ -7,7 +7,8 @@
 
 use crate::ruleset::Ruleset;
 use crate::stage::Operation;
-use openosaka_content::{ContentStore, ModelAsset};
+use openosaka_content::mods::SoundEventSelector;
+use openosaka_content::{ClipGroup, ContentStore, MUSIC_MEMBER, Member, ModelAsset, TargetKind};
 use std::cell::OnceCell;
 use std::collections::HashSet;
 
@@ -21,6 +22,14 @@ pub trait Assets {
     fn has_model(&self, name: &str) -> bool;
     /// Whether the content holds this clip group.
     fn has_clip_group(&self, group: &str) -> bool;
+    /// Reads a clip for checks that need its duration or selector tracks.
+    fn animation(&self, group: &str) -> Option<ClipGroup>;
+    /// Reads a sound for checks that need its decoded duration.
+    fn sound(&self, member: &str) -> Option<Member>;
+    /// Whether a decoration can pick the named private clip.
+    fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool;
+    /// The spelling under which a resource resolves; registry entries must name it exactly.
+    fn canonical_name(&self, logical: &str) -> Option<&str>;
     /// Whether the content holds the image of this wardrobe texture file, such as `osaka_armEtona.tga`.
     fn has_texture(&self, file: &str) -> bool {
         texture_logical_name(file).is_some_and(|name| self.has_catalog_texture(&name))
@@ -71,6 +80,21 @@ enum Reference<'a> {
     ClipGroup(&'a str),
 }
 
+/// Longest supplementary event sound, in seconds. Source: `docs/modding/Sounds.md`.
+const EVENT_SOUND_SECONDS: u64 = 10;
+
+fn face_ranges(clip: &ClipGroup) -> impl Iterator<Item = (u32, u32)> + '_ {
+    clip.tracks
+        .iter()
+        .filter(|track| {
+            track.target_kind == TargetKind::Texture && track.target == "osaka_face" && track.component == 14
+        })
+        .flat_map(|track| &track.segments)
+        .map(|segment| {
+            let end = segment.base + segment.delta;
+            (segment.base.min(end) as u32, segment.base.max(end) as u32)
+        })
+}
 impl Ruleset {
     /// The references that the prototypes the mods declared or changed make to assets `assets` does not hold, in the
     /// order of the mods' calls. Each names the mod that last set the field. The built-in prototypes are not checked: the
@@ -125,7 +149,117 @@ impl Ruleset {
                 }
             }
         }
+        self.check_registry_assets(assets, &mut missing);
         missing
+    }
+
+    /// Checks relationships that need more than asset existence, keeping the owning mod on each rejection.
+    fn check_registry_assets(&self, assets: &dyn Assets, missing: &mut Vec<MissingAsset>) {
+        let tables = self.tables();
+        let touches = self.touches();
+        let edited =
+            |kind: &str, name: &str| touches.iter().rev().find(|touch| touch.kind == kind && touch.name == name);
+        for event in &tables.audio_events {
+            let Some(change) = edited("audio_event", &event.name) else { continue };
+            let reject = |missing: &mut Vec<MissingAsset>, owner: &str, what: String| {
+                missing.push(MissingAsset {
+                    owner: owner.to_owned(),
+                    what: format!("audio_event `{}`: {what}", event.name),
+                });
+            };
+            let logical = format!("sounds/{}", event.sound);
+            let valid_sound = !event.sound.eq_ignore_ascii_case(MUSIC_MEMBER)
+                && assets.canonical_name(&logical) == Some(logical.as_str())
+                && assets.sound(&event.sound).is_some_and(|sound| {
+                    (sound.samples.len() as u64)
+                        <= u64::from(sound.channels) * u64::from(sound.sample_rate) * EVENT_SOUND_SECONDS
+                });
+            if !valid_sound {
+                reject(
+                    missing,
+                    &change.owner,
+                    format!("sound `{}` must name an effect exactly and last at most ten seconds", event.sound),
+                );
+            }
+            match &event.selector {
+                Some(SoundEventSelector::ActionFrame { action, frame }) => {
+                    if let Some(entry) = tables.actions.iter().find(|entry| entry.name == *action)
+                        && !assets
+                            .animation(&entry.group)
+                            .and_then(|clip| clip.controller_period())
+                            .is_some_and(|period| f64::from(*frame) < f64::from(period.trunc()))
+                    {
+                        let source = edited("action", action).filter(|touch| {
+                            touch.operation == Operation::Add || touch.fields.iter().any(|field| field == "group")
+                        });
+                        reject(
+                            missing,
+                            source.map_or(&change.owner, |touch| &touch.owner),
+                            format!("frame `{frame}` must be below the period of action `{action}`"),
+                        );
+                    }
+                }
+                Some(SoundEventSelector::DecorCycle { decor, clip }) if !assets.has_decoration_clip(decor, clip) => {
+                    reject(missing, &change.owner, format!("unknown decoration clip `{decor}/{clip}`"));
+                }
+                _ => {}
+            }
+        }
+        let removed_faces: Vec<_> = touches
+            .iter()
+            .filter_map(|touch| touch.removed_face_slot.map(|slot| (touch, slot)))
+            .filter(|(_, slot)| !tables.faces.iter().any(|face| face.slot == *slot))
+            .collect();
+        let mut checked_removals = HashSet::new();
+        for action in &tables.actions {
+            if action.group.is_empty() {
+                continue;
+            }
+            let changed = edited("action", &action.name);
+            let check_removals = !removed_faces.is_empty() && checked_removals.insert(action.group.as_str());
+            let clip = assets.animation(&action.group);
+            if let Some(change) = changed {
+                let logical = format!("anims/{}", action.group);
+                let exact = assets.canonical_name(&logical) == Some(logical.as_str());
+                if !exact || clip.as_ref().and_then(|clip| clip.controller_period()).is_none() {
+                    missing.push(MissingAsset {
+                        owner: change.owner.clone(),
+                        what: format!(
+                            "action `{}` must name clip `{}` exactly, with one valid period",
+                            action.name, action.group
+                        ),
+                    });
+                }
+            }
+            if (changed.is_some() || check_removals)
+                && let Some(clip) = clip
+            {
+                for (first, last) in face_ranges(&clip).filter(|&(_, last)| last >= 13) {
+                    if check_removals {
+                        for (touch, slot) in &removed_faces {
+                            if (first..=last).contains(slot) {
+                                missing.push(MissingAsset {
+                                    owner: touch.owner.clone(),
+                                    what: format!(
+                                        "cannot remove face `{}`: action `{}` still uses slot {slot}",
+                                        touch.name, action.name
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                    if let Some(change) = changed.filter(|_| action.name.contains(':'))
+                        && let Some(slot) = (first.max(13)..=last.min(256))
+                            .find(|slot| !tables.faces.iter().any(|face| face.slot == *slot))
+                    {
+                        missing.push(MissingAsset {
+                            owner: change.owner.clone(),
+                            what: format!("action `{}` names unregistered face slot {slot}", action.name),
+                        });
+                    }
+                }
+            }
+        }
     }
 
     /// The asset references of the prototype `kind` `name` as the tables hold it, with the field of each.
@@ -133,6 +267,18 @@ impl Ruleset {
         let tables = self.tables();
         let mut references = Vec::new();
         match kind {
+            "action" => {
+                if let Some(action) =
+                    tables.actions.iter().find(|action| action.name == name && !action.group.is_empty())
+                {
+                    references.push(("group", Reference::ClipGroup(&action.group)));
+                }
+            }
+            "face" => {
+                if let Some(face) = tables.faces.iter().find(|face| face.name == name) {
+                    references.push(("texture", Reference::CatalogTexture(&face.texture)));
+                }
+            }
             "accessory" => {
                 if let Some(accessory) = tables.accessories.iter().find(|accessory| accessory.name == name) {
                     references.push(("node", Reference::Node(&accessory.node)));
@@ -238,6 +384,27 @@ impl Assets for ContentAssets<'_> {
     fn has_clip_group(&self, group: &str) -> bool {
         self.store.origin(&format!("anims/{group}")).is_some()
     }
+
+    fn animation(&self, group: &str) -> Option<ClipGroup> {
+        self.store.load_anim(group).ok()
+    }
+
+    fn sound(&self, member: &str) -> Option<Member> {
+        self.store.load_sound(member).ok()
+    }
+
+    fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool {
+        self.store.room_decorations().iter().any(|entry| {
+            entry.id == decor
+                && entry.animation.as_ref().is_some_and(|cycle| {
+                    cycle.variants.iter().any(|variant| variant.clip.rsplit('/').next() == Some(clip))
+                })
+        })
+    }
+
+    fn canonical_name(&self, logical: &str) -> Option<&str> {
+        self.store.canonical_name(logical)
+    }
 }
 
 #[cfg(test)]
@@ -266,11 +433,32 @@ mod tests {
         fn has_clip_group(&self, group: &str) -> bool {
             self.groups.contains(&group)
         }
+        fn animation(&self, _group: &str) -> Option<ClipGroup> {
+            None
+        }
+
+        fn sound(&self, _member: &str) -> Option<Member> {
+            None
+        }
+
+        fn has_decoration_clip(&self, _decor: &str, _clip: &str) -> bool {
+            false
+        }
+
+        fn canonical_name(&self, logical: &str) -> Option<&str> {
+            self.groups
+                .iter()
+                .chain(self.textures)
+                .chain(self.models)
+                .copied()
+                .find(|name| logical.rsplit('/').next() == Some(*name))
+        }
     }
 
     fn mod_with(id: &str, source: &str) -> ModRules {
         ModRules {
             id: id.to_owned(),
+            api: openosaka_content::RULES_MANIFEST_API,
             files: vec![RuleFile { name: format!("{id}/rules.luau"), source: source.to_owned() }],
         }
     }

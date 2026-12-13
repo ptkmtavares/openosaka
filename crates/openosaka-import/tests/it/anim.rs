@@ -113,9 +113,37 @@ fn mod_build_rejects_unequal_periods_only_for_runtime_constrained_groups() {
     let custom = clip_with_periods("customClip", 1.0, 2.0);
     scratch.build_mod("custom", &[("anims/customClip.glb", &custom)]).unwrap();
     let store = scratch.store();
-    assert!(openosaka_sim::controller::group_period(&store.load_anim("osakaWalk04").unwrap()).is_none());
-    assert_eq!(openosaka_sim::controller::group_period(&store.load_anim("osakaStand01").unwrap()), Some(2.0));
-    assert!(openosaka_sim::controller::group_period(&store.load_anim("customClip").unwrap()).is_none());
+    assert!(store.load_anim("osakaWalk04").unwrap().controller_period().is_none());
+    assert_eq!(store.load_anim("osakaStand01").unwrap().controller_period(), Some(2.0));
+    assert!(store.load_anim("customClip").unwrap().controller_period().is_none());
+}
+
+#[cfg(feature = "mods")]
+#[test]
+fn api4_actions_check_native_periods_before_installing() {
+    let scratch = crate::support::modpack::Scratch::synthetic("registered-action-period");
+    let manifest = b"api = 4\nid = \"dance\"\nname = \"Dance\"\nversion = \"1\"\n";
+    let rules = br#"data:extend {
+        { type = "action", name = "dance:clip", kind = "clip", group = "dance--clip", zero_root = false },
+    }"#;
+    let bad_clip = clip_with_periods("dance--clip", 1.0, 2.0);
+    let message = scratch.refused(
+        "dance",
+        &[("mod.toml", manifest), ("rules/actions.luau", rules), ("anims/dance--clip.glb", &bad_clip)],
+    );
+    assert!(message.contains("dance:clip") && message.contains("period"), "{message}");
+    let wrong_case = br#"data:extend {
+        { type = "action", name = "dance:clip", kind = "clip", group = "Dance--Clip", zero_root = false },
+    }"#;
+    let clip = clip_with_periods("dance--clip", 2.0, 2.0);
+    let message = scratch.refused(
+        "dance",
+        &[("mod.toml", manifest), ("rules/actions.luau", wrong_case), ("anims/dance--clip.glb", &clip)],
+    );
+    assert!(message.contains("exactly"), "{message}");
+    scratch
+        .build_mod("dance", &[("mod.toml", manifest), ("rules/actions.luau", rules), ("anims/dance--clip.glb", &clip)])
+        .expect("a compatible clip registers without replacing a base asset");
 }
 
 #[cfg(feature = "mods")]
@@ -135,7 +163,7 @@ fn inconsistent_game_clip_rebuild_preserves_the_previous_layer() {
     std::fs::write(source, valid).unwrap();
     let store = scratch.store();
     assert_eq!(store.origin("anims/osakaWalk04"), Some(openosaka_content::Origin::Mod("walk")));
-    assert_eq!(openosaka_sim::controller::group_period(&store.load_anim("osakaWalk04").unwrap()), Some(2.0));
+    assert_eq!(store.load_anim("osakaWalk04").unwrap().controller_period(), Some(2.0));
 }
 
 #[cfg(feature = "mods")]
@@ -150,7 +178,7 @@ fn mod_build_keeps_unequal_periods_in_decoration_clips() {
     std::fs::write(source.join(format!("anims/{group}.glb")), clip).unwrap();
     scratch.add(&source).unwrap();
     let loaded = scratch.store().load_anim(group).unwrap();
-    assert!(openosaka_sim::controller::group_period(&loaded).is_none());
+    assert!(loaded.controller_period().is_none());
 }
 
 #[test]

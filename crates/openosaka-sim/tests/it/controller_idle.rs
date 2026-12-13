@@ -2,7 +2,7 @@
 //! not queued.
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::actor::{ActorState, ChainPose, ClipAction, GroupTracks};
-use openosaka_sim::controller::{ActionWitness, Controller, Objects, Predicate, group_period};
+use openosaka_sim::controller::{ActionWitness, Controller, Objects, Predicate};
 
 use crate::support::synthetic;
 
@@ -19,9 +19,9 @@ fn group_period_rejects_tracks_with_different_durations() {
         segments: vec![CurveSegment { duration, delta: 0.0, base: 0.0 }],
     };
     let mut clip = ClipGroup { name: "group".into(), period: 10.0, tracks: vec![track(10.0), track(10.0)] };
-    assert_eq!(group_period(&clip), Some(10.0));
+    assert_eq!(clip.controller_period(), Some(10.0));
     clip.tracks[1].segments[0].duration = 9.0;
-    assert_eq!(group_period(&clip), None);
+    assert_eq!(clip.controller_period(), None);
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn witnesses_report_repeated_dispatches_and_completion_crossings() {
     let (store, model) = (synthetic::world_store(), synthetic::osaka_model());
     let rest = ChainPose::rest(&model).unwrap();
     let clip = store.load_anim("osakaStand01").unwrap();
-    let end = group_period(&clip).unwrap().trunc() - 1.0;
+    let end = clip.controller_period().unwrap().trunc() - 1.0;
     let tracks = GroupTracks::new(&clip, &rest).unwrap();
     let stored = rest.clone().construct(&tracks).unwrap();
     let mut objects = Objects::new(vec![("stand", Box::new(ClipAction::new(tracks, stored, false)))]);

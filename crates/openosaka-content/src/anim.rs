@@ -56,6 +56,13 @@ pub struct ScalarTrack {
     pub segments: Vec<CurveSegment>,
 }
 
+impl ScalarTrack {
+    /// The track's duration in native frames, summed left to right as the controller reads it.
+    pub fn frame_count(&self) -> f32 {
+        self.segments.iter().fold(0.0f32, |start, segment| start + segment.duration)
+    }
+}
+
 /// Named group of scalar tracks that play over one period.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClipGroup {
@@ -65,6 +72,19 @@ pub struct ClipGroup {
     pub period: f32,
     /// Tracks in the group.
     pub tracks: Vec<ScalarTrack>,
+}
+
+impl ClipGroup {
+    /// The common duration for an action clip, or `None` if its tracks disagree or cannot run.
+    pub fn controller_period(&self) -> Option<f32> {
+        let mut counts = self.tracks.iter().map(ScalarTrack::frame_count);
+        let first = counts.next()?;
+        (first.is_finite()
+            && first >= 1.0
+            && first < i32::MAX as f32
+            && counts.all(|count| count.to_bits() == first.to_bits()))
+        .then_some(first)
+    }
 }
 
 /// Decodes one clip group from a GLB's `OPENOSAKA_scalar_tracks` extension.

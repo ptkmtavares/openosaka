@@ -361,8 +361,7 @@ fn texture_binding<'source>(
                 queue_index + 1
             )));
         }
-        let decremented = (selector.trunc() as i32).saturating_sub(1);
-        (decremented.max(0) as usize).min(resource.frames.len() - 1)
+        resource.face_frame(selector.trunc() as i32)
     } else if resource.frames.len() == 1 {
         0
     } else {

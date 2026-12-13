@@ -44,6 +44,13 @@ impl ActionState<'_> {
         self.out.borrow_mut().push(Command { name, params });
     }
 
+    fn check_command(&self, name: &str) -> mlua::Result<()> {
+        if name.contains(':') && !self.rules.has_mod_action(name, self.actor.layers) {
+            return Err(mlua::Error::runtime(format!("unavailable action `{name}`")));
+        }
+        Ok(())
+    }
+
     /// The stored origin of an action object; a missing one stops the script and is remembered.
     fn origin(&self, object: &str) -> mlua::Result<[f32; 3]> {
         self.actor
@@ -166,6 +173,7 @@ impl ActionApi {
         a.set(
             "emit",
             function(lua, &ambient, |state, (name, params): (Word, ParamList)| {
+                state.check_command(&name)?;
                 state.queue(&name, params.0);
                 Ok(())
             })?,
@@ -173,7 +181,18 @@ impl ActionApi {
         a.set(
             "cue",
             function(lua, &ambient, |state, name: Word| {
+                state.check_command(&name)?;
                 state.queue(&name, Params::NONE);
+                Ok(())
+            })?,
+        )?;
+        a.set(
+            "sound",
+            function(lua, &ambient, |state, name: Word| {
+                if !state.rules.has_manual_audio_event(&name) {
+                    return Err(mlua::Error::runtime(format!("unavailable manual audio event `{}`", name.as_str())));
+                }
+                state.out.borrow_mut().push(Command { name: Name::audio_event(name.as_str()), params: Params::NONE });
                 Ok(())
             })?,
         )?;

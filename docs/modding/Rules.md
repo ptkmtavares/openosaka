@@ -55,8 +55,40 @@ The [Rules reference](Rules-Reference.md) lists the types a mod may use (`gate`,
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
 - A record's `key` and a replacement's `from` and `to` must name scripts that exist.
 
-Other types of rules (the model sets, the models the scene finds by role and the actions) are not open to mods: a file
-that declares, changes or removes one is refused, and the message lists the types it may use.
+The model sets and the models the scene finds by role are not open to mods. `action`, `face` and `audio_event` require
+manifest API 4.
+
+## Actions, faces and audio events
+
+Set `api = 4` in `mod.toml`. Use `<mod-id>:<slug>` when adding an action, face or audio event. Other mods can edit or
+remove it by that name. A clip or sound uses its exact resource name without its folder or extension.
+
+```lua
+data:extend {
+  { type = "action", name = "dance:dance", kind = "clip", group = "dance--gesture", zero_root = false },
+  { type = "face", name = "dance:smile", slot = 13, texture = "DANCE_SMILE" },
+  { type = "audio_event", name = "dance:beat", sound = "dance--beat", trigger = "manual" },
+  { type = "script", name = "dance_gesture", run = function(a)
+    a.sound("dance:beat")
+    a.cue("dance:dance")
+  end },
+  { type = "choice_record", name = "fallback_dance_gesture", stage = "fallback_awake",
+    key = "dance_gesture", weight = 8 },
+}
+```
+
+- An `action` uses a clip from `anims/`. Set `zero_root = false` to start at the actor's position or `true`
+  for a clip authored at an absolute room position. Edit an existing action's `group` instead of replacing its
+  clip file. An action a built-in command still uses cannot be removed.
+- A `face` binds an image under `textures/` to a selector value. In a face cue or animation track, use its
+  `slot` value. Use distinct slots from 13 through 255. Removing a face does not renumber the others; the stock slots
+  1 through 12 must stay, but their images can change.
+- An `audio_event` uses an effect from `sounds/` of at most ten seconds. Use `trigger = "manual"` and queue it with
+  `a.sound(name)`, or bind it to a selector listed in [Sounds](Sounds.md#event-sounds-api-2). A manual event plays when
+  its command is reached, without taking the place of an actor action.
+
+Remove or change references before you remove the entry they name. References in data fields are checked when a mod
+loads. A name computed by a script is checked when that command runs.
 
 ## Layers
 

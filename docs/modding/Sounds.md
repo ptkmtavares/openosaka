@@ -88,6 +88,9 @@ The `event` key selects what triggers the sound. Action and item names are case-
 Bindings (the `.toml` files) play alongside stock cues; they do not replace them. When several enabled packs bind the same selector,
 the last pack in load order wins. A pack can contain at most 32 bindings.
 
+API 4 also supports [named Luau audio events](Rules.md#actions-faces-and-audio-events). These use the same effect
+length limit and can observe these selectors or be queued explicitly with `a.sound(name)`.
+
 ## Example
 
 `sounds/HELI2.wav`: a mono, 22 050 Hz, 16-bit WAV of half a second. `mod build` converts it to a 48 kHz Opus sound

@@ -5,14 +5,18 @@
 //! simulation and the scene turn them into the rows they use. Order is meaning here (the registry's construction order,
 //! the wardrobe's order), so every list keeps the order of its declarations.
 
+mod audio_events;
 mod catalog;
+mod faces;
 mod items;
 mod overlay;
 mod shop;
 mod sound;
 mod world;
 
+pub use audio_events::AudioEventDef;
 pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName};
+pub use faces::FaceDef;
 pub use items::{
     AccessoryDef, ActionDef, ActionKindDef, AlternativeDef, CallbackName, GarmentDef, ItemClass, ItemDef, MAX_GARMENTS,
     PairDef,
@@ -28,6 +32,7 @@ use crate::registry::{Family, family_of};
 use crate::stage::{DataStage, Operation, SourceFile, Touch};
 use crate::vm::{ScriptError, Vm};
 use mlua::Table;
+use openosaka_content::mods::SoundEventSelector;
 
 /// The events the simulation raises a cue for.
 const REQUIRED_CUES: [&str; 3] = ["shop_open", "shop_pay", "doorbell"];
@@ -41,6 +46,10 @@ pub struct TableDefs {
     pub accessories: Vec<AccessoryDef>,
     /// The registered actions in construction order.
     pub actions: Vec<ActionDef>,
+    /// The expression textures indexed by their stable animation selector.
+    pub faces: Vec<FaceDef>,
+    /// Added presentation sounds and their triggers.
+    pub audio_events: Vec<AudioEventDef>,
     /// The wardrobe in the original's registry order.
     pub garments: Vec<GarmentDef>,
     /// The body node variants.
@@ -176,6 +185,7 @@ impl TableDefs {
     /// Fails on a complete set of rules that lacks what the simulation names: an item it reads by name, or a wardrobe that
     /// does not match the clothing items. A partial set of files, which tests load, is not complete.
     pub(crate) fn check_complete(&self) -> Result<(), ScriptError> {
+        faces::check_faces(&self.faces)?;
         let invalid = |message: String| Err(ScriptError::invalid(message));
         for (name, class) in REQUIRED_ITEMS {
             match self.items.iter().find(|item| item.name == name) {
@@ -203,6 +213,39 @@ impl TableDefs {
                 return invalid(format!("the garment `{}` is not an item of the class clothing", garment.name));
             }
         }
+        for event in &self.audio_events {
+            let invalid_reference = match &event.selector {
+                Some(SoundEventSelector::ActionStart { action } | SoundEventSelector::ActionFrame { action, .. }) => {
+                    let frame = matches!(&event.selector, Some(SoundEventSelector::ActionFrame { .. }));
+                    (!self.actions.iter().any(|entry| {
+                        entry.name == *action
+                            && (!frame
+                                || matches!(entry.kind, ActionKindDef::Clip { .. } | ActionKindDef::Wrapper { .. }))
+                    }))
+                    .then_some(("action", action))
+                }
+                Some(
+                    SoundEventSelector::ShopOffer { item }
+                    | SoundEventSelector::ShopPurchase { item }
+                    | SoundEventSelector::ItemWorn { item }
+                    | SoundEventSelector::ItemShown { item },
+                ) => (!self.items.iter().any(|entry| {
+                    entry.name == *item
+                        && match &event.selector {
+                            Some(SoundEventSelector::ItemWorn { .. }) => {
+                                matches!(entry.class, ItemClass::Accessory | ItemClass::Clothing)
+                            }
+                            Some(SoundEventSelector::ItemShown { .. }) => entry.class == ItemClass::RoomItem,
+                            _ => true,
+                        }
+                }))
+                .then_some(("item", item)),
+                _ => None,
+            };
+            if let Some((kind, name)) = invalid_reference {
+                return invalid(format!("audio_event `{}` names an unavailable {kind} `{name}`", event.name));
+            }
+        }
         Ok(())
     }
 }
@@ -213,6 +256,8 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "item" => items::declare_item(defs, prototype, name, what),
         "accessory" => items::declare_accessory(defs, prototype, name, what),
         "action" => items::declare_action(defs, prototype, name, what),
+        "face" => faces::declare_face(defs, prototype, name, what),
+        "audio_event" => audio_events::declare_audio_event(defs, prototype, name, what),
         "garment" => items::declare_garment(defs, prototype, name, what),
         "alternative" => items::declare_alternative(defs, prototype, name, what),
         "sound_cue" => sound::declare_sound_cue(defs, prototype, name, what),

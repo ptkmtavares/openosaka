@@ -7,7 +7,7 @@
 )]
 use crate::action::{Params, Token};
 use crate::callbacks::CallbackEvent;
-use crate::controller::{Action, Clip, ControllerError, group_period};
+use crate::controller::{Action, Clip, ControllerError};
 use crate::root::{RootAccumulator, contribution};
 use crate::walk::{Walk, capture_root, chain_matrix, wrap_query};
 use openosaka_content::{ClipGroup, ModelAsset};
@@ -47,7 +47,7 @@ impl GroupTracks<'static> {
     /// matched by name and HGM kind (4 plain, 11 bind). Targets absent from the pose are skipped.
     /// The tracks own their curve names, so the clip may be dropped after construction.
     pub fn new(clip: &ClipGroup, pose: &ChainPose<'_>) -> Option<Self> {
-        let period = group_period(clip)?;
+        let period = clip.controller_period()?;
         let root_index = pose.root_index;
         let mut channels = Vec::new();
         for track in &clip.tracks {

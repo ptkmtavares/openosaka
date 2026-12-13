@@ -4,12 +4,14 @@
 use super::install::ModSource;
 use super::reject;
 use crate::Result;
+use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, mods::RoomDecoration, sound::decode_opus_sound};
 use openosaka_content::{
     ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RULES_MANIFEST_API, RuleFile, is_valid_slug,
 };
 use openosaka_rules::{Assets, Ruleset, scene_node_names};
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 
 /// The directory of a mod's rule files.
 pub(super) const DIR: &str = "rules";
@@ -23,7 +25,7 @@ pub(super) fn check(
     source: &mut ModSource,
     store: &ContentStore,
 ) -> Result<Option<Ruleset>> {
-    let mut mine = ModRules { id: id.to_owned(), files: Vec::new() };
+    let mut mine = ModRules { id: id.to_owned(), api, files: Vec::new() };
     let mut listed: Vec<(&str, &str)> = Vec::new();
     for rel in files {
         let Some(rest) = rel.strip_prefix("rules/") else { continue };
@@ -65,10 +67,12 @@ pub(super) struct Staged<'a> {
     store: &'a ContentStore,
     /// The models the scene loads.
     models: Vec<String>,
+    staging: &'a Path,
+    decorations: &'a BTreeMap<String, RoomDecoration>,
     /// The scene nodes of each model this mod provides, by lowercase model name.
     provided: HashMap<String, HashSet<String>>,
     /// The lowercase logical names this mod produced.
-    outputs: HashSet<String>,
+    outputs: HashMap<String, &'a str>,
     nodes: OnceCell<HashSet<String>>,
 }
 
@@ -77,14 +81,20 @@ impl<'a> Staged<'a> {
         store: &'a ContentStore,
         ruleset: &Ruleset,
         provided: HashMap<String, HashSet<String>>,
-        outputs: &[(String, &'static str)],
+        outputs: &'a [(String, &'static str)],
+        staging: &'a Path,
+        decorations: &'a BTreeMap<String, RoomDecoration>,
     ) -> Self {
-        let outputs = outputs.iter().map(|(logical, _)| logical.to_ascii_lowercase()).collect();
-        Self { store, models: ruleset.scene_models(), provided, outputs, nodes: OnceCell::new() }
+        let outputs = outputs.iter().map(|(logical, _)| (logical.to_ascii_lowercase(), logical.as_str())).collect();
+        Self { store, models: ruleset.scene_models(), staging, decorations, provided, outputs, nodes: OnceCell::new() }
     }
 
     fn holds(&self, logical: &str) -> bool {
-        self.outputs.contains(&logical.to_ascii_lowercase()) || self.store.origin(logical).is_some()
+        self.output(logical).is_some() || self.store.origin(logical).is_some()
+    }
+
+    fn output(&self, logical: &str) -> Option<&str> {
+        self.outputs.get(&logical.to_ascii_lowercase()).copied()
     }
 }
 
@@ -118,5 +128,36 @@ impl Assets for Staged<'_> {
 
     fn has_clip_group(&self, group: &str) -> bool {
         self.holds(&format!("anims/{group}"))
+    }
+
+    fn animation(&self, group: &str) -> Option<ClipGroup> {
+        if let Some(logical) = self.output(&format!("anims/{group}")) {
+            let file = self.staging.join(format!("{logical}.glb"));
+            decode_glb_anim(group, &std::fs::read(file).ok()?).ok()
+        } else {
+            self.store.load_anim(group).ok()
+        }
+    }
+
+    fn sound(&self, member: &str) -> Option<Member> {
+        if let Some(logical) = self.output(&format!("sounds/{member}")) {
+            let file = self.staging.join(format!("{logical}.opus"));
+            decode_opus_sound(member, &std::fs::read(file).ok()?).ok()
+        } else {
+            self.store.load_sound(member).ok()
+        }
+    }
+
+    fn canonical_name(&self, logical: &str) -> Option<&str> {
+        self.output(logical).or_else(|| self.store.canonical_name(logical))
+    }
+
+    fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool {
+        self.decorations.values().chain(self.store.room_decorations()).any(|entry| {
+            entry.id == decor
+                && entry.animation.as_ref().is_some_and(|cycle| {
+                    cycle.variants.iter().any(|variant| variant.clip.rsplit('/').next() == Some(clip))
+                })
+        })
     }
 }

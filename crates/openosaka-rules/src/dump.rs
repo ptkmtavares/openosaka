@@ -191,6 +191,7 @@ mod tests {
             kind: "choice_record".to_owned(),
             name: "r".to_owned(),
             fields: vec!["when".to_owned(), "weight".to_owned()],
+            removed_face_slot: None,
         }];
         let differences = diff(&before, &before.clone(), &touches);
         assert_eq!(

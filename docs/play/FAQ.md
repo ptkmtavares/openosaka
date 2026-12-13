@@ -62,9 +62,8 @@ read it first if that matters to you ([Troubleshooting](Troubleshooting.md#repor
 
 ## Can I change how Osaka and the room look?
 
-Yes, with a [mod](../modding/Overview.md): replace a texture, a sound, a model or an animation, add a room decoration, or
-change the rules of the game, including the items, the clothes and the shop. An item a mod adds can bring its own model
-and shop card. A mod cannot add actions.
+Yes, with a [mod](../modding/Overview.md). Change a texture, sound or model, add a room decoration, or give Osaka an
+action, animation or expression of her own. A mod can also add items, clothes and shop cards.
 
 ## Is OpenOsaka free? Is it official?
 

@@ -20,6 +20,18 @@ pub struct TextureResource {
     pub fields: [u32; 6],
     /// Indices into `SceneAssets::textures` of the loaded frames; more than one for animated textures.
     pub frames: Vec<usize>,
+    face_slots: [u64; 4],
+}
+
+impl TextureResource {
+    pub(crate) fn face_frame(&self, selector: i32) -> usize {
+        let index = selector.saturating_sub(1).max(0) as usize;
+        if index < FACE_FRAMES || (index < 255 && self.face_slots[index / 64] & (1 << (index % 64)) != 0) {
+            index
+        } else {
+            FACE_FRAMES - 1
+        }
+    }
 }
 /// A loaded texture under its logical (catalog) name.
 pub struct NamedTexture {
@@ -275,11 +287,23 @@ impl SceneAssets {
             for record in &model.textures {
                 // CONFIRMED original numbered face loader: 004689d0/004083c0.
                 // Preserve the sequence; never fabricate a bare OSAKA_FACE alias.
+                let mut face_slots = [0u64; 4];
                 let frames = if index < source_asset_count && record.filename.eq_ignore_ascii_case("osaka_face.tga") {
-                    let key = resource_key(&record.filename)?;
-                    (1..=FACE_FRAMES)
-                        .map(|frame| textures.load(&format!("{key}_{frame}")))
-                        .collect::<Result<Vec<_>, _>>()?
+                    let faces = catalog.faces();
+                    let max_slot = faces.iter().map(|face| face.slot).max().unwrap_or(FACE_FRAMES as u32) as usize;
+                    let mut frames = vec![0; max_slot];
+                    for face in faces {
+                        let index = face.slot as usize - 1;
+                        face_slots[index / 64] |= 1 << (index % 64);
+                        frames[face.slot as usize - 1] = textures.load(&face.texture)?;
+                    }
+                    let fallback = frames[FACE_FRAMES - 1];
+                    for (slot, frame) in frames.iter_mut().enumerate().skip(FACE_FRAMES) {
+                        if face_slots[slot / 64] & (1 << (slot % 64)) == 0 {
+                            *frame = fallback;
+                        }
+                    }
+                    frames
                 } else {
                     let logical = match &record.logical {
                         Some(logical) => logical.clone(),
@@ -287,7 +311,12 @@ impl SceneAssets {
                     };
                     vec![textures.load(&logical)?]
                 };
-                resources.push(TextureResource { name: record.name.clone(), fields: record.fields, frames });
+                resources.push(TextureResource {
+                    name: record.name.clone(),
+                    fields: record.fields,
+                    frames,
+                    face_slots,
+                });
             }
             let material_resources = model
                 .materials

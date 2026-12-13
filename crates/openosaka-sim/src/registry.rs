@@ -137,6 +137,7 @@ pub fn build<'a>(
     layers: Layers,
 ) -> Result<Registry<'a>, RegistryError> {
     let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props);
+    let mod_pose = tables.entries(layers).any(|entry| entry.action.contains(':')).then(|| pose.clone());
     let hidden_count = if layers.includes(Layer::OpenOsaka) { tables.hidden_entries().len() } else { 0 };
     let mut objects: Vec<(&'a str, Box<dyn Action + 'a>)> =
         Vec::with_capacity(tables.base_entries().len() + hidden_count);
@@ -149,16 +150,21 @@ pub fn build<'a>(
         let clip = store
             .load_anim(entry.group)
             .map_err(|source| RegistryError::Clip { name: entry.action.to_owned(), source })?;
-        if crate::controller::group_period(&clip).is_none() {
+        if clip.controller_period().is_none() {
             return Err(RegistryError::InconsistentPeriod { group: entry.group.to_owned() });
         }
         let tracks = GroupTracks::new(&clip, &pose).ok_or_else(|| RegistryError::Unresolved {
             action: entry.action.to_owned(),
             group: entry.group.to_owned(),
         })?;
-        let stored = pose
-            .construct(&tracks)
-            .map_err(|source| RegistryError::InvalidPose { action: entry.action.to_owned(), source })?;
+        let stored = if let Some(mod_pose) = &mod_pose
+            && entry.action.contains(':')
+        {
+            mod_pose.clone().construct(&tracks)
+        } else {
+            pose.construct(&tracks)
+        }
+        .map_err(|source| RegistryError::InvalidPose { action: entry.action.to_owned(), source })?;
         origins.push(ActionOrigin { action_name: entry.action, stored_origin: transform_position([0.0; 3], &stored) });
         let object: Box<dyn Action + 'a> = match entry.kind {
             Kind::Clip { zero_root } => Box::new(ClipAction::new(tracks, stored, zero_root)),

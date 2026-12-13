@@ -12,7 +12,7 @@ version = "1.0.0"
 
 | Key | Type | Rule |
 |---|---|---|
-| `api` | integer | `1` for replacement packs, `2` for packs using API 2 additions, or `3` for packs that also carry rules. Missing or unsupported versions are refused. |
+| `api` | integer | `1` for replacement packs, `2` for room decorations and sound-event bindings, `3` for Luau rules, or `4` for Luau actions, faces and audio events. Missing or unsupported versions are refused. |
 | `id` | string | The identifier of the mod: `[a-z0-9][a-z0-9_-]{0,63}` (1 to 64 characters; lowercase letters and digits, and `_` or `-` after the first character). |
 | `name` | string | Display name shown by `openosaka mod list`. 1 to 128 characters, no control characters, not blank. |
 | `version` | string | Free-form version text, shown by `mod list`. Same rules as `name`. |
@@ -21,7 +21,7 @@ All four keys are required. The file must be UTF-8 and at most 64 KiB.
 
 ## Rules
 
-- Unknown keys are refused. API 1 accepts only `api`, `id`, `name` and `version`; API 2 and 3 also accept `[[requires]]`.
+- Unknown keys are refused. `[[requires]]` needs API 2 or higher.
 - A `[behavior]` section is refused for every API version.
 - The `id` is the name of the installed mod: `mod add` installs it as `mods/<id>` (or `mods/<id>.zip`) whatever the
   folder or zip you passed was called. From then on `mod build` requires the installed folder or zip to carry that same
@@ -29,9 +29,9 @@ All four keys are required. The file must be UTF-8 and at most 64 KiB.
 - An `id` with capital letters (`"Blue-Dress"`) is refused:
   `invalid id "Blue-Dress" (use [a-z0-9][a-z0-9_-]{0,63})`.
 
-## Dependencies (API 2 and 3)
+## Dependencies
 
-An API 2 or 3 pack may declare up to 32 prerequisites:
+API 2 and higher support up to 32 prerequisites:
 
 ```toml
 [[requires]]

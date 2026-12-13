@@ -28,38 +28,15 @@ pub fn has_inconsistent_game_clip_periods(tables: &Tables<'_>, clip: &ClipGroup)
     if !required {
         return false;
     }
-    let mut periods = clip.tracks.iter().map(track_period);
+    let mut periods = clip.tracks.iter().map(ScalarTrack::frame_count);
     let Some(first) = periods.next() else { return false };
     periods.any(|period| period.to_bits() != first.to_bits())
-}
-
-fn track_period(track: &ScalarTrack) -> f32 {
-    track.segments.iter().fold(0.0f32, |start, segment| start + segment.duration)
-}
-
-/// Period of one clip group: `f32(last.start + last.duration)` shared by its tracks (the HGA group period; the
-/// importer copies the source segments unchanged). Returns `None` if the tracks disagree or the period cannot be used
-/// as a positive signed frame count.
-pub fn group_period(clip: &ClipGroup) -> Option<f32> {
-    let mut period = None;
-    for track in &clip.tracks {
-        let total = track_period(track);
-        if !total.is_finite() || total < 1.0 || total >= i32::MAX as f32 {
-            return None;
-        }
-        match period {
-            None => period = Some(total),
-            Some(existing) if existing.to_bits() == total.to_bits() => {}
-            Some(_) => return None,
-        }
-    }
-    period
 }
 
 /// Period of a clip group read from `store` (`anims/<group>.glb`).
 pub fn content_clip_period(store: &ContentStore, group: &str) -> Result<f32, RegistryError> {
     let clip = store.load_anim(group).map_err(|source| RegistryError::Clip { name: group.to_owned(), source })?;
-    group_period(&clip).ok_or_else(|| RegistryError::InconsistentPeriod { group: group.to_owned() })
+    clip.controller_period().ok_or_else(|| RegistryError::InconsistentPeriod { group: group.to_owned() })
 }
 
 /// Renderer-independent observation of an active walk's motion contract.
@@ -73,7 +50,7 @@ pub struct WalkMotion {
     pub stopped: bool,
 }
 /// Presentation-only observations in controller execution order.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ActionWitness {
     /// A command passed the predicate and its setter succeeded.
     Dispatch {
@@ -88,6 +65,11 @@ pub enum ActionWitness {
         from: f32,
         /// Cursor after the update, in animation frames.
         to: f32,
+    },
+    /// A script requested a named presentation sound.
+    Sound {
+        /// Stable event name.
+        name: Name,
     },
 }
 
@@ -445,7 +427,11 @@ impl Controller {
     /// Queue insertion `00401b60`: `blend` is enqueued without a lookup, and so is the hidden-content `face`; any other
     /// name absent from the registry is rejected (`AL=0`, `00401bb7`) and nothing is queued.
     pub fn push(&mut self, command: &Command, objects: &Objects<'_>) -> bool {
-        if command.name != "blend" && command.name != FACE_COMMAND && !objects.contains(&command.name) {
+        if command.name != "blend"
+            && command.name != FACE_COMMAND
+            && !command.name.is_audio_event()
+            && !objects.contains(&command.name)
+        {
             return false;
         }
         self.queue.push_back(command.clone());
@@ -518,7 +504,7 @@ impl Controller {
             for command in &self.queue {
                 if command.name == "blend" {
                     bound = command.params.get(1).map_or(0.0, Token::number);
-                } else if command.name != FACE_COMMAND {
+                } else if command.name != FACE_COMMAND && !command.name.is_audio_event() {
                     break;
                 }
             }
@@ -532,7 +518,7 @@ impl Controller {
         for node in &self.queue {
             if node.name == "blend" {
                 found = true;
-            } else if node.name != FACE_COMMAND {
+            } else if node.name != FACE_COMMAND && !node.name.is_audio_event() {
                 return Ok((found, Some(objects.index(&node.name)?)));
             }
         }
@@ -561,6 +547,13 @@ impl Controller {
             if self.queue[index].name == FACE_COMMAND {
                 // Not an action: its cues start with the action it precedes, and it never takes part in a blend.
                 actor.show_face(self.queue[index].params)?;
+                index += 1;
+                continue;
+            }
+            if self.queue[index].name.is_audio_event() {
+                if let Some(witness) = witness.as_mut() {
+                    witness(ActionWitness::Sound { name: self.queue[index].name.clone() });
+                }
                 index += 1;
                 continue;
             }
@@ -745,6 +738,10 @@ impl Controller {
             if matches!(command.name.as_str(), "japanet" | "ending" | "eaten") {
                 return Err(RoutineError::UnsafeChain);
             }
+            // No registered action has an empty name. Keep the stock routine layout for ordinary commands.
+            if command.name.is_audio_event() {
+                out.text("")?;
+            }
             out.text(&command.name)?;
             out.params(&command.params)?;
         }
@@ -810,6 +807,15 @@ impl Controller {
             let name = match name {
                 "blend" => Name::fixed("blend"),
                 FACE_COMMAND => Name::fixed(FACE_COMMAND),
+                "" => {
+                    let event = input.text(256)?;
+                    if !event.split_once(':').is_some_and(|(owner, slug)| {
+                        openosaka_content::is_valid_slug(owner) && openosaka_content::is_valid_slug(slug)
+                    }) {
+                        return Err(RoutineError::Invalid);
+                    }
+                    Name::audio_event(event)
+                }
                 _ => objects.command_name(objects.index(name).map_err(|_| RoutineError::Invalid)?),
             };
             let params = input.params()?;

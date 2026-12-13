@@ -100,6 +100,7 @@ fn native_validation_requires_every_receiver_once_with_a_class_valid_status() {
 fn coupon_rules() -> openosaka_rules::Ruleset {
     let rules = openosaka_content::ModRules {
         id: "coupons".to_owned(),
+        api: openosaka_content::RULES_MANIFEST_API,
         files: vec![openosaka_content::RuleFile {
             name: "coupons/items.luau".to_owned(),
             source: r#"data:extend { { type = "item", name = "coupon", class = "room", price = 40 } }"#.to_owned(),

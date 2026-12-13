@@ -18,6 +18,7 @@ use crate::read::{only_fields, required_text, tables, text};
 use crate::registry;
 use crate::vm::{ScriptError, Vm};
 use mlua::{Table, Value};
+use openosaka_content::mods::REGISTRY_MANIFEST_API;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -27,6 +28,8 @@ use std::rc::Rc;
 pub struct SourceFile<'a> {
     /// The mod that owns the file, `None` for the game's own rules. A mod may only touch the types that are open to mods.
     pub owner: Option<&'a str>,
+    /// The manifest API of the owner, or zero for a built-in file.
+    pub api: u32,
     /// The name errors give the file.
     pub name: &'a str,
     /// The Luau text.
@@ -36,7 +39,7 @@ pub struct SourceFile<'a> {
 impl<'a> SourceFile<'a> {
     /// A file of the game's own rules.
     pub const fn builtin(name: &'a str, source: &'a str) -> Self {
-        Self { owner: None, name, source }
+        Self { owner: None, api: 0, name, source }
     }
 }
 
@@ -65,6 +68,8 @@ pub struct Touch {
     pub name: String,
     /// The fields a `data:modify` set or removed, in the order the call gave them; empty for an add or a remove.
     pub fields: Vec<String>,
+    /// The stable selector of a removed face, for checking clips that still use it.
+    pub(crate) removed_face_slot: Option<u32>,
 }
 
 /// A prototype of the store, as the readers receive it.
@@ -108,6 +113,7 @@ struct Store {
     file: Rc<str>,
     /// The mod whose file is running, `None` while the game's own files run.
     owner: Option<Rc<str>>,
+    api: u32,
     touches: Vec<Touch>,
 }
 
@@ -131,8 +137,29 @@ impl Store {
                 "{what}: the type `{kind}` is not open to mods (mod `{owner}` may use {})",
                 registry::moddable_names()
             ))),
+            Some(owner) if registry::expanded_kind(kind) && self.api < REGISTRY_MANIFEST_API => {
+                Err(mlua::Error::runtime(format!(
+                    "{what}: `{kind}` requires manifest API {REGISTRY_MANIFEST_API} in mod `{owner}`"
+                )))
+            }
             _ => Ok(()),
         }
+    }
+
+    fn admit_field(&self, kind: &str, name: &str, field: &str) -> mlua::Result<()> {
+        if self.owner.is_none() {
+            return Ok(());
+        }
+        let protected = match kind {
+            "face" => field == "slot",
+            "action" if !name.contains(':') => field != "group",
+            "action" => field == "kind",
+            _ => false,
+        };
+        if protected {
+            return Err(mlua::Error::runtime(format!("data:modify: `{field}` of {kind} `{name}` cannot change")));
+        }
+        Ok(())
     }
 
     /// Records a call of a mod's file; the game's own files leave no record.
@@ -144,6 +171,7 @@ impl Store {
                 kind: kind.to_owned(),
                 name: name.to_owned(),
                 fields,
+                removed_face_slot: None,
             });
         }
     }
@@ -154,6 +182,24 @@ impl Store {
         self.admit("data:extend", &kind)?;
         let after = text(prototype, "after", "a prototype").map_err(invalid)?;
         let before = text(prototype, "before", "a prototype").map_err(invalid)?;
+        if let Some(owner) = self.owner.as_deref()
+            && registry::expanded_kind(&kind)
+        {
+            if !name
+                .split_once(':')
+                .is_some_and(|(namespace, slug)| namespace == owner && openosaka_content::is_valid_slug(slug))
+            {
+                return Err(mlua::Error::runtime(format!("data:extend: {kind} `{name}` must use `{owner}:<slug>`")));
+            }
+            if kind == "action" {
+                let action_kind = required_text(prototype, "kind", "data:extend of action").map_err(invalid)?;
+                if action_kind != "clip" || after.is_some() || before.is_some() {
+                    return Err(mlua::Error::runtime(format!(
+                        "data:extend: action `{name}` must be a clip appended in load order"
+                    )));
+                }
+            }
+        }
         // The position words are the store's, not a field of the type.
         prototype.set("after", Value::Nil)?;
         prototype.set("before", Value::Nil)?;
@@ -224,6 +270,7 @@ impl Store {
                     }
                 }
                 _ => {
+                    self.admit_field(&kind, &name, &field)?;
                     changed.push(field.clone());
                     target.set(field, value)?;
                 }
@@ -233,6 +280,7 @@ impl Store {
             if matches!(field.as_str(), "type" | "name") {
                 return Err(mlua::Error::runtime(format!("{what}: `{field}` identifies the prototype and stays")));
             }
+            self.admit_field(&kind, &name, &field)?;
             changed.push(field.clone());
             target.set(field, Value::Nil)?;
         }
@@ -249,9 +297,19 @@ impl Store {
             .index
             .remove(&(kind.clone(), name.clone()))
             .ok_or_else(|| self.missing("data:remove", &kind, &name))?;
+        let face_slot = if kind == "face" {
+            self.slots[slot].as_ref().and_then(|prototype| prototype.table.get::<u32>("slot").ok())
+        } else {
+            None
+        };
         self.slots[slot] = None;
         self.order.retain(|&placed| placed != slot);
         self.record(Operation::Remove, &kind, &name, Vec::new());
+        if let Some(slot) = face_slot
+            && let Some(touch) = self.touches.last_mut()
+        {
+            touch.removed_face_slot = Some(slot);
+        }
         Ok(())
     }
 }
@@ -328,6 +386,7 @@ impl DataStage {
                 let mut store = self.store.borrow_mut();
                 store.file = Rc::from(file.name);
                 store.owner = file.owner.map(Rc::from);
+                store.api = file.api;
             }
             vm.run_file(file.name, file.source)?;
         }

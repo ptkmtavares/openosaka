@@ -451,6 +451,11 @@ impl ContentStore {
         })
     }
 
+    /// The spelling under which the logical name resolves, if any.
+    pub fn canonical_name(&self, logical: &str) -> Option<&str> {
+        self.entry(logical).map(|(canonical, _)| canonical)
+    }
+
     /// Like [`origin`](Self::origin) for a model, but a mod's `.meshes`/`.materials` patch counts too: the highest layer
     /// among the file the name resolves to and the patches `load_model` applies on top of it (the patches of the layers
     /// at or above the provider). [`Origin::Base`] for a model no mod touches.
@@ -874,7 +879,7 @@ fn read_rules(
         }
         files.push(RuleFile { name: format!("{id}/{slug}.luau"), source });
     }
-    Ok(Some(ModRules { id: id.to_owned(), files }))
+    Ok(Some(ModRules { id: id.to_owned(), api, files }))
 }
 
 #[cfg(test)]
