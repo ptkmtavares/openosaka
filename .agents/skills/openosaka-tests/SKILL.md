@@ -1,68 +1,60 @@
 ---
 name: openosaka-tests
-description: Use when adding, rewriting or deleting tests.
+description: Use when designing, adding, reviewing, rewriting or deleting tests, including regressions, parser robustness, determinism, fidelity and differential verification.
 ---
 
 # Tests in OpenOsaka
 
-A test earns its place by catching a bug a player, a modder or a save file would notice. Everything else is a pin that
-breaks on harmless refactors and teaches agents to re-pin instead of think. Code style: `skill://openosaka-code`.
+A test earns its place by protecting a meaningful contract or invariant against a plausible bug. Test externally observable behavior where possible, and the internal algorithms where their correctness cannot be adequately isolated through the public interface. Tests should enable implementation changes, not fossilize implementation shape.
 
-## Keep
+Code: `skill://openosaka-code`. Original behavior and release equivalence: `skill://openosaka-game-logic`. New test dependencies require `skill://openosaka-deps`.
 
-- Gameplay behavior through the public interface: actions, economy, shop, items, endings, as a player drives them.
-- Same-seed determinism within one build: two runs with the same seed and inputs reach the same state.
-- Format and mod contracts: what a reader accepts and rejects, round trips of the native formats, mod layering rules.
-- Persistence safety: a save survives a crash mid-write, an unknown item from a removed mod is kept, a corrupt file
-  is reported and never overwritten.
-- User-visible CLI contracts: exit codes, the `warning:`/`error:` lines, `compiled_out` behavior, the MCP stdout rule.
+## Choose what to protect
 
-## Delete
+- Gameplay through the public interface: actions, economy, shop, items, endings, event order and pause/time semantics. Same seed plus same inputs within a build must reach the same relevant state and event sequence.
+- Format and mod contracts: valid/invalid input, boundary lengths, version handling, round trips, unknown data preservation, ordering and mod layering. Persistence: failed or interrupted writes, corrupt files never overwritten, unknown items from removed mods retained. Model crash/failure cases accurately; a successful normal write is not evidence of crash safety.
+- User-visible CLI contracts: exit codes, `warning:`/`error:` prefixes, `compiled_out`, and MCP stdout isolation. Validate structured output semantically; exact text only where it is a real compatibility contract.
+- Internal invariants that guard meaningful failures: numeric bounds, data structure consistency, state transitions, algorithm equivalence, cache invalidation and unsafe preconditions. Prefer the smallest relevant scope; do not drive the entire game to test a small parser or numerical primitive.
+- Add a minimal regression for each bug where feasible. Derive the expectation from the contract, independent calculation or trustworthy evidence; confirm that the test fails before the fix (or demonstrate the old failure another way). A new test that passes both versions may still be valuable but does not establish regression coverage by itself.
 
-- Digests, golden frames and frozen outputs of whole subsystems: they fail on every intended change and explain nothing.
-- Frozen floats and counts that restate an implementation detail of this code.
-- Wording of messages beyond the stable prefix a user or script relies on.
-- Wiring (that A calls B), tautologies, tests that restate a constant.
-- Timing and allocation budgets: they belong to `openosaka debug bench`, not to the suite.
+## Test design
 
-An old test is deleted only after an equivalent behavior test exists. When a refactor breaks a contract test, fix the
-code or update the contract deliberately; when it breaks a pin, delete the pin.
+Choose techniques according to the likely failure mode. Do not mechanically apply every technique to every feature.
 
-## Where a test lives
+- **Examples and boundaries:** ordinary cases, empty/singleton input, exact thresholds and just either side, invalid states, overflow limits and relevant combinations. Prefer small hand-written cases that make the expected result obvious.
+- **Table-driven tests:** one check function per behavior and one named row per case. Run the same contract cases against genuinely interchangeable implementations (portable/optimized paths, readers or strategies with matching semantics). Avoid unrelated cases in one giant table. Use separate tests when their setups or invariants differ.
+- **Properties:** check a real invariant over generated or exhaustively enumerated small inputs: conservation where defined, monotonicity, round-trip preservation, ordering, determinism, or bounded resource behavior. Never assert a property that the original contract does not guarantee. Round trips alone can miss a matching encoder/decoder bug; include independent expected cases.
+- **Differential tests:** compare an optimized path against a simple trusted reference or independent evidence. Use common inputs, compare meaningful outputs and ensure both paths are actually exercised. Do not generate the expected value by invoking the implementation under test. For original fidelity use the dedicated guard, not self-generated snapshots.
+- **Robustness:** malformed, truncated, oversized and inconsistent data; invalid references; failures during I/O or persistence. Test that bad input fails safely with bounded work/allocation. A no-panic test is useful but not a substitute for asserting rejection or correct acceptance.
+- **Integration:** exercise public contracts and real boundaries that small tests cannot cover (CLI, Session, imported content, feature-off behavior). Keep setup narrow and deterministic; avoid test-only production APIs and mocking wiring merely to prove a method was called.
 
-Exactly one of two places (`tests_live_in_two_places` in tidy):
+## Avoid brittle or misleading tests
 
-1. **The trailing `mod tests` of the file that defines the private item the test needs.** One per file, last in the
-   file, first line `use super::*;`. Helpers used only by these tests live inside it.
-2. **The crate's `tests/it/` binary** when the `pub` API suffices. `tests/it/main.rs` declares the modules,
-   `tests/it/support.rs` holds what several modules share (add `support/` children past 1000 lines). A new file in
-   `tests/` is a new binary and a new link step: add a module instead. The crate carries one crate-level
-   `#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "...")]` and a `//!` line.
+Remove or replace digests, golden frames and frozen whole-subsystem outputs that only pin the current implementation; arbitrary intermediate floats/counts; wording beyond a stable contract; tautologies; wiring assertions; and implementation-specific timing or allocation budgets. Benchmarks belong in `openosaka debug bench`. Exact values are appropriate when defined by an external format, original behavior, algorithm or independently specified numerical contract; use fidelity comparisons in their designated tier. Do not introduce arbitrary tolerances to hide discrepancies.
 
-Never: `src/**/tests.rs`, a `tests/` directory under `src/`, `#[cfg(test)] mod x;` pointing at a file, a second test
-module in a file, a loose `tests/foo.rs`. If a test can only be written by making a private item `pub`, keep it in
-place 1.
+Delete an obsolete pin only after equivalent meaningful behavior coverage exists. For a broken contract test, diagnose the failure and fix the implementation or deliberately approve the contract change. Never weaken tests, change expected values, ignore failures or regenerate fixtures merely to make the suite green. A failing test must make it possible to identify the specific case and contract.
 
-## Tiers and suites
+## Where tests live
 
-- **Tier 1** runs everywhere, CI included: no `#[ignore]`, data built in code (synthetic stores, synthetic native saves
-  through `openosaka_content::native_save::encode_native_save`), no imported content, no original game.
-- **Tier 2** reads an outside directory from an environment variable and carries one `#[ignore = "needs ..."]` naming
-  every variable it reads, e.g. `#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]`. In `tests/it/` it lives in:
-  - `content/`: imported content (`OPENOSAKA_CONTENT`), optionally a GPU adapter;
-  - `original/`: the original game (`OPENOSAKA_ORIGINAL`), the importer and the app's import tests only;
-  - `gpu/`: a GPU adapter without content;
-  - `fidelity/`: any comparison with the original's captured behavior; the only place that reads `OPENOSAKA_RUNTIME` or
-    `OPENOSAKA_REVERSE`. An inline `mod tests` never reads them.
-- A missing variable or path fails with a message naming it. Never skip silently, never fall back to a repository path,
-  never hardcode `original/`, `reverse/` or another local-only tree.
-- Scratch directories live under the system temp directory. Make them, and read the four variables, only through
-  `openosaka-testkit` (`Scratch::new(name)`, `content()`, `original()`, `runtime()`, `reverse()`); a test that spawns a
-  child of its own binary takes `Scratch::exclusive`. Never copy these helpers.
+Exactly two locations (`tests_live_in_two_places` in tidy):
 
-## Style
+1. A file's trailing `#[cfg(test)] mod tests`, first line `use super::*;`, one per file. Use for private items and focused invariants; local helpers stay inside it.
+2. The crate's `tests/it/` binary when the public API suffices. `tests/it/main.rs` declares modules; `tests/it/support.rs` holds shared setup (split into `support/` children past 1000 lines, respecting layout rules). A new loose file under `tests/` creates another binary/link step; add a module instead. The crate has one crate-level `#![expect(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "...")]` and a `//!` line.
 
-One `check` function per behavior, one row per case. Near-duplicate tests (same body, different literal) are one table:
+Never create `src/**/tests.rs`, a test directory under `src/`, an out-of-line `#[cfg(test)] mod x;`, a second test module in a file or loose `tests/foo.rs`. Do not increase visibility solely for a test; use location 1. Runnable rustdoc examples are documentation of public contracts, not a third location for the test suite; follow workspace tooling and policy for running them.
+
+## Tiers and environment
+
+- **Tier 1:** runs everywhere including CI, no `#[ignore]`, data built in code, no imported content or original game. Use synthetic stores and synthetic native saves via `openosaka_content::native_save::encode_native_save` as appropriate. Prefer deterministic input and virtual/simulation time. No fixed `std::thread::sleep`: drive progress explicitly or poll the observed condition every 10 ms with a 10 s deadline. Shrink a test taking over two seconds to the smallest input reaching the asserted state.
+- **Tier 2:** uses external resources and carries one `#[ignore = "needs ..."]` naming all variables it reads. Under `tests/it/`:
+  - `content/`: imported content (`OPENOSAKA_CONTENT`), optionally GPU adapter;
+  - `original/`: original game files (`OPENOSAKA_ORIGINAL`), only importer and app import tests; never execute the game;
+  - `gpu/`: GPU adapter without content;
+  - `fidelity/`: comparisons with original captures, the only tests reading `OPENOSAKA_RUNTIME` or `OPENOSAKA_REVERSE`. Inline tests never read these variables.
+- Missing variables/paths must fail with an actionable message when the test is explicitly run. Never silently skip, hardcode local paths or fall back to repository `original/`, `reverse/` or other local-only trees.
+- Use `openosaka-testkit` for system-temp scratch directories and these four variables: `Scratch::new(name)`, `content()`, `original()`, `runtime()`, `reverse()`. A test spawning a child of its own binary takes `Scratch::exclusive`. Do not duplicate helpers. Keep tests independent, safe under parallel execution and insensitive to test order; avoid global mutable environment/state.
+
+## Write readable cases
 
 ```rust
 fn check(key: &str, setup: Setup, expected: Effect) {
@@ -83,48 +75,39 @@ fn actions_change_what_the_player_sees() {
 }
 ```
 
-- The assertion message names the case, so one failing row says which.
-- Assert what a player, modder or save would notice, not the bits of an intermediate value.
-- No fixed `std::thread::sleep` in tier 1: drive time through the API, or poll the observed condition every 10 ms with a
-  10 s deadline. A tier-1 test that takes over two seconds is shrunk to the smallest input that reaches the asserted state
-  (tick counts, loop bounds, image sizes).
-- Build the smallest synthetic world that shows the behavior; `crates/openosaka-sim/tests/it/synthetic_world.rs` is the
-  model (content assembled in code, no files). Never derive an expectation from a captured future state of the same code.
+Name the behavior, not the implementation. Assertion messages identify the failing case, seed/input and expected/actual values as useful. Keep setup and expected values visible; do not abstract assertions into a framework. Build the smallest synthetic world that exercises the behavior; `crates/openosaka-sim/tests/it/synthetic_world.rs` is the model. Use fixed, recorded seeds for reproducibility, and broader seeds locally when investigating. Keep every newly discovered minimal failing case as a human-readable regression.
 
-## Driving the game
+## Drive the game through its interface
 
-Integration tests drive the game through the `openosaka-runtime` Session:
+Integration tests drive the game through `openosaka-runtime`'s `Session`:
 
 ```rust
 Session::with(&content, &config, |session| {
     session.command(Command::Click { x, y }).expect("click is accepted");
-    session.step(60)?; // 60 ticks of the game clock; none while paused
-    let state = session.state(); // typed `WorldState`: assert on what the player sees
-    let events = session.drain_events(); // what happened since the last drain
+    session.step(60)?;
+    let state = session.state();
+    let events = session.drain_events();
     Ok((state, events))
 })
 ```
 
-A missing capability is a new `Command` variant, not a test-only back door. Capture, replay, compare and bench go
-through `openosaka debug`, never an ad-hoc script.
+`step` uses game-clock ticks (none while paused); `state` returns typed `WorldState`; `drain_events` returns events since the last drain. Assert the relevant state/effects rather than private wiring. A genuinely missing runtime capability belongs in `Command`, not a test-only back door; do not add commands solely to reach otherwise private internals. Capture, replay, compare and benchmark through `openosaka debug`, never an ad hoc script.
 
-## Running
+## Robustness tools
 
-Tests build with the optimised `test` profile of `Cargo.toml`; never pass `--release` (it would link every test binary
-with fat LTO). Profiles are in `.config/nextest.toml`:
+- `proptest` is approved only as an `openosaka-import` dev-dependency. `crates/openosaka-import/tests/it/hostile.rs` has generators and the fixed-seed `check` runner. Construct valid files, damage them, and assert refusal or valid acceptance, never panic or exceed the ceiling. Convert shrunk failures to hand-written regressions. `PROPTEST_CASES=100000` enables a longer local soak. Do not use elsewhere without approval.
+- Coverage-guided fuzzing is valuable for decoders and hostile inputs, and Miri for supported pure-Rust unsafe paths. Use existing approved tooling or request approval for new harnesses/dependencies. Run targeted fuzzing with bounds and retain minimized regressions; Miri findings must be investigated, but a clean run does not establish soundness. Neither is a new mandatory CI gate by this skill.
+- `cargo-mutants` runs locally on `openosaka-sim` to find missed behavioral assertions, not as a CI gate. Investigate meaningful surviving mutations rather than adding implementation pins for a score. Coverage is a diagnostic, not the goal.
+
+## Run and report
+
+Use the optimized `test` profile from `Cargo.toml`; never pass `--release` for nextest (fat LTO links each test binary). Profiles live in `.config/nextest.toml`:
 
 ```sh
-cargo nextest run --workspace --offline                                      # tier 1
+cargo nextest run --workspace --offline
 cargo nextest run -p <crate> --offline [<filter>]
-cargo nextest run --workspace --offline --profile tier2 --run-ignored all    # tier 2 (variables set), without fidelity
-cargo nextest run --workspace --offline --profile fidelity --run-ignored all # comparisons with the original
+cargo nextest run --workspace --offline --profile tier2 --run-ignored all
+cargo nextest run --workspace --offline --profile fidelity --run-ignored all
 ```
 
-## Tools
-
-- proptest (an `openosaka-import` dev-dependency, approved for that crate only) generates hostile inputs for the mod
-  format readers: `crates/openosaka-import/tests/it/hostile.rs` holds the generators and the fixed-seed runner `check`;
-  each reader's test builds a valid file, damages it and asserts "refused or valid, never a panic, never past the
-  ceiling". A failure prints the shrunk damage: turn it into a hand-written regression case. `PROPTEST_CASES=100000`
-  runs a longer local soak. Do not use it elsewhere without maintainer approval.
-- cargo-mutants runs locally on `openosaka-sim` to find untested behavior; it is not a CI gate.
+Tier 2 requires its variables and excludes fidelity; the fidelity profile runs comparisons with the original. The bracketed filter is optional notation, not a literal shell argument. Run focused tests while iterating, then the required workspace gates from `skill://openosaka-phase`. Run `cargo test --doc --workspace --locked` when relevant runnable documentation changes and the workspace supports it (nextest does not run doctests). Report actual executed suites, skipped external tiers, failures and their reasons. Never claim coverage, equivalence or a passed test that was not established.

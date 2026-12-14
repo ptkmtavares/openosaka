@@ -1,52 +1,48 @@
 ---
 name: openosaka-deps
-description: Use when adding, removing or upgrading a dependency.
+description: Use when evaluating, adding, removing or upgrading dependencies, changing Cargo features or introducing new crate boundaries.
 ---
 
 # Dependencies in OpenOsaka
 
-Every dependency is code we ship, audit and upgrade without having written it. The set stays minimal and current.
+A dependency is an engineering and maintenance commitment, not just an import. Keep the graph small, auditable and current without replacing mature, difficult functionality with fragile local implementations. The workspace policy and maintainer approval are authoritative.
 
-## Deciding
+## Decide before adding
 
-1. Could about 300 lines of our own, testable code do the job? Then write it. A vector helper, a small parser, an
-   atomic file replace, a CRC or a hex dump is own code.
-2. The accepted categories are the ones own code cannot reasonably cover: codecs (Opus, KTX2/Basis, zstd, PNG),
-   GPU (`wgpu`), windowing (`winit`, Wayland/X11 clients), audio I/O (`cpal`, `rodio`), TOML, the CLI (`clap`) and
-   MCP (`rmcp`).
-3. A new dependency needs maintainer approval before the commit. Ask with the crate, the job it does, its size
-   (`cargo tree -e normal -p <crate>` after adding it on a scratch branch) and the own-code alternative.
+1. State the exact capability needed. Check the standard library, existing workspace crates and approved dependencies first. Do not add a crate just because it offers convenient syntax.
+2. Evaluate an own-code alternative. Roughly 300 lines of straightforward, testable code is a useful heuristic for a small vector helper, simple bounded parser, CRC or hex dump, not a universal threshold. Correctness across platforms, hostile input, format evolution, concurrency and crash recovery matters more than line count. Atomic file replacement, for example, must account for platform-specific replacement and durability semantics.
+3. Existing accepted categories are codecs (Opus, KTX2/Basis, zstd, PNG), GPU (`wgpu`), windowing (`winit`, Wayland/X11 clients), audio I/O (`cpal`, `rodio`), TOML, CLI (`clap`) and MCP (`rmcp`). Other categories require explicit maintainer approval; do not silently broaden policy. Avoid error crates and convenience micro-crates for behavior the workspace already implements directly.
+4. Compare viable choices on correctness and scope, maintenance history, license, security advisories, unsafe/FFI exposure, target support, toolchain compatibility, build scripts, transitive dependencies, enabled features and costs relevant to the actual workload. A small direct dependency can bring a large graph. Popularity, download counts and latest release date alone are not sufficient.
+5. Prefer a dependency with a clear contract and focused scope. Use a mature library when the alternative would duplicate tricky algorithms or standards. Avoid depending on a broad framework for one primitive. Do not split local code into crates merely to imitate a library ecosystem; each crate needs a real ownership, reuse, platform or build boundary.
+6. Obtain maintainer approval before making the dependency change permanent or committing it. Present crate/version, purpose, own-code alternative, graph impact (`cargo tree -e normal -p <crate>` in an authorized disposable evaluation), license/target concerns and why it is worth maintaining. If not approved, stop that path; do not evade approval through a dev, build, optional or transitive dependency.
 
-## Adding
+## Add with minimal surface
 
-1. Find the latest stable release on crates.io (no pre-releases).
-2. Add it to `[workspace.dependencies]` in the root `Cargo.toml` with the version, `default-features = false` and only
-   the named features the code uses, and a comment above it saying why the crate is needed and who uses it.
-3. In the member crate, declare it as `name = { workspace = true }` (`optional = true` when a feature pulls it in).
-4. Add it to `EXTERNAL` in `crates/openosaka-tidy/tests/it/graph.rs`, only with the maintainer's approval.
-5. Check:
+- Check crates.io and upstream release notes for the latest compatible stable release; no prereleases. Use the newest stable release compatible with the workspace and policy, not an incompatible release just because it is newer. Explain any necessary older choice.
+- Declare the version in root `[workspace.dependencies]` with `default-features = false` and a comment saying why and who uses it. Enable only required features, shared ones at the workspace declaration and member-specific ones in the member where appropriate. Use `name = { workspace = true }` in members, `optional = true` when gated. Keep feature behavior additive and test minimal configurations separately; feature unification can mask a missing feature declaration.
+- Add the approved crate to `EXTERNAL` in `crates/openosaka-tidy/tests/it/graph.rs`. Keep internal edges and `ARCHITECTURE.md` consistent when changing crate boundaries.
+- Do not leak dependency-specific types across a crate interface unless interoperability is genuinely part of the contract. Do not add a forwarding wrapper for every dependency: isolate unstable, platform-specific or domain-mismatched details where the boundary has value.
 
-   ```sh
-   cargo deny check            # advisories, licenses, duplicates, sources (deny.toml)
-   cargo tree -d               # no new duplicated versions
-   bash .github/scripts/features.sh   # when the dependency is feature-gated
-   ```
+## Verify the resolved graph
 
-   A second version of a crate fails `cargo deny` (`multiple-versions = "deny"`). Align the versions first; only when
-   a dependency pins the older one, add a `[bans] skip` entry whose reason names that dependency and what removes it.
+```sh
+cargo deny check
+cargo tree -d
+cargo tree -e features
+bash .github/scripts/features.sh
+```
 
-## Removing
+Run the feature script when a feature or feature gate changes. Use `cargo tree -i <crate>` to identify the source of unexpected versions or features (with target/member selection as needed). Inspect `Cargo.lock` for new packages and unrelated resolution changes; use targeted updates. Run the workspace verification from `skill://openosaka-phase` as applicable and check affected targets. Compare build time, binary size or runtime behavior when those motivated the dependency choice.
 
-Cargo's `unused_dependencies` and `unused_workspace_dependencies` lints are denied, so a dependency that loses its
-last use fails the build. Remove it from the member crate, from `[workspace.dependencies]` and from tidy's `EXTERNAL`
-in the same commit.
+`cargo deny` checks advisories, licenses, bans and sources via `deny.toml`; passing it is necessary but not a security audit. Multiple versions are denied. Align compatible versions first; when an upstream dependency pins an older version, a `[bans] skip` entry needs a specific reason, the introducing dependency and a condition for removal. Do not broaden exceptions to get a green build.
 
-## Upgrading
+## Remove or upgrade
 
-- Compatible updates: `cargo update -p <crate>`; Dependabot proposes them and the CI `automerge` job merges them when
-  `check` and `features` pass.
-- Breaking updates (the first non-zero version component changes): edit the version in `[workspace.dependencies]`,
-  `cargo update -p <crate>`, fix every caller, then run the full verification. The automerge job leaves breaking
-  Dependabot pull requests for review; take them over this way.
-- An exact pin (`=x.y.z`) needs a comment saying why (an API break in patch releases, a duplicated transitive crate);
-  remove the pin when the reason goes away.
+- Remove a dependency's last use, member declaration, now-unused workspace declaration and tidy `EXTERNAL` entry in the same logical change. `unused_dependencies` and `unused_workspace_dependencies` are denied. Do not remove workspace declarations still used by other members.
+- Compatible updates: `cargo update -p <crate>`. Dependabot proposes updates; the existing CI `automerge` job merges eligible compatible updates when `check` and `features` pass. Inspect release notes for behavioral changes even within a compatible range.
+- Breaking updates (first nonzero version component changes): edit `[workspace.dependencies]`, update only the affected package(s), inspect migration notes and callers, then run full verification. The automerge job leaves breaking updates for review. Preserve original-layer equivalence and user-facing contracts; a dependency upgrade is not permission to change them.
+- Exact pins (`=x.y.z`) require a comment stating the concrete reason and removal condition. Prefer registry releases to git/path forks; any exceptional source or policy change requires maintainer approval. Do not use pins to conceal an unexplained failure.
+
+## Finish
+
+Report what changed in the resolved graph, features and supported targets, why the alternative was rejected, and checks actually run. Dependency minimization is not an excuse to reinvent difficult or security-sensitive code; dependency convenience is not an excuse to accumulate incidental complexity.

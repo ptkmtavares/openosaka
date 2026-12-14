@@ -37,6 +37,12 @@ developer suite `debug`. `openosaka PATH...` opens paths. `openosaka --version` 
 
 ## Checks
 
+Prefer small interfaces, direct implementations and explicit ownership. Justify new abstractions and dependencies by the
+problem they solve. Add regression tests for fixes where feasible; test contracts and meaningful invariants rather than
+implementation shape. For performance changes, compare representative workloads before and after with `openosaka debug bench`.
+For changes to original-layer implementation that preserve gameplay, use the equivalence guard in
+[openosaka-game-logic](.agents/skills/openosaka-game-logic/SKILL.md).
+
 Run these before you send a change:
 
 ```sh
@@ -54,7 +60,7 @@ those directories manually when they are no longer needed.
 
 Commits are small, one logical change each, with [Conventional Commits](https://www.conventionalcommits.org/) subjects
 (`type(scope): description`, the scope being the crate without `openosaka-`, or `docs`). The body says why, and how the
-change was verified.
+change was verified. Report checks that could not run and why; do not claim unverified fidelity or performance.
 
 ## AI-assisted contributions
 
