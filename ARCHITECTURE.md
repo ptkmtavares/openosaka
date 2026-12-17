@@ -20,11 +20,12 @@ Arrows point from a crate to its workspace dependencies (runtime edges only). Da
 graph TD
     app --> config & content & rules & runtime & sim
     app -. import .-> import
-    app -. window .-> desktop & input & render & scene
+    app -. window .-> desktop & input & menu & render & scene
     app -. wizard .-> desktop
     app -. debug .-> scene
     wallpaper --> config & content & desktop & input & render & runtime & scene
     input --> config & render & runtime
+    menu --> config
     config --> core
     runtime --> config & content & core & rules & scene & sim
     runtime -. audio .-> audio
@@ -49,6 +50,7 @@ graph TD
 | `audio` | Content sound loading and audio-device playback | Simulation, scene, runtime or importer |
 | `render` | GPU devices, resources, shaders and presentation targets | Simulation, runtime or importer |
 | `input` | What the pointer events of every frontend become in the game's input: one set of press, drag, wheel and lost-pointer rules over neutral types | Simulation, importer, windowing or platform code |
+| `menu` | The OpenOsaka in-game menu: its state, rules and egui drawing, and the window input it reads | Simulation, runtime, renderer or importer |
 | `runtime` | World composition, pass scheduling, session commands, persistence, records and audits | Importer, renderer or frontend crates |
 | `import` | Original file parsers, import conversions and mod builds | Runtime, renderer, platform code or scene at runtime |
 | `app` | Public CLI, gameplay window, headless runs and debug adapter | Wallpaper as a library; it launches the executable |
@@ -75,6 +77,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `import` | `original`, `source` (corpus readers); `game_source` (the game as a folder), `game`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |
 | `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `open` (`openosaka PATH...`: the game, a mod or a saved game by what is in the path), `wizard` (the guided setup: native dialogs choose the folder of the original game and import it), `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
 | `input` | `router` (which input a key or button is, for the window and the wallpaper), `notches` (wheel fractions), `mouse` (the whole mouse of a surface frontend) |
+| `menu` | `model` (state, actions and rules), `catalog` (what each setting is called and which widget it takes), `view` (egui drawing), `motion` (tweens), `input` (window events and the clipboard), `panel_keys` (the back, peek and search keys), `capture` (waiting for a key binding), `host` (the requests and replies the app answers), `fonts`, `tokens` |
 | `wallpaper` | `run`, `pause`, `throttle`, `presentation`, `linux`, `windows` |
 | `testkit` | `fixtures`, `scratch` |
 | `tidy` | `tests/it/{graph,layout,fixtures,errors,names,scan,support}.rs` |
