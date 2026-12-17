@@ -72,7 +72,7 @@ a badge in the corner that names the current one:
 |---|---|
 | Settings | The settings of the game window ([settings file](Settings.md)), in groups, with a search field, a "Changed" view and [presets](Settings.md#presets). A setting that applies now is applied and written to the file at once; one that needs a restart waits and is listed in the sheet at the foot of the menu. A setting both the window and the [wallpaper](Wallpaper.md) read has an **On the wallpaper** card: **Its own** gives the wallpaper a value of its own, written to its table in the settings file (`[wallpaper.audio]`), and **Same** takes it back. |
 | Saves | The saves in the saves folder: the one that plays, the others, the items a save owns. You can start another save, start one over, copy, rename, delete, export and import ([Saves](Saves.md)). |
-| Mods | The mods in the mods folder: turn them on and off, change their load order, add, update and remove ([Installing mods](../modding/Installing-Mods.md)). The detail of a mod lists the files it adds or replaces and, per rule file, the rules it adds, changes or removes. |
+| Mods | The mods in the mods folder: turn them on and off, change their load order, add, update and remove ([Installing mods](../modding/Installing-Mods.md)); an update takes only a file that holds the mod you chose. The detail of a mod lists the files it adds or replaces and, per rule file, the rules it adds, changes or removes. |
 
 Changes that need a restart (another save, a mod change, a setting that applies at the next start) are queued. The foot
 of the menu counts them; its sheet lists each one with an **Undo**, and **Restart now** saves the game and starts it

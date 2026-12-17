@@ -29,7 +29,7 @@ mod wav_in;
 pub use anim_in::convert_animation;
 pub use author::{check, init, init_decor, init_rules, init_sound_event};
 pub use build::{BuildOutcome, BuildReport, build};
-pub use install::{AddReport, RemovalReport, UpdateReport, add, remove, update};
+pub use install::{AddReport, RemovalReport, UpdateReport, add, archive_id, remove, update};
 pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, list};
 pub use model_in::convert_model;
 pub use order::{RelativeOrder, move_mod, set_enabled};

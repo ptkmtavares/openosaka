@@ -133,8 +133,13 @@ pub enum ExitOp {
     RenamePlaying(SaveName),
     /// Installs a mod from this archive.
     ModAdd(PathBuf),
-    /// Replaces an installed mod with this archive.
-    ModUpdate(PathBuf),
+    /// Replaces the installed mod `id` with this archive, which must hold that mod.
+    ModUpdate {
+        /// The mod the player chose to update.
+        id: String,
+        /// The archive that replaces it.
+        path: PathBuf,
+    },
     /// Restores a save from its backup file, for a save that has no primary file.
     RecoverSave(SaveName),
     /// Builds a mod whose source changed.

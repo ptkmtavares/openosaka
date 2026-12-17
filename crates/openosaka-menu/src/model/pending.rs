@@ -89,7 +89,7 @@ fn op_text(state: &State, op: &ExitOp) -> String {
             format!("Rename {from} to {to}")
         }
         ExitOp::ModAdd(path) => format!("Install {}", file(path)),
-        ExitOp::ModUpdate(path) => format!("Update an installed mod from {}", file(path)),
+        ExitOp::ModUpdate { id, path } => format!("Update {} from {}", mod_name(id), file(path)),
         ExitOp::RecoverSave(name) => format!("Restore {name} from its backup"),
         ExitOp::ModBuild(id) => format!("Rebuild {}", mod_name(id)),
         ExitOp::ModRemove(id) => format!("Remove {}", mod_name(id)),

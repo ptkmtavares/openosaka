@@ -39,7 +39,7 @@ fn describe(op: &ExitOp) -> String {
         ExitOp::RenamePlaying(to) => format!("renaming the playing save to `{to}`"),
         ExitOp::RecoverSave(name) => format!("restoring save `{name}` from its backup"),
         ExitOp::ModAdd(path) => format!("adding the mod {}", path.display()),
-        ExitOp::ModUpdate(path) => format!("updating a mod from {}", path.display()),
+        ExitOp::ModUpdate { id, path } => format!("updating mod `{id}` from {}", path.display()),
         ExitOp::ModBuild(id) => format!("building mod `{id}`"),
         ExitOp::ModRemove(id) => format!("removing mod `{id}`"),
     }
@@ -63,7 +63,9 @@ fn one(
             let persistence = persistence.ok_or("this run did not save")?;
             Saves::at(&persistence.saves, tables).recover(name).map_err(|error| error.to_string())
         }
-        ExitOp::ModAdd(_) | ExitOp::ModUpdate(_) | ExitOp::ModBuild(_) | ExitOp::ModRemove(_) => mod_op(op, settings),
+        ExitOp::ModAdd(_) | ExitOp::ModUpdate { .. } | ExitOp::ModBuild(_) | ExitOp::ModRemove(_) => {
+            mod_op(op, settings)
+        }
     }
 }
 
@@ -100,7 +102,12 @@ fn mod_op(op: &ExitOp, settings: &Settings) -> Result<(), String> {
             let report = modpack::add(&content, &mods, path).map_err(|error| error.to_string())?;
             report.build.warnings.iter().for_each(|warning| openosaka_runtime::warning!("mods", "{warning}"));
         }
-        ExitOp::ModUpdate(path) => {
+        ExitOp::ModUpdate { id, path } => {
+            // The archive decides which mod is replaced; the player chose this one.
+            let held = modpack::archive_id(path).map_err(|error| error.to_string())?;
+            if held != *id {
+                return Err(format!("{} holds the mod `{held}`, not `{id}`; nothing was changed", path.display()));
+            }
             let report = modpack::update(&content, &mods, path).map_err(|error| error.to_string())?;
             report.install.build.warnings.iter().for_each(|warning| openosaka_runtime::warning!("mods", "{warning}"));
         }

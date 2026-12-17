@@ -63,19 +63,9 @@ fn save_row(info: SaveInfo) -> SaveRow {
 }
 
 /// What a save read from disk holds, in the menu's terms.
-fn owned(items: OwnedItems) -> Owned {
+/// The items of a save as the menu names them.
+pub(crate) fn owned(items: OwnedItems) -> Owned {
     Owned { items: items.items, kept: items.kept }
-}
-
-/// What the save that plays holds. The world's tables carry the rules of the mods and `catalogue` only the game's own:
-/// an item no catalogue entry names is one a mod made, and it is kept with the other items no ruleset here declares, as
-/// for a save read from disk.
-pub(crate) fn playing_owned(items: OwnedItems, catalogue: &[CatalogueItem]) -> Owned {
-    let OwnedItems { items, mut kept } = items;
-    let (items, from_mods): (Vec<String>, Vec<String>) =
-        items.into_iter().partition(|key| catalogue.iter().any(|item| item.key == *key));
-    kept.extend(from_mods);
-    Owned { items, kept }
 }
 
 /// The items a save `name` holds, or why they cannot be read.
@@ -273,21 +263,4 @@ pub(crate) fn gpus_reply(backend: openosaka_config::Backend) -> Reply {
         cards.push(GpuCard { name: adapter.name, kind });
     }
     Reply::Gpus(cards)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sold(key: &str) -> CatalogueItem {
-        CatalogueItem { key: key.to_owned(), class: ItemClass::Clothes, price: 100 }
-    }
-
-    #[test]
-    fn an_item_only_a_mod_sells_is_kept_not_listed_with_the_game_items() {
-        let held = OwnedItems { items: vec!["bodyBlade".into(), "modHat".into()], kept: vec!["lostHat".into()] };
-        let owned = playing_owned(held, &[sold("bodyBlade"), sold("cloth")]);
-        assert_eq!(owned.items, ["bodyBlade"]);
-        assert_eq!(owned.kept, ["lostHat", "modHat"], "the mod's item joins what no ruleset here declares");
-    }
 }

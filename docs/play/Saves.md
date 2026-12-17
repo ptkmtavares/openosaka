@@ -60,8 +60,8 @@ the ongoing routine.
 - If a name has no listed save but its folder contains leftover files, `create`, `copy`, `rename` and `import` refuse to
   replace it. Close any running game, then inspect or move the folder; it may contain a routine or a recoverable save.
 - A save that a running game has open can be listed, copied and exported, but not renamed or deleted: close the game
-  first. A game saves at exit and when the TV shop closes, so a copy or export of the save that plays holds the progress
-  of the last of those.
+  first. A game writes its save at exit and when the TV shop closes, so the command line copies and exports the progress
+  of the last of those; the menu copies and exports the save that plays as it stands.
 - The menu's Export asks the file picker for the file and replaces one you confirmed; the command line never replaces.
 - `copy` and `export` take the save's current progress, not its backup. A damaged save cannot be copied or exported;
   restore its backup first with `openosaka --set game.save=NAME play --recover-backup`, which recovers the save that plays.

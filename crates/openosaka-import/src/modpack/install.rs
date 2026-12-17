@@ -383,6 +383,12 @@ fn moved(moves: &mut Vec<(PathBuf, PathBuf)>, from: &Path, to: &Path) -> Result<
     Ok(())
 }
 
+/// The id of the mod `source` (an archive or a folder) holds: the mod [`update`] replaces with it.
+pub fn archive_id(source: &Path) -> Result<String> {
+    let mut source = ModSource::open(source, LIMITS)?;
+    Ok(source.manifest()?.0.id)
+}
+
 /// Installs a new source and builds it before publishing it as the last enabled mod.
 pub fn add(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<AddReport> {
     let _lock = transaction::lock(mods_dir)?;
@@ -540,6 +546,15 @@ mod tests {
             Ok(_) => panic!("expected a rejection"),
             Err(e) => e.to_string(),
         }
+    }
+
+    #[test]
+    fn the_archive_id_is_the_mod_an_update_would_replace() {
+        let scratch = Scratch::new("install-archive-id");
+        let dir = scratch.join("hat");
+        crate::modpack::init("hat", &dir).expect("a mod skeleton");
+        assert_eq!(archive_id(&dir).expect("the manifest reads"), "hat");
+        assert!(archive_id(&scratch.join("missing")).is_err());
     }
 
     #[test]

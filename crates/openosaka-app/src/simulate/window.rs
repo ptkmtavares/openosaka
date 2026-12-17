@@ -132,12 +132,13 @@ pub(in crate::simulate) fn windowed<'s>(
     let controls_config = input.window_config as u8;
     let controls = create::controls(&input, options);
     let menu_assets = input.menu;
+    let rules = input.tables;
     let (mut coupled, pass_input) = match options.pacing {
         Pacing::Original => (Some(input.build()?), None),
         Pacing::Modern => (None, Some(input)),
     };
     let hud = create::hud(catalog, menu_assets, controls)?;
-    let menu = (settings.window.menu == MenuKind::OpenOsaka).then(|| MenuHost::new(options.notices.clone()));
+    let menu = (settings.window.menu == MenuKind::OpenOsaka).then(|| MenuHost::new(options.notices.clone(), rules));
     let app_proxy = proxy.clone();
     let exit = thread::scope(|scope| -> Result<Exit, Box<dyn Error>> {
         let _unwind = FinishOnUnwind(&shared);
@@ -300,7 +301,7 @@ pub(super) struct App<'w, 's> {
     pub(super) sysfs_root: Option<PathBuf>,
     pub(super) hud: Option<Hud<'s>>,
     /// The OpenOsaka menu, when `window.menu` chooses it; then there is no original panel.
-    pub(super) menu: Option<MenuHost>,
+    pub(super) menu: Option<MenuHost<'s>>,
     /// The settings the run started with: what the keys that need a restart still use.
     pub(super) startup_settings: Settings,
     /// The profile of this run; `None` when it does not save.

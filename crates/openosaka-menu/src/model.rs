@@ -298,7 +298,7 @@ pub(crate) enum Action {
     /// Queues the chosen mod archive after confirmation.
     AddModConfirm(PathBuf),
     /// Queues the chosen update archive after confirmation.
-    UpdateModConfirm(PathBuf),
+    UpdateModConfirm(String, PathBuf),
     /// Undo the indexed pending ticket item.
     UndoPending(usize),
     /// Remove the indexed queued exit operation.
@@ -705,7 +705,7 @@ impl State {
                         Tone::Info,
                         "Update",
                         dialog::ButtonKind::Primary,
-                        Action::UpdateModConfirm(path),
+                        Action::UpdateModConfirm(id.clone(), path),
                     ))
                 }
                 FilePurpose::ExportSave(name) => {
@@ -1209,6 +1209,8 @@ mod tests {
         check("DP-9", "DP-1", "DP-1,DP-9");
         check("DP-9", "DP-9", "all");
         assert_eq!(screen_value("all", "DP-1", &[]), "DP-1", "with no screen known, a name is taken as it is");
+        assert_eq!(screen_value("DP-1", "Dell, 27", &[]), "DP-1,Dell\\, 27", "a comma of a name is written escaped");
+        assert_eq!(screen_value("DP-1,Dell\\, 27", "DP-1", &[]), "Dell\\, 27", "and read back as one name");
     }
 
     #[test]
@@ -1379,7 +1381,10 @@ mod tests {
         let name = |text: &str| SaveName::new(text).expect("valid name");
         check(ExitOp::RenamePlaying(name("new-name")), "Rename default to new-name");
         check(ExitOp::ModAdd("/home/a/fancy.zip".into()), "Install fancy.zip");
-        check(ExitOp::ModUpdate("/home/a/hat-2.zip".into()), "Update an installed mod from hat-2.zip");
+        check(
+            ExitOp::ModUpdate { id: "hat".into(), path: "/home/a/hat-2.zip".into() },
+            "Update Fancy hat from hat-2.zip",
+        );
         check(ExitOp::RecoverSave(name("rescue")), "Restore rescue from its backup");
         check(ExitOp::ModBuild("hat".into()), "Rebuild Fancy hat");
         check(ExitOp::ModRemove("gone".into()), "Remove gone");

@@ -76,7 +76,9 @@ pub(crate) fn overlaps(mods: &[ModRow], row: &ModRow, ops: &[ExitOp]) -> Vec<(St
 pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>) -> bool {
     match action {
         Action::AddModConfirm(path) => state.queue(ExitOp::ModAdd(path.clone()), out),
-        Action::UpdateModConfirm(path) => state.queue(ExitOp::ModUpdate(path.clone()), out),
+        Action::UpdateModConfirm(id, path) => {
+            state.queue(ExitOp::ModUpdate { id: id.clone(), path: path.clone() }, out)
+        }
         Action::UndoModToggle(id) => {
             let Some(running) = &state.mods_running else { return true };
             let Some(index) = running.mods.iter().position(|row| row.id == *id) else { return true };

@@ -56,7 +56,7 @@ pub(crate) fn summary(key: &Key, value: Option<&toml::Value>) -> String {
         (_, toml::Value::String(s)) if s.is_empty() => "Default".to_owned(),
         (Control::Binding, toml::Value::String(text)) => binding_label(text),
         (_, toml::Value::String(text)) if key.name == "wallpaper.output" && text != "all" => {
-            openosaka_config::output_names(text).collect::<Vec<_>>().join(", ")
+            openosaka_config::output_names(text).join(", ")
         }
         (_, toml::Value::String(s)) => crate::catalog::entry(key.name)
             .and_then(|e| e.options.iter().find(|o| o.value == s))
@@ -69,16 +69,15 @@ pub(crate) fn summary(key: &Key, value: Option<&toml::Value>) -> String {
 /// The `wallpaper.output` text after the player toggles the screen `name`: the screens it lists in the order of
 /// `known`, `all` when none or every known one is left.
 pub(crate) fn screen_value(current: &str, name: &str, known: &[crate::host::Screen]) -> String {
-    let listed: Vec<&str> =
-        if current == "all" { Vec::new() } else { openosaka_config::output_names(current).collect() };
-    let mut chosen: Vec<&str> = listed.iter().copied().filter(|listed| *listed != name).collect();
-    if !listed.contains(&name) {
+    let listed: Vec<String> = if current == "all" { Vec::new() } else { openosaka_config::output_names(current) };
+    let mut chosen: Vec<&str> = listed.iter().map(String::as_str).filter(|listed| *listed != name).collect();
+    if !listed.iter().any(|listed| listed == name) {
         chosen.push(name);
     }
     // The screens that are here keep the order they are listed in, those that are not here follow.
     chosen.sort_by_key(|chosen| known.iter().position(|screen| screen.name == *chosen).unwrap_or(known.len()));
     let every = !known.is_empty() && known.iter().all(|screen| chosen.contains(&screen.name.as_str()));
-    if chosen.is_empty() || every { "all".to_owned() } else { chosen.join(",") }
+    if chosen.is_empty() || every { "all".to_owned() } else { openosaka_config::output_spec(&chosen) }
 }
 
 /// The file name of a startup picture: its path is long, and the name says which it is.

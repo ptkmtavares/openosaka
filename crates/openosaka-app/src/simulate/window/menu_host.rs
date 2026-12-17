@@ -12,7 +12,6 @@ use openosaka_menu::host::{
     Snapshot,
 };
 use openosaka_menu::{Area, Menu, Repaint};
-use openosaka_rules::Ruleset;
 use openosaka_runtime::saves::{Condition, OwnedItems, Saves};
 use openosaka_sim::Tables;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -30,14 +29,17 @@ use crate::simulate::input::bound_key;
 const CLIPPED_SIDE: f32 = 0.8 * 0.92;
 
 /// The OpenOsaka menu and what the window keeps for it.
-pub(in crate::simulate) struct MenuHost {
+pub(in crate::simulate) struct MenuHost<'s> {
     pub(in crate::simulate) menu: Menu,
     /// Operations that run when the game ends, in the order they were queued.
     pub(in crate::simulate) ops: Vec<ExitOp>,
     /// The mods as the game started with them: the first list the menu asked for, before any change of its own.
     mods_at_start: Option<ModsView>,
-    /// The built-in rules' tables, built on the first request that needs them.
-    tables: Option<Tables<'static>>,
+    /// The rows of the session's rules, mods included: the items the menu names and the saves are read with.
+    tables: &'s Tables<'s>,
+    /// The progression of the save that plays as of the pause that opened the menu, which its file does not hold yet.
+    /// A copy or an export of that save takes it.
+    playing_image: Option<Vec<u8>>,
     /// Lines the previous run could not finish before it restarted this one, shown when the menu first opens.
     notices: Vec<String>,
     /// Newest pause request id; the acknowledgement of an older one says nothing about the numbers.
@@ -60,13 +62,14 @@ struct Leaving {
     shown: bool,
 }
 
-impl MenuHost {
-    pub(in crate::simulate) fn new(notices: Vec<String>) -> Self {
+impl<'s> MenuHost<'s> {
+    pub(in crate::simulate) fn new(notices: Vec<String>, tables: &'s Tables<'s>) -> Self {
         Self {
             menu: Menu::new(),
             ops: Vec::new(),
             mods_at_start: None,
-            tables: None,
+            tables,
+            playing_image: None,
             notices,
             pause_request: None,
             holding: false,
@@ -81,14 +84,9 @@ impl MenuHost {
         self.acked
     }
 
-    fn tables(&mut self) -> &Tables<'static> {
-        self.tables.get_or_insert_with(|| Tables::of(Ruleset::builtin()))
-    }
-
     /// What the save that plays holds at the pause, for the menu.
-    fn playing(&mut self, balance: u32, completion: f32, day_seconds: f32, items: OwnedItems) -> Reply {
-        let owned = menu_data::playing_owned(items, &menu_data::catalogue(self.tables()));
-        Reply::Playing(Playing { balance, completion, day_seconds, owned })
+    fn playing(balance: u32, completion: f32, day_seconds: f32, items: OwnedItems) -> Reply {
+        Reply::Playing(Playing { balance, completion, day_seconds, owned: menu_data::owned(items) })
     }
 }
 
@@ -118,6 +116,7 @@ impl App<'_, '_> {
         let Some(host) = self.menu.as_mut() else { return };
         host.holding = true;
         host.acked = false;
+        host.playing_image = None;
         host.menu.open(snapshot);
         for notice in std::mem::take(&mut host.notices) {
             host.menu.reply(Reply::Notice(notice));
@@ -130,7 +129,8 @@ impl App<'_, '_> {
         {
             host.acked = true;
             let values = world.menu_values();
-            let playing = host.playing(values.balance, values.progress, values.day_seconds, world.owned_items());
+            host.playing_image = world.progress_image();
+            let playing = MenuHost::playing(values.balance, values.progress, values.day_seconds, world.owned_items());
             host.menu.reply(playing);
         }
         self.redraw_now();
@@ -144,7 +144,8 @@ impl App<'_, '_> {
         }
         host.acked = true;
         if let (Some(values), Some(items)) = (self.shared.menu_values(), self.shared.owned_items()) {
-            let playing = host.playing(values.balance, values.progress, values.day_seconds, items);
+            host.playing_image = self.shared.progress_image();
+            let playing = MenuHost::playing(values.balance, values.progress, values.day_seconds, items);
             host.menu.reply(playing);
         }
     }
@@ -154,7 +155,7 @@ impl App<'_, '_> {
         let forced = self.forced_keys();
         let (wallpaper, wallpaper_own) = menu_data::wallpaper_view(&self.settings);
         let host = self.menu.as_mut()?;
-        let catalogue = menu_data::catalogue(host.tables());
+        let catalogue = menu_data::catalogue(host.tables);
         Some(Snapshot {
             settings: self.settings.clone(),
             running: self.startup_settings.clone(),
@@ -423,6 +424,7 @@ impl App<'_, '_> {
                 return;
             }
         }
+        let reply = wrong_mod_archive(reply);
         host.menu.reply(reply);
     }
 
@@ -610,7 +612,9 @@ impl App<'_, '_> {
             return;
         };
         let mut follow: Option<String> = None;
-        let saves = Saves::at(&dir, host.tables());
+        let playing = self.persistence.as_ref().map_or_else(|| self.settings.game.save.clone(), |p| p.save.clone());
+        let playing_image = host.playing_image.clone();
+        let saves = Saves::at(&dir, host.tables);
         let done = |result: Result<(), openosaka_runtime::saves::SavesError>, text: String| match result {
             Ok(()) => Reply::Done(Ok(text)),
             Err(error) => Reply::Done(Err(error.to_string())),
@@ -630,7 +634,12 @@ impl App<'_, '_> {
             }
             SavesRequest::Copy(from, to) => {
                 let text = format!("Save `{to}` made from `{from}`.");
-                listed(done(saves.copy(&from, &to), text))
+                // The save that plays is copied as it stands now: its file only holds the last save.
+                let result = match &playing_image {
+                    Some(image) if from == playing => saves.copy_image(image, &to),
+                    _ => saves.copy(&from, &to),
+                };
+                listed(done(result, text))
             }
             SavesRequest::Rename(from, to) => {
                 let text = format!("Save `{from}` is now `{to}`.");
@@ -651,7 +660,11 @@ impl App<'_, '_> {
                 let text = format!("Save `{name}` written to {}.", file.display());
                 // An export changes no save: the model asks for the list itself.
                 clear_for_export(&saves, &name, &file);
-                vec![done(saves.export(&name, &file), text)]
+                let result = match &playing_image {
+                    Some(image) if name == playing => saves.export_image(image, &file),
+                    _ => saves.export(&name, &file),
+                };
+                vec![done(result, text)]
             }
             SavesRequest::Import(file, name) => {
                 let text = format!("Save `{name}` imported.");
@@ -776,6 +789,23 @@ fn pick_title(purpose: &FilePurpose) -> &'static str {
         FilePurpose::ExportSave(_) => "Export a save",
         FilePurpose::Picture(_) => "Choose a picture",
     }
+}
+
+/// An archive picked to update the mod `id` that holds another mod is no answer: the player is told, and nothing is
+/// queued. `modpack::update` replaces the mod the archive names, whatever was chosen.
+#[cfg(feature = "mods")]
+fn wrong_mod_archive(reply: Reply) -> Reply {
+    let Reply::Picked(FilePurpose::UpdateMod(id), Some(path)) = &reply else { return reply };
+    match openosaka_import::modpack::archive_id(path) {
+        Ok(held) if held == *id => reply,
+        Ok(held) => Reply::Notice(format!("{} holds the mod `{held}`, not `{id}`.", path.display())),
+        Err(error) => Reply::Notice(format!("{} is not a mod: {error}", path.display())),
+    }
+}
+
+#[cfg(not(feature = "mods"))]
+fn wrong_mod_archive(reply: Reply) -> Reply {
+    reply
 }
 
 /// The save dialog asked the player whether to replace `file`, and [`Saves::export`] never replaces a file: removes it

@@ -100,9 +100,9 @@ my-items/
   menu adds a hard shadow under it and tilts it when the pointer is over it.
 - `mod build` stores it lossless, as any `ui/` image. The picture is read when the menu first needs it and released when
   the menu closes.
-- The menu lists the items of the base content, so the picture is for those. An item without a picture keeps its class
-  sticker, and an item a mod adds shows no sticker in the menu. A mod that is turned off, stale or left out gives no
-  pictures.
+- An item without a picture keeps its class sticker, and so does an item the save keeps for a mod that is not applied.
+  A mod that is turned off, stale or left out gives no pictures. The key is the item's, so a mod can give a picture to
+  an item it adds as well as to one of the base content.
 - The base game and the other windows read nothing of this: it only changes the menu.
 
 ## Using a new texture on a material

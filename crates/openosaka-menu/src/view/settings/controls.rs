@@ -219,17 +219,12 @@ fn screens_choice(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, value: &str, en
     ctx.screens |= ctx.state.screens_wanted();
     let known = ctx.state.screens.as_deref().unwrap_or_default();
     let all = value == "all";
-    let listed: Vec<&str> = if all { Vec::new() } else { openosaka_config::output_names(value).collect() };
+    let listed: Vec<String> = if all { Vec::new() } else { openosaka_config::output_names(value) };
     let toggled = |name: &str| crate::model::screen_value(value, name, known);
     let mut pills = vec![Choice::new("all", "All screens", None, all)];
     for screen in known {
         let size = format!("{}×{}", screen.size.0, screen.size.1);
-        pills.push(Choice::new(
-            &toggled(&screen.name),
-            &screen.name,
-            Some(size),
-            listed.contains(&screen.name.as_str()),
-        ));
+        pills.push(Choice::new(&toggled(&screen.name), &screen.name, Some(size), listed.contains(&screen.name)));
     }
     // A screen the file names that is not connected stays in the list, marked, until it is turned off.
     for name in listed.iter().filter(|name| !known.iter().any(|screen| screen.name == **name)) {

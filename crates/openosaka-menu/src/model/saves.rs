@@ -112,14 +112,9 @@ pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>)
         }
         Action::ShelfClose => state.shelf = None,
         Action::CopySave(name) => {
-            let playing = state.snapshot.as_ref().is_some_and(|s| s.save == *name);
             state.dialog = Some(name_dialog(
                 format!("Copy {name}"),
-                if playing {
-                    "The copy takes the money and items as of the last save."
-                } else {
-                    "The copy takes its money and items."
-                },
+                "The copy takes its money and items.",
                 unique_name(state, name.as_str(), "-copy"),
                 None,
                 Action::CopySaveConfirm(name.clone(), String::new()),
