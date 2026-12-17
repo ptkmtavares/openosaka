@@ -143,6 +143,10 @@ pub(crate) struct PlayArgs {
     /// tests and for `openosaka debug power`, never the user's `/sys`
     #[arg(long, value_name = "DIR", hide = true)]
     pub sysfs_root: Option<PathBuf>,
+    /// A file of failures from the operations the menu ran before it restarted the game: each line is shown as a
+    /// warning, and the file is deleted. The menu passes it, nobody types it.
+    #[arg(long, value_name = "FILE", hide = true)]
+    pub restart_report: Option<PathBuf>,
 }
 
 /// A time of day in seconds: finite and within one day.

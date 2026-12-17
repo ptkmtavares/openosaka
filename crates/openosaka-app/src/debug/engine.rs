@@ -99,6 +99,8 @@ pub(super) enum Request {
     /// Replays the recording the world was started from (`StartRequest::replay`) up to this update (`None`: its end).
     ReplayTo(Option<u64>),
     Capture,
+    /// Like `Capture`, with the OpenOsaka menu open on this page over the frame.
+    CaptureMenu(crate::debug_args::MenuPage),
     /// A fixed answer that needs no world (the `list_*` tools); it is answered with or without a running world.
     Static(Value),
 }
@@ -381,6 +383,13 @@ fn handle(
                 png,
             })
         }
+        Request::CaptureMenu(page) => {
+            let (png, (width, height)) = capture.menu_png(session, page).map_err(Failure::Refused)?;
+            Ok(Output::Image {
+                info: json!({ "width": width, "height": height, "updates": session.state().updates }),
+                png,
+            })
+        }
         Request::Static(value) => ok(value),
         Request::ReplayTo(target) => {
             // The worker runs the comparison, so the span has to be entered here for its events to carry it.
@@ -417,9 +426,19 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
 /// Offscreen frame rendering, which needs the window feature's renderer.
 #[cfg(feature = "window")]
 mod capture {
+    use std::time::{Duration, Instant};
+
     use openosaka_config::Settings;
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality};
+    use openosaka_menu::host::{ModsRequest, PresetsRequest, Request, SavesRequest};
+    use openosaka_menu::{Area, Menu, Page};
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint};
+    use openosaka_rules::Ruleset;
+    use openosaka_runtime::saves::Saves;
     use openosaka_runtime::session::Session;
+    use openosaka_sim::Tables;
+
+    use crate::debug_args::MenuPage;
+    use crate::menu_data;
 
     use super::Setup;
 
@@ -440,10 +459,8 @@ mod capture {
             Self { gpu: None, settings: setup.resolved.clone() }
         }
 
-        /// The current state as a PNG at the canvas size; nothing advances.
-        pub(super) fn png(&mut self, session: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
-            let size = session.canvas_size();
-            let frame = session.frame().map_err(|error| error.to_string())?;
+        /// The renderer of `size`, built on first use.
+        fn gpu(&mut self, size: (u32, u32)) -> Result<&mut Gpu, String> {
             let gpu = match &mut self.gpu {
                 Some(gpu) => gpu,
                 slot => {
@@ -477,10 +494,125 @@ mod capture {
                 }
                 gpu.size = size;
             }
-            let drawn = gpu
-                .context
-                .draw(&mut gpu.presenter, session.assets(), &frame.scene, None)
-                .map_err(|error| format!("drawing the frame: {error}"))?;
+            Ok(gpu)
+        }
+
+        /// The current state as a PNG at the canvas size; nothing advances.
+        pub(super) fn png(&mut self, session: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
+            self.draw(session, None)
+        }
+
+        /// The current state as a PNG with the OpenOsaka menu open on `page` over it. The saves, mods and presets come
+        /// from the settings' directories, read only.
+        pub(super) fn menu_png(
+            &mut self,
+            session: &mut Session<'_>,
+            page: MenuPage,
+        ) -> Result<(Vec<u8>, (u32, u32)), String> {
+            let tables = Tables::of(Ruleset::builtin());
+            let state = session.state();
+            let snapshot = menu_data::debug_snapshot(
+                &self.settings,
+                &tables,
+                state.money,
+                state.completion_percent,
+                state.clock.seconds,
+                state.items.iter().copied(),
+            );
+            let mut menu = Menu::new();
+            menu.open(snapshot);
+            let page = match page {
+                MenuPage::Settings => Page::Settings,
+                MenuPage::Setting(key) => Page::Setting(
+                    openosaka_config::keys::keys()
+                        .find(|candidate| candidate.name == key)
+                        .map(|key| key.name)
+                        .ok_or_else(|| format!("no setting `{key}`"))?,
+                ),
+                MenuPage::Saves => Page::Saves,
+                MenuPage::Save(name) => Page::Save(openosaka_config::SaveName::new(&name).map_err(|e| e.to_string())?),
+                MenuPage::Mods => Page::Mods,
+                MenuPage::Mod(id) => Page::Mod(id),
+                MenuPage::Shelf => Page::Shelf,
+                MenuPage::ShelfOf(name) => {
+                    Page::ShelfOf(openosaka_config::SaveName::new(&name).map_err(|e| e.to_string())?)
+                }
+                MenuPage::Sheet => Page::Sheet,
+                MenuPage::Busy => Page::Busy,
+                MenuPage::Peek => Page::Peek,
+                MenuPage::Presets => Page::Presets,
+                MenuPage::Preset(name) => Page::Preset(name),
+                MenuPage::DeleteSaveDialog => {
+                    let name = if self.settings.game.save.as_str() == "example" { "example2" } else { "example" };
+                    Page::DeleteSaveDialog(openosaka_config::SaveName::new(name).map_err(|e| e.to_string())?)
+                }
+                MenuPage::NewSaveDialog => Page::NewSaveDialog,
+                MenuPage::Toast => Page::Toast,
+            };
+            menu.goto(page);
+            let size = session.canvas_size();
+            let area = Area { x: 0.0, y: 0.0, width: size.0 as f32, height: size.1 as f32 };
+            let saves_dir = self
+                .settings
+                .saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)
+                .map_err(|error| error.to_string())?;
+            let (content, mods) = (self.settings.content_path(), self.settings.mods_dir());
+            let presets = self.settings.presets_dir();
+            // Long enough for the slide, the badge and every fade to finish, with the replies drawn in between.
+            const FRAMES: u32 = 40;
+            const FRAME_MS: u64 = 25;
+            let start = Instant::now();
+            let mut drawn: Option<openosaka_menu::Frame> = None;
+            for step in 0..FRAMES {
+                let now = start + Duration::from_millis(u64::from(step) * FRAME_MS);
+                let mut frame = menu.run_idle(area, now);
+                if let Some(mut earlier) = drawn.take() {
+                    frame.absorb_textures(&mut earlier);
+                }
+                drawn = Some(frame);
+                let requests: Vec<Request> = menu.take_requests().collect();
+                for request in requests {
+                    let saves = Saves::at(&saves_dir, &tables);
+                    let replies = match request {
+                        Request::Saves(SavesRequest::List) => menu_data::saves_replies(&saves),
+                        Request::Saves(SavesRequest::Owned(name)) => vec![menu_data::owned_reply(&saves, name)],
+                        Request::Mods(ModsRequest::List) => menu_data::mods_replies(&content, &mods),
+                        Request::Presets(PresetsRequest::List) => menu_data::presets_replies(&presets),
+                        Request::Stickers(keys) => vec![menu_data::stickers_reply(&content, &mods, &keys)],
+                        Request::Gpus => vec![menu_data::gpus_reply(self.settings.graphics.backend)],
+                        Request::Screens => vec![openosaka_menu::host::Reply::Screens(Vec::new())],
+                        _ => Vec::new(),
+                    };
+                    for reply in replies {
+                        menu.reply(reply);
+                    }
+                }
+            }
+            let mut frame = drawn.ok_or("the menu drew nothing")?;
+            self.draw(session, Some(&mut frame))
+        }
+
+        fn draw(
+            &mut self,
+            session: &mut Session<'_>,
+            menu: Option<&mut openosaka_menu::Frame>,
+        ) -> Result<(Vec<u8>, (u32, u32)), String> {
+            let size = session.canvas_size();
+            let frame = session.frame().map_err(|error| error.to_string())?;
+            let gpu = self.gpu(size)?;
+            let drawn = match menu {
+                Some(menu) => {
+                    let mut paint = UiPaint {
+                        primitives: &menu.primitives,
+                        textures: &mut menu.textures,
+                        pixels_per_point: menu.pixels_per_point,
+                        reuse_scene: false,
+                    };
+                    gpu.context.draw_with_ui(&mut gpu.presenter, session.assets(), &frame.scene, None, &mut paint)
+                }
+                None => gpu.context.draw(&mut gpu.presenter, session.assets(), &frame.scene, None),
+            }
+            .map_err(|error| format!("drawing the frame: {error}"))?;
             if !drawn.submitted {
                 return Err("the renderer drew nothing".into());
             }
@@ -510,6 +642,14 @@ mod capture {
 
         pub(super) fn png(&mut self, _: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
             Err("frame_capture is unavailable: this build has no `window` feature".into())
+        }
+
+        pub(super) fn menu_png(
+            &mut self,
+            _: &mut Session<'_>,
+            _: crate::debug_args::MenuPage,
+        ) -> Result<(Vec<u8>, (u32, u32)), String> {
+            Err("the menu capture is unavailable: this build has no `window` feature".into())
         }
     }
 }

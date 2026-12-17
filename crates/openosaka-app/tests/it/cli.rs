@@ -263,7 +263,7 @@ fn config_preset_create_takes_named_settings_or_a_copy_and_refuses_what_it_canno
     let named = scratch.run(&["config", "preset", "create", "named", "paths.saves", "audio.volume"])?;
     assert!(named.status.success(), "{}", stderr(&named));
     let text = std::fs::read_to_string(presets.join("named.toml"))?;
-    assert!(text.contains("saves") && text.contains("volume = 100"), "named settings go in as they are: {text}");
+    assert!(text.contains("saves") && text.contains("volume = 50"), "named settings go in as they are: {text}");
 
     for source in ["original", "default"] {
         let copy = scratch.run(&["config", "preset", "create", &format!("from-{source}"), "--from", source])?;

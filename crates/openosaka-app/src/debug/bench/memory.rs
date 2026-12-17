@@ -52,12 +52,23 @@ pub(super) struct Phases {
     textures: Option<(usize, usize, u64)>,
     /// The renderer dropped and built again, `(the reading after the drop, the reading after the rebuild)` of each time.
     cycles: Vec<(Phase, Phase)>,
+    /// The menu released and opened again, `(the reading after the release, the reading after its first frame)` of each time.
+    menu_cycles: Vec<(Phase, Phase)>,
+    /// The reading after the latest release of the menu, until the reopening pairs with it.
+    menu_released: Option<Phase>,
 }
 
 impl Phases {
     /// Starts the clock and takes the first reading, `process start`.
     pub(super) fn new() -> Self {
-        let mut phases = Self { last: Instant::now(), rows: Vec::new(), textures: None, cycles: Vec::new() };
+        let mut phases = Self {
+            last: Instant::now(),
+            rows: Vec::new(),
+            textures: None,
+            cycles: Vec::new(),
+            menu_cycles: Vec::new(),
+            menu_released: None,
+        };
         phases.mark("process start", None);
         phases
     }
@@ -131,56 +142,33 @@ impl Phases {
                 bytes as f64 / MIB
             ));
         }
-        if self.cycles.len() > 1 {
-            lines.push(format!(
-                "the renderer dropped and built again {} times (RSS MiB after the drop and after the rebuild):",
-                self.cycles.len()
-            ));
-            lines.push(format!(
-                "{:>6} {:>9} {:>9} {:>9} {:>10} {:>10} {:>17}",
-                "cycle", "dropped", "rebuilt", "anon", "rebuild ms", "heap MiB", "GPU MiB (of held)"
-            ));
-            for (index, (dropped, rebuilt)) in self.cycles.iter().enumerate() {
-                let gpu = gpu_text(rebuilt.gpu);
-                lines.push(format!(
-                    "{:>6} {:>9} {:>9} {:>9} {:>10.1} {:>10.1} {:>17}",
-                    index + 1,
-                    mib_text(dropped.resident.map(|resident| resident.total_kib)),
-                    mib_text(rebuilt.resident.map(|resident| resident.total_kib)),
-                    mib_text(rebuilt.resident.map(|resident| resident.anon_kib)),
-                    rebuilt.seconds * 1000.0,
-                    rebuilt.heap_bytes as f64 / MIB,
-                    gpu,
-                ));
-            }
-            if let Some(slope) = self.rss_growth_kib_per_cycle() {
-                lines.push(format!("RSS after the rebuild grows {slope:.1} KiB per cycle (least squares, cycle 2 on)"));
-            } else if self.cycles.len() < 4 {
-                lines.push("RSS growth slope needs at least 4 cycles".to_owned());
-            }
-        }
+        lines.extend(cycle_lines(
+            "the renderer dropped and built again",
+            ("dropped", "rebuilt", "rebuild ms"),
+            &self.cycles,
+        ));
+        lines.extend(cycle_lines(
+            "the menu released and opened again",
+            ("released", "reopened", "reopen ms"),
+            &self.menu_cycles,
+        ));
         lines
     }
 
-    /// The slope of the resident set after each rebuild, in KiB per cycle, from the second cycle on (the first one
-    /// still warms the allocator's pools); `None` with fewer than four cycles or no `/proc`.
-    fn rss_growth_kib_per_cycle(&self) -> Option<f64> {
-        let points: Vec<(f64, f64)> = self
-            .cycles
-            .iter()
-            .enumerate()
-            .skip(1)
-            .map(|(index, (_, rebuilt))| rebuilt.resident.map(|resident| (index as f64, resident.total_kib as f64)))
-            .collect::<Option<_>>()?;
-        if points.len() < 3 {
-            return None;
+    /// The reading after the menu was released, which the next [`Phases::menu_reopened`] pairs with its own.
+    pub(super) fn menu_released(&mut self, gpu: Option<GpuBytes>) {
+        self.menu_released = Some(self.take("menu released", gpu));
+    }
+
+    /// The reading after the menu was opened again and drew its first frame. The first pair is also a row of the table.
+    pub(super) fn menu_reopened(&mut self, gpu: Option<GpuBytes>) {
+        let reopened = self.take("menu reopened", gpu);
+        if let Some(released) = self.menu_released.take() {
+            if self.menu_cycles.is_empty() {
+                self.rows.extend([released, reopened]);
+            }
+            self.menu_cycles.push((released, reopened));
         }
-        let count = points.len() as f64;
-        let (mean_x, mean_y) =
-            points.iter().fold((0.0, 0.0), |(x, y), point| (x + point.0 / count, y + point.1 / count));
-        let covariance: f64 = points.iter().map(|point| (point.0 - mean_x) * (point.1 - mean_y)).sum();
-        let variance: f64 = points.iter().map(|point| (point.0 - mean_x).powi(2)).sum();
-        Some(covariance / variance)
     }
 
     /// The release cycles as JSON; `Null` when the renderer was dropped once or never.
@@ -189,7 +177,7 @@ impl Phases {
             return Value::Null;
         }
         json!({
-            "rss_growth_kib_per_cycle": self.rss_growth_kib_per_cycle(),
+            "rss_growth_kib_per_cycle": rss_growth_kib_per_cycle(&self.cycles),
             "cycles": self.cycles.iter().enumerate().map(|(index, (dropped, rebuilt))| json!({
                 "cycle": index + 1,
                 "dropped_rss_kib": dropped.resident.map(|resident| resident.total_kib),
@@ -204,6 +192,27 @@ impl Phases {
         })
     }
 
+    /// The menu's release cycles as JSON; `Null` when the menu was released once or never.
+    pub(super) fn menu_cycles_value(&self) -> Value {
+        if self.menu_cycles.len() < 2 {
+            return Value::Null;
+        }
+        json!({
+            "rss_growth_kib_per_cycle": rss_growth_kib_per_cycle(&self.menu_cycles),
+            "cycles": self.menu_cycles.iter().enumerate().map(|(index, (released, reopened))| json!({
+                "cycle": index + 1,
+                "released_rss_kib": released.resident.map(|resident| resident.total_kib),
+                "reopened_rss_kib": reopened.resident.map(|resident| resident.total_kib),
+                "reopened_rss_anon_kib": reopened.resident.map(|resident| resident.anon_kib),
+                "release_seconds": released.seconds,
+                "reopen_seconds": reopened.seconds,
+                "heap_bytes": reopened.heap_bytes,
+                "gpu_allocated_bytes": reopened.gpu.map(|gpu| gpu.0),
+                "gpu_reserved_bytes": reopened.gpu.map(|gpu| gpu.1),
+            })).collect::<Vec<_>>(),
+        })
+    }
+
     /// The scene's textures on the GPU as JSON; `Null` without a renderer.
     pub(super) fn textures_value(&self) -> Value {
         match self.textures {
@@ -213,6 +222,60 @@ impl Phases {
             None => Value::Null,
         }
     }
+}
+
+/// The table of `cycles`, each a pair of readings (after `columns.0`, after `columns.1`) with the time of the second step
+/// under `columns.2`; nothing for fewer than two cycles.
+fn cycle_lines(title: &str, columns: (&str, &str, &str), cycles: &[(Phase, Phase)]) -> Vec<String> {
+    if cycles.len() < 2 {
+        return Vec::new();
+    }
+    let mib_text =
+        |value: Option<u64>| value.map_or_else(|| "n/a".to_owned(), |kib| format!("{:.1}", kib as f64 / 1024.0));
+    let mut lines = vec![
+        format!("{title} {} times (RSS MiB after the first step and after the second):", cycles.len()),
+        format!(
+            "{:>6} {:>9} {:>9} {:>9} {:>10} {:>10} {:>17}",
+            "cycle", columns.0, columns.1, "anon", columns.2, "heap MiB", "GPU MiB (of held)"
+        ),
+    ];
+    for (index, (first, second)) in cycles.iter().enumerate() {
+        lines.push(format!(
+            "{:>6} {:>9} {:>9} {:>9} {:>10.1} {:>10.1} {:>17}",
+            index + 1,
+            mib_text(first.resident.map(|resident| resident.total_kib)),
+            mib_text(second.resident.map(|resident| resident.total_kib)),
+            mib_text(second.resident.map(|resident| resident.anon_kib)),
+            second.seconds * 1000.0,
+            second.heap_bytes as f64 / MIB,
+            gpu_text(second.gpu),
+        ));
+    }
+    if let Some(slope) = rss_growth_kib_per_cycle(cycles) {
+        lines.push(format!("RSS after the second step grows {slope:.1} KiB per cycle (least squares, cycle 2 on)"));
+    } else if cycles.len() < 4 {
+        lines.push("RSS growth slope needs at least 4 cycles".to_owned());
+    }
+    lines
+}
+
+/// The slope of the resident set after the second step of each cycle, in KiB per cycle, from the second cycle on (the
+/// first one still warms the allocator's pools); `None` with fewer than four cycles or no `/proc`.
+fn rss_growth_kib_per_cycle(cycles: &[(Phase, Phase)]) -> Option<f64> {
+    let points: Vec<(f64, f64)> = cycles
+        .iter()
+        .enumerate()
+        .skip(1)
+        .map(|(index, (_, second))| second.resident.map(|resident| (index as f64, resident.total_kib as f64)))
+        .collect::<Option<_>>()?;
+    if points.len() < 3 {
+        return None;
+    }
+    let count = points.len() as f64;
+    let (mean_x, mean_y) = points.iter().fold((0.0, 0.0), |(x, y), point| (x + point.0 / count, y + point.1 / count));
+    let covariance: f64 = points.iter().map(|point| (point.0 - mean_x) * (point.1 - mean_y)).sum();
+    let variance: f64 = points.iter().map(|point| (point.0 - mean_x).powi(2)).sum();
+    Some(covariance / variance)
 }
 
 /// What a scene holds in CPU memory and would hold on the GPU, counted from its assets.
@@ -294,7 +357,7 @@ pub(super) fn load_renderer(
     let shown = session.frame()?;
     let mut renderer = make()?;
     phases.mark("gpu context created", renderer.gpu_bytes());
-    renderer.draw(session.assets(), &shown.scene, None)?;
+    renderer.draw(session.assets(), &shown.scene, None, None)?;
     renderer.settle()?;
     phases.mark("scene uploaded", renderer.gpu_bytes());
     phases.textures = renderer.scene_textures();
@@ -302,7 +365,7 @@ pub(super) fn load_renderer(
         release(renderer);
         let dropped = phases.take("gpu context released", None);
         renderer = make()?;
-        renderer.draw(session.assets(), &shown.scene, None)?;
+        renderer.draw(session.assets(), &shown.scene, None, None)?;
         renderer.settle()?;
         let rebuilt = phases.take("gpu context rebuilt", renderer.gpu_bytes());
         if cycle == 1 {

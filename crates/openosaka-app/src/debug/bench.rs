@@ -209,7 +209,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
             // The menu is the window's panel, not the session's: it is laid out from the catalog of the built-in rules,
             // which is what a session plays today.
             let catalog = Catalog::of(Ruleset::builtin());
-            let menu_assets = (overlay == Some(Overlay::Menu))
+            let menu_assets = (overlay == Some(Overlay::OriginalMenu))
                 .then(|| SceneAssets::resolve(&store, &catalog, catalog.menu_models()))
                 .transpose()
                 .map_err(|error| format!("the menu assets: {error}"))?;
@@ -252,6 +252,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                             overlay::Held::new(
                                 overlay,
                                 &shop_offer,
+                                &setup.resolved,
                                 &catalog,
                                 menu_assets.as_ref(),
                                 config.canvas,
@@ -269,6 +270,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                     if let Some(renderer) = renderer.as_ref() {
                         measured.adapter = Some(renderer.adapter());
                     }
+                    let mut menu_drawn = false;
                     for _ in 0..updates {
                         if let Some(held) = held.as_mut() {
                             held.keep_open(session)?;
@@ -286,18 +288,53 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                                 None => &shown.scene,
                             };
                             if let Some(renderer) = renderer.as_mut() {
-                                let overlay = match held.as_mut() {
-                                    Some(held) => held.overlay()?,
-                                    None => None,
+                                let (overlay, mut interface) = match held.as_mut() {
+                                    Some(held) => held.over()?,
+                                    None => (None, None),
                                 };
                                 if !renderer.is_warm() {
-                                    renderer.draw(session.assets(), drawn, overlay)?;
+                                    renderer.draw(session.assets(), drawn, overlay, None)?;
                                     renderer.settle()?;
                                 }
-                                measured.render.measure(|| renderer.draw(session.assets(), drawn, overlay))?;
+                                // The first frame of the menu builds its context, atlas and pipeline: timed apart.
+                                if !menu_drawn && let Some(frame) = interface.as_deref_mut() {
+                                    menu_drawn = true;
+                                    let record = first_repeat && measured.memory.is_some();
+                                    if record && let Some(phases) = measured.memory.as_mut() {
+                                        phases.restart();
+                                    }
+                                    renderer.draw(session.assets(), drawn, overlay, Some(frame))?;
+                                    renderer.settle()?;
+                                    if record && let Some(phases) = measured.memory.as_mut() {
+                                        phases.mark("menu first frame", renderer.gpu_bytes());
+                                    }
+                                }
+                                measured
+                                    .render
+                                    .measure(|| renderer.draw(session.assets(), drawn, overlay, interface))?;
                                 renderer.settle()?;
                             }
                             black_box(drawn);
+                        }
+                    }
+                    if first_repeat
+                        && let (Some(phases), Some(renderer), Some(held)) =
+                            (measured.memory.as_mut(), renderer.as_mut(), held.as_mut())
+                        && held.is_interface()
+                    {
+                        phases.mark("menu open", renderer.gpu_bytes());
+                        // What the window does each time the menu closes and opens again: the egui state and the GPU
+                        // side of the menu go, then come back with the first frame.
+                        for _ in 0..release_cycles.max(1) {
+                            held.release_interface();
+                            renderer.release_ui();
+                            phases.menu_released(renderer.gpu_bytes());
+                            held.reopen_interface(&setup.resolved, session)?;
+                            let shown = held.frame(session)?;
+                            let (overlay, interface) = held.over()?;
+                            renderer.draw(session.assets(), &shown.scene, overlay, interface)?;
+                            renderer.settle()?;
+                            phases.menu_reopened(renderer.gpu_bytes());
                         }
                     }
                     measured.physics = view::physics(&session.physics());
@@ -355,6 +392,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "scene_memory": phases.as_ref().map(|_| scene),
         "gpu_textures": phases.as_ref().map(memory::Phases::textures_value),
         "release_cycles": phases.as_ref().map(memory::Phases::cycles_value),
+        "menu_release_cycles": phases.as_ref().map(memory::Phases::menu_cycles_value),
         "physics": physics,
     });
     if args.json {

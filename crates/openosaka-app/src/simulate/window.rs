@@ -1,9 +1,11 @@
 mod create;
 mod events;
+mod menu_host;
 mod pacing;
 mod touch;
 
 pub(super) use create::create_window;
+use menu_host::MenuHost;
 
 use std::{
     error::Error,
@@ -14,7 +16,7 @@ use std::{
 };
 
 use openosaka_config::reload::Reload;
-use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Settings};
+use openosaka_config::{Backend, Fit, Fullscreen, MenuKind, Pacing, Persistence, Settings};
 use openosaka_desktop::watch::FileWatch;
 use openosaka_input::{Notches, Router};
 use openosaka_render::{GpuContext, Presenter, RenderOptions, SceneQuality};
@@ -34,7 +36,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize, Size},
     event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle},
     keyboard::PhysicalKey,
     window::{Fullscreen as WinitFullscreen, Window, WindowId},
 };
@@ -44,7 +46,7 @@ use openosaka_runtime::pacer::{Pacer, interval};
 use crate::cursor::{Cursors, Region, Shape};
 use crate::menu::{Controls, Menu};
 
-use super::Options;
+use super::{Exit, Options};
 use super::{
     battery::{BatteryCap, follows},
     hud::Hud,
@@ -55,6 +57,8 @@ use super::{
 enum Event {
     World(Wake),
     SettingsChanged,
+    /// An answer for the menu that a thread worked out.
+    MenuReply(openosaka_menu::host::Reply),
     #[cfg(any(target_os = "linux", windows))]
     Tray(openosaka_desktop::tray::Action),
 }
@@ -71,7 +75,7 @@ pub(in crate::simulate) fn windowed<'s>(
     input: WorldInput<'s>,
     options: &Options,
     began: Instant,
-) -> Result<bool, Box<dyn Error>> {
+) -> Result<Exit, Box<dyn Error>> {
     let event_loop = EventLoop::<Event>::with_user_event().build()?;
     let display = event_loop.owned_display_handle();
     let proxy = event_loop.create_proxy();
@@ -133,7 +137,9 @@ pub(in crate::simulate) fn windowed<'s>(
         Pacing::Modern => (None, Some(input)),
     };
     let hud = create::hud(catalog, menu_assets, controls)?;
-    let switch_requested = thread::scope(|scope| -> Result<bool, Box<dyn Error>> {
+    let menu = (settings.window.menu == MenuKind::OpenOsaka).then(|| MenuHost::new(options.notices.clone()));
+    let app_proxy = proxy.clone();
+    let exit = thread::scope(|scope| -> Result<Exit, Box<dyn Error>> {
         let _unwind = FinishOnUnwind(&shared);
         let shared = &shared;
         let pass = pass_input
@@ -148,6 +154,7 @@ pub(in crate::simulate) fn windowed<'s>(
             #[cfg(any(target_os = "linux", windows))]
             tray,
             switch_requested: false,
+            restart_requested: false,
             display,
             assets,
             catalog,
@@ -183,6 +190,11 @@ pub(in crate::simulate) fn windowed<'s>(
             sysfs_root: options.sysfs_root.clone(),
             last_report: 0,
             hud,
+            menu,
+            startup_settings: settings.clone(),
+            persistence: options.persistence.clone(),
+            proxy: app_proxy,
+            content_dir: options.content.clone(),
             splash: Splash {
                 active: splash.map(|image| {
                     StartupSplash::new(image, began + Duration::from_millis(settings.window.startup_hud_ms.into()))
@@ -228,7 +240,7 @@ pub(in crate::simulate) fn windowed<'s>(
             Some(pass) => end_passes(shared, pass, frontend),
             None => frontend,
         }
-        .map(|()| app.switch_requested)
+        .map(|()| app.exit())
     })?;
     // Coupled (original) pacing: the world lives here, so a normal close finalizes here; an error returned
     // above is fatal and skips the save.
@@ -236,7 +248,7 @@ pub(in crate::simulate) fn windowed<'s>(
         world.journal_end("quit", None);
         world.finish()?;
     }
-    Ok(switch_requested)
+    Ok(exit)
 }
 
 pub(super) struct App<'w, 's> {
@@ -246,6 +258,8 @@ pub(super) struct App<'w, 's> {
     #[cfg(any(target_os = "linux", windows))]
     tray: Tray,
     switch_requested: bool,
+    /// The menu's Restart now was chosen: the run ends with [`Exit::Restart`].
+    restart_requested: bool,
     pub(super) display: OwnedDisplayHandle,
     pub(super) assets: &'s SceneAssets,
     /// The session's scene catalog: the settings menu's layout.
@@ -285,6 +299,16 @@ pub(super) struct App<'w, 's> {
     pub(super) power: WindowPower,
     pub(super) sysfs_root: Option<PathBuf>,
     pub(super) hud: Option<Hud<'s>>,
+    /// The OpenOsaka menu, when `window.menu` chooses it; then there is no original panel.
+    pub(super) menu: Option<MenuHost>,
+    /// The settings the run started with: what the keys that need a restart still use.
+    pub(super) startup_settings: Settings,
+    /// The profile of this run; `None` when it does not save.
+    pub(super) persistence: Option<Persistence>,
+    /// Wakes the event loop for a settings file the menu started to watch.
+    proxy: EventLoopProxy<Event>,
+    /// The imported content directory, which the mod list and the item pictures read.
+    pub(super) content_dir: PathBuf,
     pub(super) splash: Splash,
     pub(super) cursor: Cursor,
     /// The settings document the menu edits and the overrides that stay on top of it.

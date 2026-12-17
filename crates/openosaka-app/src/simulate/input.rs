@@ -12,6 +12,9 @@ impl App<'_, '_> {
     /// `00459bf0` for the last known pointer position.
     pub(super) fn region(&self) -> Region {
         let (Some(window), Some(position)) = (&self.window, self.pointer.last_position()) else { return Region::Inert };
+        if self.openosaka_menu_shown() {
+            return Region::Inert;
+        }
         let size = window.inner_size();
         let frame = self.presentation.frame.as_ref().map(|frame| frame.interaction);
         let inert = frame.is_some_and(|frame| frame.ending);
@@ -90,7 +93,8 @@ fn menu_navigation(code: KeyCode, shift: bool) -> Option<Key> {
 }
 
 /// The physical keys a binding can name, each with the key it is. A key not listed here is no binding's.
-const KEYS: [(KeyCode, BoundKey); 69] = [
+const KEYS: [(KeyCode, BoundKey); 70] = [
+    (KeyCode::Slash, BoundKey::Slash),
     (KeyCode::F1, BoundKey::F1),
     (KeyCode::F2, BoundKey::F2),
     (KeyCode::F3, BoundKey::F3),

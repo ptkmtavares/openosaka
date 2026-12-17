@@ -57,6 +57,13 @@ impl ApplicationHandler<Event> for App<'_, '_> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         let wake = match event {
             Event::World(wake) => wake,
+            Event::MenuReply(reply) => {
+                // The answer came from a worker thread: no input follows it, so it is drawn here.
+                self.reply(reply);
+                self.menu_requests(event_loop);
+                self.redraw_now();
+                return;
+            }
             Event::SettingsChanged => {
                 if self.window.is_none() || self.busy() {
                     self.reload_pending = true;
@@ -98,6 +105,9 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                     if paused && hud.pause_request.is_none_or(|latest| latest == request) {
                         hud.menu.values = self.shared.menu_values();
                     }
+                }
+                if paused {
+                    self.menu_paused(request);
                 }
                 self.redraw_now();
             }
@@ -162,6 +172,9 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             return;
         }
         if self.window.as_ref().is_some_and(|window| window.id() != window_id) {
+            return;
+        }
+        if self.menu_event(event_loop, &event) {
             return;
         }
         let menu_visible = self.menu_visible();
@@ -455,6 +468,7 @@ impl App<'_, '_> {
             }
         }
         Change::announce(&window_applied);
+        Change::announce(&changes.take(Group::Menu));
         let clip_change = changes.world.iter().any(|change| change.world() == Some(WorldSetting::Clip));
         let resolution_change = changes.world.iter().any(|change| change.world() == Some(WorldSetting::Resolution));
         let target_clip = if clip_change { settings.window.clip } else { self.clip };
@@ -497,7 +511,8 @@ impl App<'_, '_> {
         if clip_change && changes.world.iter().any(|change| change.world() == Some(WorldSetting::Clip)) {
             self.retry_clip = None;
         }
-        if !changes.world.is_empty() {
+        let world_changed = !changes.world.is_empty();
+        if world_changed {
             if let Some(world) = self.world.as_deref_mut() {
                 let applied = self.shared.apply_settings(
                     world,
@@ -512,6 +527,9 @@ impl App<'_, '_> {
                     openosaka_runtime::warning!("window", "world settings not reloaded: {error}");
                 }
             }
+        }
+        if !world_changed {
+            self.menu_applied(&settings);
         }
         self.redraw_now();
     }
@@ -593,6 +611,7 @@ impl App<'_, '_> {
                 hud.menu.commit(setting);
             }
         }
+        self.menu_applied(&applied.settings);
         self.redraw_now();
     }
 
@@ -771,6 +790,8 @@ impl App<'_, '_> {
                 self.camera_held = false;
                 if self.hud.is_some() {
                     self.open_menu();
+                } else if self.menu.is_some() {
+                    self.open_openosaka_menu();
                 }
             }
             Input::Camera => {
@@ -819,7 +840,7 @@ impl App<'_, '_> {
     }
 
     /// The window moves with the pointer (not while Fix pins it).
-    fn drag_window(&self) {
+    pub(super) fn drag_window(&self) {
         if let (None, Some(window)) = (self.fixed, &self.window) {
             let _ = window.drag_window();
         }

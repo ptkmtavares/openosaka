@@ -5,7 +5,10 @@ use std::{
 };
 
 use openosaka_config::RENDER_SCALE_UNIT;
-use openosaka_render::{GpuContext, GpuProfile, PresentModeRequest, canvas_region, scene_extent, scene_layout};
+use openosaka_render::{
+    GpuContext, GpuProfile, PresentModeRequest, PresentedFrame, Presenter, RenderError, UiPaint, canvas_region,
+    scene_extent, scene_layout,
+};
 use openosaka_runtime::MAX_BLEND_TICKS;
 use winit::{
     event_loop::ActiveEventLoop,
@@ -204,7 +207,9 @@ impl App<'_, '_> {
         if std::mem::take(&mut self.resize_pending) {
             self.follow_resize(size.width, size.height)?;
         }
+        let mut fresh_scene = false;
         if let Some(mut frame) = self.shared.take() {
+            fresh_scene = true;
             // Blend from the unseen frame published just before this one, else from the frame shown before it.
             let (from, from_us, from_updates, from_canvas) =
                 match (frame.previous.take(), self.presentation.frame.take()) {
@@ -299,6 +304,13 @@ impl App<'_, '_> {
         }
         // The panel is prepared from its current state for every present and drawn over the game frame;
         // an unchanged view reuses the previous scene.
+        let mut interface = match self.window.clone() {
+            Some(window) if self.openosaka_menu_shown() => {
+                let area = self.menu_area((size.width, size.height));
+                self.menu.as_mut().map(|host| host.menu.frame(&window, area, Instant::now()))
+            }
+            _ => None,
+        };
         let mut sliding = false;
         let overlay = if self.hud.as_ref().is_some_and(|hud| hud.menu.shows()) {
             let layout = self.layout();
@@ -316,6 +328,10 @@ impl App<'_, '_> {
         } else {
             None
         };
+        // A paused world draws the same scene again until something moves it: the interface alone changes.
+        let reuse_scene = !fresh_scene
+            && self.presentation.from.is_none()
+            && self.menu.as_ref().is_some_and(|host| host.pause_acknowledged());
         let Some((context, presenter)) = self.renderer.as_mut() else { return Ok(()) };
         // A frame is drawn for the canvas it was projected for, whatever order the canvas change reached the world
         // and this presenter in. When the presenter had refused the switch before, the pointer and menu layout follow
@@ -357,15 +373,17 @@ impl App<'_, '_> {
                 (None, _) => &frame.scene,
             }
         };
-        let mut drawn =
-            context.draw(presenter, self.assets, scene, overlay).map_err(|error| format!("drawing frame: {error}"))?;
+        let assets = self.assets;
+        let mut draw = |context: &mut GpuContext, presenter: &mut Presenter| {
+            draw_frame(context, presenter, assets, scene, overlay, interface.as_mut(), reuse_scene)
+        };
+        let mut drawn = draw(context, presenter)?;
         if drawn.skipped_outdated {
             // The renderer reconfigured the surface and skipped this frame: draw it again.
-            drawn = context
-                .draw(presenter, self.assets, scene, overlay)
-                .map_err(|error| format!("drawing frame: {error}"))?;
+            drawn = draw(context, presenter)?;
         }
         if !drawn.presented {
+            self.menu_after_frame(event_loop, interface.as_ref().map(|frame| frame.repaint), false);
             return Ok(());
         }
         self.pacing.pacer.presented(Instant::now());
@@ -411,6 +429,7 @@ impl App<'_, '_> {
                 }
             }
         }
+        self.menu_after_frame(event_loop, interface.as_ref().map(|frame| frame.repaint), true);
         // Ask for a fresh callback even if the pass thread is asleep. A delayed callback can present this probe,
         // but must not re-enable frame preparation or sound until the probe is answered promptly.
         if self.pacing.visibility.paused && self.visible() {
@@ -428,6 +447,31 @@ impl App<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// Draws the game frame, with the menu's interface over it when there is one.
+fn draw_frame(
+    context: &mut GpuContext,
+    presenter: &mut Presenter,
+    assets: &openosaka_scene::scene::SceneAssets,
+    scene: &openosaka_scene::scene::PreparedScene<'_, '_>,
+    overlay: Option<(&openosaka_scene::scene::SceneAssets, &openosaka_scene::scene::PreparedScene<'_, '_>)>,
+    interface: Option<&mut openosaka_menu::Frame>,
+    reuse_scene: bool,
+) -> Result<PresentedFrame, String> {
+    let drawn = match interface {
+        Some(frame) => {
+            let mut paint = UiPaint {
+                primitives: &frame.primitives,
+                textures: &mut frame.textures,
+                pixels_per_point: frame.pixels_per_point,
+                reuse_scene,
+            };
+            context.draw_with_ui(presenter, assets, scene, overlay, &mut paint)
+        }
+        None => context.draw(presenter, assets, scene, overlay),
+    };
+    drawn.map_err(|error: RenderError| format!("drawing frame: {error}"))
 }
 
 /// Whether `window` is an X11 window (Xlib or XCB handle).

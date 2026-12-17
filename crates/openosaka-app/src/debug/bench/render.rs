@@ -6,19 +6,22 @@
 //! draw the frame is read back, which makes the GPU finish it, so one frame's work never waits behind the previous
 //! one's; the readback is outside the measurement.
 #[cfg(not(feature = "window"))]
-pub(super) use off::{Renderer, available};
+pub(super) use off::{Interface, Renderer, available};
 #[cfg(feature = "window")]
-pub(super) use on::{Renderer, available};
+pub(super) use on::{Interface, Renderer, available};
 
 #[cfg(feature = "window")]
 mod on {
     use std::hint::black_box;
 
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality};
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint};
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
     use crate::debug::{engine::Setup, power::Adapter};
+
+    /// The menu's interface frame the renderer draws over a scene.
+    pub(in crate::debug::bench) type Interface = openosaka_menu::Frame;
 
     /// Whether `--render` runs: this build has the renderer, so what was asked for.
     pub(in crate::debug::bench) fn available(requested: bool) -> bool {
@@ -77,22 +80,37 @@ mod on {
             self.context.scene_textures().map(|textures| (textures.textures, textures.compressed, textures.bytes))
         }
 
-        /// Draws `scene` with `overlay` over it.
+        /// Draws `scene` with `overlay` over it, and the menu's `interface` over that.
         pub(in crate::debug::bench) fn draw(
             &mut self,
             assets: &SceneAssets,
             scene: &PreparedScene<'_, '_>,
             overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+            interface: Option<&mut Interface>,
         ) -> Result<(), SessionError> {
-            let drawn = self
-                .context
-                .draw(&mut self.presenter, assets, scene, overlay)
-                .map_err(|error| SessionError::new(format!("drawing the frame: {error}")))?;
+            let drawn = match interface {
+                Some(frame) => {
+                    let mut paint = UiPaint {
+                        primitives: &frame.primitives,
+                        textures: &mut frame.textures,
+                        pixels_per_point: frame.pixels_per_point,
+                        reuse_scene: false,
+                    };
+                    self.context.draw_with_ui(&mut self.presenter, assets, scene, overlay, &mut paint)
+                }
+                None => self.context.draw(&mut self.presenter, assets, scene, overlay),
+            }
+            .map_err(|error| SessionError::new(format!("drawing the frame: {error}")))?;
             if !drawn.submitted {
                 return Err(SessionError::new("the renderer drew nothing"));
             }
             self.warm = true;
             Ok(())
+        }
+
+        /// Lets go of what drawing the menu built, as the window does once the menu has slid away.
+        pub(in crate::debug::bench) fn release_ui(&mut self) {
+            self.context.release_ui();
         }
 
         /// Waits for the GPU to finish the last frame by reading it back.
@@ -113,6 +131,9 @@ mod off {
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
     use crate::debug::{engine::Setup, power::Adapter};
+
+    /// There is no interface without a window.
+    pub(in crate::debug::bench) type Interface = std::convert::Infallible;
 
     /// Whether `--render` runs: never, and a request for it is warned about (`compiled_out`).
     pub(in crate::debug::bench) fn available(requested: bool) -> bool {
@@ -151,7 +172,12 @@ mod off {
             _: &SceneAssets,
             _: &PreparedScene<'_, '_>,
             _: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+            _: Option<&mut Interface>,
         ) -> Result<(), SessionError> {
+            match *self {}
+        }
+
+        pub(in crate::debug::bench) fn release_ui(&mut self) {
             match *self {}
         }
 

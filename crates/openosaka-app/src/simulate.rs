@@ -26,7 +26,7 @@ use window::windowed;
 use std::time::{Duration, Instant};
 use std::{error::Error, path::PathBuf};
 
-use openosaka_config::{Backend, Fit, Fullscreen, Pacing, Persistence, Settings};
+use openosaka_config::{Backend, Fit, Fullscreen, MenuKind, Pacing, Persistence, Settings};
 use openosaka_content::ContentStore;
 use openosaka_runtime::{CameraPointer, Console, WorldSpec, headless, with_world_recovering};
 #[cfg(feature = "window")]
@@ -91,6 +91,12 @@ pub(crate) struct Options {
     /// The sibling wallpaper launch, available only for ordinary compatible runs.
     #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
     pub wallpaper: Option<std::process::Command>,
+    /// This program again, with the arguments of this run, for the menu's Restart now.
+    #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
+    pub restart: Option<std::process::Command>,
+    /// Lines the previous run could not finish before it restarted this one: the menu shows them when it first opens.
+    #[cfg_attr(not(feature = "window"), expect(dead_code, reason = "only the menu of the window shows them"))]
+    pub notices: Vec<String>,
 }
 
 /// The directories the settings file may not live in or alias: the content directory and the mods directory (sources,
@@ -129,7 +135,7 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         camera_auto: options.settings.game.camera_auto,
         hirahira: options.settings.game.hirahira,
         hidden_content: options.settings.game.hidden_content,
-        menu: hud_allowed,
+        menu: hud_allowed && options.settings.window.menu == MenuKind::Original,
         initialize: windowed_run && options.settings.game.initialize,
         clip: windowed_run && options.settings.window.clip,
         audio: options.audio,
@@ -143,9 +149,9 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         console: Console::to(&print_line),
         journal: options.journal.clone(),
     };
-    let switch_requested = with_world_recovering(spec, |input| -> Result<bool, Box<dyn Error>> {
+    let exit = with_world_recovering(spec, |input| -> Result<Exit, Box<dyn Error>> {
         match options.headless_passes {
-            Some(passes) => headless(&mut input.build()?, passes).map(|()| false).map_err(Into::into),
+            Some(passes) => headless(&mut input.build()?, passes).map(|()| Exit::Closed(no_ops())).map_err(Into::into),
             #[cfg(feature = "window")]
             None => {
                 let journal = input.journal.clone();
@@ -159,12 +165,99 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
             None => unreachable!("a window run is refused above"),
         }
     })?;
-    #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
-    if switch_requested && let Some(command) = options.wallpaper {
-        openosaka_desktop::handoff::launch(command)?;
+    // The world has saved and let go of the content and the profile: what the menu queued can touch them now.
+    drop(content);
+    #[cfg(feature = "window")]
+    finish(exit, options)?;
+    #[cfg(not(feature = "window"))]
+    let _ = exit;
+    Ok(())
+}
+
+/// How a run of the game ended.
+pub(crate) enum Exit {
+    /// The run is over: the window closed, or the player quit. The operations the menu queued still wait.
+    Closed(Ops),
+    /// The wallpaper takes over; the queued operations run first.
+    #[cfg(feature = "window")]
+    Switch(Ops),
+    /// The player asked for Restart now: the queued operations run, then this program starts again.
+    #[cfg(feature = "window")]
+    Restart(Ops),
+}
+
+/// The operations the menu queued for the end of the run.
+#[cfg(feature = "window")]
+pub(crate) type Ops = Vec<openosaka_menu::host::ExitOp>;
+/// Without a window there is no menu and nothing to queue.
+#[cfg(not(feature = "window"))]
+pub(crate) struct Ops;
+
+/// No operations waiting.
+fn no_ops() -> Ops {
+    #[cfg(feature = "window")]
+    return Vec::new();
+    #[cfg(not(feature = "window"))]
+    Ops
+}
+
+/// What follows the end of a window run: the queued operations, then a handover or a restart.
+#[cfg(feature = "window")]
+fn finish(exit: Exit, options: Options) -> Result<(), Box<dyn Error>> {
+    match exit {
+        Exit::Closed(ops) => {
+            crate::exit_ops::run(&ops, &options.settings, options.persistence.as_ref());
+        }
+        Exit::Switch(ops) => {
+            let outcome = crate::exit_ops::run(&ops, &options.settings, options.persistence.as_ref());
+            #[cfg(any(target_os = "linux", windows))]
+            if let Some(mut command) = options.wallpaper {
+                // The command names the save that played; a rename that just ran moved it. The last `--set` wins.
+                if let Some(name) = &outcome.renamed {
+                    command.arg("--set").arg(format!("game.save={name}"));
+                }
+                openosaka_desktop::handoff::launch(command)?;
+            }
+            #[cfg(not(any(target_os = "linux", windows)))]
+            let _ = outcome;
+        }
+        Exit::Restart(ops) => {
+            let outcome = crate::exit_ops::run(&ops, &options.settings, options.persistence.as_ref());
+            let failures = outcome.failures;
+            #[cfg(any(target_os = "linux", windows))]
+            if let Some(mut command) = options.restart {
+                // A `game.save` given on the command line is repeated by the restart: it names the renamed save now.
+                if let Some(name) = &outcome.renamed
+                    && options.overrides.set.iter().any(|(key, _)| key == "game.save")
+                {
+                    command.arg("--set").arg(format!("game.save={name}"));
+                }
+                if !failures.is_empty() {
+                    let report = std::env::temp_dir().join(format!("openosaka-restart-{}.txt", std::process::id()));
+                    // A file made now, never an existing one or a link: the name is predictable.
+                    let written = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&report)
+                        .and_then(|mut file| std::io::Write::write_all(&mut file, failures.join("\n").as_bytes()));
+                    match written {
+                        Ok(()) => {
+                            command.arg("--restart-report").arg(report);
+                        }
+                        Err(error) => openosaka_runtime::warning!(
+                            "window",
+                            "the report of the operations that failed could not be written: {error}"
+                        ),
+                    }
+                }
+                openosaka_desktop::handoff::launch(command)?;
+            } else {
+                openosaka_runtime::warning!("window", "this run cannot start again by itself: start it again by hand");
+            }
+            #[cfg(not(any(target_os = "linux", windows)))]
+            let _ = failures;
+        }
     }
-    #[cfg(not(all(feature = "window", any(target_os = "linux", windows))))]
-    let _ = switch_requested;
     Ok(())
 }
 

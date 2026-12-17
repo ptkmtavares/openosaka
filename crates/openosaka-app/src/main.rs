@@ -33,10 +33,14 @@ mod debug;
 #[path = "debug/args.rs"]
 mod debug_args;
 mod doctor;
+#[cfg(feature = "window")]
+mod exit_ops;
 #[cfg(feature = "import")]
 mod import;
 #[cfg(feature = "window")]
 mod menu;
+#[cfg(feature = "window")]
+mod menu_data;
 #[cfg(feature = "mods")]
 mod mods;
 #[cfg(feature = "import")]
@@ -546,7 +550,8 @@ fn setup_command(settings: &SettingsArgs) -> Result<(), AppError> {
 }
 
 fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<(), AppError> {
-    let PlayArgs { seed, world_seconds, persistence: persistence_args, developer, sysfs_root } = args;
+    let PlayArgs { seed, world_seconds, persistence: persistence_args, developer, sysfs_root, restart_report } = args;
+    let notices = restart_report.map(|file| read_restart_report(&file)).unwrap_or_default();
     let (capture, clicks) = match (developer.capture(), developer.clicks()) {
         (Ok(capture), Ok(clicks)) => (capture, clicks),
         (Err(message), _) | (_, Err(message)) => cli::usage_error(message),
@@ -635,6 +640,20 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     } else {
         None
     };
+    // Restart now: this executable again, on the settings the menu just changed, once the queued operations ran.
+    #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
+    let restart = (!developer.any() && world_seconds.is_none()).then(|| std::env::current_exe().ok()).flatten().map(
+        |executable| {
+            let mut command = process::Command::new(executable);
+            command.arg("play").args(openosaka_config::cli::restart_args(
+                settings_args,
+                &persistence_args,
+                seed,
+                sysfs_root.as_deref(),
+            ));
+            command
+        },
+    );
     let options = simulate::Options {
         content,
         seed: seed.or(settings.game.seed),
@@ -659,11 +678,26 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         journal,
         #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
         wallpaper,
+        #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
+        restart,
+        notices,
     };
     if headless_passes.is_some() {
         println!("{}", settings.describe());
     }
     Ok(simulate::run(options)?)
+}
+
+/// The failure lines a restarting run left in `file`; the file is removed. Each line is shown as a warning.
+fn read_restart_report(file: &std::path::Path) -> Vec<String> {
+    let lines = std::fs::read_to_string(file)
+        .map(|text| text.lines().map(str::to_owned).collect::<Vec<_>>())
+        .unwrap_or_default();
+    drop(std::fs::remove_file(file));
+    for line in &lines {
+        openosaka_runtime::warning!("window", "{line}");
+    }
+    lines
 }
 
 /// `debug crash-test`: starts a session journal with no world and panics, to try the crash report.

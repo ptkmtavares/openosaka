@@ -338,7 +338,7 @@ mod tests {
             sound: false,
         };
         let mut menu = Menu::new(controls, true);
-        menu.values = Some(MenuValues { balance: 7940, progress: 100.0 * 13.0 / 78.0 });
+        menu.values = Some(MenuValues { balance: 7940, progress: 100.0 * 13.0 / 78.0, day_seconds: 0.0 });
         menu
     }
 
@@ -485,7 +485,7 @@ mod tests {
         let mut menu = Menu::new(menu().controls, true);
         let layout = Layout { viewport: (640, 480), scale: 1.0 };
         assert!(!menu.shows() && menu.view(&catalog, layout, None, Instant::now()).is_none());
-        menu.values = Some(MenuValues { balance: 1, progress: 0.0 });
+        menu.values = Some(MenuValues { balance: 1, progress: 0.0, day_seconds: 0.0 });
         assert!(menu.shows());
     }
 }

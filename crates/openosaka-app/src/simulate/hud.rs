@@ -101,6 +101,9 @@ impl App<'_, '_> {
             return;
         }
         let id = self.shared.request_pause(paused);
+        if let Some(host) = self.menu.as_mut() {
+            host.pause_request = Some(id);
+        }
         if let Some(hud) = self.hud.as_mut() {
             hud.pause_request = Some(id);
             if paused {
@@ -443,6 +446,6 @@ impl App<'_, '_> {
     }
 
     pub(super) fn menu_visible(&self) -> bool {
-        self.hud.as_ref().is_some_and(|hud| hud.menu.visible || hud.quit_at.is_some())
+        self.hud.as_ref().is_some_and(|hud| hud.menu.visible || hud.quit_at.is_some()) || self.openosaka_menu_shown()
     }
 }

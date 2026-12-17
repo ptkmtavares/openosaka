@@ -239,6 +239,10 @@ pub(crate) struct CaptureArgs {
     /// Crop every frame to X,Y,W,H
     #[arg(long, value_name = "X,Y,W,H", value_parser = parse_crop)]
     pub crop: Option<Crop>,
+    /// Draw the OpenOsaka menu, open on this page, over every frame. The saves and mods come from the settings'
+    /// directories, read only; the menu's theme and sizes follow the variant's keys like any setting
+    #[arg(long, value_name = "PAGE")]
+    pub menu: Option<MenuPage>,
     /// Also write a contact sheet: a row per variant, a column per update
     #[arg(long)]
     pub sheet: bool,
@@ -250,6 +254,58 @@ pub(crate) struct CaptureArgs {
     pub scenario: Option<PathBuf>,
     #[command(flatten)]
     pub world: WorldOptions,
+}
+
+/// A page of the OpenOsaka menu `debug capture --menu` draws: `settings`, `saves`, `mods`, `shelf`, or a page with
+/// one item selected: `setting:KEY`, `save:NAME`, `mod:ID`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MenuPage {
+    Settings,
+    Setting(String),
+    Saves,
+    Save(String),
+    Mods,
+    Mod(String),
+    Shelf,
+    ShelfOf(String),
+    Sheet,
+    Busy,
+    Peek,
+    Presets,
+    Preset(String),
+    DeleteSaveDialog,
+    NewSaveDialog,
+    Toast,
+}
+
+impl std::str::FromStr for MenuPage {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let (page, subject) = match text.split_once(':') {
+            Some((page, subject)) => (page, Some(subject.to_owned())),
+            None => (text, None),
+        };
+        match (page, subject) {
+            ("settings", None) => Ok(Self::Settings),
+            ("setting", Some(key)) => Ok(Self::Setting(key)),
+            ("saves", None) => Ok(Self::Saves),
+            ("save", Some(name)) => Ok(Self::Save(name)),
+            ("mods", None) => Ok(Self::Mods),
+            ("mod", Some(id)) => Ok(Self::Mod(id)),
+            ("shelf", None) => Ok(Self::Shelf),
+            ("shelf", Some(name)) => Ok(Self::ShelfOf(name)),
+            ("sheet", None) => Ok(Self::Sheet),
+            ("busy", None) => Ok(Self::Busy),
+            ("peek", None) => Ok(Self::Peek),
+            ("presets", None) => Ok(Self::Presets),
+            ("preset", Some(name)) => Ok(Self::Preset(name)),
+            ("dialog", Some(kind)) if kind == "delete-save" => Ok(Self::DeleteSaveDialog),
+            ("dialog", Some(kind)) if kind == "new-save" => Ok(Self::NewSaveDialog),
+            ("toast", None) => Ok(Self::Toast),
+            _ => Err("expected settings, presets, saves, mods, shelf, sheet, toast, busy, peek, dialog:delete-save, dialog:new-save, setting:KEY, preset:NAME, save:NAME, shelf:NAME or mod:ID".to_owned()),
+        }
+    }
 }
 
 /// `openosaka debug compare`.
@@ -277,7 +333,9 @@ pub(crate) enum Overlay {
     Shop,
     /// The ending scene, started again when it ends (the actor's own choices are off, so no TV shop opens meanwhile)
     Ending,
-    /// The in-game menu, prepared for a view that changes at every update
+    /// The original settings panel, prepared for a view that changes at every update
+    OriginalMenu,
+    /// The OpenOsaka menu, open on the Settings page, drawn over each frame
     Menu,
 }
 

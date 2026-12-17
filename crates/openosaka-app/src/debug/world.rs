@@ -157,9 +157,10 @@ impl<'c> Run<'c> {
             .ok_or_else(|| "the world state has no physics summary".to_owned())
     }
 
-    /// The PNG of the world as it is now.
-    pub(super) fn capture(&self) -> Result<Vec<u8>, String> {
-        match self.client.call(Request::Capture)? {
+    /// The PNG of the world as it is now, with the menu open on `menu` over it when given.
+    pub(super) fn capture(&self, menu: Option<crate::debug_args::MenuPage>) -> Result<Vec<u8>, String> {
+        let request = menu.map_or(Request::Capture, Request::CaptureMenu);
+        match self.client.call(request)? {
             Output::Image { png, .. } => Ok(png),
             Output::Json(_) => Err("the capture did not return an image".into()),
         }
