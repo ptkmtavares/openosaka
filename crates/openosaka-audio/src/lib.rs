@@ -135,6 +135,9 @@ pub struct Audio {
     last_is_cue: Cell<bool>,
     /// `Some` while a device was opened (and not lost); dropping it ends all playback.
     output: Option<Output>,
+    /// The output device the player chose (`audio.device`: a name, or part of one); `None` is the system's default.
+    /// The device that opens is this one when it is there, and the search of [`find_live`] otherwise.
+    device: Option<String>,
     /// When the engine last found nothing playing, while it still finds nothing: the stream pauses
     /// [`AUDIO_IDLE_PAUSE`] after it and the device closes [`AUDIO_IDLE_CLOSE`] after it. `None` while a voice plays.
     idle_since: Cell<Option<Instant>>,
@@ -145,12 +148,81 @@ pub struct Audio {
     silent: RefCell<Vec<Track>>,
 }
 
-/// Opens the first working output device: each audio system in cpal's order (Linux: PulseAudio, then ALSA), its
-/// default device first and then the others. Every failed attempt is given to `note` (a line without line ending) so
-/// a silent machine can be diagnosed. Returns the device and its `system / device` name.
-fn find_live(note: &mut impl FnMut(String)) -> Result<(Live, String), AudioError> {
+/// An output device a player can choose, as [`output_devices`] lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputDevice {
+    /// Its name, as the system calls it: what `audio.device` holds to choose it.
+    pub name: String,
+    /// Whether it is the system's default output.
+    pub default: bool,
+}
+
+/// The output devices of this machine, for a player to choose from: those of the first audio system that has any (the
+/// one the game plays through; Linux lists PulseAudio, which PipeWire also serves, before the raw ALSA devices),
+/// without the placeholder `null` devices. The default one is marked.
+pub fn output_devices() -> Vec<OutputDevice> {
     use rodio::cpal::traits::{DeviceTrait, HostTrait};
-    let mut fallback = false;
+    for &id in rodio::cpal::ALL_HOSTS {
+        let Ok(host) = rodio::cpal::host_from_id(id) else { continue };
+        let default = host.default_output_device().and_then(|device| device.id().ok());
+        let mut devices: Vec<OutputDevice> = Vec::new();
+        for device in host.output_devices().into_iter().flatten() {
+            let Some(description) = device.description().ok().filter(|desc| desc.driver() != Some("null")) else {
+                continue;
+            };
+            // Two devices of one name could not be told apart by it: the first stands for both.
+            if devices.iter().any(|listed| listed.name == description.name()) {
+                continue;
+            }
+            let is_default = default.is_some() && device.id().ok() == default;
+            devices.push(OutputDevice { name: description.name().to_owned(), default: is_default });
+        }
+        if !devices.is_empty() {
+            return devices;
+        }
+    }
+    Vec::new()
+}
+
+/// Opens the device `text` names, with its `system / device` name, or says why it cannot. `text` is the name of a
+/// device, or a part of it without regard to case when no device has that name; the first audio system that has such a
+/// device is the one used.
+fn open_chosen(text: &str) -> Result<(Live, String), String> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    let needle = text.to_lowercase();
+    for &id in rodio::cpal::ALL_HOSTS {
+        let Ok(host) = rodio::cpal::host_from_id(id) else { continue };
+        let named: Vec<(String, rodio::cpal::Device)> = host
+            .output_devices()
+            .into_iter()
+            .flatten()
+            .filter_map(|device| Some((device.description().ok()?.name().to_owned(), device)))
+            .collect();
+        let found = named
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(text))
+            .or_else(|| named.iter().find(|(name, _)| name.to_lowercase().contains(&needle)));
+        if let Some((name, device)) = found {
+            let live = Live::open(device).map_err(|error| format!("could not be opened: {error}"))?;
+            return Ok((live, format!("{} / {name}", id.name())));
+        }
+    }
+    Err("is not connected".to_owned())
+}
+
+/// Opens the output device the player chose (`preference`, a device name) when it works, else the first
+/// working one: each audio system in cpal's order (Linux: PulseAudio, then ALSA), its default device first and then
+/// the others. Every failed attempt is given to `note` (a line without line ending) so a silent machine can be
+/// diagnosed. Returns the device and its `system / device` name.
+fn find_live(preference: Option<&str>, note: &mut impl FnMut(String)) -> Result<(Live, String), AudioError> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    if let Some(text) = preference {
+        match open_chosen(text) {
+            Ok(found) => return Ok(found),
+            Err(why) => note(format!("audio: the chosen device `{text}` {why}; using another")),
+        }
+    }
+    let mut fallback = preference.is_some();
     for &id in rodio::cpal::ALL_HOSTS {
         let system = id.name();
         let host = match rodio::cpal::host_from_id(id) {
@@ -198,24 +270,25 @@ fn find_live(note: &mut impl FnMut(String)) -> Result<(Live, String), AudioError
 }
 
 /// [`find_live`] as an output that opens the same way again after it was closed.
-fn find_output(note: &mut impl FnMut(String)) -> Result<(Output, String), AudioError> {
-    let (live, name) = find_live(note)?;
-    Ok((Output::new(live, Box::new(reopen_device)), name))
+fn find_output(preference: Option<&str>, note: &mut impl FnMut(String)) -> Result<(Output, String), AudioError> {
+    let (live, name) = find_live(preference, note)?;
+    let preference = preference.map(str::to_owned);
+    Ok((Output::new(live, Box::new(move || reopen_device(preference.as_deref()))), name))
 }
 
-/// Opens the device again for an output that closed it: the search of [`Audio::open`], quietly. The reason is the
+/// Opens the device again for an output that closed it: the search of [`Audio::open_on`], quietly. The reason is the
 /// attempts that failed.
-fn reopen_device() -> Result<Live, String> {
+fn reopen_device(preference: Option<&str>) -> Result<Live, String> {
     let mut attempts = Vec::new();
-    find_live(&mut |line| attempts.push(line)).map(|(live, _)| live).map_err(|_| {
+    find_live(preference, &mut |line| attempts.push(line)).map(|(live, _)| live).map_err(|_| {
         let reasons: Vec<&str> = attempts.iter().map(|line| line.strip_prefix("audio: ").unwrap_or(line)).collect();
         reasons.join("; ")
     })
 }
 
 /// [`find_output`] for playback: every failed attempt and the device that works are printed to stderr.
-fn open_device() -> Result<Output, AudioError> {
-    let (output, name) = find_output(&mut |line| {
+fn open_device(preference: Option<&str>) -> Result<Output, AudioError> {
+    let (output, name) = find_output(preference, &mut |line| {
         tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("{line}"));
     })?;
     // The device's name is a status for the terminal only; the capture records the backend of `audio.selected`.
@@ -245,7 +318,7 @@ impl std::error::Error for ProbeError {}
 /// `system / device` name that works; the error lists every attempt that failed.
 pub fn probe_output() -> Result<String, ProbeError> {
     let mut attempts = Vec::new();
-    match find_output(&mut |line| attempts.push(line)) {
+    match find_output(None, &mut |line| attempts.push(line)) {
         Ok((_stream, name)) => Ok(name),
         Err(_) => Err(ProbeError { attempts }),
     }
@@ -381,9 +454,23 @@ impl Audio {
         policy: VoicePolicy,
         members: Vec<Member>,
     ) -> Result<Self, AudioError> {
+        Self::open_on(None, enabled, volume_percent, policy, members)
+    }
+
+    /// [`Audio::open`] on the output device `device` names (see [`OutputDevice::name`]; `None` is the system's default).
+    /// A device that is not there or does not open is said on stderr and the search of `open` takes its place.
+    pub fn open_on(
+        device: Option<&str>,
+        enabled: bool,
+        volume_percent: u8,
+        policy: VoicePolicy,
+        members: Vec<Member>,
+    ) -> Result<Self, AudioError> {
         let buffers = prepare_all(members)?;
-        let output = if enabled { Some(open_device()?) } else { None };
-        Ok(Self::with_output(buffers, volume_percent, policy, output))
+        let output = if enabled { Some(open_device(device)?) } else { None };
+        let mut audio = Self::with_output(buffers, volume_percent, policy, output);
+        audio.device = device.map(str::to_owned);
+        Ok(audio)
     }
 
     /// An enabled engine over a virtual output: it is audible like one over a device, but no device is touched and
@@ -410,6 +497,7 @@ impl Audio {
             paused: Cell::new(false),
             last_is_cue: Cell::new(false),
             output,
+            device: None,
             idle_since: Cell::new(None),
             voices: RefCell::new(Vec::new()),
             silent: RefCell::new(Vec::new()),
@@ -664,7 +752,7 @@ impl Audio {
     pub fn set_enabled(&mut self, enabled: bool) -> Result<(), AudioError> {
         match (enabled, self.enabled()) {
             (true, false) => {
-                self.output = Some(open_device()?);
+                self.output = Some(open_device(self.device.as_deref())?);
                 self.idle_since.set(None);
             }
             (false, true) => {
@@ -674,6 +762,28 @@ impl Audio {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Plays through the output device `device` names (see [`OutputDevice::name`]; `None` is the system's default) from
+    /// now on. With the engine enabled the new device opens first and the old one is released after it, so a device
+    /// that does not open leaves the engine as it was; the voices that were playing stop. Disabled, the choice waits
+    /// for [`Audio::set_enabled`].
+    ///
+    /// # Errors
+    ///
+    /// No output device could be opened.
+    pub fn set_device(&mut self, device: Option<&str>) -> Result<(), AudioError> {
+        if self.device.as_deref() == device {
+            return Ok(());
+        }
+        if self.enabled() {
+            let output = open_device(device)?;
+            self.voices.get_mut().clear();
+            self.output = Some(output);
+            self.idle_since.set(None);
+        }
+        self.device = device.map(str::to_owned);
         Ok(())
     }
 
@@ -764,6 +874,26 @@ mod tests {
             .chain([MUSIC_MEMBER])
             .map(|name| Member { name: name.into(), channels: 1, sample_rate: 44100, samples: vec![0; 4] })
             .collect()
+    }
+
+    #[test]
+    fn a_device_choice_that_is_not_there_is_said_and_waits_while_the_engine_is_off() {
+        let absent = "no such device \u{1F50A} 0e4f";
+        let why = open_chosen(absent).err().expect("a device that is not there is refused");
+        assert!(why.contains("not connected"), "{why}");
+        let mut notes = Vec::new();
+        let _ = find_live(Some(absent), &mut |line| notes.push(line));
+        assert!(
+            notes.first().is_some_and(|line| line.contains(&format!("the chosen device `{absent}`"))),
+            "the engine says why it looks elsewhere: {notes:?}"
+        );
+
+        let mut audio = Audio::open_on(Some("one"), false, 100, VoicePolicy::Parallel, members()).unwrap();
+        assert!(!audio.enabled(), "an engine that is off touches no device, chosen or not");
+        audio.set_device(Some("two")).expect("a disabled engine only remembers the choice");
+        assert_eq!(audio.device.as_deref(), Some("two"));
+        audio.set_device(None).unwrap();
+        assert_eq!(audio.device, None);
     }
 
     #[test]

@@ -148,6 +148,7 @@ impl Run {
             audio: self.settings.audio.enabled,
             volume: self.settings.audio.volume,
             mute_when_hidden: self.settings.audio.mute_when_hidden,
+            audio_device: self.settings.audio.device.clone(),
             headless: false,
             clicks: Vec::new(),
             pointer,

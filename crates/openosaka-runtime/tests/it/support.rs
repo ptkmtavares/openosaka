@@ -110,6 +110,7 @@ fn spec<'a>(
         audio: Some(false),
         volume: 0,
         mute_when_hidden: true,
+        audio_device: None,
         headless: true,
         clicks: vec![],
         autobuy_ms: None,

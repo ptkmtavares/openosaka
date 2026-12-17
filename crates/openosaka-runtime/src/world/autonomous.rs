@@ -142,6 +142,9 @@ pub(super) struct Audio<'s> {
     /// `audio.mute_when_hidden`: the engine is muted while nobody sees the game.
     #[cfg(feature = "audio")]
     pub(super) mute_when_hidden: bool,
+    /// `audio.device`: the output device the sound plays through; `None` is the system's default.
+    #[cfg(feature = "audio")]
+    pub(super) device: Option<String>,
     /// The ending track was requested and not unloaded yet (a sound switched on later still needs it).
     #[cfg(feature = "audio")]
     pub(super) ending_music: bool,
@@ -454,7 +457,7 @@ impl Autonomous<'_> {
     fn set_sound(&mut self, on: bool) -> Result<(), WorldError> {
         if on && let Some(mut setup) = self.audio.deferred {
             setup.enabled = true;
-            let engine = setup.open()?;
+            let engine = setup.open_on(self.audio.device.as_deref())?;
             let now = std::time::Instant::now();
             engine.set_paused(self.audio.paused.get(), now);
             engine.set_muted(self.audio.mute_when_hidden && self.audio.hidden.get(), now);

@@ -43,6 +43,12 @@ turns off hidden content, autobuy and the `modern.*` options ([Settings](Setting
 Press `F9` in the window, or pick a speed in the tray menu. The speeds are the ones in `game.speed_presets` (0.5, 1, 5,
 10 and 20 by default), and `game.speed` sets one directly ([Playing](Playing.md#speed-and-pacing)).
 
+## How do I choose the sound device?
+
+Open the menu, go to Settings, Sound, and pick the **Output device**. The change applies at once and cuts the sounds that
+are playing. The choice is `audio.device` in the settings file: `default` for the system's own, or the name of a device,
+or a part of it (`usb`). A device that is not connected is replaced by one that works, and a line on stderr says so.
+
 ## Where are my saves, and how do I back one up?
 
 Each save is a folder in the saves directory, and `openosaka save list` shows them. `openosaka save export NAME FILE`

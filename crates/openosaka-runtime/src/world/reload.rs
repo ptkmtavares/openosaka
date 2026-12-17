@@ -117,6 +117,7 @@ fn apply_setting(world: &mut Autonomous<'_>, settings: &Settings, setting: World
             set_visual(world, Setting::SecondaryPhysics(settings.visual.secondary_physics))
         }
         WorldSetting::MuteWhenHidden => Ok(set_mute_when_hidden(world, settings.audio.mute_when_hidden)),
+        WorldSetting::Device => set_device(world, settings.audio.device.as_deref()),
         WorldSetting::Resolution => {
             let config = settings.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG);
             menu(world, i32::from(config) != world.overlays.window_config, MenuCommand::Resolution(config))
@@ -183,6 +184,25 @@ fn set_mute_when_hidden(world: &mut Autonomous<'_>, on: bool) -> bool {
 #[cfg(not(feature = "audio"))]
 fn set_mute_when_hidden(_: &mut Autonomous<'_>, _: bool) -> bool {
     false
+}
+
+/// Plays through `device` from now on (`None` is the system's default). A sound that is off keeps the choice for when it
+/// opens.
+#[cfg(feature = "audio")]
+fn set_device(world: &mut Autonomous<'_>, device: Option<&str>) -> Result<bool, WorldError> {
+    if world.audio.device.as_deref() == device {
+        return Ok(false);
+    }
+    if let Some(engine) = world.audio.engine.as_mut() {
+        engine.set_device(device)?;
+    }
+    world.audio.device = device.map(str::to_owned);
+    Ok(true)
+}
+
+#[cfg(not(feature = "audio"))]
+fn set_device(_: &mut Autonomous<'_>, _: Option<&str>) -> Result<bool, WorldError> {
+    Err(WorldError::NoAudioFeature)
 }
 
 #[cfg(feature = "audio")]

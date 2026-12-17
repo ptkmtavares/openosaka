@@ -242,6 +242,7 @@ fn a_modern_routine_replays_without_the_live_profile() {
         audio: Some(false),
         volume: 0,
         mute_when_hidden: false,
+        audio_device: None,
         headless: false,
         clicks: Vec::new(),
         pointer: &pointer,

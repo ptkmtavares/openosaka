@@ -143,11 +143,13 @@ pub struct AudioSettings {
     pub volume: u8,
     /// `audio.mute_when_hidden`: the game is silent while its window is hidden or the wallpaper is paused.
     pub mute_when_hidden: bool,
+    /// `audio.device`: the output device the sound plays through, by name; `None` is the system's default.
+    pub device: Option<String>,
 }
 
 impl Default for AudioSettings {
     fn default() -> Self {
-        Self { enabled: None, volume: DEFAULT_VOLUME, mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN }
+        Self { enabled: None, volume: DEFAULT_VOLUME, mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN, device: None }
     }
 }
 

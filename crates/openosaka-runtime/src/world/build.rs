@@ -119,6 +119,8 @@ pub struct AudioSetup<'s> {
     pub mute_when_hidden: bool,
     /// Whether a device is opened now; `false` loads the cues only.
     pub enabled: bool,
+    /// `audio.device`: the output device to open, as the menu lists it; `None` is the system's default.
+    pub device: Option<&'s str>,
 }
 
 #[cfg(feature = "audio")]
@@ -127,8 +129,19 @@ impl AudioSetup<'_> {
     /// ([`openosaka_audio::VoicePolicy::ReplacePrimary`], a deliberate modern-presentation choice; the replacement
     /// itself is documentation-derived, LIKELY). Source: `PlaySegmentEx` flags 0 (primary segment).
     pub fn open(self) -> Result<openosaka_audio::Audio, openosaka_audio::AudioError> {
+        self.open_on(self.device)
+    }
+
+    /// [`AudioSetup::open`] on `device` instead of the one the setup names: the player's current choice.
+    pub fn open_on(self, device: Option<&str>) -> Result<openosaka_audio::Audio, openosaka_audio::AudioError> {
         let members = openosaka_audio::load_content_members(self.content)?;
-        openosaka_audio::Audio::open(self.enabled, self.volume, openosaka_audio::VoicePolicy::ReplacePrimary, members)
+        openosaka_audio::Audio::open_on(
+            device,
+            self.enabled,
+            self.volume,
+            openosaka_audio::VoicePolicy::ReplacePrimary,
+            members,
+        )
     }
 }
 
@@ -239,6 +252,8 @@ impl<'s> WorldInput<'s> {
                 #[cfg(feature = "audio")]
                 mute_when_hidden: self.audio.is_some_and(|audio| audio.mute_when_hidden),
                 #[cfg(feature = "audio")]
+                device: self.audio.and_then(|audio| audio.device).map(str::to_owned),
+                #[cfg(feature = "audio")]
                 ending_music: false,
                 recorded: None,
                 #[cfg(not(feature = "audio"))]
@@ -311,6 +326,8 @@ pub struct WorldSpec<'a> {
     pub volume: u8,
     /// `audio.mute_when_hidden`: silence the game while it is hidden. The simulation is not affected.
     pub mute_when_hidden: bool,
+    /// `audio.device`: the output device to play through; `None` is the system's default.
+    pub audio_device: Option<String>,
     /// Headless runs never open an output device.
     pub headless: bool,
     /// Scripted left clicks `(simulation update, x, y)`; sorted here.
@@ -625,6 +642,7 @@ where
         volume: spec.volume,
         mute_when_hidden: spec.mute_when_hidden,
         enabled: audio_enabled,
+        device: spec.audio_device.as_deref(),
     });
     let routine = if !spec.headless
         && spec.pacing == Pacing::Modern

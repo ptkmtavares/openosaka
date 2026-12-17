@@ -141,6 +141,7 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         audio: options.audio,
         volume: options.volume,
         mute_when_hidden: options.settings.audio.mute_when_hidden,
+        audio_device: options.settings.audio.device.clone(),
         headless: !windowed_run,
         clicks: options.clicks.clone(),
         pointer: &pointer,

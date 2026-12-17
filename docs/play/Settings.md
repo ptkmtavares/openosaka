@@ -322,6 +322,7 @@ Frame pacing and caps.
 |---|---|---|---|
 | `audio.enabled` | shared | `true` | Sound on or off. |
 | `audio.volume` | shared | `50` | Master volume in percent, 0 to 100. |
+| `audio.device` | shared | `default` | The output device the sound plays through: `default` (the system's), or the name of a device, as the Sound group of the in-game menu lists them (a part of the name works). A device that is not connected is replaced by one that works. A change applies at once and stops the sounds that play. |
 | `audio.mute_when_hidden` | shared | `true` | Silence the game while its window is hidden or the wallpaper is paused; missed cues are not replayed. |
 
 ### `[modern]`

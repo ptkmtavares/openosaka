@@ -33,6 +33,8 @@ pub enum WorldSetting {
     SecondaryPhysics,
     /// `audio.mute_when_hidden`.
     MuteWhenHidden,
+    /// `audio.device`.
+    Device,
     /// `display.resolution`: the canvas follows in the frontend once the world accepted it.
     Resolution,
     /// `window.clip`: the window shape follows in the frontend once the world accepted it.

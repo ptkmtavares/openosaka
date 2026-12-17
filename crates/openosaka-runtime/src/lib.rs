@@ -51,6 +51,10 @@ pub use world::{
     modern_passes, report, snapshot, spawn_passes, window_size, window_size_for, with_world, with_world_recovering,
 };
 
+/// The sound output devices a player can choose from (`audio.device`), the system's default marked.
+#[cfg(feature = "audio")]
+pub use openosaka_audio::{OutputDevice, output_devices};
+
 /// Opens the audio output the way playback does, without printing, and returns the `system / device` name that works
 /// (`openosaka doctor`). The error lists every attempt that failed.
 #[cfg(feature = "audio")]
