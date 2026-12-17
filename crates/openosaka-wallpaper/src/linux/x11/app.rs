@@ -25,7 +25,7 @@ use super::{
 };
 use crate::linux::sys;
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
-use crate::run::Run;
+use crate::run::{Run, UnpluggedNotice, unplugged_outputs};
 use openosaka_input::{Mouse, Spot};
 
 /// How often power, idleness and the monitor layout are read: the only wake-up while presentation is paused. The X
@@ -77,6 +77,8 @@ struct App<'a, 's> {
     presentation: Presentation<'a, 's, Infallible>,
     started: bool,
     wanted: Option<String>,
+    /// The outputs `wanted` lists that are not connected, as last said.
+    unplugged: UnpluggedNotice,
     power: Power,
     /// `wallpaper.idle_pause_s` and the X server's idle clock; `None` when idleness never pauses or the server has no clock.
     idle: Option<(Duration, Idle)>,
@@ -101,6 +103,7 @@ impl<'a, 's> App<'a, 's> {
             presentation,
             started: false,
             wanted: run.settings.wallpaper.output.clone(),
+            unplugged: UnpluggedNotice::default(),
             power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
             idle,
             poll_due: Instant::now(),
@@ -108,7 +111,7 @@ impl<'a, 's> App<'a, 's> {
         }
     }
 
-    fn scan(&self, event_loop: &ActiveEventLoop) -> Result<Vec<Monitor>, String> {
+    fn scan(&mut self, event_loop: &ActiveEventLoop) -> Result<Vec<Monitor>, String> {
         let all = event_loop
             .available_monitors()
             .map(|monitor| Monitor {
@@ -117,7 +120,14 @@ impl<'a, 's> App<'a, 's> {
                 size: monitor.size(),
             })
             .collect();
-        outputs::select(all, self.wanted.as_deref())
+        let all: Vec<Monitor> = all;
+        let selected = outputs::select(all.clone(), self.wanted.as_deref())?;
+        let names: Vec<&str> = all.iter().map(|monitor| monitor.name.as_str()).collect();
+        let missing = unplugged_outputs(self.wanted.as_deref(), &names, |wanted, name| wanted == name);
+        if let Some(line) = self.unplugged.update(missing) {
+            openosaka_runtime::warning!("startup", "{line}");
+        }
+        Ok(selected)
     }
 
     fn set_outputs(&mut self, monitors: Vec<Monitor>) {

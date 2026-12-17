@@ -8,9 +8,9 @@ pub(super) static KEYS: &[Key] = &[
         "wallpaper.output",
         Scope::Wallpaper,
         Kind::Text,
-        "\"all\" | output names separated by commas",
+        "\"all\" | output names separated by commas (`\\,` for a comma in a name)",
         "\"all\"",
-        "The outputs the wallpaper covers: all, one output name or several separated by commas (`DP-1,HDMI-A-1`).",
+        "The outputs the wallpaper covers: all, one output name or several separated by commas (`DP-1,HDMI-A-1`; a comma in a name is written `\\,`).",
         |s| Some(text_value(s.wallpaper.output.as_deref().unwrap_or("all"))),
         |s, value, _| {
             s.wallpaper.output = match as_text(value)? {

@@ -152,9 +152,29 @@ impl Default for AudioSettings {
 }
 
 /// The output names a `wallpaper.output` text lists: one, or several separated by commas, without the spaces around
-/// them.
-pub fn output_names(spec: &str) -> impl Iterator<Item = &str> {
-    spec.split(',').map(str::trim).filter(|name| !name.is_empty())
+/// them. A comma that belongs to a name is written `\,`; every other backslash is the name's own (`\\.\DISPLAY1`).
+pub fn output_names(spec: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut name = String::new();
+    let mut chars = spec.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&',') => {
+                name.push(',');
+                chars.next();
+            }
+            ',' => names.push(std::mem::take(&mut name)),
+            c => name.push(c),
+        }
+    }
+    names.push(name);
+    names.into_iter().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).collect()
+}
+
+/// The `wallpaper.output` text that lists `names`: [`output_names`] reads it back.
+pub fn output_spec<S: AsRef<str>>(names: &[S]) -> String {
+    let escaped: Vec<String> = names.iter().map(|name| name.as_ref().replace(',', "\\,")).collect();
+    escaped.join(",")
 }
 
 /// `[wallpaper]`: the keys of the wallpaper frontend itself.

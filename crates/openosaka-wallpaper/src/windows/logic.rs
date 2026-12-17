@@ -69,7 +69,7 @@ pub(super) struct Monitor {
     pub rect: Rect,
 }
 
-fn names_match(wanted: &str, name: &str) -> bool {
+pub(super) fn names_match(wanted: &str, name: &str) -> bool {
     wanted.trim_start_matches(r"\\.\").eq_ignore_ascii_case(name.trim_start_matches(r"\\.\"))
 }
 
@@ -79,7 +79,8 @@ pub(super) fn select_monitors(mut all: Vec<Monitor>, wanted: Option<&str>) -> Re
     let Some(wanted) = wanted else {
         return if all.is_empty() { Err("no monitors found".to_owned()) } else { Ok(all) };
     };
-    let named = |monitor: &Monitor| openosaka_config::output_names(wanted).any(|name| names_match(name, &monitor.name));
+    let named =
+        |monitor: &Monitor| openosaka_config::output_names(wanted).iter().any(|name| names_match(name, &monitor.name));
     if all.iter().any(named) {
         all.retain(named);
         Ok(all)

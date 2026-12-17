@@ -24,11 +24,11 @@ use super::{
     ffi,
     logic::{
         Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Rect, attach_wake, button_of, choose_layout,
-        fullscreen_hides, fullscreen_hides_all, is_fullscreen_state, locate, retry_delay, select_monitors,
+        fullscreen_hides, fullscreen_hides_all, is_fullscreen_state, locate, names_match, retry_delay, select_monitors,
     },
 };
 use crate::presentation::{Event, Presentation, Surface, host, proxy};
-use crate::run::{Run, STATS_PERIOD};
+use crate::run::{Run, STATS_PERIOD, UnpluggedNotice, unplugged_outputs};
 use openosaka_input::{Mouse, Spot};
 
 /// Placement corrections per output before the window is left where the shell put it.
@@ -85,6 +85,8 @@ struct App<'a, 's> {
     presentation: Presentation<'a, 's, Notice>,
     started: bool,
     wanted: Option<String>,
+    /// The outputs `wanted` lists that are not connected, as last said.
+    unplugged: UnpluggedNotice,
     pause: Pause,
     desktop: Desktop,
     windows_build: u32,
@@ -128,6 +130,7 @@ impl<'a, 's> App<'a, 's> {
             started: false,
             windows_build: ffi::windows_build(),
             wanted: run.settings.wallpaper.output.clone(),
+            unplugged: UnpluggedNotice::default(),
             pause: Pause {
                 inputs: PauseInputs::default(),
                 idle_after: (run.settings.wallpaper.idle_pause_s > 0)
@@ -145,7 +148,7 @@ impl<'a, 's> App<'a, 's> {
         }
     }
 
-    fn scan(&self, event_loop: &ActiveEventLoop) -> Result<Vec<Monitor>, String> {
+    fn scan(&mut self, event_loop: &ActiveEventLoop) -> Result<Vec<Monitor>, String> {
         let all = event_loop.available_monitors().map(|monitor| {
             let (position, size) = (monitor.position(), monitor.size());
             Monitor {
@@ -153,7 +156,14 @@ impl<'a, 's> App<'a, 's> {
                 rect: Rect::at(position.x, position.y, size.width, size.height),
             }
         });
-        select_monitors(all.collect(), self.wanted.as_deref())
+        let all: Vec<Monitor> = all.collect();
+        let selected = select_monitors(all.clone(), self.wanted.as_deref())?;
+        let names: Vec<&str> = all.iter().map(|monitor| monitor.name.as_str()).collect();
+        let missing = unplugged_outputs(self.wanted.as_deref(), &names, names_match);
+        if let Some(line) = self.unplugged.update(missing) {
+            openosaka_runtime::warning!("startup", "{line}");
+        }
+        Ok(selected)
     }
 
     fn set_outputs(&mut self, monitors: Vec<Monitor>) {

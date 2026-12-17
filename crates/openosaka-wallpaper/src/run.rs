@@ -260,7 +260,45 @@ impl FrameCap {
 /// Whether `name` is selected by `wallpaper.output` (`None` = all, else one name or several separated by commas).
 #[cfg(target_os = "linux")]
 pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
-    filter.is_none_or(|wanted| openosaka_config::output_names(wanted).any(|wanted| wanted == name))
+    filter.is_none_or(|wanted| openosaka_config::output_names(wanted).iter().any(|wanted| wanted == name))
+}
+
+/// The names `wallpaper.output` lists that no monitor answers to (`same` compares a listed name with a monitor's), in the
+/// order listed. With others listed that do answer, the wallpaper runs on those and says what is missing.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn unplugged_outputs(
+    wanted: Option<&str>,
+    monitors: &[&str],
+    same: impl Fn(&str, &str) -> bool,
+) -> Vec<String> {
+    let listed = wanted.map(openosaka_config::output_names).unwrap_or_default();
+    listed.into_iter().filter(|name| !monitors.iter().any(|monitor| same(name, monitor))).collect()
+}
+
+/// Says once that listed outputs are missing, and again only when the missing ones change: a laptop undocked does not
+/// repeat itself at every rescan.
+#[cfg(any(target_os = "linux", windows))]
+#[derive(Debug, Default)]
+pub(crate) struct UnpluggedNotice {
+    said: Vec<String>,
+}
+
+#[cfg(any(target_os = "linux", windows))]
+impl UnpluggedNotice {
+    /// The warning to print for `missing`, or `None` when it is empty or was already said.
+    pub(crate) fn update(&mut self, missing: Vec<String>) -> Option<String> {
+        if self.said == missing {
+            return None;
+        }
+        let line = (!missing.is_empty()).then(|| {
+            format!(
+                "wallpaper.output lists {} with no monitor of that name; the others are covered",
+                missing.join(", ")
+            )
+        });
+        self.said = missing;
+        line
+    }
 }
 
 /// The line that says the wallpaper's mouse is on and what the control bindings make of it.
@@ -441,6 +479,24 @@ mod tests {
         assert!(!output_selected(Some("DP-1"), "eDP-1"));
         assert!(output_selected(Some("DP-1, HDMI-A-1"), "HDMI-A-1"), "a list selects each name in it");
         assert!(!output_selected(Some("DP-1,HDMI-A-1"), "DP-2"));
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", windows))]
+    fn an_unplugged_output_in_a_list_is_said_once_until_the_missing_ones_change() {
+        let same = |wanted: &str, name: &str| wanted == name;
+        let missing = |wanted: Option<&str>, monitors: &[&str]| unplugged_outputs(wanted, monitors, same);
+        assert!(missing(None, &["DP-1"]).is_empty(), "all outputs name nothing");
+        assert!(missing(Some("DP-1,HDMI-A-1"), &["DP-1", "HDMI-A-1"]).is_empty());
+        assert_eq!(missing(Some("DP-1, DP-9"), &["DP-1"]), ["DP-9"]);
+
+        let mut notice = UnpluggedNotice::default();
+        let line = notice.update(vec!["DP-9".to_owned()]).expect("a new missing output is said");
+        assert!(line.contains("DP-9"), "{line}");
+        assert_eq!(notice.update(vec!["DP-9".to_owned()]), None, "not again at the next rescan");
+        assert!(notice.update(vec!["DP-9".to_owned(), "DP-8".to_owned()]).is_some(), "a change is said");
+        assert_eq!(notice.update(Vec::new()), None, "plugging it in is silent");
+        assert!(notice.update(vec!["DP-9".to_owned()]).is_some(), "and unplugging it again is said again");
     }
 
     #[test]

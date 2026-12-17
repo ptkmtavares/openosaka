@@ -63,7 +63,7 @@ disable it on the next launch.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `wallpaper.output` | `all` | `all` outputs, or the outputs named, separated by commas (`DP-1,HDMI-A-1`). |
+| `wallpaper.output` | `all` | `all` outputs, or the outputs named, separated by commas (`DP-1,HDMI-A-1`); a comma in a name is written `\,`. A listed output that is not connected is skipped with a warning, and the others are covered. |
 | `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing and frees its GPU memory (a software renderer keeps it). `0` never pauses. |
 | `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
 | `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |

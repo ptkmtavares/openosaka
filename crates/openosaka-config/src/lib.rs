@@ -60,7 +60,7 @@ pub use scope::{Address, Scope, locate};
 pub use sections::{
     AudioSettings, ColorSettings, ControlSettings, DebugSettings, DragSettings, FrameSettings, GameSettings,
     GraphicsSettings, InterfaceSettings, MENU_NAVIGATION_KEYS, WallpaperSettings, WindowSettings, bindings_may_share,
-    output_names,
+    output_names, output_spec,
 };
 pub use settings::{Overrides, Settings, defined_keys, parse};
 pub use write::{Change, Publication, Rejection, SettingsWriteError};
@@ -444,7 +444,15 @@ mod tests {
         let s = parsed("[app]\nmode = \"window\"\n[wallpaper]\noutput = \"all\"\n");
         assert_eq!((s.mode, s.wallpaper.output), (Mode::Window, None));
         let s = parsed("[wallpaper]\noutput = \"DP-1, HDMI-A-1\"\n");
-        assert_eq!(output_names(s.wallpaper.output.as_deref().unwrap_or("")).collect::<Vec<_>>(), ["DP-1", "HDMI-A-1"]);
+        assert_eq!(output_names(s.wallpaper.output.as_deref().unwrap_or("")), ["DP-1", "HDMI-A-1"]);
+        let names = ["DP-1", "Dell, 27\"", "\\\\.\\DISPLAY1"];
+        assert_eq!(
+            output_names(&output_spec(&names)),
+            names,
+            "a comma or a backslash in a name survives the round trip"
+        );
+        assert_eq!(output_names("Dell\\, 27\" , DP-1"), ["Dell, 27\"", "DP-1"]);
+        assert_eq!(output_names(" , ,"), Vec::<String>::new(), "empty items name nothing");
         assert!(d.describe().contains("app.mode=window wallpaper.output=all wallpaper.idle_pause_s=300"));
         assert_eq!(d.wallpaper.idle_pause_s, 300);
         assert_eq!(parsed("[wallpaper]\nidle_pause_s = 0\n").wallpaper.idle_pause_s, 0);
