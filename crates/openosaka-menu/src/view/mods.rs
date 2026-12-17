@@ -615,6 +615,7 @@ mod tests {
                 wanted: Vec::new(),
                 gpus: false,
                 screens: false,
+                sound_devices: false,
             };
             show(ui, &mut ctx, spread);
         });
@@ -672,6 +673,7 @@ mod tests {
                     wanted: Vec::new(),
                     gpus: false,
                     screens: false,
+                    sound_devices: false,
                 };
                 show(ui, &mut ctx, spread);
             });

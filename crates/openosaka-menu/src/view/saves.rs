@@ -849,6 +849,7 @@ mod tests {
                 wanted: Vec::new(),
                 gpus: false,
                 screens: false,
+                sound_devices: false,
             };
             let spread = Rect::from_min_size(pos2(10.0, 10.0), vec2(size.x - 20.0, size.y - 130.0));
             if shelf {

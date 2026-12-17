@@ -85,6 +85,7 @@ pub(super) fn control(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, k: &Key) {
     match entry.key {
         "window.splash" => return splash_choice(ui, ctx, entry, &value, enabled),
         "graphics.gpu" => return gpu_choice(ui, ctx, entry, &value, enabled),
+        "audio.device" => return sound_device_choice(ui, ctx, entry, &value, enabled),
         "wallpaper.output" => return screens_choice(ui, ctx, entry, &value, enabled),
         name if format::is_stepper(name) => return stepper(ui, ctx, entry, k, enabled),
         _ => {}
@@ -185,6 +186,32 @@ fn splash_choice(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, value: &str, ena
     let mut picture = Choice::new(value, "A picture", file, own);
     picture.pick = true;
     pills.push(picture);
+    choice_row(ui, ctx, entry, &pills, enabled, true);
+}
+
+/// The sound output: the system's own choice, or one of the devices this machine has.
+fn sound_device_choice(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, value: &str, enabled: bool) {
+    ctx.sound_devices |= ctx.state.sound_devices_wanted();
+    let mut pills = vec![Choice::new("default", "Default", None, value == "default")];
+    let devices = ctx.state.sound_devices.as_deref().unwrap_or_default();
+    // A part of a name works in the settings file: the first device that has it is the chosen one.
+    let needle = value.to_lowercase();
+    let named = value != "default";
+    let chosen = named
+        .then(|| {
+            let exact = devices.iter().position(|device| device.name.eq_ignore_ascii_case(value));
+            exact.or_else(|| devices.iter().position(|device| device.name.to_lowercase().contains(&needle)))
+        })
+        .flatten();
+    for (index, device) in devices.iter().enumerate() {
+        let detail = device.default.then(|| "System default".to_owned());
+        pills.push(Choice::new(&device.name, &device.name, detail, chosen == Some(index)));
+    }
+    // Before the devices are known, and for one that is not connected, the file's own text stays a pill, marked.
+    if named && chosen.is_none() {
+        let detail = ctx.state.sound_devices.is_some().then(|| "Not connected".to_owned());
+        pills.push(Choice::new(value, value, detail, true));
+    }
     choice_row(ui, ctx, entry, &pills, enabled, true);
 }
 
@@ -567,6 +594,7 @@ mod tests {
                 wanted: Vec::new(),
                 gpus: false,
                 screens: false,
+                sound_devices: false,
             };
             let field = ui.allocate_response(vec2(10.0, 10.0), Sense::hover());
             edit_draft(ui, &mut ctx, &field, "frame.max_fps", "12x".into());

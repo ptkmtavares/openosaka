@@ -56,6 +56,8 @@ pub enum Request {
     Gpus,
     /// The screens of this machine. Answered with [`Reply::Screens`].
     Screens,
+    /// The sound output devices of this machine. Answered with [`Reply::SoundDevices`].
+    SoundDevices,
     /// Plays a menu sound cue. The menu asks for `kettei` when the player confirms a dialog; the application plays
     /// `open` when the menu opens and `cancel` when it closes.
     Cue(&'static str),
@@ -196,6 +198,17 @@ pub enum Reply {
     Gpus(Vec<GpuCard>),
     /// The screens that [`Request::Screens`] found.
     Screens(Vec<Screen>),
+    /// The sound output devices that [`Request::SoundDevices`] found, each once.
+    SoundDevices(Vec<SoundDevice>),
+}
+
+/// One sound output device the game can play through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoundDevice {
+    /// Its name, as `audio.device` takes it.
+    pub name: String,
+    /// Whether the system plays through it unless told otherwise.
+    pub default: bool,
 }
 
 /// One screen the wallpaper can cover.

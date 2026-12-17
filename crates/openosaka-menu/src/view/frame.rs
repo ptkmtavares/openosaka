@@ -192,6 +192,7 @@ impl FrameView {
                     wanted: Vec::new(),
                     gpus: false,
                     screens: false,
+                    sound_devices: false,
                 };
                 let label = match ctx.state.tab {
                     Tab::Settings => "環境\n設定",
@@ -214,6 +215,9 @@ impl FrameView {
                 }
                 if std::mem::take(&mut ctx.screens) {
                     ctx.out.push(Action::NeedScreens);
+                }
+                if std::mem::take(&mut ctx.sound_devices) {
+                    ctx.out.push(Action::NeedSoundDevices);
                 }
                 if !ctx.wanted.is_empty() {
                     let wanted = std::mem::take(&mut ctx.wanted);

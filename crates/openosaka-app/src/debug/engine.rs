@@ -581,6 +581,7 @@ mod capture {
                         Request::Stickers(keys) => vec![menu_data::stickers_reply(&content, &mods, &keys)],
                         Request::Gpus => vec![menu_data::gpus_reply(self.settings.graphics.backend)],
                         Request::Screens => vec![openosaka_menu::host::Reply::Screens(Vec::new())],
+                        Request::SoundDevices => vec![menu_data::sound_devices_reply()],
                         _ => Vec::new(),
                     };
                     for reply in replies {

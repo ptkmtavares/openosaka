@@ -155,6 +155,8 @@ pub(crate) enum Action {
     NeedGpus,
     /// The page of the wallpaper screen setting is open and the screens are not known yet.
     NeedScreens,
+    /// The page of the sound device setting is open and the devices are not known yet.
+    NeedSoundDevices,
     /// Ask the player for a picture for a path setting.
     ChoosePicture(&'static str),
     /// Show the item shelf for a save.
@@ -368,6 +370,10 @@ pub(crate) struct State {
     pub(crate) gpus: Option<Vec<crate::host::GpuCard>>,
     /// The cards were asked for.
     gpus_asked: bool,
+    /// The sound output devices of this machine: `None` until the host answers.
+    pub(crate) sound_devices: Option<Vec<crate::host::SoundDevice>>,
+    /// The devices were asked for.
+    sound_devices_asked: bool,
     /// The screens of this machine: `None` until the host answers.
     pub(crate) screens: Option<Vec<crate::host::Screen>>,
     /// The screens were asked for.
@@ -448,6 +454,8 @@ impl State {
             stickers: HashMap::new(),
             gpus: None,
             gpus_asked: false,
+            sound_devices: None,
+            sound_devices_asked: false,
             screens: None,
             screens_asked: false,
             values: HashMap::new(),
@@ -530,6 +538,11 @@ impl State {
     /// Whether the screens of this machine are still to be asked for.
     pub(crate) fn screens_wanted(&self) -> bool {
         !self.screens_asked
+    }
+
+    /// Whether the sound devices of this machine are still to be asked for.
+    pub(crate) fn sound_devices_wanted(&self) -> bool {
+        !self.sound_devices_asked
     }
 
     /// Whether the graphics cards of this machine are still to be asked for.
@@ -624,6 +637,7 @@ impl State {
             }
             Reply::Presets(rows) => self.presets = Some(rows),
             Reply::Gpus(cards) => self.gpus = Some(cards),
+            Reply::SoundDevices(devices) => self.sound_devices = Some(devices),
             Reply::Screens(screens) => self.screens = Some(screens),
             Reply::Stickers(images) => {
                 for image in images {
@@ -789,6 +803,12 @@ fn reduce_inner(state: &mut State, action: Action, out: &mut Vec<Request>) {
             if !state.screens_asked {
                 state.screens_asked = true;
                 out.push(Request::Screens);
+            }
+        }
+        Action::NeedSoundDevices => {
+            if !state.sound_devices_asked {
+                state.sound_devices_asked = true;
+                out.push(Request::SoundDevices);
             }
         }
         Action::NeedGpus => {
@@ -1182,6 +1202,14 @@ mod tests {
         let card = crate::host::GpuCard { name: "Card".into(), kind: crate::host::GpuKind::Discrete };
         state.reply(Reply::Gpus(vec![card.clone()]), &mut out);
         assert_eq!(state.gpus, Some(vec![card]));
+
+        out.clear();
+        reduce(&mut state, Action::NeedSoundDevices, &mut out);
+        reduce(&mut state, Action::NeedSoundDevices, &mut out);
+        assert_eq!(out, [Request::SoundDevices], "the devices are asked for once");
+        let speakers = crate::host::SoundDevice { name: "Speakers".into(), default: true };
+        state.reply(Reply::SoundDevices(vec![speakers.clone()]), &mut out);
+        assert_eq!(state.sound_devices, Some(vec![speakers]));
 
         out.clear();
         reduce(&mut state, Action::ChoosePicture("window.splash"), &mut out);

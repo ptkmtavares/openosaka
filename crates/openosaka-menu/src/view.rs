@@ -69,6 +69,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) gpus: bool,
     /// A page needs the screens of this machine, which the state does not have yet.
     pub(crate) screens: bool,
+    /// A page needs the sound output devices of this machine, which the state does not have yet.
+    pub(crate) sound_devices: bool,
 }
 
 impl Ctx<'_> {

@@ -173,6 +173,7 @@ mod tests {
                 wanted: Vec::new(),
                 gpus: false,
                 screens: false,
+                sound_devices: false,
                 reveal: false,
                 to_group: None,
                 focus_search: false,

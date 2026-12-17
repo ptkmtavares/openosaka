@@ -445,6 +445,13 @@ impl App<'_, '_> {
                 let reply = menu_data::stickers_reply(&self.content_dir, &self.startup_settings.mods_dir(), &keys);
                 self.reply(reply);
             }
+            Request::SoundDevices => {
+                // Listing the devices asks every audio system, which can take a moment: off the event loop.
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let _ = proxy.send_event(Event::MenuReply(menu_data::sound_devices_reply()));
+                });
+            }
             Request::Gpus => {
                 // Listing the cards creates a graphics instance for each backend: off the event loop.
                 let (proxy, backend) = (self.proxy.clone(), self.startup_settings.graphics.backend);

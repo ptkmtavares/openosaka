@@ -349,12 +349,19 @@ pub(crate) fn option_pill_hint(
     stamp: Option<f32>,
 ) -> Response {
     let p = style.palette;
-    let g = style.galley(ui, label, &tokens::OPTION, p.ink, f32::INFINITY);
+    let mut g = style.galley(ui, label, &tokens::OPTION, p.ink, f32::INFINITY);
     let hint_g = hint.map(|h| style.galley(ui, h, &tokens::COUNT, p.ink3, f32::INFINITY));
     let star = if chosen { OPTION_STAR_SPACE } else { 0.0 };
     let hint_space = hint_g.as_ref().map_or(0.0, |h| 5.0 + h.size().x);
+    // A name longer than its row (a sound device, a graphics card) is cut, and the pill says the whole of it on hover.
+    let room = ui.max_rect().width() - OPTION_PAD - star - hint_space;
+    let cut = g.size().x > room && room > 0.0;
+    if cut {
+        g = style.ellipsis(ui, label, &tokens::OPTION, p.ink, room);
+    }
     let (rect, response) =
         ui.allocate_exact_size(vec2(OPTION_PAD + star + g.size().x + hint_space, tokens::PILL), Sense::click());
+    let response = full_on_hover(response, cut, || label.to_owned());
     let response = super::cursor::unless(response, refused);
     if chosen && !refused {
         shapes::lip(ui.painter(), rect, tokens::PILL / 2.0, false, p.rim);

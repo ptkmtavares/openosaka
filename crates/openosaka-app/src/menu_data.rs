@@ -242,6 +242,18 @@ pub(crate) fn wallpaper_view(settings: &Settings) -> (Settings, Vec<String>) {
     read().unwrap_or_else(|| (Settings::default(), Vec::new()))
 }
 
+/// The sound output devices of this machine, each name once. Without sound support there are none to choose from.
+pub(crate) fn sound_devices_reply() -> Reply {
+    #[cfg(feature = "audio")]
+    let devices = openosaka_runtime::output_devices()
+        .into_iter()
+        .map(|device| openosaka_menu::host::SoundDevice { name: device.name, default: device.default })
+        .collect();
+    #[cfg(not(feature = "audio"))]
+    let devices = Vec::new();
+    Reply::SoundDevices(devices)
+}
+
 /// The graphics cards the game can draw with: each name once, in the order the automatic plan lists them. It
 /// creates a graphics instance for each backend, which takes a moment.
 pub(crate) fn gpus_reply(backend: openosaka_config::Backend) -> Reply {

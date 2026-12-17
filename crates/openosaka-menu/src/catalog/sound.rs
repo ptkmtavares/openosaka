@@ -1,5 +1,5 @@
 //! Sound settings.
-use super::{Entry, Group, Need, sound};
+use super::{Entry, Group, Need, Opt, sound};
 
 /// Entries in this group.
 pub(super) static ENTRIES: &[Entry] = &[
@@ -21,6 +21,17 @@ pub(super) static ENTRIES: &[Entry] = &[
         about: "Master volume.",
         options: &[],
         basics: true,
+        needs: Some(Need { key: "audio.enabled", message: "Sound is off.", fix: Some("true") }),
+        avail: Some(sound),
+        confirm: None,
+    },
+    Entry {
+        key: "audio.device",
+        group: Group::Sound,
+        label: "Output device",
+        about: "Where the sound plays. Default is the system's choice; a device that is gone is replaced by one that works. A change stops the sounds that play.",
+        options: &[Opt { value: "default", label: "Default", detail: None }],
+        basics: false,
         needs: Some(Need { key: "audio.enabled", message: "Sound is off.", fix: Some("true") }),
         avail: Some(sound),
         confirm: None,
