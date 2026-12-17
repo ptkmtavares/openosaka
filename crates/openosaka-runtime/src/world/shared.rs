@@ -17,6 +17,7 @@ use super::error::WorldError;
 use super::lock;
 use super::passes::Interaction;
 use super::reload::Applied;
+use crate::saves::OwnedItems;
 
 /// One published frame: the prepared scene of an engine pass's last callback with what a frontend needs to present it.
 pub struct Frame<'s> {
@@ -95,13 +96,15 @@ pub enum MenuCommand {
 }
 
 /// Values the menu shows, read at a pause boundary: yen and the completion percent as the game prints it
-/// (`0044da30` ratio times 100, two decimals).
+/// (`0044da30` ratio times 100, two decimals), and the time of the game day.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MenuValues {
     /// Yen balance.
     pub balance: u32,
     /// Completion percent, `0.0..=100.0`.
     pub progress: f32,
+    /// Seconds of the game day, `0.0..` [`DAY_SECONDS`](openosaka_sim::original::DAY_SECONDS).
+    pub day_seconds: f32,
 }
 
 /// Why [`Shared::send_command`] refused a command.
@@ -202,6 +205,8 @@ struct PauseControl {
     next_command: u64,
     /// The menu values as of the last pause or command the pass thread applied.
     values: Option<MenuValues>,
+    /// The items of the save that plays as of the last pause the pass thread applied.
+    items: Option<OwnedItems>,
 }
 
 enum ControlCommand {
@@ -236,6 +241,7 @@ impl<'s> Shared<'s> {
                 commands: VecDeque::new(),
                 next_command: 0,
                 values: None,
+                items: None,
             }),
             changed: Condvar::new(),
             reprojection: Mutex::new(None),
@@ -388,6 +394,11 @@ impl<'s> Shared<'s> {
         self.control.lock().ok().and_then(|control| control.values)
     }
 
+    /// The items the save owns as of the pause last applied by the pass thread.
+    pub fn owned_items(&self) -> Option<OwnedItems> {
+        self.control.lock().ok().and_then(|control| control.items.clone())
+    }
+
     /// Applies queued menu commands and the newest pause request at a pass boundary. `Ok(Some(resumed))`: the
     /// loop may run a pass (`resumed` = a pause just ended, rebase the limiter); `Ok(None)`: the frontend is gone.
     pub(super) fn apply_pause(
@@ -433,11 +444,13 @@ impl<'s> Shared<'s> {
                 world.pointer.drain();
                 world.journal_paused(paused);
                 let values = world.menu_values();
+                let items = paused.then(|| world.owned_items());
                 control = self.control_guard()?;
                 resumed |= !paused && was_paused;
                 control.applied = Some(paused);
                 control.applied_request = Some(request);
                 control.values = Some(values);
+                control.items = items;
                 drop(control);
                 if !wake(Wake::PauseApplied { request, paused }) {
                     return Ok(None);
@@ -827,6 +840,12 @@ mod tests {
             let values = shared.menu_values().expect("values are published at the pause boundary");
             assert_eq!(values.balance, world.sim.balance());
             assert!((0.0..=100.0).contains(&values.progress), "{}", values.progress);
+            assert!(
+                (0.0..openosaka_sim::original::DAY_SECONDS).contains(&values.day_seconds),
+                "{}",
+                values.day_seconds
+            );
+            assert_eq!(shared.owned_items(), Some(world.owned_items()), "the items are published with the pause");
             assert_eq!(state_line(&world.sim), before);
             Ok(())
         });

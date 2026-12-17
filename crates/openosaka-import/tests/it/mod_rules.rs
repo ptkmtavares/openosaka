@@ -63,6 +63,8 @@ fn a_built_mod_changes_the_rules_of_the_session() {
     let changes: Vec<_> =
         listed.mods[0].rule_changes.iter().map(|t| (t.operation, t.kind.as_str(), t.name.as_str())).collect();
     assert_eq!(changes, [(Operation::Add, "gate", "shared_gate"), (Operation::Modify, "gate", "shared_gate")]);
+    let files: Vec<_> = listed.mods[0].rule_changes.iter().map(|t| t.file.as_str()).collect();
+    assert_eq!(files, ["tuner/10-add.luau", "tuner/20-tune.luau"]);
     assert!(listed.conflicts.is_empty(), "a mod that changes its own prototype is no conflict");
 }
 

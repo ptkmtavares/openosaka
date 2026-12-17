@@ -28,6 +28,7 @@ use super::shared::{CanvasMove, Frame, MenuCommand, MenuValues};
 use super::transition::{PoseBoundary, Step, Transition};
 use crate::journal::{EntryKind, Journal, MenuEntry, PointerInput};
 use crate::persistence::ProfileStore;
+use crate::saves::OwnedItems;
 use openosaka_config::{Pacing, VisualOptions};
 
 /// Scale from a unit ratio to a percent (the menu's completion value, [`super::session::WorldState::completion_percent`]).
@@ -322,9 +323,18 @@ impl Autonomous<'_> {
         )
     }
 
-    /// Balance and completion percent the menu prints (`0044da30` ratio scaled by 100 in f32).
+    /// Balance, completion percent and time of day the menu prints (`0044da30` ratio scaled by 100 in f32).
     pub fn menu_values(&self) -> MenuValues {
-        MenuValues { balance: self.sim.balance(), progress: self.sim.completion_ratio() * PERCENT }
+        MenuValues {
+            balance: self.sim.balance(),
+            progress: self.sim.completion_ratio() * PERCENT,
+            day_seconds: self.sim.clock().seconds,
+        }
+    }
+
+    /// The items of the save that plays, as the OpenOsaka menu shows them.
+    pub fn owned_items(&self) -> OwnedItems {
+        OwnedItems::of(self.tables, self.sim.items())
     }
 
     /// Journals the input of the update that starts at `u`: its shop click and the camera input it read (`None`

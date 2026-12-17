@@ -3,7 +3,7 @@
 use super::build::{Installed, installed};
 use super::order;
 use crate::{ContentManifest, Result};
-use openosaka_content::mods::ModManifest;
+use openosaka_content::mods::{ModManifest, ModRequirement};
 use openosaka_content::{BuildRecord, ContentStore};
 use openosaka_rules::stage::{Operation, Touch};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -50,6 +50,8 @@ pub struct ListedMod {
     /// What the mod's rule files do to the rules of the session, in the order they ran: empty for a mod that is not
     /// applied or has no rules.
     pub rule_changes: Vec<Touch>,
+    /// The mods this one needs, from its manifest (empty when the manifest cannot be read).
+    pub requires: Vec<ModRequirement>,
 }
 
 /// One resource provided by several applied mods: the last of `mods` (load order) wins.
@@ -148,19 +150,18 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
         let position = listed.iter().position(|listed| *listed == id).map(|index| index + 1);
         let built = openosaka_content::built_dir(mods_dir, &id);
         let applied = store.mods().iter().find(|info| info.id == id);
-        let info = if applied.is_none() {
-            std::fs::read_to_string(built.join(openosaka_content::MANIFEST_FILE))
-                .ok()
-                .and_then(|text| ModManifest::parse(&text).ok())
-                .or_else(|| {
-                    sources
-                        .get(&id)
-                        .and_then(|path| super::install::ModSource::open(path, super::install::LIMITS).ok())
-                        .and_then(|mut source| source.manifest().ok().map(|(manifest, _)| manifest))
-                })
-        } else {
-            None
-        };
+        let built_manifest = std::fs::read_to_string(built.join(openosaka_content::MANIFEST_FILE))
+            .ok()
+            .and_then(|text| ModManifest::parse(&text).ok());
+        let info = built_manifest.or_else(|| {
+            if applied.is_some() {
+                return None;
+            }
+            sources
+                .get(&id)
+                .and_then(|path| super::install::ModSource::open(path, super::install::LIMITS).ok())
+                .and_then(|mut source| source.manifest().ok().map(|(manifest, _)| manifest))
+        });
         let state = if applied.is_some() {
             ModState::Ok
         } else if position.is_none() {
@@ -217,6 +218,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             state,
             resources,
             rule_changes,
+            requires: info.map(|info| info.requires).unwrap_or_default(),
         });
     }
     let mut conflicts: Vec<Conflict> = providers

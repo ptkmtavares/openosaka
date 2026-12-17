@@ -546,10 +546,16 @@ impl ContentStore {
         Ok(crate::TextureImage::from_ktx2(std::fs::read(&path)?)?.stored_at(path))
     }
 
+    /// Decodes the UI image `ui/<name>` from KTX2 to RGBA8.
+    pub fn load_ui_image(&self, name: &str) -> Result<DecodedTexture> {
+        let short = short_name(name, "ui/");
+        let bytes = self.read_bytes(&format!("ui/{short}"), "ktx2")?;
+        crate::texture::decode_ktx2_rgba(&bytes)
+    }
+
     /// Decodes the splash screen image.
     pub fn load_splash(&self) -> Result<DecodedTexture> {
-        let bytes = self.read_bytes("ui/splash", "ktx2")?;
-        crate::texture::decode_ktx2_rgba(&bytes)
+        self.load_ui_image("splash")
     }
 
     /// Decodes the cursor `ui/<name>` and its hotspot.

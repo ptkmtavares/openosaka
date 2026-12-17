@@ -18,8 +18,12 @@ use openosaka_config::SaveName;
 use openosaka_content::native_save::{MAX_FILE_SIZE, parse_native_save};
 use openosaka_scene::scene::SceneSetup;
 use openosaka_sim::Tables;
+use openosaka_sim::items::from_save;
+use openosaka_sim::simulation::Items;
 
-use crate::persistence::{BACKUP, Inspection, PRIMARY, Slot, StoreError, ValidationError, inspect, lease, rename_new};
+use crate::persistence::{
+    BACKUP, Inspection, PRIMARY, ProfileStore, Slot, StoreError, ValidationError, inspect, lease, rename_new,
+};
 use crate::world::{ProfileError, fresh_image, install_profile_image, validate_image};
 
 /// The status word of an item the player owns. Source: `openosaka_sim::items::from_save` (`status == 1`).
@@ -34,6 +38,10 @@ pub struct Progress {
     pub owned: usize,
     /// How many items the save keeps a state for.
     pub items: usize,
+    /// How many of the items the game sells (with a price) it owns: what the game's completion percent counts.
+    pub priced_owned: usize,
+    /// How many items the game sells.
+    pub priced: usize,
 }
 
 /// What a save's primary file is.
@@ -49,6 +57,37 @@ pub enum Condition {
     NewerVersion(u32),
     /// The folder could not be read; the reason.
     Unreadable(String),
+}
+
+/// The items a save holds that its player can see: those it owns and the ones of mods that are not installed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnedItems {
+    /// The keys of the owned items that have a price, in registry order. Items the game gives every save for nothing
+    /// (the door, the chair, the television and the first clothes) have none and are left out.
+    pub items: Vec<String>,
+    /// The keys of owned items that no installed ruleset declares: a mod's items the save keeps until the mod is back.
+    pub kept: Vec<String>,
+}
+
+impl OwnedItems {
+    /// What `items` holds, as the registry of `tables` names it. Source: `Items::active` (the supplier activation
+    /// `P(k)`, status 1 in the save) and `Items::unknown_saved`.
+    pub fn of(tables: &Tables<'_>, items: &Items<'_>) -> Self {
+        Self {
+            items: tables
+                .receivers()
+                .iter()
+                .filter(|&&(key, _, price)| price > 0 && items.active(key))
+                .map(|&(key, ..)| key.to_owned())
+                .collect(),
+            kept: items
+                .unknown_saved
+                .iter()
+                .filter(|(_, status)| *status == OWNED_STATUS)
+                .map(|(key, _)| key.clone())
+                .collect(),
+        }
+    }
 }
 
 /// One save, as it is on disk now.
@@ -210,6 +249,20 @@ impl<'t> Saves<'t> {
         Ok(self.describe(name.clone()))
     }
 
+    /// The items of the save `name`, from its primary file.
+    ///
+    /// # Errors
+    ///
+    /// The save is unknown, or its file is damaged, needs a recovery or was written by a newer version.
+    pub fn owned_items(&self, name: &SaveName) -> Result<OwnedItems, SavesError> {
+        let image = self.image(name)?;
+        let save = parse_native_save(&image).map_err(|error| SavesError::Image {
+            path: self.dir_of(name).join(PRIMARY),
+            error: ValidationError::Invalid(error.to_string()),
+        })?;
+        Ok(OwnedItems::of(self.tables, &from_save(self.tables, &save.items)))
+    }
+
     /// Makes the save `name` from the original's fresh state.
     pub fn create(&self, name: &SaveName) -> Result<(), SavesError> {
         self.vacate(name)?;
@@ -231,6 +284,15 @@ impl<'t> Saves<'t> {
         self.require(from)?;
         self.vacate(to)?;
         lease(&self.dir_of(from))?.rename(&self.dir_of(to))?;
+        Ok(())
+    }
+
+    /// Restores the backup of the save `name` as its primary, when the primary is missing or malformed; a malformed
+    /// primary is kept beside it. [`StoreError::Busy`] when a session has it open.
+    pub fn recover(&self, name: &SaveName) -> Result<(), SavesError> {
+        self.require(name)?;
+        let setup = SceneSetup::source();
+        ProfileStore::open(&self.dir_of(name), &[], true, |bytes| validate_image(self.tables, bytes, &setup))?;
         Ok(())
     }
 
@@ -343,7 +405,7 @@ impl<'t> Saves<'t> {
         };
         let Inspection { primary, backup, in_use } = inspection;
         let (condition, modified) = match primary {
-            Slot::Valid { image, modified } => (progress_of(&image), modified),
+            Slot::Valid { image, modified } => (progress_of(self.tables, &image), modified),
             Slot::Rejected { error: ValidationError::UnsupportedVersion(version), modified } => {
                 (Condition::NewerVersion(version), modified)
             }
@@ -362,13 +424,18 @@ fn holds_save(dir: &Path) -> bool {
 }
 
 /// How far a validated image has got.
-fn progress_of(image: &[u8]) -> Condition {
+fn progress_of(tables: &Tables<'_>, image: &[u8]) -> Condition {
     match parse_native_save(image) {
-        Ok(save) => Condition::Ready(Progress {
-            balance: save.balance,
-            owned: save.items.iter().filter(|item| item.status == OWNED_STATUS).count(),
-            items: save.items.len(),
-        }),
+        Ok(save) => {
+            let items = from_save(tables, &save.items);
+            Condition::Ready(Progress {
+                balance: save.balance,
+                owned: save.items.iter().filter(|item| item.status == OWNED_STATUS).count(),
+                items: save.items.len(),
+                priced_owned: OwnedItems::of(tables, &items).items.len(),
+                priced: tables.receivers().iter().filter(|&&(_, _, price)| price > 0).count(),
+            })
+        }
         Err(error) => Condition::Damaged(error.to_string()),
     }
 }
@@ -378,9 +445,8 @@ mod tests {
     use super::*;
     use crate::persistence::{LOCK, ProfileStore};
     use openosaka_content::native_save::encode_native_save;
-    use openosaka_content::save::ProgressView;
+    use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
     use openosaka_rules::Ruleset;
-    use openosaka_sim::items::from_save;
     use openosaka_testkit::Scratch;
 
     fn tables() -> &'static Tables<'static> {
@@ -551,6 +617,21 @@ mod tests {
     }
 
     #[test]
+    fn recover_restores_the_backup_of_a_save_with_no_primary_and_refuses_a_valid_one() {
+        let (_scratch, saves) = saves("saves-recover");
+        seed(&saves, "a", 100);
+        let dir = saves.dir_of(&name("a"));
+        assert!(matches!(saves.recover(&name("a")), Err(SavesError::Store(StoreError::InvalidRecovery { .. }))));
+        fs::copy(dir.join(PRIMARY), dir.join(BACKUP)).unwrap();
+        fs::remove_file(dir.join(PRIMARY)).unwrap();
+        assert_eq!(saves.info(&name("a")).unwrap().condition, Condition::NeedsRecovery);
+
+        saves.recover(&name("a")).unwrap();
+        assert_eq!(balance(&saves, "a"), 100);
+        assert!(matches!(saves.recover(&name("ghost")), Err(SavesError::Unknown { .. })));
+    }
+
+    #[test]
     fn the_state_of_a_save_is_told_not_hidden() {
         let (_scratch, saves) = saves("saves-conditions");
         seed(&saves, "ok", 100);
@@ -598,6 +679,26 @@ mod tests {
         assert!(matches!(saves.import(&not_a_save, &name("junk")), Err(SavesError::Image { .. })));
         assert!(matches!(saves.import(&scratch.join("missing"), &name("junk")), Err(SavesError::Io { .. })));
         assert!(!saves.exists(&name("junk")), "a refused import makes no save");
+    }
+
+    /// A save whose item records are `records` (key, status), written the way a session writes one.
+    fn seed_items(saves: &Saves<'_>, save: &str, records: &[(&str, u32)]) {
+        let records: Vec<SavedItem<'_>> =
+            records.iter().map(|&(key, status)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status }).collect();
+        let state = from_save(tables(), &records);
+        let items = state.saved_items();
+        let bytes = encode_native_save(&ProgressView { camera_words: STOCK, balance: 1, items: &items }).unwrap();
+        install_profile_image(tables(), &saves.dir_of(&name(save)), &bytes).unwrap();
+    }
+
+    #[test]
+    fn owned_items_lists_what_a_save_owns_and_keeps_what_no_ruleset_declares() {
+        let (_scratch, saves) = saves("saves-owned-items");
+        seed_items(&saves, "mine", &[("bodyBlade", 1), ("clothBlue", 0), ("modHat", 1), ("modScarf", 2)]);
+        let owned = saves.owned_items(&name("mine")).unwrap();
+        assert_eq!(owned.items, ["bodyBlade"], "owned and priced: the free starting items and status 0 are left out");
+        assert_eq!(owned.kept, ["modHat"], "a mod's item the save owns; status 2 is not owned");
+        assert!(matches!(saves.owned_items(&name("ghost")), Err(SavesError::Unknown { .. })));
     }
 
     #[test]

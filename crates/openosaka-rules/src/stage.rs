@@ -65,6 +65,8 @@ pub struct Touch {
     pub name: String,
     /// The fields a `data:modify` set or removed, in the order the call gave them; empty for an add or a remove.
     pub fields: Vec<String>,
+    /// The rule file the call ran in, as the loader names it: `<mod>/<file>.luau`.
+    pub file: String,
     /// The stable selector of a removed face, for checking clips that still use it.
     pub(crate) removed_face_slot: Option<u32>,
 }
@@ -162,6 +164,7 @@ impl Store {
                 kind: kind.to_owned(),
                 name: name.to_owned(),
                 fields,
+                file: self.file.to_string(),
                 removed_face_slot: None,
             });
         }
