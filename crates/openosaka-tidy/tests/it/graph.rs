@@ -105,7 +105,7 @@ const EXTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-config", &["clap", "toml", "tracing"]),
     ("openosaka-content", &["basisu", "blake3", "ktx2", "ogg", "opus", "serde", "serde_json", "toml", "zstd"]),
     ("openosaka-core", &[]),
-    ("openosaka-desktop", &["ksni", "notify", "png", "rfd", "tracing", "tray-icon"]),
+    ("openosaka-desktop", &["ksni", "notify", "png", "raw-window-handle", "rfd", "tracing", "tray-icon"]),
     (
         "openosaka-import",
         &[

@@ -476,7 +476,7 @@ impl App<'_, '_> {
             Request::PickFolder { key } => {
                 self.pick(
                     "Choose a folder",
-                    |dialogs, title| dialogs.pick_folder(title),
+                    |dialogs, parent, title| dialogs.pick_folder_over(parent, title),
                     move |picked| Reply::Folder(key, picked),
                 );
             }
@@ -488,14 +488,14 @@ impl App<'_, '_> {
                 };
                 self.pick(
                     pick_title(&purpose),
-                    move |dialogs, title| dialogs.pick_file(title, filter),
+                    move |dialogs, parent, title| dialogs.pick_file_over(parent, title, filter),
                     move |picked| Reply::Picked(purpose, picked),
                 );
             }
             Request::SaveFile { purpose, suggested } => {
                 self.pick(
                     pick_title(&purpose),
-                    move |dialogs, title| dialogs.save_file(title, &suggested),
+                    move |dialogs, parent, title| dialogs.save_file_over(parent, title, &suggested),
                     move |picked| Reply::Picked(purpose, picked),
                 );
             }
@@ -521,14 +521,18 @@ impl App<'_, '_> {
 
     /// Runs a native file dialog on its own thread, so the event loop keeps answering the system while it is open, and
     /// sends what `answer` makes of the chosen path (`None` when cancelled) back as the menu's reply. A system without
-    /// a file dialog says so. One dialog at a time: a request made while one is open is dropped.
+    /// a file dialog says so. The dialog belongs to the game window, so it opens over it. One dialog at a time: a
+    /// request made while one is open is dropped.
     fn pick(
         &mut self,
         title: &'static str,
-        ask: impl FnOnce(&openosaka_desktop::dialogs::Dialogs, &str) -> Option<PathBuf> + Send + 'static,
+        ask: impl FnOnce(&openosaka_desktop::dialogs::Dialogs, &winit::window::Window, &str) -> Option<PathBuf>
+        + Send
+        + 'static,
         answer: impl FnOnce(Option<PathBuf>) -> Reply + Send + 'static,
     ) {
         let proxy = self.proxy.clone();
+        let Some(window) = self.window.clone() else { return };
         let Some(host) = self.menu.as_mut() else { return };
         if std::mem::replace(&mut host.picking, true) {
             return;
@@ -539,7 +543,7 @@ impl App<'_, '_> {
                 let notice = Reply::Notice("This system has no file dialog.".to_owned());
                 let _ = proxy.send_event(Event::MenuReply(notice));
             }
-            let picked = dialogs.and_then(|dialogs| ask(&dialogs, title));
+            let picked = dialogs.and_then(|dialogs| ask(&dialogs, &window, title));
             let _ = proxy.send_event(Event::MenuReply(answer(picked)));
         });
         if let Err(error) = spawned {

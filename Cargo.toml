@@ -106,11 +106,15 @@ ksni = { version = "0.3.7", default-features = false, features = ["async-io", "b
 tray-icon = { version = "0.27.0", default-features = false }
 # Linux and Windows settings file notifications for both frontends (openosaka-desktop).
 notify = { version = "9.0.0", default-features = false }
-# Native file and message dialogs of the guided setup (`openosaka-desktop`, feature `dialogs`): the Windows common dialogs,
-# and on Linux the XDG desktop portal (libdbus loaded at run time, no build-time link) with `zenity` as the fallback and
-# for message boxes. `wayland` only attaches a parent window, and the setup runs before any window exists. Pinned so
-# that an update is a decision: bump it by hand and try the dialogs on both platforms.
-rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
+# Native file and message dialogs (`openosaka-desktop`, feature `dialogs`): the Windows common dialogs, and on Linux the
+# XDG desktop portal (libdbus loaded at run time, no build-time link) with `zenity` as the fallback and for message
+# boxes. `wayland` lets a dialog name a Wayland window as its parent (the in-game menu's file pickers); on X11 and Windows
+# a parent needs nothing more. Pinned so that an update is a decision: bump it by hand and try the dialogs on both
+# platforms.
+rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland"] }
+# The window and display handle traits a dialog's parent window implements (`openosaka-desktop`, feature `dialogs`); the
+# same version `winit`, `wgpu` and `rfd` already use.
+raw-window-handle = { version = "0.6", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

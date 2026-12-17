@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
 /// What a message box says about its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -125,10 +127,24 @@ impl Dialogs {
         rfd::FileDialog::new().set_title(title).pick_folder()
     }
 
+    /// [`Dialogs::pick_folder`] belonging to `parent`: the dialog opens over that window and not behind it.
+    pub fn pick_folder_over<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &self,
+        parent: &W,
+        title: &str,
+    ) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_parent(parent).set_title(title).pick_folder()
+    }
+
     /// The file the user picks, among those the filter names (its label and extensions) when there is one, or `None`
-    /// when the dialog is cancelled or did not appear.
-    pub fn pick_file(&self, title: &str, filter: Option<(&str, &[&str])>) -> Option<PathBuf> {
-        let dialog = rfd::FileDialog::new().set_title(title);
+    /// when the dialog is cancelled or did not appear. The dialog belongs to `parent`.
+    pub fn pick_file_over<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &self,
+        parent: &W,
+        title: &str,
+        filter: Option<(&str, &[&str])>,
+    ) -> Option<PathBuf> {
+        let dialog = rfd::FileDialog::new().set_parent(parent).set_title(title);
         match filter {
             Some((name, extensions)) => dialog.add_filter(name, extensions),
             None => dialog,
@@ -137,8 +153,13 @@ impl Dialogs {
     }
 
     /// The path the user chooses to write, starting from `suggested` as the file name, or `None` when the dialog is
-    /// cancelled or did not appear.
-    pub fn save_file(&self, title: &str, suggested: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new().set_title(title).set_file_name(suggested).save_file()
+    /// cancelled or did not appear. The dialog belongs to `parent`.
+    pub fn save_file_over<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+        &self,
+        parent: &W,
+        title: &str,
+        suggested: &str,
+    ) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_parent(parent).set_title(title).set_file_name(suggested).save_file()
     }
 }

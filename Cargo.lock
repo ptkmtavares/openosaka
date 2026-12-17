@@ -2688,6 +2688,7 @@ dependencies = [
  "notify",
  "openosaka-testkit",
  "png",
+ "raw-window-handle",
  "rfd",
  "tracing",
  "tray-icon",
@@ -3302,6 +3303,9 @@ dependencies = [
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "web-sys",
  "windows-sys 0.61.2",
 ]
