@@ -39,7 +39,7 @@ bound_keys! {
     N = "N", O = "O", P = "P", Q = "Q", R = "R", S = "S", T = "T", U = "U", V = "V", W = "W", X = "X", Y = "Y", Z = "Z",
     Digit0 = "0", Digit1 = "1", Digit2 = "2", Digit3 = "3", Digit4 = "4",
     Digit5 = "5", Digit6 = "6", Digit7 = "7", Digit8 = "8", Digit9 = "9",
-    Escape = "Escape", Space = "Space", Enter = "Enter", Tab = "Tab", Backspace = "Backspace",
+    Slash = "/", Escape = "Escape", Space = "Space", Enter = "Enter", Tab = "Tab", Backspace = "Backspace",
     Insert = "Insert", Delete = "Delete", Home = "Home", End = "End", PageUp = "PageUp", PageDown = "PageDown",
     ArrowUp = "ArrowUp", ArrowDown = "ArrowDown", ArrowLeft = "ArrowLeft", ArrowRight = "ArrowRight",
     Shift = "Shift", Ctrl = "Ctrl", Alt = "Alt",

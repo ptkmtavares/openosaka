@@ -136,6 +136,7 @@ pub fn frontend_args(
 enum Handover {
     Start,
     Switch,
+    Restart,
 }
 
 fn shared_frontend_args(
@@ -158,7 +159,12 @@ fn shared_frontend_args(
         args.extend(["--preset".into(), preset.into()]);
     }
     for (key, value) in &settings.set {
-        if matches!(handover, Handover::Switch) && matches!(key.as_str(), "app.mode" | "game.initialize") {
+        let dropped = match handover {
+            Handover::Start => false,
+            Handover::Switch => matches!(key.as_str(), "app.mode" | "game.initialize"),
+            Handover::Restart => key == "game.initialize",
+        };
+        if dropped {
             continue;
         }
         args.extend(["--set".into(), format!("{key}={value}").into()]);
@@ -207,6 +213,27 @@ pub fn switch_args(
         args.extend(["--set".into(), format!("game.save={}", persistence.save).into()]);
     }
     args
+}
+
+/// The arguments of the run that replaces this one after the menu's Restart now: what the command line gave, again,
+/// without `game.initialize` (the first run already started the save over) and without `--recover-backup`. Content
+/// directory, saves directory and persistence that came from the settings file are read from it again, so a change of
+/// them made in the menu applies.
+pub fn restart_args(
+    settings: &SettingsArgs,
+    persistence: &PersistenceArgs,
+    seed: Option<u32>,
+    sysfs_root: Option<&Path>,
+) -> Vec<OsString> {
+    shared_frontend_args(
+        settings,
+        settings.content.as_deref(),
+        seed,
+        persistence.persistence,
+        persistence.saves_dir.as_deref(),
+        sysfs_root,
+        Handover::Restart,
+    )
 }
 
 #[cfg(test)]
@@ -277,6 +304,34 @@ mod tests {
         assert!(parse(&["--persistence", "maybe"]).is_err());
         let none = parse(&[]).unwrap().persistence;
         assert_eq!((none.persistence, none.saves_dir, none.recover_backup), (None, None, false));
+    }
+
+    /// A restart keeps the command line's overrides and the saves directory, but must not start the save over again.
+    #[test]
+    fn a_restart_keeps_the_command_line_and_does_not_start_over() {
+        let probe = parse(&[
+            "--set",
+            "game.initialize=true",
+            "--set",
+            "game.save=x",
+            "--set",
+            "app.mode=window",
+            "--saves-dir",
+            "D",
+        ])
+        .unwrap();
+        let args = restart_args(&probe.settings, &probe.persistence, Some(7), None);
+        let text = args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert!(!text.iter().any(|arg| arg.contains("game.initialize")), "{text:?}");
+        assert!(text.windows(2).any(|pair| pair == ["--set", "game.save=x"]), "{text:?}");
+        assert!(text.windows(2).any(|pair| pair == ["--set", "app.mode=window"]), "{text:?}");
+        assert!(text.windows(2).any(|pair| pair == ["--saves-dir", "D"]), "{text:?}");
+        assert!(text.windows(2).any(|pair| pair == ["--seed", "7"]), "{text:?}");
+        assert!(!text.iter().any(|arg| arg == "--recover-backup"), "{text:?}");
+        // What the settings file chose is not pinned: the menu may have changed it.
+        let plain = parse(&[]).unwrap();
+        let args = restart_args(&plain.settings, &plain.persistence, None, None);
+        assert!(args.is_empty(), "{args:?}");
     }
 
     /// The frontend that takes over must play the save the first one played, wherever the settings say it is.

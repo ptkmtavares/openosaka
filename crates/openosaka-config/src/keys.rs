@@ -46,6 +46,46 @@ enum Kind {
     Binding,
 }
 
+/// The widget a key's value is edited with, for a settings panel that must not parse [`Key::values`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Control {
+    /// An on/off switch.
+    Bool,
+    /// A number within the inclusive limits.
+    Scale {
+        /// Lowest value.
+        min: f32,
+        /// Highest value.
+        max: f32,
+    },
+    /// A number within the inclusive limits that may be negative.
+    SignedScale {
+        /// Lowest value.
+        min: f32,
+        /// Highest value.
+        max: f32,
+    },
+    /// A whole number within the inclusive limits.
+    UInt {
+        /// Lowest value.
+        min: u64,
+        /// Highest value.
+        max: u64,
+    },
+    /// A number above 0, such as a speed multiplier.
+    Float,
+    /// A non-empty list of numbers above 0.
+    FloatList,
+    /// One of these words.
+    Choice(&'static [&'static str]),
+    /// A path.
+    Path,
+    /// A non-empty text.
+    Text,
+    /// A key, a mouse button or the wheel with optional modifiers, or `off`.
+    Binding,
+}
+
 /// One setting of `settings.toml`.
 #[derive(Debug)]
 pub struct Key {
@@ -98,6 +138,27 @@ impl Key {
     /// Whether editing the setting can change a running game or wallpaper.
     pub const fn reloadable(&self) -> bool {
         self.live.is_some()
+    }
+
+    /// The widget this key's value is edited with.
+    pub fn control(&self) -> Control {
+        let milli = |value: i64| value as f32 / MILLI as f32;
+        match self.kind {
+            Kind::Bool => Control::Bool,
+            Kind::Scale { min_milli, max_milli } => {
+                Control::Scale { min: milli(min_milli.into()), max: milli(max_milli.into()) }
+            }
+            Kind::SignedScale { min_milli, max_milli } => {
+                Control::SignedScale { min: milli(min_milli.into()), max: milli(max_milli.into()) }
+            }
+            Kind::UInt { min, max } => Control::UInt { min, max },
+            Kind::Float => Control::Float,
+            Kind::FloatList => Control::FloatList,
+            Kind::Enum(words) => Control::Choice(words),
+            Kind::Path => Control::Path,
+            Kind::Text => Control::Text,
+            Kind::Binding => Control::Binding,
+        }
     }
 
     /// Who applies a new value of the key to a running game or wallpaper; `None` when it needs a restart.
@@ -429,6 +490,7 @@ mod drag;
 mod frame;
 mod game;
 mod graphics;
+mod interface;
 mod modern;
 mod paths;
 mod wallpaper;
@@ -441,6 +503,7 @@ static SECTIONS: &[&[Key]] = &[
     game::KEYS,
     window::KEYS,
     display::KEYS,
+    interface::KEYS,
     graphics::KEYS,
     color::KEYS,
     frame::KEYS,
@@ -568,6 +631,7 @@ mod tests {
                 "game",
                 "window",
                 "display",
+                "interface",
                 "graphics",
                 "color",
                 "frame",
@@ -608,6 +672,60 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// A panel that picks widgets from [`Key::control`] sees the same choices, limits and kinds as the file accepts.
+    #[test]
+    fn control_matches_what_the_key_accepts() {
+        for key in keys() {
+            match (key.control(), key.kind) {
+                (Control::Choice(words), Kind::Enum(values)) => {
+                    assert_eq!(words, values, "{}", key.name);
+                    for word in words {
+                        assert!(key.values.contains(&format!("\"{word}\"")), "{} does not list {word}", key.name);
+                    }
+                }
+                (Control::Scale { min, max }, Kind::Scale { min_milli, max_milli }) => {
+                    assert_eq!((min, max), (min_milli as f32 / 1000.0, max_milli as f32 / 1000.0), "{}", key.name);
+                }
+                (Control::SignedScale { min, max }, Kind::SignedScale { min_milli, max_milli }) => {
+                    assert_eq!((min, max), (min_milli as f32 / 1000.0, max_milli as f32 / 1000.0), "{}", key.name);
+                }
+                (Control::UInt { min, max }, Kind::UInt { min: kind_min, max: kind_max }) => {
+                    assert_eq!((min, max), (kind_min, kind_max), "{}", key.name);
+                }
+                (Control::Bool, Kind::Bool)
+                | (Control::Float, Kind::Float)
+                | (Control::FloatList, Kind::FloatList)
+                | (Control::Path, Kind::Path)
+                | (Control::Text, Kind::Text)
+                | (Control::Binding, Kind::Binding) => {}
+                (control, kind) => panic!("{}: {control:?} for {kind:?}", key.name),
+            }
+        }
+        assert_eq!(key("graphics.mipmap_bias").map(Key::control), Some(Control::SignedScale { min: -2.0, max: 2.0 }));
+        assert_eq!(key("audio.volume").map(Key::control), Some(Control::UInt { min: 0, max: 100 }));
+    }
+
+    #[test]
+    fn menu_keys_take_their_values_and_refuse_the_rest() {
+        let mut settings = Settings::default();
+        let apply = |settings: &mut Settings, name: &str, text: &str| {
+            let key = key(name).unwrap();
+            key.apply(settings, &key.parse_cli(text)?, base())
+        };
+        apply(&mut settings, "window.menu", "original").unwrap();
+        apply(&mut settings, "interface.text_size", "130").unwrap();
+        apply(&mut settings, "interface.menu_theme", "dark").unwrap();
+        assert_eq!(settings.window.menu, crate::MenuKind::Original);
+        assert_eq!((settings.interface.text_size, settings.interface.menu_theme), (130, crate::MenuTheme::Dark));
+        assert_eq!(
+            apply(&mut settings, "interface.text_size", "131").unwrap_err().to_string(),
+            "`interface.text_size` must be an integer 85..=130 (found 131)"
+        );
+        assert!(apply(&mut settings, "interface.text_size", "84").is_err());
+        assert!(apply(&mut settings, "interface.menu_dim", "61").is_err());
+        assert!(apply(&mut settings, "window.menu", "both").is_err());
     }
 
     /// The documented defaults, set explicitly, equal [`Settings::default`] except where a default stays `None`

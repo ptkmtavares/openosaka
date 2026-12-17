@@ -832,7 +832,7 @@ mod tests {
         assert!(text.contains("\nbackend = \"vulkan\"\n") && text.contains("\nvolume = 40\n"), "{text}");
         assert!(!text.contains("# backend =") && !text.contains("# volume ="), "{text}");
         let back = at(&f).update(&[Change::Reset("graphics.backend"), Change::Reset("audio.volume")], &[]).unwrap();
-        assert_eq!((back.graphics.backend, back.audio.volume), (Backend::Auto, 100));
+        assert_eq!((back.graphics.backend, back.audio.volume), (Backend::Auto, Settings::default().audio.volume));
         assert_eq!(fs::read_to_string(&f).unwrap(), default_settings_text());
         // Resetting what is already at its default changes nothing.
         at(&f).update(&[Change::Reset("graphics.backend")], &[]).unwrap();
@@ -845,8 +845,8 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 5\nenabled = false\n").unwrap();
         let out = at(&f).update(&[Change::Reset("audio.volume")], &[]).unwrap();
-        assert_eq!((out.audio.volume, out.audio.enabled), (100, Some(false)));
-        assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\n# volume = 100\nenabled = false\n");
+        assert_eq!((out.audio.volume, out.audio.enabled), (Settings::default().audio.volume, Some(false)));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "[audio]\n# volume = 50\nenabled = false\n");
         // A key with no default is commented out bare.
         fs::write(&f, "[game]\nseed = 7\n").unwrap();
         at(&f).update(&[Change::Reset("game.seed")], &[]).unwrap();
@@ -906,7 +906,7 @@ mod tests {
         let f = s.file("settings.toml");
         fs::write(&f, "[audio]\nvolume = 5\n").unwrap();
         let out = at(&f).reset_all(&[]).unwrap();
-        assert_eq!((out.audio.volume, out.source.as_deref()), (100, Some(f.as_path())));
+        assert_eq!((out.audio.volume, out.source.as_deref()), (Settings::default().audio.volume, Some(f.as_path())));
         assert_eq!(fs::read_to_string(&f).unwrap(), default_settings_text());
         fs::write(&f, "volume=1\nvolume=2\n").unwrap();
         at(&f).reset_all(&[]).unwrap();
@@ -1188,7 +1188,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "[frame]\nlatency = 2\nmax_fps = 30\npresent_mode = \"mailbox\"\n\n[audio]\n# volume = 100\nenabled = false\n\n[wallpaper]\nidle_pause_s = 9\npause_on_battery = false\n"
+            "[frame]\nlatency = 2\nmax_fps = 30\npresent_mode = \"mailbox\"\n\n[audio]\n# volume = 50\nenabled = false\n\n[wallpaper]\nidle_pause_s = 9\npause_on_battery = false\n"
         );
     }
 

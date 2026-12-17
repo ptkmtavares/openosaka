@@ -4,7 +4,7 @@ use toml::Value;
 
 use super::{Key, Kind, Scope, U32_MAX, as_text, as_u32, entry, text_value};
 use crate::reload::{Group, WorldSetting};
-use crate::{Fullscreen, SplashSource};
+use crate::{Fullscreen, MenuKind, SplashSource};
 
 pub(super) static KEYS: &[Key] = &[
     entry(
@@ -104,6 +104,16 @@ pub(super) static KEYS: &[Key] = &[
             };
             Ok(())
         },
+    ),
+    enum_key!(
+        "window.menu",
+        Scope::Window,
+        "\"openosaka\" | \"original\"",
+        "\"openosaka\"",
+        "In-game menu: openosaka, or original (the game's own settings panel).",
+        |s| s.window.menu,
+        "openosaka" => MenuKind::OpenOsaka,
+        "original" => MenuKind::Original,
     ),
     uint_key!(
         "window.startup_hud_ms",

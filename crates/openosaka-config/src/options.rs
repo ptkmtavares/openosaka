@@ -262,6 +262,38 @@ impl SplashSource {
     pub(crate) const OFF: &'static str = "off";
 }
 
+/// Which in-game menu the window opens (`window.menu`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MenuKind {
+    /// The OpenOsaka menu: settings, saves and mods.
+    #[default]
+    OpenOsaka,
+    /// The original game's own settings panel.
+    Original,
+}
+
+/// The colours of the OpenOsaka menu (`interface.menu_theme`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MenuTheme {
+    /// Light from 6:00 to 18:00 of the game day, dark otherwise.
+    #[default]
+    Room,
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+}
+
+/// How much the OpenOsaka menu moves (`interface.menu_motion`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MenuMotion {
+    /// Turns, pops and flights.
+    #[default]
+    Full,
+    /// Fades or nothing.
+    Reduced,
+}
+
 /// Which GPU renders (`graphics.gpu`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Gpu {

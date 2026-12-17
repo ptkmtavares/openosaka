@@ -61,6 +61,30 @@ pub(super) static KEYS: &[Key] = &[
         .zoom_inverted)
     .frontend(Group::Input),
     binding_key!(
+        "controls.back_key",
+        Scope::Window,
+        "\"Escape\"",
+        "Goes back in the in-game menu: closes a bubble, the sheet or the shelf, then the menu. A keyboard key; Backspace also goes back.",
+        |s| s.controls.back
+    )
+    .frontend(Group::Menu),
+    binding_key!(
+        "controls.peek_key",
+        Scope::Window,
+        "\"P\"",
+        "Held, the in-game menu fades so that the room shows through. A keyboard key.",
+        |s| s.controls.peek
+    )
+    .frontend(Group::Menu),
+    binding_key!(
+        "controls.search_key",
+        Scope::Window,
+        "\"/\"",
+        "Moves the in-game menu's focus to the search field. A keyboard key.",
+        |s| s.controls.search
+    )
+    .frontend(Group::Menu),
+    binding_key!(
         "controls.report_key",
         Scope::Window,
         "\"F12\"",

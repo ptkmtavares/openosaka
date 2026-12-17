@@ -88,6 +88,7 @@ present_mode = "immediate"
 
 [window]
 splash = "original"
+menu = "original"
 startup_hud_ms = 5000
 
 [drag]
@@ -191,7 +192,7 @@ impl Preset {
         changed: &[&'static Key],
     ) -> Result<(Preset, Vec<&'static Key>), SettingsError> {
         let (left_out, kept): (Vec<&'static Key>, Vec<&'static Key>) =
-            changed.iter().copied().partition(|key| is_machine_key(key));
+            changed.iter().copied().partition(|key| is_machine_key(key.name));
         Ok((Self::from_keys(name, settings, &kept)?, left_out))
     }
 
@@ -367,9 +368,9 @@ fn built_in(name: &str) -> Option<Preset> {
     }
 }
 
-/// Whether `key` belongs to the machine and not to a way of playing.
-fn is_machine_key(key: &Key) -> bool {
-    key.section() == MACHINE_SECTION || MACHINE_KEYS.contains(&key.name)
+/// Whether the registry key `key` belongs to the machine and not to a way of playing: a preset never captures it.
+pub fn is_machine_key(key: &str) -> bool {
+    key.split_once('.').map_or(key, |(section, _)| section) == MACHINE_SECTION || MACHINE_KEYS.contains(&key)
 }
 
 /// The value of a path setting as the user wrote it: the settings parser joins a relative path with the settings file's
@@ -536,6 +537,11 @@ mod tests {
             !original.visual.smooth_transitions && !original.visual.secondary_physics && !original.graphics.mipmaps
         );
         assert!(!original.game.hidden_content, "the original never used the content it stores");
+        assert_eq!(
+            (original.window.menu, Settings::default().window.menu),
+            (crate::MenuKind::Original, crate::MenuKind::OpenOsaka),
+            "the original preset plays the original's own settings panel"
+        );
         assert!(original.drag.window_move && !Settings::default().drag.window_move, "the original moved the window");
         assert_eq!(
             (original.frame.max_fps, original.frame.present_mode),

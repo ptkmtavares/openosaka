@@ -1,20 +1,21 @@
-//! The settings of the sections that group several fields: `[window]`, `[game]`, `[audio]`, `[wallpaper]`, `[debug]`,
-//! `[graphics]`, `[color]`, `[frame]`, `[drag]` and `[controls]`. A section of the file with more than one field of its
-//! own is one struct of [`Settings`](crate::Settings), so a new setting of a section is one field here, one entry in
-//! `keys/<section>.rs` and nothing else in the registry.
+//! The settings of the sections that group several fields: `[window]`, `[interface]`, `[game]`, `[audio]`,
+//! `[wallpaper]`, `[debug]`, `[graphics]`, `[color]`, `[frame]`, `[drag]` and `[controls]`. A section of the file with
+//! more than one field of its own is one struct of [`Settings`](crate::Settings), so a new setting of a section is one
+//! field here, one entry in `keys/<section>.rs` and nothing else in the registry.
 
 use crate::defaults::{
-    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_KEY,
+    DEFAULT_AUTOBUY_WINDUP_MS, DEFAULT_BACK_KEY, DEFAULT_BATTERY_FPS, DEFAULT_BRIGHTNESS_PERCENT, DEFAULT_CAMERA_KEY,
     DEFAULT_CONTRAST_PERCENT, DEFAULT_EXIT_KEY, DEFAULT_FRAME_LATENCY, DEFAULT_GAMMA_MILLI, DEFAULT_JOURNAL,
-    DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS, DEFAULT_MENU_KEY, DEFAULT_MIPMAP_BIAS_MILLI, DEFAULT_MUTE_WHEN_HIDDEN,
-    DEFAULT_REPORT_KEY, DEFAULT_SATURATION_PERCENT, DEFAULT_SHARPEN_PERCENT, DEFAULT_SHIFT_KEY, DEFAULT_SHOP_KEY,
-    DEFAULT_SPEED_KEY, DEFAULT_SPEED_PRESETS_MILLI, DEFAULT_STARTUP_HUD_MS, DEFAULT_WALLPAPER_IDLE_PAUSE_S,
-    DEFAULT_WALLPAPER_PAUSE, DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, MAX_VOLUME, MILLI, RENDER_SCALE_UNIT,
+    DEFAULT_JOURNAL_KEEP, DEFAULT_MAX_FPS, DEFAULT_MENU_DIM_PERCENT, DEFAULT_MENU_KEY, DEFAULT_MIPMAP_BIAS_MILLI,
+    DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_PEEK_KEY, DEFAULT_REPORT_KEY, DEFAULT_SATURATION_PERCENT, DEFAULT_SEARCH_KEY,
+    DEFAULT_SHARPEN_PERCENT, DEFAULT_SHIFT_KEY, DEFAULT_SHOP_KEY, DEFAULT_SPEED_KEY, DEFAULT_SPEED_PRESETS_MILLI,
+    DEFAULT_STARTUP_HUD_MS, DEFAULT_TEXT_SIZE_PERCENT, DEFAULT_VOLUME, DEFAULT_WALLPAPER_IDLE_PAUSE_S,
+    DEFAULT_WALLPAPER_PAUSE, DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, MILLI, RENDER_SCALE_UNIT,
 };
 use crate::error::SettingsError;
 use crate::{
-    Antialiasing, Backend, Binding, BoundKey, CameraSensitivity, Fullscreen, Gpu, Mode, Pacing, PostAa, PresentMode,
-    SaveName, SplashSource, TextureCompression, Trigger, UpscaleFilter, keys,
+    Antialiasing, Backend, Binding, BoundKey, CameraSensitivity, Fullscreen, Gpu, MenuKind, MenuMotion, MenuTheme,
+    Mode, Pacing, PostAa, PresentMode, SaveName, SplashSource, TextureCompression, Trigger, UpscaleFilter, keys,
 };
 
 /// `[window]`: the startup window.
@@ -34,6 +35,8 @@ pub struct WindowSettings {
     pub topmost: Option<bool>,
     /// `window.splash`: what the startup window shows.
     pub splash: SplashSource,
+    /// `window.menu`: which in-game menu opens.
+    pub menu: MenuKind,
     /// `window.startup_hud_ms`: minimum startup-window time in ms from the start of loading; 0 = none.
     pub startup_hud_ms: u32,
 }
@@ -47,7 +50,35 @@ impl Default for WindowSettings {
             fix_position: None,
             topmost: None,
             splash: SplashSource::default(),
+            menu: MenuKind::default(),
             startup_hud_ms: DEFAULT_STARTUP_HUD_MS,
+        }
+    }
+}
+
+/// `[interface]`: how the OpenOsaka in-game menu looks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterfaceSettings {
+    /// `interface.menu_theme`: the colours of the menu.
+    pub menu_theme: MenuTheme,
+    /// `interface.menu_motion`: how much the menu moves.
+    pub menu_motion: MenuMotion,
+    /// `interface.menu_dim`: percent the room darkens behind the menu, 0..=60.
+    pub menu_dim: u8,
+    /// `interface.text_size`: percent of the menu's text size, 85..=130.
+    pub text_size: u8,
+    /// `interface.key_hints`: show the key hints at the foot of the menu.
+    pub key_hints: bool,
+}
+
+impl Default for InterfaceSettings {
+    fn default() -> Self {
+        Self {
+            menu_theme: MenuTheme::default(),
+            menu_motion: MenuMotion::default(),
+            menu_dim: DEFAULT_MENU_DIM_PERCENT,
+            text_size: DEFAULT_TEXT_SIZE_PERCENT,
+            key_hints: true,
         }
     }
 }
@@ -116,14 +147,20 @@ pub struct AudioSettings {
 
 impl Default for AudioSettings {
     fn default() -> Self {
-        Self { enabled: None, volume: MAX_VOLUME, mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN }
+        Self { enabled: None, volume: DEFAULT_VOLUME, mute_when_hidden: DEFAULT_MUTE_WHEN_HIDDEN }
     }
+}
+
+/// The output names a `wallpaper.output` text lists: one, or several separated by commas, without the spaces around
+/// them.
+pub fn output_names(spec: &str) -> impl Iterator<Item = &str> {
+    spec.split(',').map(str::trim).filter(|name| !name.is_empty())
 }
 
 /// `[wallpaper]`: the keys of the wallpaper frontend itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WallpaperSettings {
-    /// `wallpaper.output`: the output (monitor) name; `None` = all outputs.
+    /// `wallpaper.output`: the output (monitor) names, separated by commas (see [`output_names`]); `None` = all outputs.
     pub output: Option<String>,
     /// `wallpaper.idle_pause_s`: seconds without user input before the wallpaper stops presenting (`0` = never).
     pub idle_pause_s: u32,
@@ -305,6 +342,12 @@ pub struct ControlSettings {
     pub speed: Option<Binding>,
     /// `controls.report_key`: marks a bug moment in the session journal.
     pub report: Option<Binding>,
+    /// `controls.back_key`: goes back in the in-game menu.
+    pub back: Option<Binding>,
+    /// `controls.peek_key`: held, the in-game menu fades.
+    pub peek: Option<Binding>,
+    /// `controls.search_key`: moves the in-game menu's focus to its search field.
+    pub search: Option<Binding>,
 }
 
 impl Default for ControlSettings {
@@ -320,12 +363,15 @@ impl Default for ControlSettings {
             shift: Some(DEFAULT_SHIFT_KEY),
             speed: Some(DEFAULT_SPEED_KEY),
             report: Some(DEFAULT_REPORT_KEY),
+            back: Some(DEFAULT_BACK_KEY),
+            peek: Some(DEFAULT_PEEK_KEY),
+            search: Some(DEFAULT_SEARCH_KEY),
         }
     }
 }
 
-/// The keys of the menu panel's fixed navigation: the exit binding may not take one, or it would shadow the panel's own
-/// use of it. The app's menu reads exactly these keys.
+/// The keys of the menu panel's fixed navigation: no `controls.*` binding the panel or the exit reads may take one, or it
+/// would shadow the panel's own use of it. The app's menu reads exactly these keys.
 pub const MENU_NAVIGATION_KEYS: [BoundKey; 7] = [
     BoundKey::Tab,
     BoundKey::Enter,
@@ -336,6 +382,36 @@ pub const MENU_NAVIGATION_KEYS: [BoundKey; 7] = [
     BoundKey::ArrowRight,
 ];
 
+/// Whether two `controls.*` keys may name the same binding: the camera and the shop may share a button (where the
+/// cursor is decides which a press means), a key of the menu panel may be a key of the game (the panel is modal, so
+/// only one of them is read at a time) and may be the menu key (which wins: it closes the menu). The last rule keeps a
+/// settings file that moves the menu key onto a default of the panel loading.
+pub fn bindings_may_share(first: &str, second: &str) -> bool {
+    let pair = |a: &str, b: &str| (first == a && second == b) || (first == b && second == a);
+    let panel = |key: &str| PANEL_KEYS.contains(&key);
+    pair("controls.camera_key", "controls.shop_key")
+        || (panel(first) && (GAME_KEYS.contains(&second) || second == "controls.menu_key"))
+        || (panel(second) && (GAME_KEYS.contains(&first) || first == "controls.menu_key"))
+}
+
+/// The keys the menu panel answers with a fixed meaning besides the navigation: `1`, `2` and `3` switch the tab.
+/// Backspace also goes back, so only the back key may take it.
+const PANEL_RESERVED_KEYS: [BoundKey; 3] = [BoundKey::Digit1, BoundKey::Digit2, BoundKey::Digit3];
+
+/// The keys only the menu panel reads, while it is open.
+const PANEL_KEYS: [&str; 3] = ["controls.back_key", "controls.peek_key", "controls.search_key"];
+/// The keys only the game reads, while the menu panel is closed. The menu key is in neither list: it opens the panel and
+/// closes it, and wins over a key of the panel.
+const GAME_KEYS: [&str; 7] = [
+    "controls.camera_key",
+    "controls.exit_key",
+    "controls.report_key",
+    "controls.shift_key",
+    "controls.shop_key",
+    "controls.speed_key",
+    "controls.zoom_key",
+];
+
 impl ControlSettings {
     /// Whether the mouse has anything to do on the wallpaper: the camera, the TV shop or the zoom is bound.
     pub fn pointer_bound(&self) -> bool {
@@ -343,8 +419,11 @@ impl ControlSettings {
     }
 
     /// Every binding with its `controls.*` key.
-    fn bindings(&self) -> [(&'static str, Option<Binding>); 8] {
+    fn bindings(&self) -> [(&'static str, Option<Binding>); 11] {
         [
+            ("controls.back_key", self.back),
+            ("controls.peek_key", self.peek),
+            ("controls.search_key", self.search),
             ("controls.camera_key", self.camera),
             ("controls.exit_key", self.exit),
             ("controls.menu_key", self.menu),
@@ -358,9 +437,9 @@ impl ControlSettings {
 
     /// The rules between the bindings a frontend reads (the wallpaper does not read the menu or the exit, so its
     /// camera may take the button the window opens its menu with): the zoom is the wheel and only the zoom is; the
-    /// exit does not take a key of the menu panel's navigation; no two inputs share a binding, except the camera and
-    /// the shop, which may share a button because where the cursor is decides which of them a press means. `surface`
-    /// is the frontend; `None` checks them all.
+    /// exit and the keys of the menu panel do not take a key the panel navigates with, and the panel keys are keyboard
+    /// keys; no two inputs share a binding, except the pairs of [`bindings_may_share`]. `surface` is the frontend; `None`
+    /// checks them all.
     pub(crate) fn check(&self, surface: Option<Mode>) -> Result<(), SettingsError> {
         let read = |key: &str| surface.is_none_or(|mode| keys::key(key).is_some_and(|key| key.scope.reads(mode)));
         let bound: Vec<_> = self.bindings().into_iter().filter(|(key, _)| read(key)).collect();
@@ -371,19 +450,21 @@ impl ControlSettings {
         if let Some((key, _)) = bound.iter().find(|(key, binding)| *key != "controls.zoom_key" && is_wheel(*binding)) {
             return Err(SettingsError::WheelNotZoom { key });
         }
-        if read("controls.exit_key")
-            && self
-                .exit
-                .is_some_and(|exit| matches!(exit.trigger, Trigger::Key(key) if MENU_NAVIGATION_KEYS.contains(&key)))
-        {
-            return Err(SettingsError::ExitOnMenuKey);
+        for (key, binding) in &bound {
+            let Some(binding) = binding else { continue };
+            let panel = PANEL_KEYS.contains(key);
+            if panel && !matches!(binding.trigger, Trigger::Key(_)) {
+                return Err(SettingsError::PanelNeedsKey { key });
+            }
+            if let Trigger::Key(code) = binding.trigger
+                && (MENU_NAVIGATION_KEYS.contains(&code)
+                    || (panel && PANEL_RESERVED_KEYS.contains(&code))
+                    || (panel && *key != "controls.back_key" && code == BoundKey::Backspace))
+            {
+                return Err(SettingsError::OnMenuKey { key });
+            }
         }
-        let shares = |first: &str, second: &str| {
-            matches!(
-                (first, second),
-                ("controls.camera_key", "controls.shop_key") | ("controls.shop_key", "controls.camera_key")
-            )
-        };
+        let shares = bindings_may_share;
         for (index, (first, binding)) in bound.iter().enumerate() {
             let Some(binding) = binding else { continue };
             if let Some((second, _)) =

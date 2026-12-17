@@ -7,7 +7,7 @@ use crate::paths::{IS_WINDOWS, default_path, host_env};
 use crate::scope::{Address, locate};
 use crate::sections::{
     AudioSettings, ColorSettings, ControlSettings, DebugSettings, DragSettings, FrameSettings, GameSettings,
-    GraphicsSettings, WallpaperSettings, WindowSettings,
+    GraphicsSettings, InterfaceSettings, WallpaperSettings, WindowSettings,
 };
 use crate::write::SettingsWriteError;
 use crate::{keys, presets, write};
@@ -36,6 +36,8 @@ pub struct Settings {
     pub window: WindowSettings,
     /// `[graphics]`: the renderer and the quality of the picture.
     pub graphics: GraphicsSettings,
+    /// `[interface]`: how the OpenOsaka in-game menu looks.
+    pub interface: InterfaceSettings,
     /// `[color]`: brightness of the picture.
     pub color: ColorSettings,
     /// `[frame]`: frame pacing and presentation.
@@ -79,6 +81,7 @@ impl Default for Settings {
             graphics: GraphicsSettings::default(),
             color: ColorSettings::default(),
             frame: FrameSettings::default(),
+            interface: InterfaceSettings::default(),
             fit: Fit::ExpandBoth,
             tray: true,
             mode: Mode::Window,

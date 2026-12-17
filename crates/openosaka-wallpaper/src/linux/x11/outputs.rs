@@ -53,6 +53,7 @@ mod tests {
         check(None, Ok(&["DP-1", "HDMI-A-1"]));
         check(Some("all"), Ok(&["DP-1", "HDMI-A-1"]));
         check(Some("HDMI-A-1"), Ok(&["HDMI-A-1"]));
+        check(Some("HDMI-A-1,DP-1"), Ok(&["DP-1", "HDMI-A-1"]));
         check(Some("hdmi-a-1"), Err("available: DP-1, HDMI-A-1"));
     }
 

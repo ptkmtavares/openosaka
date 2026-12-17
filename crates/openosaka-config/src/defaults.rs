@@ -43,10 +43,21 @@ pub(crate) const DEFAULT_SHIFT_KEY: Binding = Binding::key(BoundKey::Shift);
 /// Shipped `controls.speed_key`.
 pub(crate) const DEFAULT_SPEED_KEY: Binding = Binding::key(BoundKey::F9);
 /// Shipped `game.speed_presets`, in thousandths: the speeds that the speed key cycles through.
-pub(crate) const DEFAULT_SPEED_PRESETS_MILLI: [u32; 5] = [500, 1000, 2000, 4000, 10_000];
+pub(crate) const DEFAULT_SPEED_PRESETS_MILLI: [u32; 5] = [500, 1000, 5000, 10_000, 20_000];
 /// Shipped `window.startup_hud_ms`: long enough to see the startup window without holding the game back. The `original`
 /// preset restores the original's 5000 ms. Source: the original's `00458a40(0x1388)` call.
 pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 1500;
+/// Shipped `interface.menu_dim`: how much of the room the OpenOsaka menu darkens behind it, in percent. Enough to separate
+/// the panel from the room, little enough to keep the room readable.
+pub(crate) const DEFAULT_MENU_DIM_PERCENT: u8 = 35;
+/// Highest `interface.menu_dim`, in percent: a scrim that dark hides the room it was meant to leave visible.
+pub(crate) const MAX_MENU_DIM_PERCENT: u8 = 60;
+/// Lowest `interface.text_size`, in percent: smaller than this the menu's 10 px captions are no longer legible.
+pub(crate) const MIN_TEXT_SIZE_PERCENT: u8 = 85;
+/// Highest `interface.text_size`, in percent: larger than this the rows of the two-page spread no longer fit.
+pub(crate) const MAX_TEXT_SIZE_PERCENT: u8 = 130;
+/// Shipped `interface.text_size`, in percent: the sizes the menu was designed at.
+pub(crate) const DEFAULT_TEXT_SIZE_PERCENT: u8 = 100;
 /// Shipped `game.autobuy_windup_ms`: how long the offer stays open before autobuy clicks.
 pub(crate) const DEFAULT_AUTOBUY_WINDUP_MS: u32 = 5000;
 /// Shipped `frame.max_fps`.
@@ -101,8 +112,16 @@ pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
 pub(crate) const DEFAULT_WALLPAPER_IDLE_PAUSE_S: u32 = 300;
 /// Wallpaper presentation stops while hidden by fullscreen or while power saving is active, unless disabled.
 pub(crate) const DEFAULT_WALLPAPER_PAUSE: bool = true;
-/// Highest `volume` percent, also the shipped volume.
+/// Highest `audio.volume`, in percent.
 pub(crate) const MAX_VOLUME: u8 = 100;
+/// Shipped `audio.volume`, in percent: half, so that the first start is not loud.
+pub(crate) const DEFAULT_VOLUME: u8 = 50;
+/// Shipped `controls.back_key`: goes back in the in-game menu, as Escape does everywhere else.
+pub(crate) const DEFAULT_BACK_KEY: Binding = Binding::key(BoundKey::Escape);
+/// Shipped `controls.peek_key`: held, the in-game menu fades so that the room shows through.
+pub(crate) const DEFAULT_PEEK_KEY: Binding = Binding::key(BoundKey::P);
+/// Shipped `controls.search_key`: moves the in-game menu's focus to the search field.
+pub(crate) const DEFAULT_SEARCH_KEY: Binding = Binding::key(BoundKey::Slash);
 /// Shipped `controls.report_key`: marks a bug moment in the session journal.
 pub(crate) const DEFAULT_REPORT_KEY: Binding = Binding::key(BoundKey::F12);
 /// Shipped `debug.journal`: every play session is recorded.

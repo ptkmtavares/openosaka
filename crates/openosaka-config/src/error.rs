@@ -148,8 +148,18 @@ pub enum SettingsError {
         /// The key that cannot take the wheel.
         key: &'static str,
     },
-    /// `controls.exit_key` names a key the menu panel navigates with (Tab, Enter, Space, an arrow).
-    ExitOnMenuKey,
+    /// A `controls.*` key names a key the menu panel uses (Tab, Enter, Space, an arrow; for its own keys also 1, 2, 3 and
+    /// Backspace).
+    OnMenuKey {
+        /// The key that cannot take it.
+        key: &'static str,
+    },
+    /// A key of the menu panel (`controls.back_key`, `controls.peek_key`, `controls.search_key`) names a mouse button or
+    /// the wheel.
+    PanelNeedsKey {
+        /// The key that needs a keyboard key.
+        key: &'static str,
+    },
     /// `--recover-backup` without a profile.
     RecoverNeedsProfile,
     /// A headless or capture run asked for a profile without both explicit command-line options.
@@ -308,9 +318,13 @@ impl fmt::Display for SettingsError {
                 f.write_str("controls.zoom_key must be the wheel (optionally with ctrl+, alt+ or shift+) or off")
             }
             Self::WheelNotZoom { key } => write!(f, "{key} cannot be the wheel: only controls.zoom_key takes it"),
-            Self::ExitOnMenuKey => f.write_str(
-                "controls.exit_key cannot be Tab, Enter, Space or an arrow key: the menu panel navigates with them",
-            ),
+            Self::OnMenuKey { key } => {
+                write!(
+                    f,
+                    "{key} cannot be Tab, Enter, Space or an arrow key, nor, for a key of the menu panel, 1, 2, 3 or Backspace: the menu panel uses them"
+                )
+            }
+            Self::PanelNeedsKey { key } => write!(f, "{key} must be a keyboard key: the menu panel reads no other input for it"),
             Self::RecoverNeedsProfile => f.write_str("--recover-backup requires persistence on"),
             Self::StatelessProfile => f.write_str(
                 "headless and capture runs write a profile only with an explicit `--persistence on` and `--saves-dir PATH` on the command line",

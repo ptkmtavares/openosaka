@@ -2,8 +2,8 @@
 //! The registry, parser, writer, presets, paths and CLI share the binding, option, scope, section, default and error
 //! definitions in this crate. It depends on no other `openosaka-*` crate than `openosaka-core`.
 //!
-//! The file is TOML in sections (`[paths]`, `[app]`, `[game]`, `[window]`, `[display]`, `[graphics]`, `[color]`,
-//! `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[drag]`, `[debug]`). Every setting is one
+//! The file is TOML in sections (`[paths]`, `[app]`, `[game]`, `[window]`, `[display]`, `[interface]`, `[graphics]`,
+//! `[color]`, `[frame]`, `[audio]`, `[modern]`, `[wallpaper]`, `[controls]`, `[drag]`, `[debug]`). Every setting is one
 //! [`keys::Key`] of the registry in `keys` (one module per section): its name (`frame.present_mode`),
 //! accepted values, default, documentation and the code that validates a value and moves
 //! it between the file and [`Settings`]. The parser, the writer, `--set KEY=VALUE`, the generated default file
@@ -48,17 +48,19 @@ pub use defaults::{
 pub use error::{Expectation, SettingsError};
 pub use keys::default_settings_text;
 pub use options::{
-    Antialiasing, Backend, CameraSensitivity, Fit, Fullscreen, Gpu, Mode, Pacing, PostAa, PresentMode, SplashSource,
-    TextureCompression, UiScale, UpscaleFilter, VisualOptions,
+    Antialiasing, Backend, CameraSensitivity, Fit, Fullscreen, Gpu, MenuKind, MenuMotion, MenuTheme, Mode, Pacing,
+    PostAa, PresentMode, SplashSource, TextureCompression, UiScale, UpscaleFilter, VisualOptions,
 };
 pub use paths::{
     IS_WINDOWS, Persistence, REPORTS_DIR, SaveName, UserFolders, default_path, default_reports_dir, default_state_dir,
     host_env,
 };
+pub use presets::is_machine_key;
 pub use scope::{Address, Scope, locate};
 pub use sections::{
     AudioSettings, ColorSettings, ControlSettings, DebugSettings, DragSettings, FrameSettings, GameSettings,
-    GraphicsSettings, MENU_NAVIGATION_KEYS, WallpaperSettings, WindowSettings,
+    GraphicsSettings, InterfaceSettings, MENU_NAVIGATION_KEYS, WallpaperSettings, WindowSettings, bindings_may_share,
+    output_names,
 };
 pub use settings::{Overrides, Settings, defined_keys, parse};
 pub use write::{Change, Publication, Rejection, SettingsWriteError};
@@ -248,6 +250,10 @@ mod tests {
             ("the camera and the shop share a button", "camera_key = \"mouse:middle\"\nshop_key = \"mouse:middle\""),
             ("a modified binding is not the plain one", "menu_key = \"shift+mouse:left\""),
             ("the exit may be a modified letter", "exit_key = \"ctrl+Q\""),
+            ("the menu's back key may be the exit key", "back_key = \"F12\"\nexit_key = \"F12\"\nreport_key = \"F11\""),
+            ("a panel key's default may be the menu key's", "menu_key = \"P\"\nexit_key = \"F10\""),
+            ("the back key's default may be the menu key's", "menu_key = \"Escape\"\nexit_key = \"F10\""),
+            ("the menu keys may be moved", "back_key = \"Backspace\"\npeek_key = \"shift+O\"\nsearch_key = \"F6\""),
         ] {
             assert!(parse(&format!("[controls]\n{text}\n"), base()).is_ok(), "{name}");
         }
@@ -264,6 +270,13 @@ mod tests {
             ("exit_key = \"Enter\"", "controls.exit_key cannot be"),
             ("exit_key = \"shift+ArrowUp\"", "controls.exit_key cannot be"),
             ("shop_key = \"meta+x\"", "`controls.shop_key` must be a key ("),
+            ("search_key = \"1\"", "controls.search_key cannot be"),
+            ("peek_key = \"Backspace\"", "controls.peek_key cannot be"),
+            ("peek_key = \"mouse:middle\"", "controls.peek_key must be a keyboard key"),
+            ("back_key = \"wheel\"", "controls.back_key cannot be the wheel"),
+            ("search_key = \"Tab\"", "controls.search_key cannot be Tab"),
+            ("peek_key = \"F5\"\nsearch_key = \"F5\"", "controls.peek_key and controls.search_key must differ"),
+            ("back_key = \"mouse:right\"", "controls.back_key must be a keyboard key"),
         ] {
             let message = refused(&format!("[controls]\n{text}\n"));
             assert!(message.starts_with(message_starts), "{text}: {message}");
@@ -430,6 +443,8 @@ mod tests {
         assert_eq!((s.mode, s.wallpaper.output.as_deref()), (Mode::Wallpaper, Some("DP-1")));
         let s = parsed("[app]\nmode = \"window\"\n[wallpaper]\noutput = \"all\"\n");
         assert_eq!((s.mode, s.wallpaper.output), (Mode::Window, None));
+        let s = parsed("[wallpaper]\noutput = \"DP-1, HDMI-A-1\"\n");
+        assert_eq!(output_names(s.wallpaper.output.as_deref().unwrap_or("")).collect::<Vec<_>>(), ["DP-1", "HDMI-A-1"]);
         assert!(d.describe().contains("app.mode=window wallpaper.output=all wallpaper.idle_pause_s=300"));
         assert_eq!(d.wallpaper.idle_pause_s, 300);
         assert_eq!(parsed("[wallpaper]\nidle_pause_s = 0\n").wallpaper.idle_pause_s, 0);
@@ -481,7 +496,7 @@ mod tests {
         assert_eq!(refused("[audio]\nvolume = 101\n"), "`audio.volume` must be an integer 0..=100 (found 101)");
         assert_eq!(
             refused("[x]\na = 1\n"),
-            "unknown section [x]; sections: paths, app, game, window, display, graphics, color, frame, audio, modern, wallpaper, controls, drag, debug"
+            "unknown section [x]; sections: paths, app, game, window, display, interface, graphics, color, frame, audio, modern, wallpaper, controls, drag, debug"
         );
         assert_eq!(
             refused("[display]\nx = 1\n"),
@@ -619,7 +634,7 @@ mod tests {
         assert!(
             refused("[audio]\nmute_when_hidden = 1\n").starts_with("`audio.mute_when_hidden` must be true or false")
         );
-        assert!(Settings::default().describe().contains("audio.volume=100 audio.mute_when_hidden=on app.mode"));
+        assert!(Settings::default().describe().contains("audio.volume=50 audio.mute_when_hidden=on app.mode"));
     }
 
     #[test]

@@ -19,7 +19,7 @@ pub(super) static KEYS: &[Key] = &[
         0,
         MAX_VOLUME,
         "integer 0..=100",
-        "100",
+        "50",
         "Master volume in percent.",
         u8,
         |s| s.audio.volume

@@ -49,7 +49,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Shared,
         Kind::FloatList,
         "array of numbers > 0",
-        "[0.5, 1.0, 2.0, 4.0, 10.0]",
+        "[0.5, 1.0, 5.0, 10.0, 20.0]",
         "Speed multipliers that the speed key (controls.speed_key) cycles through.",
         |s| Some(Value::Array(s.game.speed_presets.iter().map(|milli| milli_value(*milli)).collect())),
         |s, value, _| {

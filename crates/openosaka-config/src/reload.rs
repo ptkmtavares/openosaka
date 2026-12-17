@@ -60,6 +60,9 @@ pub enum Group {
     /// `window.fullscreen`, `window.fix_position` and `window.topmost`: how the window is placed. The wallpaper has
     /// no window and ignores them.
     Window,
+    /// The `[interface]` keys and the menu's own keys (`controls.back_key`, `controls.peek_key`, `controls.search_key`):
+    /// how the in-game menu looks and what it answers to. The wallpaper has no menu and ignores them.
+    Menu,
 }
 
 impl Group {
@@ -84,7 +87,7 @@ impl Live {
     /// window and its canvas is never clipped.
     pub const fn ignored_by(self, mode: Mode) -> bool {
         matches!(mode, Mode::Wallpaper)
-            && matches!(self, Self::Frontend(Group::Window) | Self::World(WorldSetting::Clip))
+            && matches!(self, Self::Frontend(Group::Window | Group::Menu) | Self::World(WorldSetting::Clip))
     }
 }
 
@@ -357,7 +360,7 @@ mod tests {
         let changes = live.unwrap();
         assert!(changes.touches(Group::Render));
         assert!(!changes.touches(Group::Input));
-        assert_eq!(changes.world.iter().map(ToString::to_string).collect::<Vec<_>>(), ["audio.volume 100 -> 20"]);
+        assert_eq!(changes.world.iter().map(ToString::to_string).collect::<Vec<_>>(), ["audio.volume 50 -> 20"]);
         assert_eq!(
             changes.frontend.iter().map(ToString::to_string).collect::<Vec<_>>(),
             ["color.brightness 100 -> 80"]
@@ -377,7 +380,7 @@ mod tests {
         for change in second.world {
             pending[0].supersede(change);
         }
-        assert_eq!(pending.iter().map(ToString::to_string).collect::<Vec<_>>(), ["audio.volume 100 -> 35"]);
+        assert_eq!(pending.iter().map(ToString::to_string).collect::<Vec<_>>(), ["audio.volume 50 -> 35"]);
     }
 
     #[test]

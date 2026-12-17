@@ -34,7 +34,7 @@ fn print_line(line: std::fmt::Arguments<'_>) {
 #[command(
     name = "openosaka-wallpaper",
     about = "OpenOsaka as the desktop wallpaper (optional plugin of openosaka)",
-    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<output name>\", wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; a software renderer keeps its context; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context, except a software renderer's), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), frame.max_fps = <n> (60 default, 0 = display rate: the frame cap), frame.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above frame.max_fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused).\n\
+    after_help = "Wallpaper keys come from settings.toml: wallpaper.output = \"all\"|\"<name>[,<name>...]\", wallpaper.idle_pause_s = <seconds> (300 default, 0 = off; after that long without input, stop drawing and release the GPU context, rebuilt on the next input; a software renderer keeps its context; the simulation keeps running), wallpaper.pause_on_battery, wallpaper.pause_on_power_saver, wallpaper.pause_on_fullscreen (each true by default: stop drawing, as for idleness, on battery and in the power-saving mode (both also release the GPU context, except a software renderer's), and under a full-screen application or, on Linux, a window that covers the output; Linux reads /sys/class/power_supply and /sys/firmware/acpi/platform_profile), frame.max_fps = <n> (60 default, 0 = display rate: the frame cap), frame.battery_fps = <n> (30 default, 0 = no cap; the frame rate, never above frame.max_fps, while on battery or in the power-saving mode and the pause for that condition is turned off), audio.enabled, audio.volume, audio.mute_when_hidden (true default: silent while the wallpaper is paused).\n\
 The wallpaper also reads display.fit (see `openosaka config explain display.fit`).\n\
 The mouse over the visible desktop does what controls.camera_key, controls.zoom_key and controls.shop_key bind (a drag turns the camera, unless drag.camera_rotation is false; the wheel zooms, a click on the TV shop offer buys); with all three off the desktop is left to the system.\n\
 A setting that both frontends read (scope `shared` in `openosaka config explain`) can have a value of the wallpaper's own in a table named after it, e.g. [wallpaper.controls] camera_key = \"off\", or --set wallpaper.controls.camera_key=off.\n\
@@ -257,10 +257,10 @@ impl FrameCap {
     }
 }
 
-/// Whether `name` is selected by `wallpaper.output` (`None` = all).
+/// Whether `name` is selected by `wallpaper.output` (`None` = all, else one name or several separated by commas).
 #[cfg(target_os = "linux")]
 pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
-    filter.is_none_or(|wanted| wanted == name)
+    filter.is_none_or(|wanted| openosaka_config::output_names(wanted).any(|wanted| wanted == name))
 }
 
 /// The line that says the wallpaper's mouse is on and what the control bindings make of it.
@@ -439,6 +439,8 @@ mod tests {
         assert!(output_selected(None, "DP-1"));
         assert!(output_selected(Some("DP-1"), "DP-1"));
         assert!(!output_selected(Some("DP-1"), "eDP-1"));
+        assert!(output_selected(Some("DP-1, HDMI-A-1"), "HDMI-A-1"), "a list selects each name in it");
+        assert!(!output_selected(Some("DP-1,HDMI-A-1"), "DP-2"));
     }
 
     #[test]

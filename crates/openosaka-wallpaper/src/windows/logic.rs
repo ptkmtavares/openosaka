@@ -73,14 +73,15 @@ fn names_match(wanted: &str, name: &str) -> bool {
     wanted.trim_start_matches(r"\\.\").eq_ignore_ascii_case(name.trim_start_matches(r"\\.\"))
 }
 
-/// `wallpaper.output`: `None` selects every monitor; a name selects one (`DISPLAY1` and
-/// `\\.\DISPLAY1` are the same, case-insensitive).
+/// `wallpaper.output`: `None` selects every monitor; names, one or several separated by commas, select those
+/// (`DISPLAY1` and `\\.\DISPLAY1` are the same, case-insensitive).
 pub(super) fn select_monitors(mut all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
     let Some(wanted) = wanted else {
         return if all.is_empty() { Err("no monitors found".to_owned()) } else { Ok(all) };
     };
-    if all.iter().any(|monitor| names_match(wanted, &monitor.name)) {
-        all.retain(|monitor| names_match(wanted, &monitor.name));
+    let named = |monitor: &Monitor| openosaka_config::output_names(wanted).any(|name| names_match(name, &monitor.name));
+    if all.iter().any(named) {
+        all.retain(named);
         Ok(all)
     } else {
         let names: Vec<&str> = all.iter().map(|monitor| monitor.name.as_str()).collect();
@@ -333,6 +334,8 @@ mod tests {
         assert_eq!(select_monitors(all.clone(), None).unwrap().len(), 2);
         assert_eq!(select_monitors(all.clone(), Some("display2")).unwrap()[0].rect.width(), 2560);
         assert_eq!(select_monitors(all.clone(), Some(r"\\.\DISPLAY1")).unwrap()[0].name, r"\\.\DISPLAY1");
+        let both = select_monitors(all.clone(), Some(r"display1, \\.\DISPLAY2")).unwrap();
+        assert_eq!(both.len(), 2, "names separated by commas select each of them");
         let error = select_monitors(all, Some("DP-1")).unwrap_err();
         assert!(error.contains("DISPLAY1") && error.contains("DP-1"), "{error}");
         assert!(select_monitors(Vec::new(), None).is_err());
