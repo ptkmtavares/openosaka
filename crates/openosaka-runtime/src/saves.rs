@@ -274,8 +274,14 @@ impl<'t> Saves<'t> {
     /// Makes the save `to` from the primary of the save `from`, which may be open in a session. The backup is not copied.
     pub fn copy(&self, from: &SaveName, to: &SaveName) -> Result<(), SavesError> {
         let image = self.image(from)?;
+        self.copy_image(&image, to)
+    }
+
+    /// Makes the save `to` from `image`, a native save image such as a running game's progression as it stands. It is
+    /// validated first.
+    pub fn copy_image(&self, image: &[u8], to: &SaveName) -> Result<(), SavesError> {
         self.vacate(to)?;
-        install_profile_image(self.tables, &self.dir_of(to), &image)?;
+        install_profile_image(self.tables, &self.dir_of(to), image)?;
         Ok(())
     }
 
@@ -307,6 +313,14 @@ impl<'t> Saves<'t> {
     /// The file appears whole or not at all: a unique file beside the target is atomically renamed without replacement.
     pub fn export(&self, name: &SaveName, file: &Path) -> Result<(), SavesError> {
         let image = self.image(name)?;
+        self.export_image(&image, file)
+    }
+
+    /// Writes `image`, a native save image such as a running game's progression as it stands, to `file` under the rules
+    /// of [`Saves::export`]. It is validated first.
+    pub fn export_image(&self, image: &[u8], file: &Path) -> Result<(), SavesError> {
+        validate_image(self.tables, image, &SceneSetup::source())
+            .map_err(|error| SavesError::Image { path: file.to_owned(), error })?;
         let io_error = |operation, source| SavesError::Io { path: file.to_owned(), operation, source };
         static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
         let (part, mut out) = loop {
@@ -321,7 +335,7 @@ impl<'t> Saves<'t> {
                 Err(error) => return Err(io_error("write", error)),
             }
         };
-        let written = out.write_all(&image).and_then(|()| out.sync_all());
+        let written = out.write_all(image).and_then(|()| out.sync_all());
         drop(out);
         if let Err(error) = written {
             let _ = fs::remove_file(&part);
@@ -512,6 +526,29 @@ mod tests {
         assert_eq!(names(&saves), ["c", "d", "fresh"]);
         assert!(!saves.dir_of(&name("a")).exists(), "the folder goes with the save");
         assert_eq!(balance(&saves, "c"), 100, "a copy does not depend on its source");
+    }
+
+    #[test]
+    fn an_image_in_hand_is_copied_and_exported_as_it_is_and_a_bad_one_is_refused() {
+        let (scratch, saves) = saves("saves-images");
+        seed(&saves, "a", 100);
+        saves.copy_image(&image(777), &name("live")).unwrap();
+        assert_eq!(
+            (balance(&saves, "a"), balance(&saves, "live")),
+            (100, 777),
+            "the copy holds the image, not the save"
+        );
+
+        let file = scratch.join("live.save");
+        saves.export_image(&image(888), &file).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), image(888));
+        assert!(matches!(saves.export_image(&image(1), &file), Err(SavesError::FileExists { .. })), "never replaced");
+
+        let broken = scratch.join("broken.save");
+        assert!(matches!(saves.export_image(b"not a save", &broken), Err(SavesError::Image { .. })));
+        assert!(!broken.exists(), "a refused image leaves no file");
+        assert!(saves.copy_image(b"not a save", &name("bad")).is_err());
+        assert!(!saves.exists(&name("bad")), "a refused image leaves no save");
     }
 
     #[test]

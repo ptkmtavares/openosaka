@@ -491,18 +491,33 @@ impl Autonomous<'_> {
     /// Encodes and commits one progression snapshot (consumed by the encoder's output buffer). The image keeps the
     /// preserved unknown (mod) records after the receivers.
     fn write(&mut self, progress: &SavedProgress<'_>) -> Result<(), ProfileError> {
+        if self.store.is_none() {
+            return Ok(());
+        }
+        let image = self.encode(progress)?;
         let Some(store) = self.store.as_mut() else { return Ok(()) };
+        let setup = self.setup;
+        let tables = self.tables;
+        store.commit(image, |bytes| profile::validate_image(tables, bytes, setup))?;
+        Ok(())
+    }
+
+    /// The progression as it stands now, encoded as [`Autonomous::finish`] would write it, without writing anything:
+    /// what a copy or an export of the save that plays holds. `None` while the simulation has no progression to save
+    /// (the ending) or the state does not encode.
+    pub fn progress_image(&self) -> Option<Vec<u8>> {
+        self.encode(&self.sim.saved_progress()?).ok()
+    }
+
+    /// The native save image of `progress` with the committed camera.
+    fn encode(&self, progress: &SavedProgress<'_>) -> Result<Vec<u8>, ProfileError> {
         let items = progress.all_items();
         let view = ProgressView {
             camera_words: self.scene.committed_camera_words(),
             balance: progress.balance,
             items: &items,
         };
-        let image = encode_native_save(&view).map_err(ProfileError::Encode)?;
-        let setup = self.setup;
-        let tables = self.tables;
-        store.commit(image, |bytes| profile::validate_image(tables, bytes, setup))?;
-        Ok(())
+        encode_native_save(&view).map_err(ProfileError::Encode)
     }
 
     /// One engine pass of `callbacks` update callbacks (`00466250`). Only the last callback presents (camera/provider

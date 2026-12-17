@@ -207,6 +207,8 @@ struct PauseControl {
     values: Option<MenuValues>,
     /// The items of the save that plays as of the last pause the pass thread applied.
     items: Option<OwnedItems>,
+    /// The progression of the save that plays, encoded as of the last pause the pass thread applied.
+    image: Option<Vec<u8>>,
 }
 
 enum ControlCommand {
@@ -242,6 +244,7 @@ impl<'s> Shared<'s> {
                 next_command: 0,
                 values: None,
                 items: None,
+                image: None,
             }),
             changed: Condvar::new(),
             reprojection: Mutex::new(None),
@@ -399,6 +402,13 @@ impl<'s> Shared<'s> {
         self.control.lock().ok().and_then(|control| control.items.clone())
     }
 
+    /// The progression of the save that plays as of the pause last applied by the pass thread, as a native save image:
+    /// what the file will hold at the next save, which the file does not hold yet. `None` before a pause and while the
+    /// simulation has nothing to save.
+    pub fn progress_image(&self) -> Option<Vec<u8>> {
+        self.control.lock().ok().and_then(|control| control.image.clone())
+    }
+
     /// Applies queued menu commands and the newest pause request at a pass boundary. `Ok(Some(resumed))`: the
     /// loop may run a pass (`resumed` = a pause just ended, rebase the limiter); `Ok(None)`: the frontend is gone.
     pub(super) fn apply_pause(
@@ -445,12 +455,14 @@ impl<'s> Shared<'s> {
                 world.journal_paused(paused);
                 let values = world.menu_values();
                 let items = paused.then(|| world.owned_items());
+                let image = paused.then(|| world.progress_image()).flatten();
                 control = self.control_guard()?;
                 resumed |= !paused && was_paused;
                 control.applied = Some(paused);
                 control.applied_request = Some(request);
                 control.values = Some(values);
                 control.items = items;
+                control.image = image;
                 drop(control);
                 if !wake(Wake::PauseApplied { request, paused }) {
                     return Ok(None);
@@ -846,6 +858,7 @@ mod tests {
                 values.day_seconds
             );
             assert_eq!(shared.owned_items(), Some(world.owned_items()), "the items are published with the pause");
+            assert_eq!(shared.progress_image(), world.progress_image(), "the progression is published with the pause");
             assert_eq!(state_line(&world.sim), before);
             Ok(())
         });
