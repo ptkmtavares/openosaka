@@ -40,8 +40,8 @@ turns off hidden content, autobuy and the `modern.*` options ([Settings](Setting
 
 ## How do I make it faster or slower?
 
-Press `F9` in the window, or pick a speed in the tray menu. The speeds are the ones in `game.speed_presets` (0.5, 1, 2,
-4 and 10 by default), and `game.speed` sets one directly ([Playing](Playing.md#speed-and-pacing)).
+Press `F9` in the window, or pick a speed in the tray menu. The speeds are the ones in `game.speed_presets` (0.5, 1, 5,
+10 and 20 by default), and `game.speed` sets one directly ([Playing](Playing.md#speed-and-pacing)).
 
 ## Where are my saves, and how do I back one up?
 

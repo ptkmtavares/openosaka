@@ -9,7 +9,7 @@ every setting documented next to its default, and OpenOsaka never overwrites an 
 Settings people change most often:
 
 - [`graphics.backend`](#graphics): the graphics API used to draw (default `auto`).
-- [`audio.volume`](#audio): master volume in percent (default `100`).
+- [`audio.volume`](#audio): master volume in percent (default `50`).
 - [`game.speed`](#game): speed multiplier (default `1.0`).
 - [`window.width` and `window.height`](#window): initial window size (default `800` and `600`).
 - [`window.fullscreen`](#window): `windowed` or `borderless` (default `windowed`).
@@ -29,6 +29,7 @@ The file is organised in sections, each with one purpose:
 - `[game]`: the simulation.
 - `[window]`: the game window.
 - `[display]`: the picture's size and fit.
+- `[interface]`: how the in-game menu looks.
 - `[graphics]`: how it is drawn.
 - `[color]`: brightness and grading.
 - `[frame]`: frame pacing.
@@ -119,7 +120,7 @@ A preset is a named group of settings applied together. Two are built in:
 
 | Preset | What it sets |
 |---|---|
-| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `game.hidden_content = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.startup_hud_ms = 5000`, `drag.window_move = true`, the picture-quality `graphics.*` keys and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
+| `original` | The original game's pacing and look: `game.pacing = "original"`, `game.speed = 1.0`, `game.autobuy = false`, `game.hidden_content = false`, `display.fit = "letterbox"`, `display.ui_scale = "original"`, `frame.max_fps = 60`, `frame.present_mode = "immediate"`, `window.splash = "original"`, `window.menu = "original"`, `window.startup_hud_ms = 5000`, `drag.window_move = true`, the picture-quality `graphics.*` keys and `color.*` at plain values, all `modern.*` `false`. The frame rate is the game speed, so it is capped at 60. |
 | `default` | The same settings back at their defaults. Applied after `original`, it undoes it, but to the shipped defaults, not to the values you had before. |
 
 ```sh
@@ -217,7 +218,7 @@ How the program runs.
 | `game.seed` | shared | unset | Seed of the game's random numbers (0 to 4294967295). Unset picks a new one each run. |
 | `game.pacing` | shared | `modern` | `modern` or `original`; see [Playing](Playing.md#speed-and-pacing). |
 | `game.speed` | shared | `1.0` | Speed multiplier, modern pacing only. |
-| `game.speed_presets` | shared | `[0.5, 1.0, 2.0, 4.0, 10.0]` | The speeds the speed key cycles through, and the ones the tray's **Speed** menu offers. |
+| `game.speed_presets` | shared | `[0.5, 1.0, 5.0, 10.0, 20.0]` | The speeds the speed key cycles through, and the ones the tray's **Speed** menu offers. |
 | `game.autobuy` | shared | `false` | Buy the shop offer without a click once the windup has passed and the balance covers it. |
 | `game.autobuy_windup_ms` | shared | `5000` | How long the offer stays open before autobuy clicks. |
 | `game.initialize` | install | `false` | The next window start begins from the original fresh state, then this key goes back to `false`. |
@@ -249,6 +250,7 @@ The game window.
 | `window.fix_position` | window | `false` | Keep the window where it is (X11 and Windows only). |
 | `window.topmost` | window | `false` | Keep the window above others (X11 and Windows only). |
 | `window.splash` | window | `"openosaka"` | What the startup window shows: `"openosaka"`, `"original"` (the game's own bitmap), `"off"`, or a PNG path relative to the settings file (`./original` for a keyword name). A bad file warns and shows `"openosaka"`. |
+| `window.menu` | window | `"openosaka"` | The in-game menu: `"openosaka"` (settings, saves and mods) or `"original"` (the game's own settings panel). Takes effect at the next start. |
 | `window.startup_hud_ms` | window | `1500` | How long the startup window stays up, from the start of loading; `0` shows none. |
 
 ### `[display]`
@@ -260,6 +262,18 @@ The size and fit of the picture, for the window and the wallpaper.
 | `display.resolution` | shared | `big` | Canvas of the original: `small` 640x480, `medium` 800x600, `big` 1280x1024. |
 | `display.fit` | shared | `expand-both` | `letterbox` adds black bars; `expand-horizontal`, `expand-vertical` and `expand-both` reveal more of the 3D scene on wider, taller or any surface. The interface stays centred at the original aspect. |
 | `display.ui_scale` | shared | `proportional` | `proportional` lays the 2D interface out in a logical 480-high viewport; `original` uses canvas pixels. |
+
+### `[interface]`
+
+How the OpenOsaka in-game menu looks. The wallpaper has no menu and ignores these keys.
+
+| Key | Scope | Default | Meaning |
+|---|---|---|---|
+| `interface.menu_theme` | window | `"room"` | Colours of the menu: `"room"` follows the room clock (light from 6:00 to 18:00), `"light"` or `"dark"`. |
+| `interface.menu_motion` | window | `"full"` | `"reduced"` replaces the menu's turns, pops and flights with fades or nothing. |
+| `interface.menu_dim` | window | `35` | How much the room darkens behind the menu, `0` to `60` percent. |
+| `interface.text_size` | window | `100` | Text size of the menu, `85` to `130` percent. |
+| `interface.key_hints` | window | `true` | Show the key hints at the foot of the menu. |
 
 ### `[graphics]`
 
@@ -307,7 +321,7 @@ Frame pacing and caps.
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
 | `audio.enabled` | shared | `true` | Sound on or off. |
-| `audio.volume` | shared | `100` | Master volume in percent, 0 to 100. |
+| `audio.volume` | shared | `50` | Master volume in percent, 0 to 100. |
 | `audio.mute_when_hidden` | shared | `true` | Silence the game while its window is hidden or the wallpaper is paused; missed cues are not replayed. |
 
 ### `[modern]`
@@ -325,7 +339,7 @@ These improve on the original and change only how the game is presented, not the
 
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
-| `wallpaper.output` | wallpaper | `all` | The output the wallpaper covers: `all` or an output name. |
+| `wallpaper.output` | wallpaper | `all` | The outputs the wallpaper covers: `all`, one output name or several separated by commas (`DP-1,HDMI-A-1`). |
 | `wallpaper.idle_pause_s` | wallpaper | `300` | Seconds without input before it stops drawing and frees its GPU memory; `0` never. |
 | `wallpaper.pause_on_battery` | wallpaper | `true` | Stop drawing and free GPU memory while on battery. |
 | `wallpaper.pause_on_power_saver` | wallpaper | `true` | Stop drawing and free GPU memory while the system's power-saving mode is on. |
@@ -334,19 +348,19 @@ These improve on the original and change only how the game is presented, not the
 ### `[controls]`
 
 Each binding takes a keyboard key (`F1` to `F12`, `A` to `Z`, `0` to `9`, `Escape`, `Space`, `Enter`, `Tab`,
-`Backspace`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, the arrows, `Shift`, `Ctrl`, `Alt`), a mouse
+`Backspace`, `/`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, the arrows, `Shift`, `Ctrl`, `Alt`), a mouse
 button (`mouse:left`, `mouse:right`, `mouse:middle`) or `wheel`, optionally after `ctrl+`, `alt+` and `shift+`
 (`shift+mouse:left`), or `off` to switch that input off. Names are not case-sensitive. Keys are physical positions: `Q`
 is the key that is `Q` on a QWERTY keyboard, whatever the layout prints on it. No two inputs may share a binding, except
 the camera and the shop, which share the left button because where the cursor is decides which one a press means; the
 wheel is only for `controls.zoom_key`. A binding is held with the modifiers it lists, and others may be held too
 (`mouse:left` still turns the camera with Shift held); when several match one press, the one that lists the most
-modifiers wins. The exit cannot be Tab, Enter, Space or an arrow key: the menu panel navigates with them. Closing the
+modifiers wins. The exit cannot be Tab, Enter, Space or an arrow key: the menu panel navigates with them, and so cannot the three keys of the menu below (`controls.back_key`, `controls.peek_key`, `controls.search_key`), which are keyboard keys only and cannot be `1`, `2` or `3` (the tab keys), nor, for the peek and search keys, `Backspace`. Those three are read only while the menu is open, so they may equal a key of the game (`Escape` goes back in the menu and saves and exits outside it) or the menu key (which then wins), but not each other. Closing the
 window with its title bar, the tray menu and the exit signals are not bindings and always work.
 
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
-| `controls.exit_key` | window | `Escape` | Saves and exits, even with the menu or a dialog open. |
+| `controls.exit_key` | window | `Escape` | Saves and exits. With the OpenOsaka menu open, a key the menu uses (by default `Escape`) goes back instead; the original panel keeps it as exit. |
 | `controls.menu_key` | window | `mouse:right` | Opens the in-game menu. |
 | `controls.camera_key` | shared | `mouse:left` | Held, a drag orbits the camera, and in the window's move area moves the window. What a drag does there is set in [`[drag]`](#drag). |
 | `controls.camera_sensitivity` | shared | `relative` | `relative` scales camera drag to the surface size; `original` uses raw pointer motion. |
@@ -356,6 +370,9 @@ window with its title bar, the tray menu and the exit signals are not bindings a
 | `controls.shift_key` | window | `Shift` | While held, the camera's shift state. |
 | `controls.speed_key` | window | `F9` | Next speed preset (modern pacing only). |
 | `controls.report_key` | window | `F12` | Marks a bug moment with a screenshot. |
+| `controls.back_key` | window | `Escape` | Goes back in the in-game menu: closes a bubble, the sheet or the shelf, then the menu. `Backspace` goes back too. |
+| `controls.peek_key` | window | `P` | Held, the in-game menu fades so that the room shows through. |
+| `controls.search_key` | window | `/` | Moves the in-game menu's focus to the search field. |
 
 ### `[drag]`
 

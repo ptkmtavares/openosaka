@@ -23,7 +23,7 @@ This is the same as `openosaka play`. Progress is saved automatically ([Saving y
 | Left drag (`controls.camera_key`) | Orbits the camera across the whole window by default. The cursor shows the rotate arrow. |
 | Mouse wheel (`controls.zoom_key`), or Shift (`controls.shift_key`) and left drag | Adjusts the camera. |
 | Right click (`controls.menu_key`) | Opens the menu. |
-| `Esc` (`controls.exit_key`) | Saves and exits, even with the menu or a confirmation dialog open. |
+| `Esc` (`controls.exit_key`) | Saves and exits. With the OpenOsaka menu open it goes back instead ([The menu](#the-menu)); the original panel keeps `Esc` as exit. |
 | `F9` (`controls.speed_key`) | Next speed preset, wrapping around; the speed is printed in the terminal. Modern pacing only. |
 | `F12` (`controls.report_key`) | Marks the moment with a screenshot for a [bug report](Troubleshooting.md). |
 
@@ -39,7 +39,7 @@ after you stop touching it. With `"manual"` it stays where you leave it.
 
 With `drag.window_move = true` and `drag.camera_rotation = true` (as in `--preset original`), the central circle
 (radius 0.35 of the shorter window side) orbits the camera; dragging outside it moves the window and shows the move
-arrows, unless **Fix** is on. With camera rotation off, dragging moves the window everywhere.
+arrows, unless **Lock position** is on. With camera rotation off, dragging moves the window everywhere.
 
 ### Trackpad and touchscreen
 
@@ -65,9 +65,40 @@ default) have passed and the balance covers it.
 
 ## The menu
 
-A right click pauses the game and slides the configuration panel in from the left. With `drag.window_move = true`, you
-can still drag the window outside the panel unless **Fix** is on. The panel shows Osaka's balance, your progress, and
-these rows (the filled star marks the current value):
+A right click (`controls.menu_key`) pauses the game and slides the menu in over the room. The menu has three tabs, with
+a badge in the corner that names the current one:
+
+| Tab | What it does |
+|---|---|
+| Settings | The settings of the game window ([settings file](Settings.md)), in groups, with a search field, a "Changed" view and [presets](Settings.md#presets). A setting that applies now is applied and written to the file at once; one that needs a restart waits and is listed in the sheet at the foot of the menu. A setting both the window and the [wallpaper](Wallpaper.md) read has an **On the wallpaper** card: **Its own** gives the wallpaper a value of its own, written to its table in the settings file (`[wallpaper.audio]`), and **Same** takes it back. |
+| Saves | The saves in the saves folder: the one that plays, the others, the items a save owns. You can start another save, start one over, copy, rename, delete, export and import ([Saves](Saves.md)). |
+| Mods | The mods in the mods folder: turn them on and off, change their load order, add, update and remove ([Installing mods](../modding/Installing-Mods.md)). The detail of a mod lists the files it adds or replaces and, per rule file, the rules it adds, changes or removes. |
+
+Changes that need a restart (another save, a mod change, a setting that applies at the next start) are queued. The foot
+of the menu counts them; its sheet lists each one with an **Undo**, and **Restart now** saves the game and starts it
+again with them applied. Closing the menu keeps the queue, and so does **Later**: the changes are made when the game
+closes.
+
+| Input | What it does |
+|---|---|
+| `1`, `2`, `3`, `Ctrl+Tab` | Switch between the tabs. |
+| `/` (`controls.search_key`) | Focus the search field of the tab. |
+| `Esc` (`controls.back_key`), `Backspace` | Go back: close a dialog, then the sheet or the shelf, then the menu. |
+| The menu key | Close the menu. |
+| Hold `P` (`controls.peek_key`) | Fade the menu away to look at the room. |
+| `Tab`, `Shift+Tab`, arrow keys, `Enter`, `Space` | Move between controls and use them. |
+
+**Quit** asks for confirmation, saves and closes the game; the exit key, when it is not one of the keys the menu uses
+(by default `Esc` goes back instead), does the same without asking. With `drag.window_move = true`, a left drag outside the panel moves the window unless
+**Lock position** is on.
+
+How the menu looks is set by the [`[interface]`](Settings.md#interface) keys: colours (`interface.menu_theme`),
+motion (`interface.menu_motion`), the darkening of the room (`interface.menu_dim`), text size and the key hints.
+
+### The original panel
+
+`window.menu = "original"` (set by the `original` preset) plays the game's own panel instead. It slides in from the
+left and shows Osaka's balance, your progress, and these rows (the filled star marks the current value):
 
 | Row | Choices |
 |---|---|
@@ -81,7 +112,7 @@ these rows (the filled star marks the current value):
 
 Every change is applied at once and written to the settings file. The panel also has **Decide**, which closes it and
 resumes the game, **Initialize** and **Quit**. Initialize and Quit ask for confirmation, with the safe choice selected,
-so a stray Enter never confirms.
+so a stray Enter never confirms. `Esc` saves and exits, even with this panel open.
 
 Initialize does not erase anything immediately: it queues a restart from the original fresh state. At the next start,
 the fresh progression is saved before the request is cleared, and the previous save is kept as the backup under the
@@ -146,7 +177,7 @@ with layer-shell support, or an X11 session.
 `game.pacing` has two values:
 
 - `modern` (the default) runs the game on an exact fixed clock, independent of the frame rate. `game.speed` scales that
-  clock (`2.5` runs 2.5 times faster), and `F9` cycles through `game.speed_presets` (0.5, 1, 2, 4 and 10 by default).
+  clock (`2.5` runs 2.5 times faster), and `F9` cycles through `game.speed_presets` (0.5, 1, 5, 10 and 20 by default).
   With `modern.interpolation` the window draws the in-between state of two game updates, so slow motion and high speed
   stay smooth.
 - `original` ties the game to the frame rate, one update per presented frame, as the original did. The speed key has no

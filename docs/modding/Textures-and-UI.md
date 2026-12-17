@@ -82,6 +82,29 @@ these hold:
 Any other texture is uploaded as plain pixels. That includes a texture stored lossless (any pixel with alpha, or a very
 noisy image) and one with another size. Give your textures sides that are multiples of 4 to get the saving.
 
+## Item pictures in the menu: `ui/sticker_<key>`
+
+The OpenOsaka menu prints a sticker for every item a save owns, on the sticker row of a save and on the item shelf. An
+item has no picture of its own in the base content, so the menu draws a paper disc with the icon of its class
+(clothes, accessory or room). A mod gives an item a picture with the UI image `ui/sticker_<key>`, where `<key>` is the
+item's key in the game's catalogue (`clothCheerLeader`, `senpuki`):
+
+```text
+my-items/
+  ui/sticker_clothCheerLeader.png
+  ui/sticker_senpuki.png
+```
+
+- Use a square PNG with alpha, 128 pixels a side: the menu shows it at 40 to 58 points and a 2x display needs about
+  twice that. The picture fills a square cell, so draw the white die-cut edge of the sticker inside the image. The
+  menu adds a hard shadow under it and tilts it when the pointer is over it.
+- `mod build` stores it lossless, as any `ui/` image. The picture is read when the menu first needs it and released when
+  the menu closes.
+- The menu lists the items of the base content, so the picture is for those. An item without a picture keeps its class
+  sticker, and an item a mod adds shows no sticker in the menu. A mod that is turned off, stale or left out gives no
+  pictures.
+- The base game and the other windows read nothing of this: it only changes the menu.
+
 ## Using a new texture on a material
 
 A material is the part of a model that says which colour and texture a surface uses. A texture that the base content does
