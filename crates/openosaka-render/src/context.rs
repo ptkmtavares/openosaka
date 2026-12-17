@@ -222,6 +222,8 @@ pub struct GpuContext {
     /// The chunks of staging memory the frame's constants and cloth vertices are written through (see
     /// [`crate::uploads::Uploads`]).
     pub(crate) belt: wgpu::util::StagingBelt,
+    /// The interface renderer of the in-game menu, built by the first paint and dropped by [`GpuContext::release_ui`].
+    pub(crate) ui: Option<crate::ui::UiPass>,
 }
 
 /// How a software rasterizer (a CPU adapter: lavapipe, llvmpipe, WARP) takes part in one [`Step`].
@@ -346,21 +348,44 @@ fn find_adapter(
     }
 }
 
-/// One line per adapter the wgpu backends of `selection` can see, `Backend: name (kind)`, in the order the
-/// automatic plan lists them: what a user writes in `graphics.gpu` (a part of the name).
-pub fn adapter_listing(selection: Backend) -> Vec<String> {
-    let mut lines = Vec::new();
+/// One adapter that a wgpu backend can see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdapterSummary {
+    /// The graphics interface that lists it: `Vulkan`, `Gl`, `Dx12`.
+    pub backend: String,
+    /// Its name: what a user writes in `graphics.gpu` (or a part of it).
+    pub name: String,
+    /// What kind of adapter it is.
+    pub kind: AdapterKind,
+}
+
+/// Every adapter the wgpu backends of `selection` can see, in the order the automatic plan lists them, each backend
+/// and name once.
+pub fn adapters(selection: Backend) -> Vec<AdapterSummary> {
+    let mut found: Vec<AdapterSummary> = Vec::new();
     for step in plan(selection, cfg!(windows)) {
         let instance = wgpu::Instance::new(instance_descriptor(step.backends));
         for adapter in block_on(instance.enumerate_adapters(step.backends)) {
             let info = adapter.get_info();
-            let line = format!("{:?}: {} ({:?})", info.backend, info.name, AdapterKind::from(info.device_type));
-            if !lines.contains(&line) {
-                lines.push(line);
+            let summary = AdapterSummary {
+                backend: format!("{:?}", info.backend),
+                name: info.name,
+                kind: AdapterKind::from(info.device_type),
+            };
+            if !found.contains(&summary) {
+                found.push(summary);
             }
         }
     }
-    lines
+    found
+}
+
+/// One line per adapter, `Backend: name (kind)`, in the order of [`adapters`].
+pub fn adapter_listing(selection: Backend) -> Vec<String> {
+    adapters(selection)
+        .into_iter()
+        .map(|adapter| format!("{}: {} ({:?})", adapter.backend, adapter.name, adapter.kind))
+        .collect()
 }
 
 struct Attempt {
@@ -664,6 +689,7 @@ impl GpuContext {
             quality,
             retain_draws: true,
             belt,
+            ui: None,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
             adapter_warning: None,
             samples,

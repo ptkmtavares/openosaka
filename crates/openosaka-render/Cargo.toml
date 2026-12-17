@@ -7,6 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+egui-wgpu.workspace = true
+epaint.workspace = true
 openosaka-config.workspace = true
 openosaka-content.workspace = true
 openosaka-scene.workspace = true

@@ -124,4 +124,21 @@ impl Dialogs {
     pub fn pick_folder(&self, title: &str) -> Option<PathBuf> {
         rfd::FileDialog::new().set_title(title).pick_folder()
     }
+
+    /// The file the user picks, among those the filter names (its label and extensions) when there is one, or `None`
+    /// when the dialog is cancelled or did not appear.
+    pub fn pick_file(&self, title: &str, filter: Option<(&str, &[&str])>) -> Option<PathBuf> {
+        let dialog = rfd::FileDialog::new().set_title(title);
+        match filter {
+            Some((name, extensions)) => dialog.add_filter(name, extensions),
+            None => dialog,
+        }
+        .pick_file()
+    }
+
+    /// The path the user chooses to write, starting from `suggested` as the file name, or `None` when the dialog is
+    /// cancelled or did not appear.
+    pub fn save_file(&self, title: &str, suggested: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_title(title).set_file_name(suggested).save_file()
+    }
 }

@@ -28,6 +28,7 @@ use crate::{
     resources::SceneResources,
     smaa::SmaaTargets,
     stage::present_pass,
+    ui::{UiPaint, target_format},
     uploads::Uploads,
 };
 
@@ -81,7 +82,29 @@ impl GpuContext {
         scene: &PreparedScene<'_, '_>,
         overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
     ) -> Result<PresentedFrame, RenderError> {
-        self.draw_frame(presenter, assets, scene, overlay, false)
+        self.draw_frame(presenter, assets, scene, overlay, false, None)
+    }
+
+    /// [`GpuContext::draw`] with the in-game menu drawn over the finished frame (see [`UiPaint`]): on the surface when
+    /// the presenter shows one, otherwise on the presenter's stage, which a readback then returns. With
+    /// [`UiPaint::reuse_scene`] a scene target that already holds this frame is kept and only the interface is drawn
+    /// again.
+    pub fn draw_with_ui(
+        &mut self,
+        presenter: &mut Presenter,
+        assets: &SceneAssets,
+        scene: &PreparedScene<'_, '_>,
+        overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
+        ui: &mut UiPaint<'_>,
+    ) -> Result<PresentedFrame, RenderError> {
+        // Texture changes are not part of the frame: a skipped frame must not lose them.
+        let format = target_format(presenter.offscreen, presenter.surface_format());
+        let drawn = self
+            .apply_ui_textures(format, ui.textures)
+            .and_then(|()| self.draw_frame(presenter, assets, scene, overlay, false, Some(&*ui)));
+        // Even a skipped frame is over: egui does not use the freed textures again.
+        self.free_ui_textures(ui.textures);
+        drawn
     }
 
     /// [`GpuContext::draw`] for presenters that show the same frames, as the outputs of a wallpaper do. Presenters of this
@@ -99,7 +122,7 @@ impl GpuContext {
         scene: &PreparedScene<'_, '_>,
         overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
     ) -> Result<PresentedFrame, RenderError> {
-        self.draw_frame(presenter, assets, scene, overlay, true)
+        self.draw_frame(presenter, assets, scene, overlay, true, None)
     }
 
     fn draw_frame(
@@ -109,6 +132,7 @@ impl GpuContext {
         scene: &PreparedScene<'_, '_>,
         overlay: Option<(&SceneAssets, &PreparedScene<'_, '_>)>,
         share: bool,
+        ui: Option<&UiPaint<'_>>,
     ) -> Result<PresentedFrame, RenderError> {
         presenter.refresh_groups()?;
         let width = presenter.width;
@@ -148,7 +172,7 @@ impl GpuContext {
         let has_interface = key.world_only && (interface_start.is_some() || overlay.is_some());
         let world_end = interface_start.unwrap_or(scene.draws.len());
         let group_overlay = overlay.filter(|_| !key.world_only);
-        let staged = has_interface || (presenter.offscreen && targets.needs_stage());
+        let staged = has_interface || (presenter.offscreen && (targets.needs_stage() || ui.is_some()));
         let surface_pipeline =
             self.present_pipeline(presenter.surface_format(), if staged { PresentKind::Copy } else { source_kind });
         let stage_pipeline = staged.then(|| self.present_pipeline(wgpu::TextureFormat::Rgba8Unorm, source_kind));
@@ -220,7 +244,7 @@ impl GpuContext {
         let mut uploads = Uploads::new(&mut self.belt, &mut encoder);
         let frame: FrameKey =
             ((scene.producer_id, scene.revision), group_overlay.map(|(_, scene)| (scene.producer_id, scene.revision)));
-        let reuse = share && group.drawn == Some(frame);
+        let reuse = (share || ui.is_some_and(|paint| paint.reuse_scene)) && group.drawn == Some(frame);
         if !reuse {
             // The scene pass below rewrites the target: until it is submitted the frame the target held is no longer
             // what it holds.
@@ -478,8 +502,18 @@ impl GpuContext {
         } else if let Some(surface_view) = &surface_view {
             present_pass(&mut encoder, surface_view, &surface_pipeline, &targets.present_group, rect);
         }
+        let mut ui_commands = Vec::new();
+        if let Some(paint) = ui {
+            let (target, size) = match (&surface_view, presenter.stage.as_ref()) {
+                (Some(view), _) => (view, (width, height)),
+                (None, Some(stage)) => (&stage.color_view, (rect_width, rect_height)),
+                (None, None) => return Err(RenderError("the interface needs a stage, which was not made".into())),
+            };
+            let pass = self.ui.as_mut().ok_or_else(|| RenderError("the interface renderer was not made".into()))?;
+            ui_commands = pass.encode(&self.device, &self.queue, &mut encoder, target, size, paint);
+        }
         self.belt.finish();
-        self.queue.submit([encoder.finish()]);
+        self.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
         self.belt.recall();
         if !reuse {
             group.generation += 1;
@@ -515,7 +549,7 @@ impl GpuContext {
             }
         }
         if !reuse {
-            group.drawn = share.then_some(frame);
+            group.drawn = (share || ui.is_some()).then_some(frame);
             if let Some(uniforms) = group.uniforms.as_mut() {
                 uniforms.mark_uploaded();
             }
@@ -581,6 +615,85 @@ mod tests {
 
     use super::*;
     use crate::{GpuProfile, tests::with_prepared_scene};
+
+    /// One opaque rectangle over a `size` target, and the white texel its vertices sample.
+    fn rect_paint(
+        size: (u32, u32),
+        colour: epaint::Color32,
+    ) -> (Vec<epaint::ClippedPrimitive>, epaint::textures::TexturesDelta) {
+        let screen = epaint::Rect::from_min_size(epaint::Pos2::ZERO, epaint::vec2(size.0 as f32, size.1 as f32));
+        let mut mesh = epaint::Mesh::default();
+        mesh.add_colored_rect(screen, colour);
+        let primitives = vec![epaint::ClippedPrimitive { clip_rect: screen, primitive: epaint::Primitive::Mesh(mesh) }];
+        let white = epaint::ColorImage::new([1, 1], vec![epaint::Color32::WHITE]);
+        let delta = epaint::ImageDelta::full(white, epaint::textures::TextureOptions::NEAREST);
+        let mut textures = epaint::textures::TexturesDelta::default();
+        textures.set.insert(epaint::TextureId::default(), std::iter::once(delta).collect());
+        (primitives, textures)
+    }
+
+    fn draw_ui(
+        context: &mut GpuContext,
+        presenter: &mut Presenter,
+        (assets, scene): (&SceneAssets, &PreparedScene<'_, '_>),
+        (primitives, textures): (&[epaint::ClippedPrimitive], &mut epaint::textures::TexturesDelta),
+        reuse_scene: bool,
+    ) -> PresentedFrame {
+        let mut paint = UiPaint { primitives, textures, pixels_per_point: 1.0, reuse_scene };
+        context.draw_with_ui(presenter, assets, scene, None, &mut paint).unwrap()
+    }
+
+    fn centre(context: &mut GpuContext, presenter: &mut Presenter, size: (usize, usize)) -> [u8; 4] {
+        let image = context.readback_rgba(presenter).unwrap();
+        let at = (size.1 / 2 * size.0 + size.0 / 2) * 4;
+        [image[at], image[at + 1], image[at + 2], image[at + 3]]
+    }
+
+    fn small_context() -> (GpuContext, Presenter) {
+        GpuContext::headless((64, 48), Backend::Vulkan, GpuProfile::Interactive, &Gpu::Auto, SceneQuality::LEVEL_ZERO)
+            .unwrap()
+    }
+
+    /// The colours of the interface land unchanged on the UNORM target, and releasing the renderer and drawing again
+    /// (with the textures sent again) gives the same pixel.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn the_interface_keeps_its_colours_and_survives_a_release() {
+        with_prepared_scene(false, |assets, scene| {
+            let (mut context, mut presenter) = small_context();
+            let frame_blue = epaint::Color32::from_rgb(0x5C, 0x82, 0xCF);
+            let (primitives, mut textures) = rect_paint((64, 48), frame_blue);
+            let source = (assets, &*scene);
+            draw_ui(&mut context, &mut presenter, source, (&primitives, &mut textures), false);
+            assert!(textures.is_empty(), "the renderer takes the texture changes it applies");
+            assert_eq!(centre(&mut context, &mut presenter, (64, 48)), [0x5C, 0x82, 0xCF, 0xFF]);
+
+            context.release_ui();
+            assert!(context.ui.is_none(), "release drops the renderer");
+            let (primitives, mut textures) = rect_paint((64, 48), frame_blue);
+            draw_ui(&mut context, &mut presenter, source, (&primitives, &mut textures), false);
+            assert_eq!(centre(&mut context, &mut presenter, (64, 48)), [0x5C, 0x82, 0xCF, 0xFF]);
+        });
+    }
+
+    /// A paint that says the scene is unchanged keeps the scene target: no scene draw is counted, and the interface is
+    /// still drawn. Without that word the scene is drawn again.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn an_unchanged_scene_is_not_drawn_again_under_the_interface() {
+        with_prepared_scene(false, |assets, scene| {
+            let (mut context, mut presenter) = small_context();
+            let (primitives, mut textures) = rect_paint((64, 48), epaint::Color32::from_rgb(0x5C, 0x82, 0xCF));
+            let mut count = |reuse_scene| {
+                draw_ui(&mut context, &mut presenter, (assets, &*scene), (&primitives, &mut textures), reuse_scene)
+                    .source_draw_count
+            };
+            let first = count(false);
+            assert!(first > 0, "the first frame draws the scene");
+            assert_eq!(count(true), 0, "the second keeps the scene target");
+            assert_eq!(count(false), first, "without the word the scene is drawn again");
+        });
+    }
 
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]

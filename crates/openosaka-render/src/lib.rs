@@ -20,6 +20,7 @@
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents;
 //! - `validate`: draw validation against the source contract;
 //! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
+//! - `ui`: the in-game menu's pass, egui's meshes drawn over the finished frame (`GpuContext::draw_with_ui`);
 //! - `stage`: the full-size image of a presenter whose scene target is not the size of its rectangle, where the 2D
 //!   interface is drawn at the full size (`graphics.render_scale`);
 //! - `smaa`: SMAA 1x (`graphics.post_aa = "smaa"`), its three passes and targets, in front of the present pass;
@@ -46,6 +47,7 @@ mod smaa;
 mod splash;
 mod stage;
 mod transcode;
+mod ui;
 mod uploads;
 mod validate;
 
@@ -56,12 +58,15 @@ pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
 use openosaka_config::{Antialiasing, Settings, TextureCompression};
 
-pub use context::{AdapterKind, GpuContext, GpuMemory, GpuProfile, SceneTextures, adapter_listing};
+pub use context::{
+    AdapterKind, AdapterSummary, GpuContext, GpuMemory, GpuProfile, SceneTextures, adapter_listing, adapters,
+};
 pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout, ui_pixel};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
 pub use present_mode::PresentModeRequest;
 pub use presenter::{Presenter, RenderOptions};
 pub use splash::Splash;
+pub use ui::UiPaint;
 /// The raw-window-handle version wgpu speaks: frontends implement or read window handles through it, so they need no
 /// `raw-window-handle` dependency of their own and can never mismatch the renderer's version.
 pub use wgpu::rwh;

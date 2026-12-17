@@ -36,8 +36,13 @@ allow = [
 ]
 confidence-threshold = 0.9
 
-# The settings watcher (notify) uses xxhash-rust for file content comparisons.
-exceptions = [{ allow = ["BSL-1.0"], name = "xxhash-rust" }]
+# The settings watcher (notify) uses xxhash-rust for file content comparisons. The in-game menu's text clipboard
+# (arboard) uses clipboard-win and its error-code on Windows.
+exceptions = [
+    { allow = ["BSL-1.0"], name = "xxhash-rust" },
+    { allow = ["BSL-1.0"], name = "clipboard-win" },
+    { allow = ["BSL-1.0"], name = "error-code" },
+]
 
 [licenses.private]
 # The workspace crates are `publish = false` and carry the project's own license (GPL-3.0-or-later, LICENSE); the
