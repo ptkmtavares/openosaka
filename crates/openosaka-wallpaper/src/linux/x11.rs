@@ -3,10 +3,11 @@
 //! One borderless winit window per selected monitor, typed `_NET_WM_WINDOW_TYPE_DESKTOP`, asked to stay below every
 //! other window and, unless the control bindings use the mouse, transparent to the pointer. The window manager can
 //! treat it as the desktop background. Modules: `app` (event loop, windows, monitors), `idle` (the X server's idle
-//! clock), `outputs` (monitor selection). The pass thread, frame cap, pause and drawing are `presentation` and
+//! clock), `monitors` (RandR change notices), `outputs` (monitor selection). The pass thread, frame cap, pause and drawing are `presentation` and
 //! `throttle`, shared with the Windows frontend.
 mod app;
 mod idle;
+mod monitors;
 mod outputs;
 
 use std::{error::Error, sync::Arc};

@@ -1,4 +1,4 @@
-//! The monitors an X11 wallpaper covers: what winit reports for each one and which of them `wallpaper.output` selects.
+//! The monitors an X11 wallpaper covers: what the X server reports for each one and which of them `wallpaper.output` selects.
 
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 

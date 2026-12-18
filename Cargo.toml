@@ -89,9 +89,9 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 # and the bug-mark screenshots (openosaka-app). Its tests and the importer's generate PNGs with the encoder.
 png = "0.18"
 # The X11 protocol without a C library: the SHAPE extension of the app's window (`window.clip`), the MIT-SCREEN-SAVER idle
-# clock of the X11 wallpaper (`openosaka-wallpaper`) and the root-window `PULSE_SERVER` property (`openosaka-audio`). 0.13,
+# clock and the RandR monitor changes of the X11 wallpaper (`openosaka-wallpaper`) and the root-window `PULSE_SERVER` property (`openosaka-audio`). 0.13,
 # the version winit 0.30 links, so the build has one x11rb; move to the latest with the winit upgrade.
-x11rb = { version = "0.13", default-features = false, features = ["screensaver", "shape"] }
+x11rb = { version = "0.13", default-features = false, features = ["randr", "screensaver", "shape"] }
 # openosaka-app `debug` feature: the MCP debug server over stdio. tokio is only the runtime rmcp needs (one current-thread
 # runtime); the game itself stays synchronous. schemars derives the tool parameter schemas.
 rmcp = { version = "=3.12.0", default-features = false, features = ["server", "transport-io", "macros"] }

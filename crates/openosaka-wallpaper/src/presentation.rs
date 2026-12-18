@@ -54,7 +54,7 @@ fn output_hint(drawable: bool, unavailable: &mut bool) -> Option<u64> {
     }
 }
 
-/// Everything that wakes the event loop. `N` is what a frontend adds: the Windows shell notices.
+/// Everything that wakes the event loop. `N` is what a frontend adds: the Windows shell notices, the X server's RandR ones.
 pub(crate) enum Event<N> {
     /// The pass thread published a frame.
     Pass,
@@ -69,7 +69,10 @@ pub(crate) enum Event<N> {
     SettingsChanged,
     SettingsApplied(openosaka_runtime::Applied),
     /// A notice of the frontend's own window system.
-    #[cfg_attr(not(windows), expect(dead_code, reason = "only the Windows frontend sends notices"))]
+    #[cfg_attr(
+        not(any(windows, target_os = "linux")),
+        expect(dead_code, reason = "only the Windows and X11 frontends send notices")
+    )]
     Notice(N),
 }
 

@@ -2,7 +2,6 @@
 //! frame cap and the pause are `presentation::Presentation`; this module creates the windows, follows the monitors and
 //! observes idleness, power and covered outputs.
 use std::{
-    convert::Infallible,
     error::Error,
     sync::Arc,
     time::{Duration, Instant},
@@ -21,6 +20,7 @@ use winit::{
 
 use super::{
     idle::Idle,
+    monitors::{Notice, Randr},
     outputs::{self, Monitor},
 };
 use crate::linux::sys;
@@ -28,17 +28,22 @@ use crate::presentation::{Event, Presentation, Surface, host, proxy};
 use crate::run::{Run, UnpluggedNotice, unplugged_outputs};
 use openosaka_input::{Mouse, Spot};
 
-/// How often power, idleness and the monitor layout are read: the only wake-up while presentation is paused. The X
-/// server sends no event for any of them.
+/// How often power and idleness are read: the only wake-up while presentation is paused. The X server sends no event for
+/// either.
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// How long the monitor layout stays unchanged before it is read: one plug makes several RandR events.
+const LAYOUT_SETTLE: Duration = Duration::from_millis(250);
 
 /// The title and the `WM_CLASS` of the wallpaper windows, which a window manager rule can match.
 const WINDOW_NAME: &str = "openosaka-wallpaper";
 
 /// Runs the wallpaper until the user quits, switches to the window or a signal arrives.
 pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPointer>) -> Result<bool, Box<dyn Error>> {
-    let event_loop = EventLoop::<Event<Infallible>>::with_user_event().with_x11().build()?;
+    let event_loop = EventLoop::<Event<Notice>>::with_user_event().with_x11().build()?;
     let proxy = proxy(&event_loop);
+    let randr = Arc::new(Randr::connect()?);
+    randr.follow(Arc::clone(&proxy))?;
     let canvas = input.viewport;
     let controls = run.settings.wallpaper_controls();
     let mouse = controls.pointer_bound().then(|| {
@@ -48,7 +53,7 @@ pub(super) fn wallpaper(run: &Run, input: WorldInput<'_>, pointer: Arc<CameraPoi
         mouse
     });
     host(run, input, event_loop, proxy, |presentation, event_loop| {
-        let mut app = App::new(run, presentation, mouse);
+        let mut app = App::new(run, presentation, mouse, randr);
         event_loop.run_app(&mut app)?;
         Ok(app.presentation.outcome())
     })
@@ -74,8 +79,9 @@ fn all_covered(outputs: &[Output]) -> bool {
 struct App<'a, 's> {
     /// Declared before `presentation`: every presenter drops before the GPU pool whose device it uses.
     outputs: Vec<Output>,
-    presentation: Presentation<'a, 's, Infallible>,
+    presentation: Presentation<'a, 's, Notice>,
     started: bool,
+    randr: Arc<Randr>,
     wanted: Option<String>,
     /// The outputs `wanted` lists that are not connected, as last said.
     unplugged: UnpluggedNotice,
@@ -83,12 +89,14 @@ struct App<'a, 's> {
     /// `wallpaper.idle_pause_s` and the X server's idle clock; `None` when idleness never pauses or the server has no clock.
     idle: Option<(Duration, Idle)>,
     poll_due: Instant,
+    /// When the monitor layout is read next: set by a RandR notice, `None` while nothing changed.
+    layout_due: Option<Instant>,
     /// The mouse (the camera, zoom and shop bindings); `None` leaves the windows transparent to the pointer.
     mouse: Option<Mouse>,
 }
 
 impl<'a, 's> App<'a, 's> {
-    fn new(run: &Run, presentation: Presentation<'a, 's, Infallible>, mouse: Option<Mouse>) -> Self {
+    fn new(run: &Run, presentation: Presentation<'a, 's, Notice>, mouse: Option<Mouse>, randr: Arc<Randr>) -> Self {
         let idle_after = (run.settings.wallpaper.idle_pause_s > 0)
             .then(|| Duration::from_secs(u64::from(run.settings.wallpaper.idle_pause_s)));
         let idle = idle_after.and_then(|after| match Idle::connect() {
@@ -102,25 +110,19 @@ impl<'a, 's> App<'a, 's> {
             outputs: Vec::new(),
             presentation,
             started: false,
+            randr,
             wanted: run.settings.wallpaper.output.clone(),
             unplugged: UnpluggedNotice::default(),
             power: run.sysfs_root.clone().map_or_else(Power::system, Power::at),
             idle,
             poll_due: Instant::now(),
+            layout_due: None,
             mouse,
         }
     }
 
-    fn scan(&mut self, event_loop: &ActiveEventLoop) -> Result<Vec<Monitor>, String> {
-        let all = event_loop
-            .available_monitors()
-            .map(|monitor| Monitor {
-                name: monitor.name().unwrap_or_default(),
-                position: monitor.position(),
-                size: monitor.size(),
-            })
-            .collect();
-        let all: Vec<Monitor> = all;
+    fn scan(&mut self) -> Result<Vec<Monitor>, String> {
+        let all = self.randr.monitors()?;
         let selected = outputs::select(all.clone(), self.wanted.as_deref())?;
         let names: Vec<&str> = all.iter().map(|monitor| monitor.name.as_str()).collect();
         let missing = unplugged_outputs(self.wanted.as_deref(), &names, |wanted, name| wanted == name);
@@ -177,8 +179,8 @@ impl<'a, 's> App<'a, 's> {
     }
 
     /// Re-reads the monitors and rebuilds the windows when they changed.
-    fn rescan(&mut self, event_loop: &ActiveEventLoop) {
-        match self.scan(event_loop) {
+    fn rescan(&mut self) {
+        match self.scan() {
             Ok(monitors) if monitors.iter().eq(self.outputs.iter().map(|output| &output.monitor)) => {}
             Ok(monitors) => {
                 eprintln!("monitor layout changed: {} output(s)", monitors.len());
@@ -214,12 +216,12 @@ impl<'a, 's> App<'a, 's> {
     }
 }
 
-impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
+impl ApplicationHandler<Event<Notice>> for App<'_, '_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.started {
             return;
         }
-        let opened = self.scan(event_loop).map(|monitors| self.set_outputs(monitors));
+        let opened = self.scan().map(|monitors| self.set_outputs(monitors));
         if let Err(error) = opened.and_then(|()| self.open_windows(event_loop)) {
             return self.presentation.fail(event_loop, error);
         }
@@ -235,22 +237,29 @@ impl ApplicationHandler<Event<Infallible>> for App<'_, '_> {
         let now = Instant::now();
         if now >= self.poll_due {
             self.poll_state(now);
-            self.rescan(event_loop);
+        }
+        if self.layout_due.is_some_and(|due| now >= due) {
+            self.layout_due = None;
+            self.rescan();
         }
         if let Err(error) = self.open_windows(event_loop) {
             return self.presentation.fail(event_loop, error);
         }
         // Cached for the pause: `Occluded` events and a changed output list both land here, on the next turn.
         self.presentation.throttle.conditions.fullscreen = all_covered(&self.outputs);
-        self.presentation.cycle(event_loop, now, &mut self.outputs, [Some(self.poll_due)]);
+        self.presentation.cycle(event_loop, now, &mut self.outputs, [Some(self.poll_due), self.layout_due]);
         if let Some(mouse) = self.mouse.as_mut() {
             mouse.set_active(!self.presentation.is_paused());
         }
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<Infallible>) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<Notice>) {
         let settings_changed = matches!(event, Event::SettingsChanged);
-        self.presentation.handle(event_loop, event, &mut self.outputs, self.mouse.as_mut());
+        if let Some(Notice::Monitors) =
+            self.presentation.handle(event_loop, event, &mut self.outputs, self.mouse.as_mut())
+        {
+            self.layout_due = Some(Instant::now() + LAYOUT_SETTLE);
+        }
         if settings_changed {
             self.poll_state(Instant::now());
         }
