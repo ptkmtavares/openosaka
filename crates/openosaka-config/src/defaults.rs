@@ -54,7 +54,7 @@ pub(crate) const DEFAULT_MENU_DIM_PERCENT: u8 = 35;
 pub(crate) const MAX_MENU_DIM_PERCENT: u8 = 60;
 /// Lowest `interface.text_size`, in percent: smaller than this the menu's 10 px captions are no longer legible, even
 /// on a large window.
-pub(crate) const MIN_TEXT_SIZE_PERCENT: u8 = 50;
+pub(crate) const MIN_TEXT_SIZE_PERCENT: u8 = 55;
 /// Highest `interface.text_size`, in percent: larger than this the rows of the two-page spread no longer fit.
 pub(crate) const MAX_TEXT_SIZE_PERCENT: u8 = 130;
 /// Shipped `interface.text_size`, in percent: the sizes the menu was designed at.

@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn draws_without_input_in_both_palettes_and_text_sizes() {
         for (width, height) in [(640.0, 480.0), (1920.0, 1080.0)] {
-            for text in [0.5, 0.85, 1.3] {
+            for text in [0.55, 0.85, 1.3] {
                 for palette in [&tokens::LIGHT, &tokens::DARK] {
                     check_draw(width, height, text, palette);
                 }

@@ -739,7 +739,7 @@ mod tests {
     #[test]
     fn controls_paint_at_text_scales_and_themes() {
         for palette in [&tokens::LIGHT, &tokens::DARK] {
-            for text in [0.5, 0.85, 1.3] {
+            for text in [0.55, 0.85, 1.3] {
                 for size in [vec2(640.0, 480.0), vec2(1920.0, 1080.0)] {
                     let ctx = egui::Context::default();
                     ctx.set_fonts(crate::fonts::definitions());

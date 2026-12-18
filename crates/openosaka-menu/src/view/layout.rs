@@ -169,7 +169,7 @@ mod tests {
     fn a_two_line_row_grows_with_its_text() {
         let height = |text: f32, label: f32, value: f32| row_size(100.0, text, Some((label, value))).y;
         assert_eq!(height(1.0, 15.5, 15.2), 40.0, "the least height holds at the design's size");
-        for text in [0.5, 0.85, 1.0, 1.15, 1.3] {
+        for text in [0.55, 0.85, 1.0, 1.15, 1.3] {
             let (label, value) = (15.5 * text, 15.2 * text);
             assert!(
                 height(text, label, value) >= label + value + 2.0 * TWO_LINE_PAD + TWO_LINE_GAP,

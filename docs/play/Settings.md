@@ -272,7 +272,7 @@ How the OpenOsaka in-game menu looks. The wallpaper has no menu and ignores thes
 | `interface.menu_theme` | window | `"room"` | Colours of the menu: `"room"` follows the room clock (light from 6:00 to 18:00), `"light"` or `"dark"`. |
 | `interface.menu_motion` | window | `"full"` | `"reduced"` replaces the menu's turns, pops and flights with fades or nothing. |
 | `interface.menu_dim` | window | `35` | How much the room darkens behind the menu, `0` to `60` percent. |
-| `interface.text_size` | window | `100` | Text size of the menu, `50` to `130` percent. |
+| `interface.text_size` | window | `100` | Text size of the menu, `55` to `130` percent. |
 | `interface.key_hints` | window | `true` | Show the key hints at the foot of the menu. |
 
 ### `[graphics]`
