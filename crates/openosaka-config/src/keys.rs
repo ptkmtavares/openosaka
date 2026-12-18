@@ -721,9 +721,9 @@ mod tests {
         assert_eq!((settings.interface.text_size, settings.interface.menu_theme), (130, crate::MenuTheme::Dark));
         assert_eq!(
             apply(&mut settings, "interface.text_size", "131").unwrap_err().to_string(),
-            "`interface.text_size` must be an integer 85..=130 (found 131)"
+            "`interface.text_size` must be an integer 50..=130 (found 131)"
         );
-        assert!(apply(&mut settings, "interface.text_size", "84").is_err());
+        assert!(apply(&mut settings, "interface.text_size", "49").is_err());
         assert!(apply(&mut settings, "interface.menu_dim", "61").is_err());
         assert!(apply(&mut settings, "window.menu", "both").is_err());
     }

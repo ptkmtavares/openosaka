@@ -906,7 +906,7 @@ mod tests {
     #[test]
     fn saves_and_shelf_draw_at_every_size_and_theme() {
         for size in [vec2(640.0, 480.0), vec2(1920.0, 1080.0)] {
-            for text in [0.85, 1.3] {
+            for text in [0.5, 0.85, 1.3] {
                 for palette in [&tokens::LIGHT, &tokens::DARK] {
                     for shelf in [false, true] {
                         for selected in ["default", "other", "recover", "broken", "newer"] {

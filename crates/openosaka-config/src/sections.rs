@@ -65,7 +65,7 @@ pub struct InterfaceSettings {
     pub menu_motion: MenuMotion,
     /// `interface.menu_dim`: percent the room darkens behind the menu, 0..=60.
     pub menu_dim: u8,
-    /// `interface.text_size`: percent of the menu's text size, 85..=130.
+    /// `interface.text_size`: percent of the menu's text size, 50..=130.
     pub text_size: u8,
     /// `interface.key_hints`: show the key hints at the foot of the menu.
     pub key_hints: bool,

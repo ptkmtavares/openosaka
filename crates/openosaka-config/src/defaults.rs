@@ -52,8 +52,9 @@ pub(crate) const DEFAULT_STARTUP_HUD_MS: u32 = 1500;
 pub(crate) const DEFAULT_MENU_DIM_PERCENT: u8 = 35;
 /// Highest `interface.menu_dim`, in percent: a scrim that dark hides the room it was meant to leave visible.
 pub(crate) const MAX_MENU_DIM_PERCENT: u8 = 60;
-/// Lowest `interface.text_size`, in percent: smaller than this the menu's 10 px captions are no longer legible.
-pub(crate) const MIN_TEXT_SIZE_PERCENT: u8 = 85;
+/// Lowest `interface.text_size`, in percent: smaller than this the menu's 10 px captions are no longer legible, even
+/// on a large window.
+pub(crate) const MIN_TEXT_SIZE_PERCENT: u8 = 50;
 /// Highest `interface.text_size`, in percent: larger than this the rows of the two-page spread no longer fit.
 pub(crate) const MAX_TEXT_SIZE_PERCENT: u8 = 130;
 /// Shipped `interface.text_size`, in percent: the sizes the menu was designed at.

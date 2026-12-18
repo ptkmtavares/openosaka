@@ -46,7 +46,7 @@ pub(super) static KEYS: &[Key] = &[
         Scope::Window,
         MIN_TEXT_SIZE_PERCENT as u64,
         MAX_TEXT_SIZE_PERCENT,
-        "integer 85..=130",
+        "integer 50..=130",
         "100",
         "Text size of the in-game menu, in percent.",
         u8,
