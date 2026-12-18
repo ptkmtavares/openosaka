@@ -29,7 +29,7 @@ pub(super) static ENTRIES: &[Entry] = &[
         key: "audio.device",
         group: Group::Sound,
         label: "Output device",
-        about: "Where the sound plays. Default is the system's choice; a device that is gone is replaced by one that works. A change stops the sounds that play.",
+        about: "Where the sound plays. A device that is gone is replaced by one that works.",
         options: &[Opt { value: "default", label: "Default", detail: None }],
         basics: false,
         needs: Some(Need { key: "audio.enabled", message: "Sound is off.", fix: Some("true") }),
