@@ -1062,6 +1062,8 @@ mod tests {
         let mut state = state();
         let mut requests = Vec::new();
         assert!(wallpaper_overridable("audio.volume"));
+        assert!(wallpaper_overridable("audio.device"), "the wallpaper may play through another device");
+        assert!(wallpaper_overridable("graphics.gpu"));
         assert!(!wallpaper_overridable("window.menu"), "a window-only setting has no wallpaper value");
         reduce(&mut state, Action::Override("audio.volume", true), &mut requests);
         assert_eq!(requests, [Request::WriteWallpaper(vec![("audio.volume", Some(DEFAULT_VOLUME.to_string()))])]);

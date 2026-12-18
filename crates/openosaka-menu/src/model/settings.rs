@@ -220,7 +220,8 @@ fn write(state: &mut State, pairs: Vec<(&'static str, Option<String>)>, out: &mu
     out.push(Request::Write(pairs));
 }
 /// Whether the wallpaper can have a value of its own for `name`: a setting both frontends share, with a control the
-/// menu can show twice. Source: the menu design (choice, binding and range controls).
+/// menu can show twice. Source: the menu design (choice, binding and range controls), and the name choices (the graphics
+/// card, the sound device) that are text in the settings file.
 pub(crate) fn wallpaper_overridable(name: &str) -> bool {
     key(name).is_some_and(|k| {
         k.scope == openosaka_config::Scope::Shared
@@ -232,6 +233,7 @@ pub(crate) fn wallpaper_overridable(name: &str) -> bool {
                     | Control::SignedScale { .. }
                     | Control::UInt { .. }
                     | Control::Binding
+                    | Control::Text
             )
     })
 }
