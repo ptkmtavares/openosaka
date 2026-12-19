@@ -684,12 +684,23 @@ mod tests {
         }
     }
 
+    /// The fields a prototype of `kind` must carry before its reader looks at the others: an action reads its `kind`
+    /// and the fields that kind requires first.
+    fn required_to_read(kind: &str) -> &'static str {
+        match kind {
+            "action" => r#"kind = "clip", zero_root = true, group = "probe","#,
+            _ => "",
+        }
+    }
+
     /// The readers accept the documented fields and refuse any other: the documentation is what the readers check.
     #[test]
     fn the_readers_of_open_types_accept_exactly_the_documented_fields() {
         for kind in KINDS.iter().filter(|kind| kind.moddable) {
             let probe = |field: &str| {
-                let source = format!(r#"data:extend {{ {{ type = "{}", name = "probe", {field} = 1 }} }}"#, kind.name);
+                let base = required_to_read(kind.name);
+                let source =
+                    format!(r#"data:extend {{ {{ type = "{}", name = "probe", {base} {field} = 1 }} }}"#, kind.name);
                 let files = [("probe.luau", source.as_str())];
                 match kind.family {
                     Family::Rules => Rules::load(&files).err(),
