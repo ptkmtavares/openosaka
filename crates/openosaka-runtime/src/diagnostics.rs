@@ -1,9 +1,9 @@
 //! Process diagnostics shared by the app and the wallpaper. Only the binaries install a subscriber.
 //!
 //! Frontends and libraries emit `tracing` events on the targets `openosaka::PART`. A line of text for the player is a
-//! [`warning!`]; the game's own facts are events with a stable `event` name and plain fields. The terminal shows both on
-//! stderr ([`terminal`]); the opt-in capture records the events of [`capture`] as JSON lines, with their `detail` text
-//! redacted ([`redact`]).
+//! `warning!`; the game's own facts are events with a stable `event` name and plain fields. The terminal layer shows
+//! both on stderr; the opt-in capture records the events as JSON lines, with their `detail` text redacted of the paths
+//! of the machine.
 
 mod capture;
 mod redact;
