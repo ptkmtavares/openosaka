@@ -176,8 +176,8 @@ pub(crate) enum BubbleSide {
 pub(crate) struct BubblePlacement {
     /// Body rectangle.
     pub(crate) rect: Rect,
-    /// Tail tip x relative to the left edge.
-    pub(crate) tip_x: f32,
+    /// Tail tip x relative to the left edge, or none for a centred bubble that points at nothing and has no tail.
+    pub(crate) tip_x: Option<f32>,
     /// Side to retain until the dialog closes.
     pub(crate) side: BubbleSide,
 }
@@ -198,13 +198,13 @@ pub(crate) fn place_bubble(panel: Rect, size: Vec2, anchor: Option<Rect>, side: 
         };
         BubblePlacement {
             rect: Rect::from_min_size(pos2(x, y), size),
-            tip_x: (anchor.center().x - x).max(18.0).min(size.x - 30.0),
+            tip_x: Some((anchor.center().x - x).max(18.0).min(size.x - 30.0)),
             side,
         }
     } else {
         BubblePlacement {
             rect: Rect::from_center_size(panel.center(), size),
-            tip_x: 34.0,
+            tip_x: None,
             side: side.unwrap_or(BubbleSide::Above),
         }
     }
@@ -455,9 +455,16 @@ mod tests {
         let a = Rect::from_min_size(pos2(5.0, 10.0), vec2(10.0, 10.0));
         let b = place_bubble(panel, vec2(330.0, 100.0), Some(a), None);
         assert_eq!(b.side, BubbleSide::Below);
-        assert_eq!(b.tip_x, 18.0);
+        assert_eq!(b.tip_x, Some(18.0));
         let c = place_bubble(panel, vec2(330.0, 150.0), Some(a), Some(BubbleSide::Below));
         assert_eq!(c.side, BubbleSide::Below);
+    }
+    #[test]
+    fn a_bubble_with_nothing_to_point_at_is_centred_and_has_no_tail() {
+        let panel = Rect::from_min_size(pos2(10.0, 20.0), vec2(640.0, 480.0));
+        let placement = place_bubble(panel, vec2(330.0, 100.0), None, None);
+        assert_eq!(placement.rect.center(), panel.center());
+        assert_eq!(placement.tip_x, None);
     }
     #[test]
     fn lip_overhangs_each_side() {
@@ -508,7 +515,7 @@ mod tests {
                 bubble_tail(
                     ui.painter(),
                     placement.rect,
-                    placement.tip_x,
+                    placement.tip_x.expect("anchored bubbles have a tail"),
                     placement.side,
                     Color32::WHITE,
                     Color32::BLACK,

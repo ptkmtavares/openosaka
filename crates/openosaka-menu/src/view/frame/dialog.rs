@@ -112,13 +112,17 @@ pub(super) fn show(egui: &egui::Context, bubble: &Bubble<'_>, actions: &mut Vec<
         });
     if progress < 1.0 {
         let scale = tokens::BUBBLE_IN_FROM_SCALE + (1.0 - tokens::BUBBLE_IN_FROM_SCALE) * progress;
-        let tip = pos2(
-            placement.rect.left() + placement.tip_x,
-            match placement.side {
-                BubbleSide::Above => placement.rect.bottom() + tokens::BUBBLE_TAIL,
-                BubbleSide::Below => placement.rect.top() - tokens::BUBBLE_TAIL,
-            },
-        );
+        // Without a tail the bubble grows from its own centre.
+        let tip = match placement.tip_x {
+            Some(tip_x) => pos2(
+                placement.rect.left() + tip_x,
+                match placement.side {
+                    BubbleSide::Above => placement.rect.bottom() + tokens::BUBBLE_TAIL,
+                    BubbleSide::Below => placement.rect.top() - tokens::BUBBLE_TAIL,
+                },
+            ),
+            None => placement.rect.center(),
+        };
         // The entrance: the scale is a layer transform, the turn is made on the shapes, both about the tail tip.
         super::super::rotation::turn_layer(
             egui,

@@ -26,6 +26,8 @@ pub(crate) fn bubble(painter: &Painter, style: &Style, placement: &BubblePlaceme
     );
     shapes::fill(painter, rect, tokens::RADIUS_BUBBLE, p.card2);
     painter.rect_stroke(rect, tokens::RADIUS_BUBBLE, Stroke::new(tokens::STROKE_RIM, rim), StrokeKind::Inside);
-    shapes::bubble_tail(painter, rect, placement.tip_x, placement.side, p.card2, rim, p.shadow);
+    if let Some(tip_x) = placement.tip_x {
+        shapes::bubble_tail(painter, rect, tip_x, placement.side, p.card2, rim, p.shadow);
+    }
     Rect::from_min_max(rect.min + vec2(BUBBLE_PAD[1], BUBBLE_PAD[0]), rect.max - vec2(BUBBLE_PAD[1], BUBBLE_PAD[2]))
 }
