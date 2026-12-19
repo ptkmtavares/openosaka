@@ -70,16 +70,16 @@ winit = "=0.30.13"
 # The in-game menu (`openosaka-menu`): immediate-mode UI over the game's wgpu renderer. Exact pin like wgpu and winit:
 # egui, egui-wgpu and egui-winit must be the same release as each other and match wgpu, so they move together. Default
 # features are off: no bundled fonts (the menu embeds its own), no accesskit adapter and no webbrowser.
-egui = { version = "=0.38.0", default-features = false }
-egui-wgpu = { version = "=0.38.0", default-features = false }
+egui = { version = "=0.38.1", default-features = false }
+egui-wgpu = { version = "=0.38.1", default-features = false }
 # egui's window glue (`openosaka-menu`): winit events into egui input and egui output back to the window. No `clipboard`
 # feature: it enables arboard's `image-data` (the `image` crate) and `smithay-clipboard` 0.7, which needs
 # smithay-client-toolkit 0.20 next to the 0.19.2 the wallpaper locks. No `links` (webbrowser), no `accesskit`.
-egui-winit = { version = "=0.38.0", default-features = false }
+egui-winit = { version = "=0.38.1", default-features = false }
 # Text clipboard of the menu's fields (`openosaka-menu`), used directly for the reason above. Text only: on Linux it uses
 # x11rb (Xwayland on Wayland sessions). Move to egui-winit's `clipboard` feature when it stops pulling a second smithay.
 arboard = { version = "=3.7.0", default-features = false }
-epaint = { version = "=0.38.0", default-features = false }
+epaint = { version = "=0.38.1", default-features = false }
 zstd = "0.14"
 # Mod archives (openosaka-import): reading and, in tests, writing `.zip`; deflate + stored entries are all a mod needs. The
 # openosaka-app `report` command writes (deflate) and `debug replay` reads the bug-report zip. Only the flate2/zlib-rs
@@ -94,7 +94,7 @@ png = "0.18"
 x11rb = { version = "0.13", default-features = false, features = ["randr", "screensaver", "shape"] }
 # openosaka-app `debug` feature: the MCP debug server over stdio. tokio is only the runtime rmcp needs (one current-thread
 # runtime); the game itself stays synchronous. schemars derives the tool parameter schemas.
-rmcp = { version = "=3.12.0", default-features = false, features = ["server", "transport-io", "macros"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["server", "transport-io", "macros"] }
 schemars = { version = "1", features = ["derive"] }
 tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
 # Command-line parsing of openosaka-app and openosaka-wallpaper.
@@ -103,7 +103,7 @@ clap = { version = "4", default-features = false, features = ["std", "derive", "
 clap_complete = "4"
 # Desktop tray menus: StatusNotifierItem without GTK on Linux, native notification area on Windows.
 ksni = { version = "0.3.7", default-features = false, features = ["async-io", "blocking"] }
-tray-icon = { version = "0.27.0", default-features = false }
+tray-icon = { version = "0.28.0", default-features = false }
 # Linux and Windows settings file notifications for both frontends (openosaka-desktop).
 notify = { version = "9.0.0", default-features = false }
 # Native file and message dialogs (`openosaka-desktop`, feature `dialogs`): the Windows common dialogs, and on Linux the

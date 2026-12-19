@@ -8,15 +8,6 @@ targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 [advisories]
 # The crates this workspace depends on directly must be maintained; an unmaintained transitive crate is a warning.
 unmaintained = "workspace"
-ignore = [
-    # ruzstd 0.7.3: a small zstd frame can make the decoder allocate without bound. The only user is basisu 0.1.0
-    # (which pins ruzstd 0.7 and has no newer release), and the only call that reaches it is
-    # `basisu::Transcoder::new` in openosaka-import's `uastc_psnr_db`, which opens the KTX2 file the importer has just
-    # encoded itself to measure the quality loss; it never sees a file from a mod or from the original game. The game
-    # reads KTX2 files through the `zstd` crate (`openosaka-content`, `ContentStore::load_texture`), which is patched.
-    # Remove this entry when basisu moves to ruzstd >= 0.9.1.
-    { id = "RUSTSEC-2026-0344", reason = "only reached on the importer's own freshly encoded KTX2; see deny.toml" },
-]
 
 [licenses]
 # Permissive licenses only. A new one fails the check and is added here deliberately.
@@ -61,11 +52,10 @@ skip = [
     { crate = "hashbrown@0.16.1", reason = "gpu-allocator 0.28 (wgpu-hal) pins hashbrown 0.16" },
     # png 0.18.1 (the latest) uses miniz_oxide 0.8; flate2 (zip) uses 0.9.
     { crate = "miniz_oxide@0.8.9", reason = "png 0.18 pins miniz_oxide 0.8" },
-    # The winit 0.30 / smithay-client-toolkit 0.19 / calloop 0.13 stack: rustix 0.38 (with linux-raw-sys 0.4 and
-    # windows-sys 0.59), thiserror 1 (pulseaudio too) and windows-sys 0.52. All go with the winit 0.31 upgrade.
+    # The winit 0.30 / smithay-client-toolkit 0.19 / calloop 0.13 stack: rustix 0.38 (with linux-raw-sys 0.4),
+    # thiserror 1 (pulseaudio too) and windows-sys 0.52. All go with the winit 0.31 upgrade.
     { crate = "rustix@0.38.44", reason = "winit 0.30, smithay-client-toolkit 0.19 and calloop 0.13 pin rustix 0.38" },
     { crate = "linux-raw-sys@0.4.15", reason = "rustix 0.38 (winit 0.30 stack) pins linux-raw-sys 0.4" },
-    { crate = "windows-sys@0.59.0", reason = "rustix 0.38 (winit 0.30 stack) pins windows-sys 0.59" },
     { crate = "windows-sys@0.52.0", reason = "winit 0.30 pins windows-sys 0.52" },
     { crate = "thiserror@1.0.69", reason = "calloop 0.13, smithay-client-toolkit 0.19 and pulseaudio 0.3 pin thiserror 1" },
     { crate = "thiserror-impl@1.0.69", reason = "the proc-macro of thiserror 1" },
