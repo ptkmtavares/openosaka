@@ -456,6 +456,69 @@ pub(crate) fn fill(painter: &Painter, rect: Rect, radius: f32, colour: Color32) 
     painter.rect_filled(rect.shrink(inset), (radius - inset).max(0.0), colour);
 }
 
+/// Segments of the arc of one rounded corner of a page.
+const PAGE_CORNER_STEPS: usize = 8;
+
+/// Fills the part of `rect` that lies inside `page`, a rectangle whose corners are rounded by `radius`, shrunk by one
+/// physical pixel as [`fill`] does. A band that runs the whole width of a page, such as a section heading, stays inside
+/// the page's rounded corners and inside its outline instead of showing square outside them.
+pub(crate) fn fill_within(painter: &Painter, rect: Rect, page: Rect, radius: f32, colour: Color32) {
+    let inset = 1.0 / painter.ctx().pixels_per_point();
+    let (page, radius) = (page.shrink(inset), (radius - inset).max(0.0));
+    let rect = rect.intersect(page);
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let in_corner = (rect.left() < page.left() + radius || rect.right() > page.right() - radius)
+        && (rect.top() < page.top() + radius || rect.bottom() > page.bottom() - radius);
+    if !in_corner {
+        painter.rect_filled(rect, 0.0, colour);
+        return;
+    }
+    let mut outline = Vec::with_capacity(4 * (PAGE_CORNER_STEPS + 1));
+    for (corner, start) in [
+        (pos2(page.right() - radius, page.top() + radius), -std::f32::consts::FRAC_PI_2),
+        (pos2(page.right() - radius, page.bottom() - radius), 0.0),
+        (pos2(page.left() + radius, page.bottom() - radius), std::f32::consts::FRAC_PI_2),
+        (pos2(page.left() + radius, page.top() + radius), std::f32::consts::PI),
+    ] {
+        for step in 0..=PAGE_CORNER_STEPS {
+            let angle = start + std::f32::consts::FRAC_PI_2 * step as f32 / PAGE_CORNER_STEPS as f32;
+            outline.push(corner + vec2(angle.cos(), angle.sin()) * radius);
+        }
+    }
+    let outline = clip_to_rect(outline, rect);
+    if outline.len() >= 3 {
+        painter.add(Shape::convex_polygon(outline, colour, Stroke::NONE));
+    }
+}
+
+/// Clips the convex polygon `outline` to `rect`, one side of the rectangle at a time (Sutherland-Hodgman).
+fn clip_to_rect(mut outline: Vec<Pos2>, rect: Rect) -> Vec<Pos2> {
+    // The axis of a side (0 across, 1 down), where it is, and whether the points kept are the ones above it.
+    for (axis, limit, keep_above) in
+        [(0, rect.left(), true), (0, rect.right(), false), (1, rect.top(), true), (1, rect.bottom(), false)]
+    {
+        let inside = |p: Pos2| if keep_above { p[axis] >= limit } else { p[axis] <= limit };
+        let crossing = |a: Pos2, b: Pos2| a + (b - a) * ((limit - a[axis]) / (b[axis] - a[axis]));
+        let mut next = Vec::with_capacity(outline.len() + 2);
+        for (i, &a) in outline.iter().enumerate() {
+            let b = outline[(i + 1) % outline.len()];
+            match (inside(a), inside(b)) {
+                (true, true) => next.push(b),
+                (true, false) => next.push(crossing(a, b)),
+                (false, true) => {
+                    next.push(crossing(a, b));
+                    next.push(b);
+                }
+                (false, false) => {}
+            }
+        }
+        outline = next;
+    }
+    outline
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

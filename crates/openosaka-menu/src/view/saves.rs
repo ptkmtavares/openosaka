@@ -113,13 +113,13 @@ fn list(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let this_game = Some("money and items belong to the save");
         let mut headers: Vec<SectionAnchor<'_>> = Vec::with_capacity(2);
-        headers.push((section(ui, ctx.style, "This game", this_game), "This game".to_owned(), this_game));
+        headers.push((section(ui, ctx.style, "This game", this_game, None), "This game".to_owned(), this_game));
         if let Some(row) = first {
             card(ui, ctx, row);
         } else {
             layout::empty_list_section(ui, ctx.style, None, "This save is not in the list.");
         }
-        headers.push((section(ui, ctx.style, &other_heading, None), other_heading.clone(), None));
+        headers.push((section(ui, ctx.style, &other_heading, None, None), other_heading.clone(), None));
         if ordered.is_empty() {
             let text =
                 if query.is_empty() { "No other saves".to_owned() } else { format!("No save matches \"{query}\"") };
@@ -128,7 +128,7 @@ fn list(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
         for row in ordered {
             card(ui, ctx, row);
         }
-        sticky_section(ui, ctx.style, &headers);
+        sticky_section(ui, ctx.style, &headers, None);
     });
 }
 
@@ -623,8 +623,9 @@ const SECTION_PAD_TOP: f32 = 6.0;
 /// Padding below the line of a section heading.
 const SECTION_PAD_BOTTOM: f32 = 3.0;
 /// Paints one compact section heading: its title in capitals and, when it fits, a note on the right.
-/// The heading is as tall as its tallest line plus the padding and the rule under it.
-pub(super) fn section(ui: &mut Ui, style: &Style, title: &str, aside: Option<&str>) -> Rect {
+/// The heading is as tall as its tallest line plus the padding and the rule under it. In a list that fills a rounded
+/// page, `page` is that page: the heading is cut to its rounded corners where it reaches them.
+pub(super) fn section(ui: &mut Ui, style: &Style, title: &str, aside: Option<&str>, page: Option<Rect>) -> Rect {
     let width = ui.available_width();
     let g = style.galley(ui, title, &tokens::MICRO, style.palette.ink3, width);
     let title_width = g.size().x;
@@ -634,12 +635,15 @@ pub(super) fn section(ui: &mut Ui, style: &Style, title: &str, aside: Option<&st
     let line = aside.as_ref().map_or(g.size().y, |aside| g.size().y.max(aside.size().y));
     let height = SECTION_PAD_TOP + line + SECTION_PAD_BOTTOM + tokens::STROKE_THIN;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, style.palette.card);
-    ui.painter().rect_filled(
-        Rect::from_min_max(pos2(rect.left(), rect.bottom() - tokens::STROKE_THIN), rect.right_bottom()),
-        0.0,
-        style.palette.line,
-    );
+    let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - tokens::STROKE_THIN), rect.right_bottom());
+    for (band, colour) in [(rect, style.palette.card), (rule, style.palette.line)] {
+        match page {
+            Some(page) => shapes::fill_within(ui.painter(), band, page, tokens::RADIUS_CARD, colour),
+            None => {
+                ui.painter().rect_filled(band, 0.0, colour);
+            }
+        }
+    }
     ui.painter().galley(pos2(rect.left() + 10.0, rect.top() + SECTION_PAD_TOP), g, style.palette.ink3);
     if let Some(aside) = aside {
         ui.painter().galley(
@@ -655,7 +659,7 @@ pub(super) fn section(ui: &mut Ui, style: &Style, title: &str, aside: Option<&st
 pub(super) type SectionAnchor<'a> = (Rect, String, Option<&'a str>);
 /// The header of the section in view stays at the top of the list, and the next
 /// one pushes it up as it arrives.
-pub(super) fn sticky_section(ui: &mut Ui, style: &Style, headers: &[SectionAnchor<'_>]) {
+pub(super) fn sticky_section(ui: &mut Ui, style: &Style, headers: &[SectionAnchor<'_>], page: Option<Rect>) {
     let clip = ui.clip_rect();
     let Some(current) = headers.iter().rposition(|(rect, ..)| rect.top() < clip.top() - 0.5) else { return };
     let (_, title, note) = &headers[current];
@@ -664,7 +668,7 @@ pub(super) fn sticky_section(ui: &mut Ui, style: &Style, headers: &[SectionAncho
     let at = Rect::from_min_size(pos2(clip.left(), clip.top() + pushed), vec2(clip.width(), height));
     let mut over = ui.new_child(UiBuilder::new().id_salt("sticky-section").max_rect(at));
     over.set_clip_rect(clip);
-    section(&mut over, style, title, *note);
+    section(&mut over, style, title, *note, page);
 }
 
 /// Height of the Money and Completion cards: padding 7, label, number and bar. Source: the menu design.

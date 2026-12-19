@@ -83,7 +83,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect) {
             for row in &disabled {
                 draw_row(ui, ctx, rows, row, false, &mut dragging, pointer, &mut target, &mut selected_response);
             }
-            super::saves::sticky_section(ui, ctx.style, &headers);
+            super::saves::sticky_section(ui, ctx.style, &headers, None);
         },
     );
     if ui.input(|i| i.pointer.any_released()) {
@@ -163,7 +163,7 @@ fn toolbar(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow]) {
 }
 
 fn section_header(ui: &mut Ui, ctx: &Ctx<'_>, title: &str, note: Option<&str>) -> Rect {
-    super::saves::section(ui, ctx.style, title, note)
+    super::saves::section(ui, ctx.style, title, note, None)
 }
 
 #[expect(clippy::too_many_arguments, reason = "The row shares drag and focus state with its list.")]

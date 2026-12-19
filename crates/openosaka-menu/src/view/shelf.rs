@@ -5,7 +5,7 @@ use crate::{
     model::{Action, ShelfClass},
     tokens,
     view::{
-        Ctx, saves,
+        Ctx, layout, saves,
         style::Tone,
         widgets::{
             self, ButtonKind, accessories,
@@ -90,6 +90,8 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
         ),
     ];
     let available: Vec<_> = classes.into_iter().filter(|(_, class, n)| *class == ShelfClass::All || *n > 0).collect();
+    // Inside the outline, as the other pages stop, so the scroll bar is not half under it.
+    let page = layout::snap(ui, spread.shrink(layout::SPREAD_PAD));
     // The header: padding 8 10 7, the star and title on the left taking what is left (at least 120), the filters and
     // the button on the right 8 apart, a 2 px rule under it all.
     let row = cards::shelf_title_height(ctx.style).max(24.0);
@@ -97,8 +99,8 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
     let mut header = layer.new_child(
         UiBuilder::new()
             .max_rect(Rect::from_min_max(
-                spread.min + vec2(HEADER_PAD_X, HEADER_PAD_TOP),
-                pos2(spread.right() - HEADER_PAD_X, spread.top() + HEADER_PAD_TOP + row),
+                page.min + vec2(HEADER_PAD_X, HEADER_PAD_TOP),
+                pos2(page.right() - HEADER_PAD_X, page.top() + HEADER_PAD_TOP + row),
             ))
             .layout(egui::Layout::right_to_left(egui::Align::Center)),
     );
@@ -123,19 +125,21 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
     });
     layer.painter().rect_filled(
         Rect::from_min_max(
-            pos2(spread.left(), spread.top() + header_height - tokens::STROKE_CONTROL),
-            pos2(spread.right(), spread.top() + header_height),
+            pos2(page.left(), page.top() + header_height - tokens::STROKE_CONTROL),
+            pos2(page.right(), page.top() + header_height),
         ),
         0.0,
         ctx.style.palette.line,
     );
-    let body_rect = Rect::from_min_max(pos2(spread.left(), spread.top() + header_height), spread.max);
+    let body_rect = Rect::from_min_max(pos2(page.left(), page.top() + header_height), page.max);
     let mut body = layer.new_child(UiBuilder::new().max_rect(body_rect));
     // A scroll area only clips along its own axis, so the sticky heading would otherwise spread over the whole window.
     body.set_clip_rect(body_rect.intersect(layer.clip_rect()));
-    egui::ScrollArea::vertical().id_salt(("shelf", shelf.save.as_str(), shelf_class_id(shelf.class))).show(
-        &mut body,
-        |ui| {
+    egui::ScrollArea::vertical()
+        .id_salt(("shelf", shelf.save.as_str(), shelf_class_id(shelf.class)))
+        .auto_shrink([false, false])
+        .scroll_bar_rect(layout::scroll_bar_rect(body_rect))
+        .show(&mut body, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut headings: Vec<saves::SectionAnchor<'_>> = Vec::new();
             let Some(owned) = owned else {
@@ -156,7 +160,7 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
                     continue;
                 }
                 let title = format!("{label} · {}", items.len());
-                headings.push((saves::section(ui, ctx.style, &title, None), title, None));
+                headings.push((saves::section(ui, ctx.style, &title, None, Some(spread)), title, None));
                 tiles(
                     ui,
                     ctx,
@@ -166,18 +170,17 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
             if shelf.class == ShelfClass::All && !owned.kept.is_empty() {
                 let title = format!("From mods · {}", owned.kept.len());
                 let note = Some("kept in the save");
-                headings.push((saves::section(ui, ctx.style, &title, note), title, note));
+                headings.push((saves::section(ui, ctx.style, &title, note, Some(spread)), title, note));
                 tiles(ui, ctx, owned.kept.iter().map(|key| (key.as_str(), StickerClass::Room, None, true)));
             }
-            saves::sticky_section(ui, ctx.style, &headings);
+            saves::sticky_section(ui, ctx.style, &headings, Some(spread));
             if owned.items.is_empty() && owned.kept.is_empty() {
                 ui.add_space(26.0);
                 ui.vertical_centered(|ui| {
                     ui.label(ctx.style.rich("No items in this save yet.", &tokens::LABEL, ctx.style.palette.ink2));
                 });
             }
-        },
-    );
+        });
 }
 
 fn shelf_class_id(class: ShelfClass) -> &'static str {

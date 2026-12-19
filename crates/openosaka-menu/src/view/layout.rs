@@ -83,6 +83,11 @@ pub(crate) const DETAIL_TOP_PAD: f32 = 12.0;
 /// How far the scrollbar of the detail page stops short of its ends: the thumb sits near the panel's right edge, where
 /// the rounded corner is a few pixels inside the square page, and a thumb at the very end would stick out of it.
 const SCROLLBAR_END_INSET: f32 = 6.0;
+/// Where the scroll bar of a scroll area that fills `area` sits: the area's right edge, short of its ends by
+/// [`SCROLLBAR_END_INSET`].
+pub(crate) fn scroll_bar_rect(area: Rect) -> Rect {
+    area.shrink2(vec2(0.0, SCROLLBAR_END_INSET))
+}
 /// A right-hand page that scrolls: the scroll area covers the page from its
 /// rule to its far edge and from top to bottom, so that content passes under every edge of the page and the scroll
 /// bar sits on the page's right edge; the padding of the page is part of what scrolls. `lift` moves the content down
@@ -100,7 +105,7 @@ pub(crate) fn detail_page(
     egui::ScrollArea::vertical()
         .id_salt(id_salt)
         .auto_shrink([false, false])
-        .scroll_bar_rect(area.shrink2(vec2(0.0, SCROLLBAR_END_INSET)))
+        .scroll_bar_rect(scroll_bar_rect(area))
         .show(&mut body, |ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
             ui.add_space(DETAIL_TOP_PAD);
