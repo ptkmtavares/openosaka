@@ -1,5 +1,5 @@
 //! Layout in 480-high logical pixels.
-use crate::tokens;
+use crate::{tokens, view::style::Style};
 use egui::{CornerRadius, Painter, Rect, Vec2, pos2, vec2};
 /// Padding of the spread inside its rim: the pages start this far from the rim, so a selection
 /// bar at a row's left edge is not under it.
@@ -45,6 +45,34 @@ pub(crate) fn toolbar_rule(painter: &Painter, bar: Rect, top: bool, colour: egui
         Rect::from_min_max(bar.left_top(), pos2(bar.right(), bar.top() + COLUMN_RULE))
     };
     painter.rect_filled(rule, 0.0, colour);
+}
+
+/// Padding of an empty list section. Source: the Mods list design.
+const EMPTY_SECTION_PAD: Vec2 = vec2(16.0, 26.0);
+/// Gap between an empty section's title and message. Source: the Mods list design.
+const EMPTY_SECTION_GAP: f32 = 4.0;
+
+/// Draws a padded message centred under a list section's heading.
+pub(crate) fn empty_list_section(ui: &mut egui::Ui, style: &Style, title: Option<&str>, text: &str) {
+    let p = style.palette;
+    let width = (ui.available_width() - 2.0 * EMPTY_SECTION_PAD.x).max(0.0);
+    let centered = |text, ty, colour| {
+        let mut job = egui::text::LayoutJob::default();
+        job.append(text, 0.0, style.format(ty, colour));
+        job.wrap.max_width = width;
+        job.halign = egui::Align::Center;
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let title = title.map(|text| centered(text, &tokens::EMPTY_TITLE, p.ink2));
+    let text = centered(text, &tokens::LABEL, p.ink3);
+    let title_h = title.as_ref().map_or(0.0, |g| g.size().y + EMPTY_SECTION_GAP);
+    let height = 2.0 * EMPTY_SECTION_PAD.y + title_h + text.size().y;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
+    let top = pos2(rect.center().x, rect.top() + EMPTY_SECTION_PAD.y);
+    if let Some(title) = title {
+        ui.painter().galley(top, title, p.ink2);
+    }
+    ui.painter().galley(top + vec2(0.0, title_h), text, p.ink3);
 }
 
 /// Space below the last line of a detail page. Source: the menu design.

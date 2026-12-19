@@ -88,7 +88,7 @@ fn list(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
             .max_rect(Rect::from_min_max(pos2(rect.left(), top_bar.bottom()), pos2(rect.right(), bottom_bar.top()))),
     );
     let Some(rows) = ctx.state.saves.as_ref() else {
-        body.label(ctx.style.rich("Loading saves...", &tokens::BODY, ctx.style.palette.ink3));
+        layout::empty_list_section(&mut body, ctx.style, None, "Loading saves...");
         return;
     };
     let playing = ctx.state.snapshot.as_ref().map(|s| &s.save);
@@ -117,18 +117,13 @@ fn list(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
         if let Some(row) = first {
             card(ui, ctx, row);
         } else {
-            ui.label(ctx.style.rich("This save is not in the list.", &tokens::CAPTION, ctx.style.palette.ink3));
+            layout::empty_list_section(ui, ctx.style, None, "This save is not in the list.");
         }
         headers.push((section(ui, ctx.style, &other_heading, None), other_heading.clone(), None));
         if ordered.is_empty() {
             let text =
                 if query.is_empty() { "No other saves".to_owned() } else { format!("No save matches \"{query}\"") };
-            ui.label(ctx.style.rich(&text, &tokens::LABEL, ctx.style.palette.ink));
-            ui.label(ctx.style.rich(
-                "A new save starts from the original's first day.",
-                &tokens::CAPTION,
-                ctx.style.palette.ink3,
-            ));
+            layout::empty_list_section(ui, ctx.style, Some(&text), "A new save starts from the original's first day.");
         }
         for row in ordered {
             card(ui, ctx, row);

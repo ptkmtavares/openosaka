@@ -70,7 +70,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect) {
             let note = Some("a later mod wins over an earlier one");
             headers.push((section_header(ui, ctx, "Load order", note), "Load order".to_owned(), note));
             if enabled.is_empty() {
-                empty(ui, ctx, Some("No mod is on"), "The game plays its own content.");
+                layout::empty_list_section(ui, ctx.style, Some("No mod is on"), "The game plays its own content.");
             }
             for row in &enabled {
                 draw_row(ui, ctx, rows, row, can_drag, &mut dragging, pointer, &mut target, &mut selected_response);
@@ -78,7 +78,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect) {
             let off = format!("Off · {}", disabled.len());
             headers.push((section_header(ui, ctx, &off, None), off, None));
             if disabled.is_empty() {
-                empty(ui, ctx, None, "Every installed mod is on.");
+                layout::empty_list_section(ui, ctx.style, None, "Every installed mod is on.");
             }
             for row in &disabled {
                 draw_row(ui, ctx, rows, row, false, &mut dragging, pointer, &mut target, &mut selected_response);
@@ -160,24 +160,6 @@ fn toolbar(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow]) {
     if response.changed() {
         ctx.act(&response, Action::Search(Tab::Mods, search));
     }
-}
-
-/// An empty list section, centred: 26 px above and below, 16 at the sides, an optional bold
-/// title 4 px over the line.
-fn empty(ui: &mut Ui, ctx: &Ctx<'_>, title: Option<&str>, text: &str) {
-    let p = ctx.style.palette;
-    let width = ui.available_width() - 32.0;
-    let title = title.map(|title| ctx.style.galley(ui, title, &tokens::EMPTY_TITLE, p.ink2, width));
-    let text = ctx.style.galley(ui, text, &tokens::LABEL, p.ink3, width);
-    let title_h = title.as_ref().map_or(0.0, |g| g.size().y + 4.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0 + title_h + text.size().y), Sense::hover());
-    let mut y = rect.top() + 26.0;
-    if let Some(title) = title {
-        let height = title.size().y;
-        ui.painter().galley(pos2(rect.center().x - title.size().x / 2.0, y), title, p.ink2);
-        y += height + 4.0;
-    }
-    ui.painter().galley(pos2(rect.center().x - text.size().x / 2.0, y), text, p.ink3);
 }
 
 fn section_header(ui: &mut Ui, ctx: &Ctx<'_>, title: &str, note: Option<&str>) -> Rect {
