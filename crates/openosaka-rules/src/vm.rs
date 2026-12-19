@@ -17,8 +17,9 @@ use std::rc::Rc;
 /// Interrupt checks (function calls and loop iterations) one call of the run stage may take: a choice or a script is a
 /// few hundred; a loop that never ends is stopped after this.
 const CALL_BUDGET: u32 = 2_000_000;
-/// Interrupt checks the data stage may take: it declares a few thousand prototypes, once.
-const DATA_BUDGET: u32 = 200_000_000;
+/// Interrupt checks the data stage may take: it declares a few thousand prototypes, once. The bundled rules spend under
+/// a hundred per file; a loop that never ends is refused after this in about half a second.
+const DATA_BUDGET: u32 = 20_000_000;
 /// Bytes the VM may hold: the declared prototypes are well under a megabyte.
 const MEMORY_LIMIT: usize = 64 << 20;
 /// The base functions a file may use; none of them reaches the host, keeps state, exposes an address or iterates in an
