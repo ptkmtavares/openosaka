@@ -1,8 +1,9 @@
 # cargo-nextest profiles (https://nexte.st). `cargo nextest run` uses `default`; the others are chosen with `--profile`.
-# Every profile builds with the `test` profile of Cargo.toml; never pass `--release`.
-#   cargo nextest run --workspace --offline                                           # tier 1
-#   cargo nextest run --workspace --offline --profile tier2 --run-ignored all         # tier 2 without fidelity
-#   cargo nextest run --workspace --offline --profile fidelity --run-ignored all      # comparisons with the original
+# Tier 1 builds with the `test` profile of Cargo.toml, tiers 2 and fidelity with its `tier2` profile (`--cargo-profile`,
+# which nextest has no config key for); never pass `--release`.
+#   cargo nextest run --workspace --offline                                                              # tier 1
+#   cargo nextest run --workspace --offline --cargo-profile tier2 --profile tier2 --run-ignored all      # tier 2 without fidelity
+#   cargo nextest run --workspace --offline --cargo-profile tier2 --profile fidelity --run-ignored all   # comparisons with the original
 # Nextest has no config key for `--run-ignored`; the flag stays on the command line.
 nextest-version = "0.9.152"
 
@@ -22,6 +23,12 @@ path = "junit.xml"
 inherits = "default"
 slow-timeout = { period = "300s", terminate-after = 6 }
 default-filter = "not test(/^fidelity::/)"
+
+# The pass-thread tests measure a real presenter for seconds. Beside the audits, which keep every core busy, one of them
+# can be starved past its bound; it runs again, and a defect fails every attempt.
+[[profile.tier2.overrides]]
+filter = "test(/^content::world_pass_thread::/)"
+retries = 2
 
 # Fidelity: the tests under `tests/it/fidelity/`, which also read OPENOSAKA_RUNTIME and OPENOSAKA_REVERSE.
 [profile.fidelity]

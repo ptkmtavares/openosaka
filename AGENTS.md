@@ -95,11 +95,11 @@ cargo clippy --workspace --all-targets --offline -- -D warnings      # or -p <cr
 cargo nextest run --workspace --offline                             # tier 1 (profile `default` of .config/nextest.toml)
 cargo nextest run -p <crate> --offline [<test-name-filter>]
 export OPENOSAKA_CONTENT=/path/to/content OPENOSAKA_ORIGINAL=/path/to/game OPENOSAKA_RUNTIME=/path/to/runtime-fixtures OPENOSAKA_REVERSE=/path/to/reverse-evidence
-cargo nextest run --workspace --offline --profile tier2 --run-ignored all       # tier 2 without fidelity; one crate: -p <crate> [<filter>]
-cargo nextest run --workspace --offline --profile fidelity --run-ignored all    # comparisons with the original's captured behavior
+cargo nextest run --workspace --offline --cargo-profile tier2 --profile tier2 --run-ignored all       # tier 2 without fidelity; one crate: -p <crate> [<filter>]
+cargo nextest run --workspace --offline --cargo-profile tier2 --profile fidelity --run-ignored all    # comparisons with the original's captured behavior
 ```
 
-Tests build with the `test` profile of `Cargo.toml` (optimised, no LTO), never `--release`: the same command locally and in CI. CI sets `CARGO_BUILD_WARNINGS=deny`; Linux runs tier 1 on pull requests and pushes to main, Windows on relevant pushes to main, releases and manual dispatch. The hosted runners have no GPU, so GPU tier-1 tests use lavapipe (Vulkan) and WARP (Direct3D 12). `bash .github/scripts/features.sh` runs the feature-off checks locally.
+Tier 1 builds with the `test` profile of `Cargo.toml` and tier 2 and fidelity with its `tier2` profile (`--cargo-profile tier2`), never `--release`: the same command locally and in CI. `test` leaves the workspace crates unoptimised, because rebuilding their test binaries costs far more than running the tests; `tier2` optimises them, because its tests work on whole imported content. CI sets `CARGO_BUILD_WARNINGS=deny`; Linux runs tier 1 on pull requests and pushes to main, Windows on relevant pushes to main, releases and manual dispatch. The hosted runners have no GPU, so GPU tier-1 tests use lavapipe (Vulkan) and WARP (Direct3D 12). `bash .github/scripts/features.sh` runs the feature-off checks locally.
 
 ## Work and delivery
 

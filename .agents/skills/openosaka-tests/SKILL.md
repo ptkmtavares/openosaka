@@ -101,13 +101,13 @@ Session::with(&content, &config, |session| {
 
 ## Run and report
 
-Use the optimized `test` profile from `Cargo.toml`; never pass `--release` for nextest (fat LTO links each test binary). Profiles live in `.config/nextest.toml`:
+Tier 1 uses the `test` profile of `Cargo.toml` (workspace crates unoptimised, dependencies optimised) and tiers 2 and fidelity its `tier2` profile through `--cargo-profile tier2`; never pass `--release` for nextest (fat LTO links each test binary). A test is fast unoptimised: no long numeric loop, no thousands of fuzz cases, no real-time wait; a crate whose tests cannot avoid one gets a `[profile.test.package.<crate>]` override. Nextest profiles live in `.config/nextest.toml`:
 
 ```sh
 cargo nextest run --workspace --offline
 cargo nextest run -p <crate> --offline [<filter>]
-cargo nextest run --workspace --offline --profile tier2 --run-ignored all
-cargo nextest run --workspace --offline --profile fidelity --run-ignored all
+cargo nextest run --workspace --offline --cargo-profile tier2 --profile tier2 --run-ignored all
+cargo nextest run --workspace --offline --cargo-profile tier2 --profile fidelity --run-ignored all
 ```
 
 Tier 2 requires its variables and excludes fidelity; the fidelity profile runs comparisons with the original. The bracketed filter is optional notation, not a literal shell argument. Run focused tests while iterating, then the required workspace gates from `skill://openosaka-phase`. Run `cargo test --doc --workspace --locked` when relevant runnable documentation changes and the workspace supports it (nextest does not run doctests). Report actual executed suites, skipped external tiers, failures and their reasons. Never claim coverage, equivalence or a passed test that was not established.

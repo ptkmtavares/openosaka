@@ -147,11 +147,24 @@ debug = 1
 debug = false
 opt-level = 2
 
-# Every test command, local and CI, uses this profile and never `--release`: release's fat LTO and single codegen unit
-# would apply to every test binary. Dependencies keep `opt-level = 2`.
+# Every tier-1 test command, local and CI, uses this profile and never `--release`: release's fat LTO and single codegen
+# unit would apply to every test binary. The workspace crates are not optimized, because rebuilding and relinking their
+# test binaries after an edit costs far more than running the tests; dependencies keep `opt-level = 2`. A crate whose
+# own tests run a long numeric loop is optimized below.
 [profile.test]
-opt-level = 1
+opt-level = 0
 debug = "line-tables-only"
+
+# `portable_lanes_match_sse` compares a million random angles and matrices bit for bit; unoptimized it outlasts every
+# other test of the workspace.
+[profile.test.package.openosaka-core]
+opt-level = 2
+
+# Tier 2 and fidelity (`cargo nextest run --cargo-profile tier2`): their tests work on whole imported content, where
+# unoptimized workspace code runs several times slower than the build time it saves.
+[profile.tier2]
+inherits = "test"
+opt-level = 1
 
 [profile.release]
 opt-level = 3
