@@ -447,8 +447,14 @@ impl Autonomous<'_> {
                     audio.play_menu_cue(key);
                 }
             }
+            #[cfg(feature = "audio")]
+            MenuCommand::InterfaceCue(name) => {
+                if let Some(audio) = &self.audio.engine {
+                    audio.play_interface_cue(name);
+                }
+            }
             #[cfg(not(feature = "audio"))]
-            MenuCommand::Cue(_) => {}
+            MenuCommand::Cue(_) | MenuCommand::InterfaceCue(_) => {}
         }
         Ok(())
     }

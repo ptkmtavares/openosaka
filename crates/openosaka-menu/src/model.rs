@@ -7,6 +7,7 @@ mod pending;
 mod position;
 mod saves;
 mod settings;
+mod sound;
 
 pub(crate) use dialog::{BubbleSide, Button, ButtonKind, Dialog, DialogInput, InputRule, Tone};
 pub(crate) use mods::{mod_applied, mod_problem, overlaps, req_status};
@@ -20,7 +21,7 @@ pub(crate) use settings::{
 
 use crate::catalog::Group;
 use crate::host::{
-    ExitOp, FilePurpose, ModsView, Owned, Playing, PresetRow, Reply, Request, SaveRow, SavesRequest, Snapshot,
+    Cue, ExitOp, FilePurpose, ModsView, Owned, Playing, PresetRow, Reply, Request, SaveRow, SavesRequest, Snapshot,
     StickerImage,
 };
 use egui::Id;
@@ -135,6 +136,8 @@ type WallpaperBefore = Vec<(&'static str, Option<Option<toml::Value>>)>;
 /// A player interaction or a deferred dialog action.
 #[derive(Debug, Clone)]
 pub(crate) enum Action {
+    /// Play feedback produced by a visual interaction.
+    Cue(Cue),
     /// Select a tab, loading its list on first use.
     Tab(Tab),
     /// Select a settings view.
@@ -191,6 +194,8 @@ pub(crate) enum Action {
     SetConfirmed(&'static str, String),
     /// Update a slider using CLI-formatted numeric text.
     Drag(&'static str, String),
+    /// A slider moved to a different displayed value; `true` means it increased.
+    Slide(bool),
     /// Finish a slider interaction.
     DragEnd(&'static str),
     /// Toggle a boolean setting.
@@ -322,11 +327,14 @@ pub(crate) enum Action {
 }
 #[derive(Debug)]
 enum PendingOperation {
-    /// A save was created, copied, renamed, deleted or imported; a created save that is to play next is named.
+    /// A save was created, copied, renamed or imported; a created save that is to play next is named.
     Save(Option<SaveName>),
+    /// A save or preset was deleted.
+    Delete,
     /// A save was written to a file.
     Export,
     Mod,
+    ModToggle(bool),
     Preset,
 }
 
@@ -576,6 +584,8 @@ impl State {
     }
     /// Applies an answer from the application.
     pub(crate) fn reply(&mut self, reply: Reply, out: &mut Vec<Request>) {
+        let feedback = sound::Feedback::observe(self, out);
+        let mut completed = None;
         match reply {
             Reply::Written(result) => {
                 if let Some(before) = self.writes.pop_front()
@@ -664,12 +674,24 @@ impl State {
                 let operation = self.operations.pop_front();
                 match result {
                     Ok(text) => {
+                        completed = Some(match operation {
+                            Some(PendingOperation::Delete) => Cue::Delete,
+                            Some(PendingOperation::ModToggle(true)) => Cue::ToggleOn,
+                            Some(PendingOperation::ModToggle(false)) => Cue::ToggleOff,
+                            _ => Cue::Success,
+                        });
                         // The application follows every operation with the new list of what it changed, except an
                         // export, which changes no save.
                         match operation {
                             Some(PendingOperation::Save(Some(name))) => reduce(self, Action::PlaySave(name), out),
                             Some(PendingOperation::Export) => out.push(Request::Saves(SavesRequest::List)),
-                            Some(PendingOperation::Save(None) | PendingOperation::Mod | PendingOperation::Preset)
+                            Some(
+                                PendingOperation::Save(None)
+                                | PendingOperation::Delete
+                                | PendingOperation::Mod
+                                | PendingOperation::ModToggle(_)
+                                | PendingOperation::Preset,
+                            )
                             | None => {}
                         }
                         self.toast(text, Tone::Info);
@@ -732,6 +754,7 @@ impl State {
             },
             Reply::Picked(_, None) => {}
         }
+        feedback.finish(self, out, completed, None);
     }
     fn toast(&mut self, text: String, tone: Tone) {
         self.events.push(Event::Toast { text, tone, undo: None });
@@ -745,15 +768,19 @@ impl State {
                 Request::Saves(
                     crate::host::SavesRequest::Copy(..)
                     | crate::host::SavesRequest::Rename(..)
-                    | crate::host::SavesRequest::Delete(..)
                     | crate::host::SavesRequest::Import(..),
                 ) => self.operations.push_back(PendingOperation::Save(None)),
-                Request::Mods(crate::host::ModsRequest::SetEnabled(..) | crate::host::ModsRequest::Move(..)) => {
-                    self.operations.push_back(PendingOperation::Mod)
+                Request::Mods(crate::host::ModsRequest::SetEnabled(_, enabled)) => {
+                    self.operations.push_back(PendingOperation::ModToggle(*enabled))
                 }
-                Request::Presets(
-                    crate::host::PresetsRequest::Create { .. } | crate::host::PresetsRequest::Delete(..),
-                ) => self.operations.push_back(PendingOperation::Preset),
+                Request::Mods(crate::host::ModsRequest::Move(..)) => self.operations.push_back(PendingOperation::Mod),
+                Request::Presets(crate::host::PresetsRequest::Create { .. }) => {
+                    self.operations.push_back(PendingOperation::Preset)
+                }
+                Request::Presets(crate::host::PresetsRequest::Delete(..))
+                | Request::Saves(crate::host::SavesRequest::Delete(..)) => {
+                    self.operations.push_back(PendingOperation::Delete)
+                }
                 _ => {}
             }
         }
@@ -767,11 +794,15 @@ impl State {
 /// Reduces one interaction and emits application requests.
 pub(crate) fn reduce(state: &mut State, action: Action, out: &mut Vec<Request>) {
     let start = out.len();
+    let feedback = (state.reducing == 0).then(|| {
+        (sound::Feedback::observe(state, out), sound::interaction(state, &action), sound::write_cue(state, &action))
+    });
     state.reducing += 1;
     reduce_inner(state, action, out);
     state.reducing -= 1;
-    if state.reducing == 0 {
+    if let Some((feedback, input, write)) = feedback {
         state.track_operations(&out[start..]);
+        feedback.finish(state, out, input, write);
     }
 }
 
@@ -785,6 +816,7 @@ fn reduce_inner(state: &mut State, action: Action, out: &mut Vec<Request>) {
         return;
     }
     match action {
+        Action::Cue(cue) => out.push(Request::Cue(cue)),
         Action::NeedStickers(keys) => {
             let wanted: Vec<String> = keys
                 .into_iter()
@@ -958,6 +990,31 @@ mod tests {
     }
 
     #[test]
+    fn mod_completions_report_toggle_move_and_failure_independently() {
+        use crate::host::{ModsRequest, Relative};
+
+        let mut state = state();
+        let mut out = Vec::new();
+        state.track_operations(&[
+            Request::Mods(ModsRequest::SetEnabled("a".into(), true)),
+            Request::Mods(ModsRequest::Move("a".into(), Relative::After("b".into()))),
+            Request::Mods(ModsRequest::SetEnabled("a".into(), false)),
+            Request::Mods(ModsRequest::SetEnabled("b".into(), true)),
+        ]);
+        state.reply(Reply::Done(Ok("enabled".into())), &mut out);
+        assert_eq!(out, [Request::Cue(Cue::ToggleOn)]);
+        out.clear();
+        state.reply(Reply::Done(Ok("moved".into())), &mut out);
+        assert_eq!(out, [Request::Cue(Cue::Success)]);
+        out.clear();
+        state.reply(Reply::Done(Ok("disabled".into())), &mut out);
+        assert_eq!(out, [Request::Cue(Cue::ToggleOff)]);
+        out.clear();
+        state.reply(Reply::Done(Err("failed".into())), &mut out);
+        assert_eq!(out, [Request::Cue(Cue::Error)]);
+    }
+
+    #[test]
     fn settings_write_undo_and_refusal() {
         let mut state = state();
         let mut requests = Vec::new();
@@ -1000,7 +1057,8 @@ mod tests {
         let mut requests = Vec::new();
         let name = SaveName::default();
         reduce(&mut state, Action::DeleteSaveConfirm(name.clone()), &mut requests);
-        assert!(requests.is_empty());
+        assert_eq!(requests, [Request::Cue(Cue::Error)]);
+        requests.clear();
         reduce(&mut state, Action::RenameSaveConfirm(name, "new-name".into()), &mut requests);
         assert!(
             matches!(requests.as_slice(), [Request::Queue(ExitOp::RenamePlaying(to))] if to.as_str() == "new-name")
@@ -1054,7 +1112,7 @@ mod tests {
         reduce(&mut state, Action::PlaySave(next.clone()), &mut requests);
         requests.clear();
         reduce(&mut state, Action::DeleteSaveConfirm(next), &mut requests);
-        assert!(requests.is_empty());
+        assert_eq!(requests, [Request::Cue(Cue::Error)]);
     }
 
     #[test]
@@ -1066,12 +1124,21 @@ mod tests {
         assert!(wallpaper_overridable("graphics.gpu"));
         assert!(!wallpaper_overridable("window.menu"), "a window-only setting has no wallpaper value");
         reduce(&mut state, Action::Override("audio.volume", true), &mut requests);
-        assert_eq!(requests, [Request::WriteWallpaper(vec![("audio.volume", Some(DEFAULT_VOLUME.to_string()))])]);
+        assert_eq!(
+            requests,
+            [
+                Request::WriteWallpaper(vec![("audio.volume", Some(DEFAULT_VOLUME.to_string()))]),
+                Request::Cue(Cue::ToggleOn),
+            ]
+        );
         requests.clear();
         reduce(&mut state, Action::OnWallpaper(Box::new(Action::Set("audio.volume", "40".into()))), &mut requests);
         // The edit lands in the wallpaper's value and is written to the wallpaper's table; the shared value and the
         // running game stay as they were, and nothing waits for a restart.
-        assert_eq!(requests, [Request::WriteWallpaper(vec![("audio.volume", Some("40".into()))])]);
+        assert_eq!(
+            requests,
+            [Request::WriteWallpaper(vec![("audio.volume", Some("40".into()))]), Request::Cue(Cue::Apply),]
+        );
         assert_eq!(state.wp["audio.volume"], Some(toml::Value::Integer(40)));
         assert_eq!(state.values["audio.volume"], Some(toml::Value::Integer(DEFAULT_VOLUME)));
         assert!(model_pending(&state).is_empty());
@@ -1081,7 +1148,7 @@ mod tests {
         assert_eq!(state.wp["audio.volume"], Some(toml::Value::Integer(DEFAULT_VOLUME)));
         requests.clear();
         reduce(&mut state, Action::Override("audio.volume", false), &mut requests);
-        assert_eq!(requests, [Request::WriteWallpaper(vec![("audio.volume", None)])]);
+        assert_eq!(requests, [Request::WriteWallpaper(vec![("audio.volume", None)]), Request::Cue(Cue::ToggleOff),]);
         assert!(!state.wp.contains_key("audio.volume"));
     }
 
@@ -1107,10 +1174,11 @@ mod tests {
         let mut state = state();
         let mut out = Vec::new();
         reduce(&mut state, Action::Set("window.menu", "original".into()), &mut out);
-        assert!(out.is_empty());
+        assert_eq!(out, [Request::Cue(Cue::PanelOpen)]);
+        out.clear();
         reduce(&mut state, Action::DialogPress(1), &mut out);
         assert!(
-            matches!(out.as_slice(), [Request::Cue("kettei"), Request::Write(pairs)] if pairs[0].0 == "window.menu")
+            matches!(out.as_slice(), [Request::Cue(Cue::Apply), Request::Write(pairs)] if pairs[0].0 == "window.menu")
         );
     }
 
@@ -1121,11 +1189,15 @@ mod tests {
         reduce(&mut state, Action::Capture("controls.exit_key"), &mut out);
         reduce(&mut state, Action::Bind("Enter".into()), &mut out);
         assert!(state.capture_error.is_some());
+        assert_eq!(out, [Request::Cue(Cue::Error)]);
+        out.clear();
         reduce(&mut state, Action::Bind("F9".into()), &mut out);
         assert!(state.dialog.is_some());
+        assert_eq!(out, [Request::Cue(Cue::PanelOpen)]);
+        out.clear();
         reduce(&mut state, Action::DialogPress(1), &mut out);
         assert!(
-            matches!(out.as_slice(), [Request::Cue("kettei"), Request::Write(pairs)] if pairs.iter().any(|(key, value)| *key == "controls.speed_key" && value.as_deref() == Some("off")))
+            matches!(out.as_slice(), [Request::Cue(Cue::Apply), Request::Write(pairs)] if pairs.iter().any(|(key, value)| *key == "controls.speed_key" && value.as_deref() == Some("off")))
         );
     }
 
@@ -1187,7 +1259,7 @@ mod tests {
         let mut out = Vec::new();
         reduce(&mut state, Action::SizeSet("window.width", 1024), &mut out);
         assert!(
-            matches!(out.as_slice(), [Request::Write(pairs)]
+            matches!(out.as_slice(), [Request::Write(pairs), Request::Cue(Cue::Apply)]
                 if pairs.as_slice() == [("window.width", Some("1024".to_owned())), ("window.height", Some("600".to_owned()))]),
             "{out:?}"
         );
@@ -1218,9 +1290,8 @@ mod tests {
         assert_eq!(out, [Request::PickFile(FilePurpose::Picture("window.splash"))]);
         out.clear();
         state.reply(Reply::Picked(FilePurpose::Picture("window.splash"), Some("/a/b.png".into())), &mut out);
-        assert!(
-            matches!(out.as_slice(), [Request::Write(pairs)] if pairs[0] == ("window.splash", Some("/a/b.png".to_owned())))
-        );
+        assert!(matches!(out.as_slice(), [Request::Write(pairs), Request::Cue(Cue::Apply)]
+                if pairs[0] == ("window.splash", Some("/a/b.png".to_owned()))));
     }
 
     #[test]
@@ -1281,7 +1352,9 @@ mod tests {
         let mut state = state();
         let mut out = Vec::new();
         reduce(&mut state, Action::Quit, &mut out);
-        assert!(out.is_empty() && state.dialog.is_some(), "the first press asks for confirmation");
+        assert_eq!(out, [Request::Cue(Cue::PanelOpen)], "the first press only opens a dialog");
+        assert!(state.dialog.is_some());
+        out.clear();
         reduce(&mut state, Action::QuitConfirm, &mut out);
         assert_eq!(out, [Request::Quit]);
     }
@@ -1290,6 +1363,7 @@ mod tests {
         let mut state = state();
         let mut out = Vec::new();
         reduce(&mut state, Action::NewSave, &mut out);
+        out.clear();
         reduce(&mut state, Action::DialogInput("con".into()), &mut out);
         reduce(&mut state, Action::DialogPress(1), &mut out);
         assert_eq!(
@@ -1348,7 +1422,7 @@ mod tests {
         let mut state = state();
         let mut out = Vec::new();
         reduce(&mut state, Action::RemoveMod("hat".into()), &mut out);
-        assert!(out.is_empty());
+        assert_eq!(out, [Request::Cue(Cue::PanelOpen)]);
         reduce(&mut state, Action::DialogPress(1), &mut out);
         assert_eq!(state.ops, [ExitOp::ModRemove("hat".into())]);
         reduce(&mut state, Action::Unqueue(0), &mut out);
@@ -1479,7 +1553,7 @@ mod tests {
             values: vec![("audio.volume", "20".into()), ("window.menu", "original".into())],
         }]);
         reduce(&mut state, Action::PresetApply("original".into()), &mut out);
-        assert!(out.is_empty(), "nothing is written before the answer: {out:?}");
+        assert_eq!(out, [Request::Cue(Cue::PanelOpen)], "nothing is written before the answer");
         assert!(state.dialog.as_ref().is_some_and(|dialog| dialog.text.contains("no way back to this menu")));
         reduce(&mut state, Action::DialogPress(1), &mut out);
         let written = out.iter().find_map(|request| match request {
@@ -1572,9 +1646,12 @@ mod tests {
         reduce(&mut state, Action::Capture("controls.zoom_key"), &mut out);
         reduce(&mut state, Action::Bind("F9".into()), &mut out);
         assert!(state.capture_error.is_some() && state.capture.is_some(), "a refusal is shown beside the key cap");
-        assert!(out.is_empty());
+        assert_eq!(out, [Request::Cue(Cue::Error)]);
+        out.clear();
         reduce(&mut state, Action::Bind("ctrl+wheel".into()), &mut out);
-        assert!(matches!(out.as_slice(), [Request::Write(pairs)] if pairs[0].0 == "controls.zoom_key"));
+        assert!(
+            matches!(out.as_slice(), [Request::Write(pairs), Request::Cue(Cue::Apply)] if pairs[0].0 == "controls.zoom_key")
+        );
     }
 
     #[test]
@@ -1584,19 +1661,66 @@ mod tests {
         reduce(&mut state, Action::NewSaveConfirm("new".into(), false), &mut out);
         out.clear();
         state.reply(Reply::Done(Ok("made".into())), &mut out);
-        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(out, [Request::Cue(Cue::Success)]);
 
         state.mods = Some(mods_view(&[("a", ModStatus::Ok)]));
         reduce(&mut state, Action::ToggleMod("a".into()), &mut out);
         out.clear();
         state.reply(Reply::Done(Err("refused".into())), &mut out);
-        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(out, [Request::Cue(Cue::Error)]);
 
         // An export changes no save: the one list the menu still asks for.
         let name = SaveName::default();
         state.reply(Reply::Picked(FilePurpose::ExportSave(name), Some("/a/b.save".into())), &mut out);
         out.clear();
         state.reply(Reply::Done(Ok("written".into())), &mut out);
-        assert_eq!(out, [Request::Saves(SavesRequest::List)]);
+        assert_eq!(out, [Request::Saves(SavesRequest::List), Request::Cue(Cue::Success)]);
+    }
+
+    #[test]
+    fn feedback_follows_the_change_instead_of_every_action() {
+        let mut state = state();
+        let mut out = Vec::new();
+        let mut check = |action, expected| {
+            out.clear();
+            reduce(&mut state, action, &mut out);
+            let cues = out.iter().filter_map(|request| match request {
+                Request::Cue(cue) => Some(*cue),
+                _ => None,
+            });
+            assert!(cues.eq(expected), "{out:?}");
+        };
+        check(Action::Tab(Tab::Settings), None);
+        check(Action::Tab(Tab::Saves), Some(Cue::Move));
+        check(Action::Tab(Tab::Saves), None);
+        check(Action::Search(Tab::Saves, "old".into()), None);
+        check(Action::Toggle("audio.mute_when_hidden"), Some(Cue::ToggleOff));
+        check(Action::Toggle("audio.mute_when_hidden"), Some(Cue::ToggleOn));
+        check(Action::Set("audio.volume", "100".into()), Some(Cue::Apply));
+        check(Action::Step("audio.volume", 1.0), None);
+        check(Action::Step("audio.volume", -1.0), Some(Cue::StepDown));
+        check(Action::Step("audio.volume", 1.0), Some(Cue::StepUp));
+        check(Action::Sheet, Some(Cue::PanelOpen));
+        check(Action::Sheet, Some(Cue::PanelClose));
+        check(Action::Why("Unavailable here".into()), Some(Cue::Notice));
+    }
+
+    #[test]
+    fn deleting_a_save_sounds_done_only_after_the_file_is_removed() {
+        let mut state = state();
+        let mut out = Vec::new();
+        let name = SaveName::new("spare").expect("a valid name");
+        for (result, expected) in [(Err("refused".into()), Cue::Error), (Ok("removed".into()), Cue::Delete)] {
+            reduce(&mut state, Action::DeleteSave(name.clone()), &mut out);
+            assert_eq!(out, [Request::Cue(Cue::PanelOpen)]);
+            out.clear();
+            reduce(&mut state, Action::DialogPress(1), &mut out);
+            assert!(out.contains(&Request::Saves(SavesRequest::Delete(name.clone()))));
+            assert!(!out.contains(&Request::Cue(Cue::Delete)));
+            out.clear();
+            state.reply(Reply::Done(result), &mut out);
+            assert_eq!(out, [Request::Cue(expected)]);
+            out.clear();
+        }
     }
 }

@@ -302,6 +302,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn group_preview_is_silent_even_over_its_stickers() {
+        let context = egui::Context::default();
+        let style = Style { palette: &tokens::LIGHT, text: 1.0, reduced_motion: true, now: std::time::Instant::now() };
+        let stickers = [(cards::StickerClass::Room.into(), 0.0); 2];
+        let frame = |position: Option<egui::Pos2>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 200.0))),
+                events: position.into_iter().map(egui::Event::PointerMoved).collect(),
+                ..Default::default()
+            };
+            let mut hit = None;
+            let mut output = context.run_ui(input, |ui| {
+                let row = sticker_row_all(ui, &style, &stickers, 1, "Items", Some("See all"));
+                hit = Some((row.rect, row.hovered()));
+            });
+            output.textures_delta.clear();
+            let (rect, hovered) = hit.expect("preview row drawn");
+            (rect, hovered, cards::take_sticker_hover(&context))
+        };
+        let (row, _, _) = frame(None);
+        let first = row.min + STICKERS_PAD + vec2(STICKER_CELL / 2.0, STICKER_CELL / 2.0);
+        let stride = vec2(STICKER_CELL + STICKER_GAP, 0.0);
+        for pointer in [first, first + stride, first + stride * 2.0, row.right_bottom() - vec2(20.0, 8.0)] {
+            let (_, hovered, candidate) = frame(Some(pointer));
+            assert!(hovered, "the preview remains one hover target at {pointer:?}");
+            assert!(candidate.is_none(), "a grouped preview does not request hover audio");
+        }
+    }
+
+    #[test]
     fn the_sticker_row_shows_what_its_width_holds_and_leaves_a_cell_for_the_counter() {
         // A cell is 40 wide with 4 between, and the row pads 6 on each side.
         let check = |total: usize, width: f32, shown: usize| {

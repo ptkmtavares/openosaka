@@ -37,6 +37,8 @@ const TEXT_CURSOR_W: f32 = 1.0;
 #[derive(Default)]
 pub(crate) struct FrameView {
     badge: Badge,
+    sticker_hover: Option<Id>,
+    sticker_pointer: Option<egui::Pos2>,
     anchors: HashMap<Id, Rect>,
     toasts: toast::Toasts,
     dialog_seen: bool,
@@ -56,6 +58,14 @@ impl FrameView {
     pub(crate) fn over_panel(&self, pos: egui::Pos2) -> bool {
         self.panel.is_some_and(|panel| panel.contains(pos))
     }
+    /// Tracks pointer entry independently of focus and animation frames.
+    fn sticker_entered(&mut self, hover: Option<Id>, pointer: Option<egui::Pos2>, clicking: bool) -> bool {
+        let moved = pointer.is_some() && pointer != self.sticker_pointer;
+        let entered = moved && !clicking && hover.is_some() && hover != self.sticker_hover;
+        self.sticker_pointer = pointer;
+        self.sticker_hover = hover;
+        entered
+    }
 }
 
 /// Inputs for one frame of the chrome.
@@ -70,6 +80,8 @@ pub(crate) struct Draw<'a> {
     pub(crate) offset: f32,
     /// Panel opacity.
     pub(crate) opacity: f32,
+    /// Whether the menu has finished opening and can take input.
+    pub(crate) interactive: bool,
     /// Actions produced this frame.
     pub(crate) actions: &'a mut Vec<Action>,
     /// Last control that produced an action.
@@ -127,7 +139,7 @@ impl FrameView {
     }
     /// Draws the complete menu, collecting actions without mutating the model.
     pub(crate) fn show(&mut self, egui: &egui::Context, state: &mut State, draw: Draw<'_>) {
-        let Draw { style, tweens, area, offset, opacity, actions, src } = draw;
+        let Draw { style, tweens, area, offset, opacity, interactive, actions, src } = draw;
         let p = style.palette;
         egui.all_styles_mut(|egui_style| {
             egui_style.visuals.override_text_color = Some(p.ink);
@@ -142,6 +154,7 @@ impl FrameView {
         super::nav::begin(egui);
         egui.all_styles_mut(|egui_style| egui_style.visuals.text_cursor.stroke = Stroke::new(TEXT_CURSOR_W, p.ink));
         let before_chrome = actions.len();
+        let modal = state.dialog.is_some() || state.busy.is_some();
         if state.sheet && !self.sheet_seen && !style.reduced_motion {
             tweens.start(Id::unique("sheet-in"), tokens::SHEET_IN, style.now);
         }
@@ -160,6 +173,11 @@ impl FrameView {
         let [head, spread, foot] = layout::regions(panel);
         let pending = model::pending_items(state);
         let mut held = false;
+        let label = match state.tab {
+            Tab::Settings => "環境\n設定",
+            Tab::Saves => "セーブ",
+            Tab::Mods => "改造",
+        };
         egui::Area::new(Id::unique("menu-frame")).fixed_pos(area.min).order(Order::Middle).fade_in(false).show(
             egui,
             |ui| {
@@ -194,11 +212,6 @@ impl FrameView {
                     screens: false,
                     sound_devices: false,
                 };
-                let label = match ctx.state.tab {
-                    Tab::Settings => "環境\n設定",
-                    Tab::Saves => "セーブ",
-                    Tab::Mods => "改造",
-                };
                 held = head::show(ui, &mut ctx, head);
                 if ctx.state.shelf.is_some() {
                     super::shelf::show(ui, &mut ctx, spread);
@@ -231,11 +244,21 @@ impl FrameView {
                 );
                 widgets::panel_rim(ui.painter(), style, panel);
                 foot::show(ui, &mut ctx, foot, &pending);
-                self.badge.show(ui, style, panel, Id::unique("badge"), label, None);
+                if let Some(combo) =
+                    self.badge.show(ui, style, panel, Id::unique("badge"), label, interactive && !modal)
+                {
+                    ctx.out.push(Action::Cue(crate::host::Cue::BadgeSpin(combo)));
+                }
             },
         );
         if state.dialog.is_some() || state.busy.is_some() {
             actions.truncate(before_chrome);
+        }
+        let hover = widgets::cards::take_sticker_hover(egui).filter(|_| interactive && !modal && !state.sheet);
+        let (pointer, clicking) =
+            egui.input(|input| (input.pointer.hover_pos(), input.pointer.any_down() || input.pointer.any_released()));
+        if self.sticker_entered(hover, pointer, clicking) {
+            actions.push(Action::Cue(crate::host::Cue::StickerHover));
         }
         if held != self.peek_held {
             self.peek_held = held;
@@ -263,6 +286,7 @@ impl FrameView {
                 opacity,
             },
             actions,
+            |ui, scrim| self.badge.dimmed(ui, style, panel, label, scrim),
         );
         self.dialog_seen = state.dialog.is_some();
         if let Some(dialog) = &mut state.dialog
@@ -330,5 +354,27 @@ impl FrameView {
                 ui.painter().galley(area.center() - galley.size() / 2.0, galley, BUSY_INK);
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pointer_entry_into_a_sticker_plays_feedback() {
+        let mut frame = FrameView::default();
+        let a = Some(Id::unique("a"));
+        let b = Some(Id::unique("b"));
+        let left = Some(egui::pos2(20.0, 10.0));
+        let right = Some(egui::pos2(40.0, 10.0));
+        assert!(frame.sticker_entered(a, left, false));
+        assert!(!frame.sticker_entered(a, left, false), "holding the pointer does not repeat the cue");
+        assert!(!frame.sticker_entered(b, left, false), "scrolling a different sticker under the pointer stays silent");
+        assert!(frame.sticker_entered(a, right, false));
+        assert!(!frame.sticker_entered(None, right, false), "an overlay masked the sticker");
+        assert!(!frame.sticker_entered(a, right, false), "closing the overlay is not a pointer entry");
+        assert!(!frame.sticker_entered(b, left, true), "a drag does not play hover feedback");
+        assert!(!frame.sticker_entered(b, left, false));
     }
 }

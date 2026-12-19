@@ -57,7 +57,15 @@ pub(super) struct Bubble<'a> {
 }
 
 /// Draws the scrim and the bubble. Returns the side the bubble took, for the model to keep while the dialog lives.
-pub(super) fn show(egui: &egui::Context, bubble: &Bubble<'_>, actions: &mut Vec<Action>) -> Option<model::BubbleSide> {
+///
+/// `overhang` draws what hangs outside the panel over the scrim, given the scrim's colour, because the scrim stops at
+/// the panel's edge.
+pub(super) fn show(
+    egui: &egui::Context,
+    bubble: &Bubble<'_>,
+    actions: &mut Vec<Action>,
+    overhang: impl FnOnce(&mut Ui, Color32),
+) -> Option<model::BubbleSide> {
     let Bubble { style, state, panel, anchors, progress, opacity, .. } = *bubble;
     let dialog = state.dialog.as_ref()?;
     let width = tokens::BUBBLE_W.min(panel.width() - 16.0);
@@ -93,6 +101,8 @@ pub(super) fn show(egui: &egui::Context, bubble: &Bubble<'_>, actions: &mut Vec<
         if scrim.clicked() {
             actions.push(Action::DialogClose);
         }
+        ui.multiply_opacity(opacity);
+        overhang(ui, SCRIM);
     });
     let danger = dialog.tone == model::Tone::Danger;
     let shown = egui::Area::new(Id::unique("menu-dialog"))
@@ -323,7 +333,7 @@ mod tests {
                 opacity: 1.0,
             };
             let mut output = egui.run_ui(input, |ui| {
-                show(ui.ctx(), &bubble, &mut actions);
+                show(ui.ctx(), &bubble, &mut actions, |_, _| {});
             });
             output.textures_delta.clear();
             actions

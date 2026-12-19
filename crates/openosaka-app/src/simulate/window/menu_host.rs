@@ -8,8 +8,8 @@ use std::time::Instant;
 use openosaka_config::{Change, Mode, SaveName, Settings, presets};
 use openosaka_input::Action as Input;
 use openosaka_menu::host::{
-    Build, ExitOp, FilePurpose, ModsRequest, ModsView, Platform, Playing, PresetsRequest, Reply, Request, SavesRequest,
-    Snapshot,
+    Build, Cue, ExitOp, FilePurpose, ModsRequest, ModsView, Platform, Playing, PresetsRequest, Reply, Request,
+    SavesRequest, Snapshot,
 };
 use openosaka_menu::{Area, Menu, Repaint};
 use openosaka_runtime::saves::{Condition, OwnedItems, Saves};
@@ -19,6 +19,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::PhysicalKey;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use super::menu_audio::{Feedback, MENU_CLOSE, MENU_OPEN, member};
 use super::{App, Event, Exit};
 use crate::menu_data;
 use crate::simulate::hud::Persist;
@@ -52,6 +53,7 @@ pub(in crate::simulate) struct MenuHost<'s> {
     leaving: Option<Leaving>,
     /// A native file dialog is open on its own thread; no second one opens meanwhile.
     picking: bool,
+    feedback: Feedback,
 }
 
 /// How the game ends after the menu's request.
@@ -76,6 +78,7 @@ impl<'s> MenuHost<'s> {
             acked: false,
             leaving: None,
             picking: false,
+            feedback: Feedback::default(),
         }
     }
 
@@ -121,7 +124,8 @@ impl App<'_, '_> {
         for notice in std::mem::take(&mut host.notices) {
             host.menu.reply(Reply::Notice(notice));
         }
-        self.cue("open");
+        host.feedback.played(Instant::now());
+        self.interface_cue(MENU_OPEN);
         // Original pacing pauses on the spot, so the numbers are known; modern pacing sends them when the pass thread
         // acknowledges the pause (`menu_paused`).
         if let Some(world) = self.world.as_deref()
@@ -402,17 +406,29 @@ impl App<'_, '_> {
     /// Answers every request the menu has made, and those its replies cause.
     pub(in crate::simulate) fn menu_requests(&mut self, event_loop: &ActiveEventLoop) -> bool {
         let mut handled = false;
-        loop {
-            let Some(host) = self.menu.as_mut() else { return handled };
+        let mut cue = None;
+        let mut closing = false;
+        while let Some(host) = self.menu.as_mut() {
             let requests: Vec<Request> = host.menu.take_requests().collect();
             if requests.is_empty() {
-                return handled;
+                break;
             }
             handled = true;
             for request in requests {
-                self.menu_request(event_loop, request);
+                closing |= request == Request::Resume;
+                self.menu_request(event_loop, request, &mut cue);
             }
         }
+        if closing {
+            self.interface_cue(MENU_CLOSE);
+        } else if let Some(cue) = cue
+            && let Some(host) = &mut self.menu
+            && host.menu.is_open()
+            && host.feedback.allow(cue, Instant::now())
+        {
+            self.interface_cue(member(cue));
+        }
+        handled
     }
 
     pub(super) fn reply(&mut self, reply: Reply) {
@@ -428,7 +444,7 @@ impl App<'_, '_> {
         host.menu.reply(reply);
     }
 
-    fn menu_request(&mut self, event_loop: &ActiveEventLoop, request: Request) {
+    fn menu_request(&mut self, event_loop: &ActiveEventLoop, request: Request, cue: &mut Option<Cue>) {
         match request {
             Request::Write(pairs) => {
                 let result = self.menu_write(&pairs, false);
@@ -508,12 +524,11 @@ impl App<'_, '_> {
                     move |picked| Reply::Picked(purpose, picked),
                 );
             }
-            Request::Cue(key) => self.cue(key),
+            Request::Cue(next) => Feedback::offer(cue, next),
             Request::Resume => {
                 if let Some(host) = self.menu.as_mut() {
                     host.menu.close();
                 }
-                self.cue("cancel");
             }
             Request::Quit => self.leave(false),
             Request::Restart => self.leave(true),

@@ -1,5 +1,6 @@
 mod create;
 mod events;
+mod menu_audio;
 mod menu_host;
 mod pacing;
 mod touch;
@@ -80,6 +81,16 @@ pub(in crate::simulate) fn windowed<'s>(
     let display = event_loop.owned_display_handle();
     let proxy = event_loop.create_proxy();
     let settings = &options.settings;
+    #[cfg(feature = "audio")]
+    let input = {
+        let mut input = input;
+        if settings.window.menu == MenuKind::OpenOsaka
+            && let Some(audio) = &mut input.audio
+        {
+            audio.menu_sounds = menu_audio::SOUNDS;
+        }
+        input
+    };
     let reload = options
         .capture
         .is_none()

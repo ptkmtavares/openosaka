@@ -1,7 +1,7 @@
 //! Data-only confirmation dialogs.
 
 use super::{Action, State, reduce as dispatch};
-use crate::host::Request;
+use crate::host::{Cue, Request};
 /// Where the bubble is anchored after its first placement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BubbleSide {
@@ -154,11 +154,15 @@ pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>)
                 return true;
             }
             let action = button.action.clone();
+            let destructive = button.kind == ButtonKind::Danger;
             let input = dialog.input.as_ref().map(|v| v.value.clone()).unwrap_or_default();
             let checked = dialog.check.as_ref().is_some_and(|(_, v)| *v);
             state.dialog = None;
             if let Some(action) = action {
-                out.push(Request::Cue("kettei"));
+                // The reply distinguishes a successful deletion from one the host refused.
+                if !matches!(action, Action::DeleteSaveConfirm(_) | Action::PresetDeleteConfirm(_)) {
+                    out.push(Request::Cue(if destructive { Cue::Delete } else { Cue::Apply }));
+                }
                 let action = match action {
                     Action::CopySaveConfirm(from, _) => Action::CopySaveConfirm(from, input),
                     Action::RenameSaveConfirm(from, _) => Action::RenameSaveConfirm(from, input),

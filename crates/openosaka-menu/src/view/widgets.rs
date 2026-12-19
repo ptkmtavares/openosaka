@@ -861,7 +861,7 @@ mod tests {
                         crate::view::overlays::bubble(ui.painter(), &style, &placement, true);
                         let mut badge = crate::view::badge::Badge::default();
                         badge.tab_changed(style.now, false);
-                        badge.show(ui, &style, placement.rect, egui::Id::unique("badge"), "Settings", None);
+                        badge.show(ui, &style, placement.rect, egui::Id::unique("badge"), "Settings", true);
                         code_line(ui, &style, &[CodePart { text: "name = true", colour: palette.ink }]);
                     });
                     assert!(!output.shapes.is_empty());

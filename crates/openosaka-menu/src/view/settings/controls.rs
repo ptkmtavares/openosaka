@@ -359,6 +359,7 @@ fn slider_row(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, k: &Key, range: (f3
         enabled,
     );
     ctx.on_click(&down, || Action::Step(entry.key, -step));
+    let previous = snap(number);
     let slid = widgets::slider(
         &mut ui.new_child(UiBuilder::new().max_rect(at(track_x, track_w)).id_salt("track")),
         ctx.style,
@@ -368,6 +369,12 @@ fn slider_row(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, k: &Key, range: (f3
         enabled,
     );
     let mut text = text;
+    if slid.changed() {
+        let next = snap(number);
+        if (next - previous).abs() > f64::EPSILON {
+            ctx.out.push(Action::Slide(next > previous));
+        }
+    }
     if slid.dragged() || slid.is_pointer_button_down_on() {
         ui.data_mut(|data| data.insert_temp(held_id, number));
         text = shown(number);
@@ -562,6 +569,75 @@ mod tests {
     use super::*;
     use crate::{model::State, motion::Tweens, view::style::Style};
     use std::{collections::HashMap, time::Instant};
+
+    #[test]
+    fn dragging_the_slider_sounds_each_direction_without_saving_until_release() {
+        use crate::host::{Cue, Request};
+        use egui::{Event, Modifiers, PointerButton, pos2};
+
+        let egui = egui::Context::default();
+        let mut state = State::new();
+        let entry = crate::catalog::entry("audio.volume").expect("volume entry");
+        let key = openosaka_config::keys::key(entry.key).expect("volume key");
+        state.values.insert(entry.key, Some(toml::Value::Integer(50)));
+        let now = Instant::now();
+        let style = Style { palette: &tokens::LIGHT, text: 1.0, reduced_motion: true, now };
+        let (mut tweens, mut anchors, mut source) = (Tweens::default(), HashMap::new(), None);
+        let mut frame = |events| {
+            let mut actions = Vec::new();
+            let input = egui::RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 100.0))),
+                ..Default::default()
+            };
+            let mut output = egui.run_ui(input, |ui| {
+                let mut ctx = Ctx {
+                    state: &state,
+                    style: &style,
+                    tweens: &mut tweens,
+                    out: &mut actions,
+                    anchors: &mut anchors,
+                    src: &mut source,
+                    reveal: false,
+                    to_group: None,
+                    focus_search: false,
+                    now,
+                    wallpaper: false,
+                    nav: Default::default(),
+                    stickers: &Default::default(),
+                    wanted: Vec::new(),
+                    gpus: false,
+                    screens: false,
+                    sound_devices: false,
+                };
+                slider_row(ui, &mut ctx, entry, key, (0.0, 100.0), true);
+            });
+            output.textures_delta.clear();
+            let mut requests = Vec::new();
+            for action in actions {
+                crate::model::reduce(&mut state, action, &mut requests);
+            }
+            requests
+        };
+        let center = pos2(180.0, RANGE_H / 2.0);
+        let right = pos2(270.0, center.y);
+        let left = pos2(90.0, center.y);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(Vec::new());
+        assert!(frame(vec![Event::PointerMoved(center)]).is_empty(), "hover stays silent");
+        frame(vec![button(center, true)]);
+        assert_eq!(frame(vec![Event::PointerMoved(right)]), [Request::Cue(Cue::StepUp)]);
+        assert!(frame(vec![Event::PointerMoved(right)]).is_empty(), "the displayed value did not change");
+        assert_eq!(frame(vec![Event::PointerMoved(left)]), [Request::Cue(Cue::StepDown)]);
+        assert!(
+            matches!(frame(vec![button(left, false)]).as_slice(), [Request::Write(pairs)] if pairs[0].0 == "audio.volume")
+        );
+    }
 
     #[test]
     fn a_draft_stays_in_the_copy_of_the_control_that_typed_it() {

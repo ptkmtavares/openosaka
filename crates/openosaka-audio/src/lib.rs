@@ -11,6 +11,7 @@
 //! stereo PCM (24 MiB), so it is not loaded with the cues: [`Audio::load_music`] decodes it on its own thread when
 //! the ending starts, [`Audio::play_music`] takes the result and [`Audio::unload_music`] frees it.
 mod content;
+mod menu;
 mod output;
 #[cfg(target_os = "linux")]
 mod pulse;
@@ -534,6 +535,7 @@ impl Audio {
             return;
         }
         if muted {
+            self.stop_interface_cues();
             let mut voices = self.voices.borrow_mut();
             if !voices.is_empty() {
                 self.idle_since.set(None);
@@ -660,6 +662,26 @@ impl Audio {
         name != MUSIC_MEMBER && self.start_voice(name, true, None)
     }
 
+    /// Plays a mono OpenOsaka menu member on its own bus, independent of the game's pause and voice policy.
+    /// A newer request crossfades from the previous cue. Returns false if muted, unavailable or not a mono member.
+    pub fn play_interface_cue(&self, name: &str) -> bool {
+        if self.muted.get() {
+            return false;
+        }
+        let Some(pcm) = self.buffer(name).filter(|pcm| pcm.channels.get() == 1) else { return false };
+        let Some(output) = self.device().filter(|output| output.resume()) else { return false };
+        let Some(menu) = output.menu() else { return false };
+        self.idle_since.set(None);
+        menu.play(pcm, self.volume);
+        true
+    }
+
+    fn stop_interface_cues(&self) {
+        if let Some(menu) = self.output.as_ref().and_then(Output::menu) {
+            menu.stop();
+        }
+    }
+
     /// Pauses or resumes existing voices without replacing their sinks or cursors, at `now`.
     /// Voices started while paused inherit the requested pause state.
     pub fn set_paused(&self, paused: bool, now: Instant) {
@@ -701,7 +723,9 @@ impl Audio {
     pub fn idle(&self, now: Instant) -> Option<Duration> {
         let output = self.device().filter(|output| output.state() != State::Closed)?;
         let mut voices = self.voices.borrow_mut();
-        if voices.iter().any(|voice| !voice.player.empty() && !voice.player.is_paused()) {
+        if output.menu().is_some_and(|menu| menu.active())
+            || voices.iter().any(|voice| !voice.player.empty() && !voice.player.is_paused())
+        {
             self.idle_since.set(None);
             return Some(VOICE_POLL);
         }
@@ -739,10 +763,12 @@ impl Audio {
     /// Voices still playing: started and not yet ended or stopped.
     pub fn playing(&self) -> usize {
         self.voices.borrow().iter().filter(|voice| !voice.player.empty()).count()
+            + usize::from(self.output.as_ref().and_then(Output::menu).is_some_and(|menu| menu.active()))
     }
 
     /// Source `StopAll`: every voice stops, the music that a muted engine would be playing too.
     pub fn stop_all(&self) {
+        self.stop_interface_cues();
         self.voices.borrow_mut().clear();
         self.silent.borrow_mut().clear();
     }
@@ -791,6 +817,9 @@ impl Audio {
     /// source sets no volume); applies to voices already playing.
     pub fn set_volume_percent(&mut self, percent: u8) {
         self.volume = percent_to_gain(percent);
+        if let Some(menu) = self.output.as_ref().and_then(Output::menu) {
+            menu.set_volume(self.volume);
+        }
         for voice in self.voices.get_mut().iter() {
             voice.player.set_volume(self.volume);
         }

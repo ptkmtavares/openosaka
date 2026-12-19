@@ -9,8 +9,11 @@
 //! its device. A backend that refuses to pause stays running until close and is not asked to pause again.
 //! The runtime uses the next idle deadline to sleep the engine thread; menu cues can reopen the device.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::num::NonZero;
+use std::sync::Arc;
+
+use crate::menu::{MenuControl, MenuMix};
 
 use rodio::cpal::{
     self, BufferSize, Device, FromSample, I24, Sample, SampleFormat, Stream, StreamConfig, SupportedStreamConfig, U24,
@@ -64,12 +67,13 @@ const VIRTUAL_RATE: SampleRate = SampleRate::new(48_000).expect("nonzero sample 
 pub(crate) struct Live {
     mixer: Mixer,
     stream: Box<dyn Transport>,
+    menu: Arc<MenuControl>,
 }
 
 impl Live {
     /// A device over an already running `stream` that drains `mixer`.
     pub(crate) fn new(mixer: Mixer, stream: Box<dyn Transport>) -> Self {
-        Self { mixer, stream }
+        Self { mixer, stream, menu: Arc::default() }
     }
 
     /// A device that is nowhere: it runs and pauses like one, but nothing drains its mixer.
@@ -114,9 +118,10 @@ impl Live {
         let (mixer, source) = mixer(channels, rate);
         let stream_config =
             StreamConfig { channels: config.channels(), sample_rate: config.sample_rate(), buffer_size };
-        let stream = build(device, stream_config, config.sample_format(), source)?;
+        let menu = Arc::default();
+        let stream = build(device, stream_config, config.sample_format(), source, Arc::clone(&menu))?;
         StreamTrait::play(&stream)?;
-        Ok(Self::new(mixer, Box::new(stream)))
+        Ok(Self { mixer, stream: Box::new(stream), menu })
     }
 }
 
@@ -167,6 +172,11 @@ impl Output {
     /// The mixer voices join; `None` while the device is closed or lost.
     pub(crate) fn mixer(&self) -> Option<Mixer> {
         self.live.borrow().as_ref().map(|live| live.mixer.clone())
+    }
+
+    /// The current device's menu mailbox. Reopening creates a new one with no waiting cues.
+    pub(crate) fn menu(&self) -> Option<Ref<'_, MenuControl>> {
+        Ref::filter_map(self.live.borrow(), |live| live.as_ref().map(|live| live.menu.as_ref())).ok()
     }
 
     /// Where the device is.
@@ -267,13 +277,27 @@ fn build(
     config: StreamConfig,
     format: SampleFormat,
     source: MixerSource,
+    control: Arc<MenuControl>,
 ) -> Result<Stream, cpal::Error> {
     fn drain<T: Sample + FromSample<f32>>(
         mut source: MixerSource,
+        control: Arc<MenuControl>,
+        channels: u16,
+        rate: u32,
     ) -> impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static {
+        let mut menu = MenuMix::new(rate);
         move |data, _| {
-            for slot in data {
-                *slot = source.next().map_or(T::EQUILIBRIUM, T::from_sample);
+            if menu.active(&control) {
+                for frame in data.chunks_mut(usize::from(channels)) {
+                    let cue = menu.frame(&control);
+                    for slot in frame {
+                        *slot = T::from_sample(cue.over(source.next().unwrap_or(0.0)));
+                    }
+                }
+            } else {
+                for slot in data {
+                    *slot = source.next().map_or(T::EQUILIBRIUM, T::from_sample);
+                }
             }
         }
     }
@@ -285,7 +309,12 @@ fn build(
         ($($format:ident => $sample:ty),+ $(,)?) => {
             match format {
                 $(SampleFormat::$format => {
-                    device.build_output_stream::<$sample, _, _>(config, drain::<$sample>(source), on_error, None)
+                    device.build_output_stream::<$sample, _, _>(
+                    config,
+                    drain::<$sample>(source, control, config.channels, config.sample_rate),
+                    on_error,
+                    None,
+                )
                 })+
                 other => Err(cpal::Error::with_message(
                     cpal::ErrorKind::UnsupportedConfig,

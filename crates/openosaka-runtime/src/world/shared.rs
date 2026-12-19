@@ -89,6 +89,8 @@ pub enum MenuCommand {
     Sound(bool),
     /// A menu sound cue (`open`, `cancel`, `kettei`), audible while the game is paused.
     Cue(&'static str),
+    /// Feedback from the OpenOsaka interface, mixed separately from the game's own cues.
+    InterfaceCue(&'static str),
     /// `WindowConfig` setter: rebuilds the canvas viewport (projection aspect, UI viewport, shop roots).
     Resolution(u8),
     /// `WindowMode` 0 (`Window&Clip`) on/off: the square clipped canvas of the current `WindowConfig`.

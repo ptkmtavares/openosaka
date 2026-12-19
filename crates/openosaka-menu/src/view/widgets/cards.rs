@@ -28,6 +28,13 @@ impl From<StickerClass> for StickerArt {
         Self { class, picture: None }
     }
 }
+const HOVER_CANDIDATE: &str = "sticker-hover-candidate";
+
+/// Takes the individual shelf tile under the pointer in this frame, if any.
+pub(crate) fn take_sticker_hover(ctx: &egui::Context) -> Option<egui::Id> {
+    ctx.data_mut(|data| data.remove_temp::<Option<egui::Id>>(egui::Id::unique(HOVER_CANDIDATE))).flatten()
+}
+
 /// Computes sticker hover progress from a page-owned tween.
 /// `changed` is true only when hover or keyboard focus changes.
 pub(crate) fn sticker_hover(
@@ -155,16 +162,10 @@ pub(crate) fn shelf_tile(ui: &mut Ui, style: &Style, tile: &ShelfTile<'_>) -> Re
     let p = style.palette;
     if response.hovered() {
         ui.painter().rect_filled(rect, 12.0, p.hover);
+        ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique(HOVER_CANDIDATE), Some(response.id)));
     }
-    sticker(
-        ui.painter(),
-        style,
-        Rect::from_center_size(pos2(rect.center().x, rect.top() + 34.0), vec2(52.0, 52.0)),
-        art,
-        hover,
-        reverse,
-        dormant,
-    );
+    let artwork = Rect::from_center_size(pos2(rect.center().x, rect.top() + 34.0), vec2(52.0, 52.0));
+    sticker(ui.painter(), style, artwork, art, hover, reverse, dormant);
     let text_rect = Rect::from_min_size(
         pos2(rect.left() + 4.0, rect.top() + TILE_NAME_TOP),
         vec2((rect.width() - 8.0).max(0.0), 2.0 * line_height),
@@ -504,4 +505,43 @@ fn heading(ui: &mut Ui, style: &Style, text: &str, above: f32, below: f32, inset
         ui.allocate_exact_size(vec2(ui.available_width(), above + g.size().y + below), Sense::hover());
     ui.painter().galley(pos2(rect.left() + inset, rect.top() + above), g, style.palette.ink3);
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_individual_tile_offers_hover_feedback_from_the_name_and_the_artwork() {
+        let context = egui::Context::default();
+        let style = Style { palette: &tokens::LIGHT, text: 1.0, reduced_motion: false, now: std::time::Instant::now() };
+        let tile = ShelfTile {
+            name: "Lamp",
+            price: "¥100",
+            art: StickerClass::Room.into(),
+            dormant: false,
+            hover: 0.0,
+            reverse: false,
+        };
+        let draw = |pointer: egui::Pos2| {
+            let mut rect = Rect::NOTHING;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(240.0, 200.0))),
+                events: vec![egui::Event::PointerMoved(pointer)],
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                rect = shelf_tile(ui, &style, &tile).rect;
+            });
+            output.textures_delta.clear();
+            (rect, take_sticker_hover(&context))
+        };
+        let outside = pos2(0.0, 180.0);
+        let (rect, none) = draw(outside);
+        assert!(none.is_none());
+        let art = draw(pos2(rect.center().x, rect.top() + 34.0)).1.expect("artwork offers feedback");
+        let name = draw(pos2(rect.center().x, rect.top() + TILE_NAME_TOP + 4.0)).1;
+        assert_eq!(name, Some(art), "the name belongs to the same hover target as the sticker");
+        assert!(draw(outside).1.is_none());
+    }
 }

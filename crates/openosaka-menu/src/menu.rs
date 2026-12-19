@@ -122,6 +122,8 @@ pub struct Menu {
     capture: Capture,
     /// The first moment of [`Menu::run`], the clock of the input made by hand.
     run_epoch: Option<Instant>,
+    /// The control that asked the host for a file, so the bubble that follows the answer points at it.
+    picker_source: Option<egui::Id>,
 }
 impl Default for Menu {
     fn default() -> Self {
@@ -145,6 +147,7 @@ impl Menu {
             peek_mix: 0.0,
             capture: Capture::default(),
             run_epoch: None,
+            picker_source: None,
         }
     }
     /// Opens a new session from a snapshot at the pause boundary.
@@ -259,6 +262,11 @@ impl Menu {
             }
         }
     }
+    /// Whether the menu is open or opening, excluding the closing slide.
+    pub fn is_open(&self) -> bool {
+        self.visible
+    }
+
     /// Whether the menu is open or its closing slide is still visible.
     pub fn shown(&self) -> bool {
         self.visible || self.slide_start.is_some()
@@ -311,7 +319,19 @@ impl Menu {
     }
     /// Applies a host reply to the current session.
     pub fn reply(&mut self, reply: Reply) {
+        let picked = matches!(reply, Reply::Picked(..));
+        let had_dialog = self.state.dialog.is_some();
         self.state.reply(reply, &mut self.requests);
+        // The answer of a file picker is not a click, so the control that asked for the file stands in for it.
+        if picked {
+            let origin = self.picker_source.take();
+            if !had_dialog
+                && let Some(dialog) = &mut self.state.dialog
+                && dialog.anchor.is_none()
+            {
+                dialog.anchor = origin;
+            }
+        }
     }
     /// Whether the menu has closed and its slide has finished.
     pub fn dormant(&self) -> bool {
@@ -460,6 +480,7 @@ impl Menu {
                     area: logical,
                     offset,
                     opacity: panel_opacity,
+                    interactive: self.visible && !sliding,
                     actions: &mut actions,
                     src: &mut src,
                 },
@@ -474,7 +495,11 @@ impl Menu {
                 close = true;
             }
             let had_dialog = self.state.dialog.is_some();
+            let asked = self.requests.len();
             model::reduce(&mut self.state, action, &mut self.requests);
+            if src.is_some() && self.requests[asked..].iter().any(|request| matches!(request, Request::PickFile(_))) {
+                self.picker_source = src;
+            }
             if !had_dialog
                 && let Some(dialog) = &mut self.state.dialog
                 && dialog.anchor.is_none()
@@ -605,6 +630,27 @@ mod tests {
         fn focused(&self) -> Option<egui::Id> {
             self.menu.ui.as_ref().and_then(|ui| ui.context.memory(|memory| memory.focused()))
         }
+    }
+
+    #[test]
+    fn the_pending_sheet_does_not_block_clicks_on_the_badge() {
+        let mut player = Player::new();
+        player.menu.goto(Page::Sheet);
+        player.frames(Vec::new());
+        player.menu.take_requests().for_each(drop);
+        let pos = egui::pos2(41.5, 49.5);
+        let area = Area { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        for pressed in [true, false] {
+            player.at += Duration::from_millis(16);
+            let events = vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+            ];
+            let mut frame = player.menu.run(RawInput { events, ..Default::default() }, area, player.at);
+            frame.textures.clear();
+        }
+        assert!(player.menu.state.sheet, "the click did not close the sheet");
+        assert!(player.menu.take_requests().any(|request| request == Request::Cue(host::Cue::BadgeSpin(1))));
     }
 
     /// Tabs until a press of Right moves the focus: the focus was on a row, and is now on the right page.
@@ -831,6 +877,52 @@ mod tests {
         assert!(sticker_requests(&mut player.menu).is_empty(), "every item is known now, with or without a picture");
         assert!(player.menu.state.stickers["akazukinCap"].is_some());
         assert!(player.menu.state.stickers["chair"].is_none());
+    }
+
+    #[test]
+    fn the_bubble_after_a_file_picker_points_at_the_control_that_asked_for_the_file() {
+        let mut player = Player::new();
+        player.menu.goto(Page::Mods);
+        player.menu.reply(Reply::Mods(Some(host::ModsView { mods: Vec::new(), conflicts: Vec::new() })));
+        player.frames(Vec::new());
+        player.menu.take_requests().for_each(drop);
+        // "Add a mod…", at the foot of the list.
+        let area = Area { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        let pos = egui::pos2(88.0, 398.0);
+        // The pointer arrives a frame before it presses, as a hand's does.
+        for events in [
+            vec![Event::PointerMoved(pos)],
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+            ],
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        ] {
+            player.at += Duration::from_millis(16);
+            let mut frame = player.menu.run(RawInput { events, ..Default::default() }, area, player.at);
+            frame.textures.clear();
+        }
+        assert!(
+            player.menu.take_requests().any(|request| request == Request::PickFile(host::FilePurpose::AddMod)),
+            "the click did not ask for a file"
+        );
+        player.menu.reply(Reply::Picked(host::FilePurpose::AddMod, Some("/a/b.zip".into())));
+        let dialog = player.menu.state.dialog.as_ref().expect("the file opens a confirmation");
+        assert!(dialog.anchor.is_some(), "the bubble has no control to point at");
+        assert!(player.menu.picker_source.is_none(), "the answer used the control up");
+
+        // A later bubble that no picker opened has none to borrow.
+        player.menu.state.dialog = None;
+        player.menu.reply(Reply::Picked(host::FilePurpose::AddMod, Some("/a/c.zip".into())));
+        assert!(player.menu.state.dialog.as_ref().is_some_and(|dialog| dialog.anchor.is_none()));
     }
 
     /// The cursor the pointer at `at` (points of the 800 by 600 test area at 1.25) asks for on the page `page`.

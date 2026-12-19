@@ -1,0 +1,6794 @@
+{
+  "schema": "sound-effects/1",
+  "title": "OpenOsaka menu: bar turn",
+  "seed": 20261218,
+  "variants": 1,
+  "channels": 1,
+  "level": {
+    "mode": "match",
+    "target_lufs": -7.7,
+    "ceiling_dbtp": -1.5,
+    "limit_db": 0
+  },
+  "sounds": [
+    {
+      "id": "move",
+      "category": "ui",
+      "notes": "A dry middle bar, damped promptly for navigation.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1485,
+          "pitch": 658.114,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0152,
+              1,
+              "db"
+            ],
+            [
+              0.036,
+              0.844899,
+              "db"
+            ],
+            [
+              0.1325,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1485,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2546.9,
+          "gain_db": -27.27,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.019231,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 980.589,
+          "gain_db": -26.16,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -7
+    },
+    {
+      "id": "sticker_hover",
+      "category": "ui",
+      "notes": "A short, muted lift as an individual shelf sticker rises.",
+      "layers": [
+        {
+          "source": { "type": "noise", "color": "pink" },
+          "start": 0,
+          "length": 0.092,
+          "gain_db": 0,
+          "filter": {
+            "type": "bandpass",
+            "cutoff": [[0, 550], [0.022, 1150], [0.092, 690]],
+            "q": 0.85
+          },
+          "env": [[0, 0, "cos"], [0.0015, 0.34, "cos"], [0.018, 1, "db"], [0.065, 0.1, "cos"], [0.092, 0]]
+        },
+        {
+          "source": { "type": "osc", "wave": "sine", "phase": 25 },
+          "start": 0,
+          "length": 0.086,
+          "pitch": [[0, 465], [0.022, 570], [0.086, 570]],
+          "gain_db": -4,
+          "env": [[0, 0, "cos"], [0.0015, 0.30, "cos"], [0.024, 1, "db"], [0.063, 0.08, "cos"], [0.086, 0]]
+        }
+      ],
+      "chain": { "eq": { "high_cut_hz": 2900 } },
+      "vary": { "pitch_cents": 5, "time_pct": 2, "gain_db": 0.4 },
+      "trim_db": -12
+    },
+    {
+      "id": "step_up",
+      "category": "ui",
+      "notes": "A high felt-damped detent.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1257,
+          "pitch": 782.182,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.011,
+              1,
+              "db"
+            ],
+            [
+              0.034,
+              0.807367,
+              "db"
+            ],
+            [
+              0.1097,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1257,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 3027.043,
+          "gain_db": -36.6,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.016866,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1165.451,
+          "gain_db": -26.73,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -9
+    },
+    {
+      "id": "step_down",
+      "category": "ui",
+      "notes": "The same detent one fourth lower.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1269,
+          "pitch": 585.974,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0147,
+              1,
+              "db"
+            ],
+            [
+              0.034,
+              0.867176,
+              "db"
+            ],
+            [
+              0.1109,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1269,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2267.72,
+          "gain_db": -24.25,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.016866,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 873.101,
+          "gain_db": -26.73,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -9
+    },
+    {
+      "id": "toggle_on",
+      "category": "ui",
+      "notes": "Quick pickup and a longer landing a fifth higher.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.2041,
+          "pitch": 520.839,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0206,
+              1,
+              "db"
+            ],
+            [
+              0.036,
+              0.90169,
+              "db"
+            ],
+            [
+              0.1881,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2041,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2023.849,
+          "gain_db": -22.12,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.023335,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 776.05,
+          "gain_db": -30.57,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.045,
+          "length": 0.2269,
+          "pitch": 782.182,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0157,
+              1,
+              "db"
+            ],
+            [
+              0.072,
+              0.592278,
+              "db"
+            ],
+            [
+              0.2109,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2269,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.045,
+          "length": 0.089,
+          "pitch": 3039.362,
+          "gain_db": -31.44,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.023335,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.045,
+          "length": 0.046,
+          "pitch": 1165.451,
+          "gain_db": -23.57,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4.5
+    },
+    {
+      "id": "toggle_off",
+      "category": "ui",
+      "notes": "The same switch rhythm, a fifth lower on the landing.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.2014,
+          "pitch": 782.182,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0157,
+              1,
+              "db"
+            ],
+            [
+              0.036,
+              0.827904,
+              "db"
+            ],
+            [
+              0.1854,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2014,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 3039.362,
+          "gain_db": -38.44,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.023335,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1165.451,
+          "gain_db": -30.57,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.045,
+          "length": 0.2325,
+          "pitch": 520.839,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0206,
+              1,
+              "db"
+            ],
+            [
+              0.072,
+              0.707939,
+              "db"
+            ],
+            [
+              0.2165,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2325,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.045,
+          "length": 0.089,
+          "pitch": 2023.849,
+          "gain_db": -15.12,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.023335,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.045,
+          "length": 0.046,
+          "pitch": 776.05,
+          "gain_db": -23.57,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4.3
+    },
+    {
+      "id": "apply",
+      "category": "ui",
+      "notes": "Two close bars and one answering tone, with the first notes still ringing.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.3049,
+          "pitch": 520.839,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.024,
+              1,
+              "db"
+            ],
+            [
+              0.065,
+              0.759183,
+              "db"
+            ],
+            [
+              0.2889,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3049,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2027.599,
+          "gain_db": -15.76,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 776.05,
+          "gain_db": -25.75,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.032,
+          "length": 0.3001,
+          "pitch": 695.236,
+          "gain_db": -5,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0207,
+              1,
+              "db"
+            ],
+            [
+              0.065,
+              0.687246,
+              "db"
+            ],
+            [
+              0.2841,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3001,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.032,
+          "length": 0.089,
+          "pitch": 2706.52,
+          "gain_db": -27.6,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.032,
+          "length": 0.046,
+          "pitch": 1035.902,
+          "gain_db": -26.75,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.091,
+          "length": 0.3101,
+          "pitch": 1044.087,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0141,
+              1,
+              "db"
+            ],
+            [
+              0.112,
+              0.317418,
+              "db"
+            ],
+            [
+              0.2941,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3101,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.091,
+          "length": 0.089,
+          "pitch": 4064.579,
+          "gain_db": -28.76,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.091,
+          "length": 0.046,
+          "pitch": 1555.69,
+          "gain_db": -21.75,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4
+    },
+    {
+      "id": "notice",
+      "category": "ui",
+      "notes": "One soft pickup before a detached high call.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.3003,
+          "pitch": 695.236,
+          "gain_db": -6,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0207,
+              1,
+              "db"
+            ],
+            [
+              0.036,
+              0.878503,
+              "db"
+            ],
+            [
+              0.2843,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3003,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2711.213,
+          "gain_db": -28.0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1035.902,
+          "gain_db": -27.0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.123,
+          "length": 0.3153,
+          "pitch": 1172.625,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.014,
+              1,
+              "db"
+            ],
+            [
+              0.104,
+              0.314235,
+              "db"
+            ],
+            [
+              0.2993,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3153,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.123,
+          "length": 0.089,
+          "pitch": 4572.887,
+          "gain_db": -28.16,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.123,
+          "length": 0.046,
+          "pitch": 1747.212,
+          "gain_db": -21.0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -3.6
+    },
+    {
+      "id": "error",
+      "category": "ui",
+      "notes": "Two short low bars stop without ringing through.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1324,
+          "pitch": 464.551,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0162,
+              1,
+              "db"
+            ],
+            [
+              0.031,
+              0.913239,
+              "db"
+            ],
+            [
+              0.1164,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1324,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 1805.129,
+          "gain_db": -18.64,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.017219,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 692.181,
+          "gain_db": -24.89,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.093,
+          "length": 0.1334,
+          "pitch": 438.985,
+          "gain_db": -2,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0162,
+              1,
+              "db"
+            ],
+            [
+              0.032,
+              0.911558,
+              "db"
+            ],
+            [
+              0.1174,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1334,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.093,
+          "length": 0.089,
+          "pitch": 1705.784,
+          "gain_db": -20.64,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.017219,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.093,
+          "length": 0.046,
+          "pitch": 654.087,
+          "gain_db": -26.89,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 3600
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4.6
+    },
+    {
+      "id": "delete",
+      "category": "ui",
+      "notes": "A close pair falls, hesitates, then lands dry.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1753,
+          "pitch": 878.476,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0125,
+              1,
+              "db"
+            ],
+            [
+              0.034,
+              0.802928,
+              "db"
+            ],
+            [
+              0.1593,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1753,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 3413.54,
+          "gain_db": -37.16,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.02133,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -27.96,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.042,
+          "length": 0.1787,
+          "pitch": 695.236,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.016,
+              1,
+              "db"
+            ],
+            [
+              0.036,
+              0.844232,
+              "db"
+            ],
+            [
+              0.1627,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1787,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.042,
+          "length": 0.089,
+          "pitch": 2701.515,
+          "gain_db": -34.0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.02133,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.042,
+          "length": 0.046,
+          "pitch": 1035.902,
+          "gain_db": -30.96,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.145,
+          "length": 0.1938,
+          "pitch": 464.551,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0193,
+              1,
+              "db"
+            ],
+            [
+              0.052,
+              0.818301,
+              "db"
+            ],
+            [
+              0.1778,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1938,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.145,
+          "length": 0.089,
+          "pitch": 1805.129,
+          "gain_db": -16.16,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.02133,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.145,
+          "length": 0.046,
+          "pitch": 692.181,
+          "gain_db": -23.96,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -3.5
+    },
+    {
+      "id": "panel_open",
+      "category": "ui",
+      "notes": "A damped rising pickup for a smaller panel.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1881,
+          "pitch": 585.974,
+          "gain_db": -3,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0184,
+              1,
+              "db"
+            ],
+            [
+              0.04,
+              0.852573,
+              "db"
+            ],
+            [
+              0.1721,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1881,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2276.949,
+          "gain_db": -22.89,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.021777,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 873.101,
+          "gain_db": -26.87,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.035,
+          "length": 0.1881,
+          "pitch": 658.114,
+          "gain_db": -6,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.017,
+              1,
+              "db"
+            ],
+            [
+              0.041,
+              0.823273,
+              "db"
+            ],
+            [
+              0.1721,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1881,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.035,
+          "length": 0.089,
+          "pitch": 2557.265,
+          "gain_db": -30.43,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.021777,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.035,
+          "length": 0.046,
+          "pitch": 980.589,
+          "gain_db": -29.87,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.079,
+          "length": 0.2035,
+          "pitch": 878.476,
+          "gain_db": -1,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0128,
+              1,
+              "db"
+            ],
+            [
+              0.066,
+              0.580938,
+              "db"
+            ],
+            [
+              0.1875,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2035,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.079,
+          "length": 0.089,
+          "pitch": 3413.54,
+          "gain_db": -33.92,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.021777,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.079,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -24.87,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4
+    },
+    {
+      "id": "panel_close",
+      "category": "ui",
+      "notes": "The same small panel gesture in reverse.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1848,
+          "pitch": 878.476,
+          "gain_db": -3,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0128,
+              1,
+              "db"
+            ],
+            [
+              0.04,
+              0.757538,
+              "db"
+            ],
+            [
+              0.1688,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1848,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 3413.54,
+          "gain_db": -35.92,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.021777,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -26.87,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.035,
+          "length": 0.1881,
+          "pitch": 658.114,
+          "gain_db": -6,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.017,
+              1,
+              "db"
+            ],
+            [
+              0.041,
+              0.823273,
+              "db"
+            ],
+            [
+              0.1721,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1881,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.035,
+          "length": 0.089,
+          "pitch": 2557.265,
+          "gain_db": -30.43,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.021777,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.035,
+          "length": 0.046,
+          "pitch": 980.589,
+          "gain_db": -29.87,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.079,
+          "length": 0.2088,
+          "pitch": 585.974,
+          "gain_db": -1,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0184,
+              1,
+              "db"
+            ],
+            [
+              0.066,
+              0.703644,
+              "db"
+            ],
+            [
+              0.1928,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2088,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.079,
+          "length": 0.089,
+          "pitch": 2276.949,
+          "gain_db": -20.89,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.021777,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.079,
+          "length": 0.046,
+          "pitch": 873.101,
+          "gain_db": -24.87,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4
+    },
+    {
+      "id": "menu_open",
+      "category": "ui",
+      "notes": "Eight bars climb, turn down twice, then land in the high register.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.2666,
+          "pitch": 585.974,
+          "gain_db": -3,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0233,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.871027,
+              "db"
+            ],
+            [
+              0.2506,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2666,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2273.521,
+          "gain_db": -19.49,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 873.101,
+          "gain_db": -26.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.036,
+          "length": 0.265,
+          "pitch": 695.236,
+          "gain_db": -6,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0212,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.838533,
+              "db"
+            ],
+            [
+              0.249,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.265,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.036,
+          "length": 0.089,
+          "pitch": 2697.448,
+          "gain_db": -29.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.036,
+          "length": 0.046,
+          "pitch": 1035.902,
+          "gain_db": -29.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.076,
+          "length": 0.2691,
+          "pitch": 878.476,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0177,
+              1,
+              "db"
+            ],
+            [
+              0.055,
+              0.683321,
+              "db"
+            ],
+            [
+              0.2531,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2691,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.076,
+          "length": 0.089,
+          "pitch": 3408.401,
+          "gain_db": -33.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.076,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -27.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.141,
+          "length": 0.2678,
+          "pitch": 782.182,
+          "gain_db": -8,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0196,
+              1,
+              "db"
+            ],
+            [
+              0.049,
+              0.760698,
+              "db"
+            ],
+            [
+              0.2518,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2678,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.141,
+          "length": 0.089,
+          "pitch": 3034.786,
+          "gain_db": -36.84,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.141,
+          "length": 0.046,
+          "pitch": 1165.451,
+          "gain_db": -31.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.215,
+          "length": 0.2588,
+          "pitch": 984.918,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0157,
+              1,
+              "db"
+            ],
+            [
+              0.04,
+              0.761973,
+              "db"
+            ],
+            [
+              0.2428,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2588,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.215,
+          "length": 0.089,
+          "pitch": 3821.383,
+          "gain_db": -33.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.215,
+          "length": 0.046,
+          "pitch": 1467.528,
+          "gain_db": -27.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.254,
+          "length": 0.2613,
+          "pitch": 1172.625,
+          "gain_db": -5,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0145,
+              1,
+              "db"
+            ],
+            [
+              0.051,
+              0.625329,
+              "db"
+            ],
+            [
+              0.2453,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2613,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.254,
+          "length": 0.089,
+          "pitch": 4549.669,
+          "gain_db": -34.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.254,
+          "length": 0.046,
+          "pitch": 1747.212,
+          "gain_db": -28.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.326,
+          "length": 0.2675,
+          "pitch": 1044.087,
+          "gain_db": -9,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0146,
+              1,
+              "db"
+            ],
+            [
+              0.06,
+              0.587337,
+              "db"
+            ],
+            [
+              0.2515,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2675,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.326,
+          "length": 0.089,
+          "pitch": 4050.954,
+          "gain_db": -38.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.326,
+          "length": 0.046,
+          "pitch": 1555.69,
+          "gain_db": -32.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.419,
+          "length": 0.3383,
+          "pitch": 1314.708,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0145,
+              1,
+              "db"
+            ],
+            [
+              0.147,
+              0.154501,
+              "db"
+            ],
+            [
+              0.3223,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3383,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.419,
+          "length": 0.089,
+          "pitch": 5134.065,
+          "gain_db": -27.28,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.419,
+          "length": 0.046,
+          "pitch": 1958.914,
+          "gain_db": -20.25,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4
+    },
+    {
+      "id": "menu_close",
+      "category": "ui",
+      "notes": "The opening motif in reverse, with a dry low landing.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.2558,
+          "pitch": 1314.708,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0145,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.67868,
+              "db"
+            ],
+            [
+              0.2398,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2558,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 5100.934,
+          "gain_db": -33.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1958.914,
+          "gain_db": -27.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.045,
+          "length": 0.2587,
+          "pitch": 1044.087,
+          "gain_db": -6,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0146,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.725301,
+              "db"
+            ],
+            [
+              0.2427,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2587,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.045,
+          "length": 0.089,
+          "pitch": 4050.954,
+          "gain_db": -35.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.045,
+          "length": 0.046,
+          "pitch": 1555.69,
+          "gain_db": -29.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.1,
+          "length": 0.263,
+          "pitch": 1172.625,
+          "gain_db": -8,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0145,
+              1,
+              "db"
+            ],
+            [
+              0.055,
+              0.59397,
+              "db"
+            ],
+            [
+              0.247,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.263,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.1,
+          "length": 0.089,
+          "pitch": 4549.669,
+          "gain_db": -37.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.1,
+          "length": 0.046,
+          "pitch": 1747.212,
+          "gain_db": -31.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.15,
+          "length": 0.2635,
+          "pitch": 984.918,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0157,
+              1,
+              "db"
+            ],
+            [
+              0.049,
+              0.688991,
+              "db"
+            ],
+            [
+              0.2475,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2635,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.15,
+          "length": 0.089,
+          "pitch": 3821.383,
+          "gain_db": -33.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.15,
+          "length": 0.046,
+          "pitch": 1467.528,
+          "gain_db": -27.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.196,
+          "length": 0.2624,
+          "pitch": 782.182,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0196,
+              1,
+              "db"
+            ],
+            [
+              0.04,
+              0.827134,
+              "db"
+            ],
+            [
+              0.2464,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2624,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.196,
+          "length": 0.089,
+          "pitch": 3034.786,
+          "gain_db": -32.84,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.196,
+          "length": 0.046,
+          "pitch": 1165.451,
+          "gain_db": -27.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.266,
+          "length": 0.2669,
+          "pitch": 878.476,
+          "gain_db": -8,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0177,
+              1,
+              "db"
+            ],
+            [
+              0.051,
+              0.711802,
+              "db"
+            ],
+            [
+              0.2509,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2669,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.266,
+          "length": 0.089,
+          "pitch": 3408.401,
+          "gain_db": -37.52,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.266,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -31.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.322,
+          "length": 0.2764,
+          "pitch": 695.236,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0212,
+              1,
+              "db"
+            ],
+            [
+              0.06,
+              0.720005,
+              "db"
+            ],
+            [
+              0.2604,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.2764,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.322,
+          "length": 0.089,
+          "pitch": 2697.448,
+          "gain_db": -27.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.030549,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.322,
+          "length": 0.046,
+          "pitch": 1035.902,
+          "gain_db": -27.05,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.418,
+          "length": 0.3127,
+          "pitch": 585.974,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0215,
+              1,
+              "db"
+            ],
+            [
+              0.147,
+              0.395857,
+              "db"
+            ],
+            [
+              0.2967,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3127,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.418,
+          "length": 0.089,
+          "pitch": 2271.939,
+          "gain_db": -18.17,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.026977,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.418,
+          "length": 0.046,
+          "pitch": 873.101,
+          "gain_db": -23.89,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4
+    },
+    {
+      "id": "success",
+      "category": "ui",
+      "notes": "A quick pair, a lower answer, then a high bar that rings over it.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.3348,
+          "pitch": 695.236,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0207,
+              1,
+              "db"
+            ],
+            [
+              0.068,
+              0.670011,
+              "db"
+            ],
+            [
+              0.3188,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3348,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2715.28,
+          "gain_db": -25.48,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1035.902,
+          "gain_db": -24.35,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.047,
+          "length": 0.3261,
+          "pitch": 878.476,
+          "gain_db": -3,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0172,
+              1,
+              "db"
+            ],
+            [
+              0.063,
+              0.626525,
+              "db"
+            ],
+            [
+              0.3101,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3261,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.047,
+          "length": 0.089,
+          "pitch": 3430.933,
+          "gain_db": -30.64,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.047,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -23.35,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.139,
+          "length": 0.3498,
+          "pitch": 782.182,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0191,
+              1,
+              "db"
+            ],
+            [
+              0.105,
+              0.449707,
+              "db"
+            ],
+            [
+              0.3338,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.3498,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.139,
+          "length": 0.089,
+          "pitch": 3054.849,
+          "gain_db": -33.96,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.139,
+          "length": 0.046,
+          "pitch": 1165.451,
+          "gain_db": -27.35,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.23,
+          "length": 0.35,
+          "pitch": 1172.625,
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.014,
+              1,
+              "db"
+            ],
+            [
+              0.176,
+              0.124468,
+              "db"
+            ],
+            [
+              0.334,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.35,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.23,
+          "length": 0.089,
+          "pitch": 4579.747,
+          "gain_db": -27.64,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.029512,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.23,
+          "length": 0.046,
+          "pitch": 1747.212,
+          "gain_db": -20.35,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -4
+    },
+    {
+      "id": "badge_spin_1",
+      "category": "ui",
+      "notes": "A three-note turn at spin tier 1.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1664,
+          "pitch": 737.855,
+          "gain_db": -1,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0143,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.832104,
+              "db"
+            ],
+            [
+              0.1504,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1664,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 2871.436,
+          "gain_db": -30.89,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1099.404,
+          "gain_db": -24.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.043,
+          "length": 0.163,
+          "pitch": 1104.895,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0084,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.721635,
+              "db"
+            ],
+            [
+              0.147,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.163,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.043,
+          "length": 0.089,
+          "pitch": 4299.808,
+          "gain_db": -40.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.043,
+          "length": 0.046,
+          "pitch": 1646.293,
+          "gain_db": -30.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.112,
+          "length": 0.1704,
+          "pitch": 878.476,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0116,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.73319,
+              "db"
+            ],
+            [
+              0.1544,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1704,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.112,
+          "length": 0.089,
+          "pitch": 3418.679,
+          "gain_db": -37.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.112,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -27.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -7
+    },
+    {
+      "id": "badge_spin_2",
+      "category": "ui",
+      "notes": "A three-note turn at spin tier 2.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.166,
+          "pitch": 782.182,
+          "gain_db": -1,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0135,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.818713,
+              "db"
+            ],
+            [
+              0.15,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.166,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 3043.938,
+          "gain_db": -33.68,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1165.451,
+          "gain_db": -24.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.032,
+          "length": 0.1626,
+          "pitch": 1172.625,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0084,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.710249,
+              "db"
+            ],
+            [
+              0.1466,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1626,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.032,
+          "length": 0.089,
+          "pitch": 4563.389,
+          "gain_db": -40.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.032,
+          "length": 0.046,
+          "pitch": 1747.212,
+          "gain_db": -30.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.079,
+          "length": 0.1698,
+          "pitch": 928.029,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0107,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.716141,
+              "db"
+            ],
+            [
+              0.1538,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1698,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.079,
+          "length": 0.089,
+          "pitch": 3611.518,
+          "gain_db": -37.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.079,
+          "length": 0.046,
+          "pitch": 1382.763,
+          "gain_db": -27.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -7
+    },
+    {
+      "id": "badge_spin_3",
+      "category": "ui",
+      "notes": "A three-note turn at spin tier 3.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1651,
+          "pitch": 878.476,
+          "gain_db": -1,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0116,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.787503,
+              "db"
+            ],
+            [
+              0.1491,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1651,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 3418.679,
+          "gain_db": -34.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1308.93,
+          "gain_db": -24.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.024,
+          "length": 0.1618,
+          "pitch": 1314.708,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0084,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.687344,
+              "db"
+            ],
+            [
+              0.1458,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1618,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.024,
+          "length": 0.089,
+          "pitch": 5116.317,
+          "gain_db": -40.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.024,
+          "length": 0.046,
+          "pitch": 1958.914,
+          "gain_db": -30.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.061,
+          "length": 0.1684,
+          "pitch": 1044.087,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0085,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.675251,
+              "db"
+            ],
+            [
+              0.1524,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1684,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.061,
+          "length": 0.089,
+          "pitch": 4063.169,
+          "gain_db": -37.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.061,
+          "length": 0.046,
+          "pitch": 1555.69,
+          "gain_db": -27.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -7
+    },
+    {
+      "id": "badge_spin_4",
+      "category": "ui",
+      "notes": "A three-note turn at spin tier 4.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.164,
+          "pitch": 984.918,
+          "gain_db": -1,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0096,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.752654,
+              "db"
+            ],
+            [
+              0.148,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.164,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.089,
+          "pitch": 3832.907,
+          "gain_db": -34.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.046,
+          "pitch": 1467.528,
+          "gain_db": -24.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.016,
+          "length": 0.1609,
+          "pitch": 1474.857,
+          "gain_db": -7,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0084,
+              1,
+              "db"
+            ],
+            [
+              0.035,
+              0.662966,
+              "db"
+            ],
+            [
+              0.1449,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1609,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.016,
+          "length": 0.089,
+          "pitch": 5739.555,
+          "gain_db": -40.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.016,
+          "length": 0.046,
+          "pitch": 2197.537,
+          "gain_db": -30.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.041,
+          "length": 0.1674,
+          "pitch": 1172.625,
+          "gain_db": -4,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0021,
+              0.25,
+              "db"
+            ],
+            [
+              0.0084,
+              1,
+              "db"
+            ],
+            [
+              0.042,
+              0.649095,
+              "db"
+            ],
+            [
+              0.1514,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1674,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.041,
+          "length": 0.089,
+          "pitch": 4563.389,
+          "gain_db": -37.36,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0017,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0073,
+              1,
+              "db"
+            ],
+            [
+              0.071,
+              0.020045,
+              "cos"
+            ],
+            [
+              0.089,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.041,
+          "length": 0.046,
+          "pitch": 1747.212,
+          "gain_db": -27.58,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.31,
+              "cos"
+            ],
+            [
+              0.01,
+              1,
+              "db"
+            ],
+            [
+              0.033,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.046,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -7
+    }
+  ],
+  "flows": [
+    {
+      "name": "Enter and return",
+      "sounds": [
+        "menu_open",
+        "move",
+        "sticker_hover",
+        "menu_close"
+      ],
+      "gap": 0.1
+    },
+    {
+      "name": "Settings and confirmation",
+      "sounds": [
+        "step_up",
+        "step_up",
+        "step_down",
+        "toggle_on",
+        "toggle_off",
+        "apply"
+      ],
+      "gap": 0.03
+    },
+    {
+      "name": "Panel and outcomes",
+      "sounds": [
+        "panel_open",
+        "error",
+        "notice",
+        "success",
+        "panel_close"
+      ],
+      "gap": 0.1
+    },
+    {
+      "name": "Badge turns",
+      "sounds": [
+        "badge_spin_1",
+        "badge_spin_2",
+        "badge_spin_3",
+        "badge_spin_4"
+      ],
+      "gap": 0.05
+    }
+  ]
+}

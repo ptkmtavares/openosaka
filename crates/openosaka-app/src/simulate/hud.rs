@@ -115,12 +115,20 @@ impl App<'_, '_> {
 
     /// Sends a menu sound cue (audible while paused). A full queue only loses the sound.
     pub(super) fn cue(&mut self, key: &'static str) {
+        self.send_menu_sound(MenuCommand::Cue(key));
+    }
+
+    pub(super) fn interface_cue(&mut self, name: &'static str) {
+        self.send_menu_sound(MenuCommand::InterfaceCue(name));
+    }
+
+    fn send_menu_sound(&mut self, command: MenuCommand) {
         match self.world.as_deref_mut() {
             Some(world) => {
-                let _ = world.apply_menu(MenuCommand::Cue(key));
+                let _ = world.apply_menu(command);
             }
             None => {
-                let _ = self.shared.send_command(MenuCommand::Cue(key));
+                let _ = self.shared.send_command(command);
             }
         }
     }

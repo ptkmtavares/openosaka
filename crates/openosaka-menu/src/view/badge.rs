@@ -7,7 +7,7 @@ use crate::{
         style::Style,
     },
 };
-use egui::{Align2, Id, Painter, Pos2, Rect, Response, Sense, Stroke, Ui, vec2};
+use egui::{Align2, Color32, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, vec2};
 use std::time::{Duration, Instant};
 /// One spark of a click's burst; every value is drawn at random when the click lands.
 struct Spark {
@@ -107,7 +107,7 @@ impl Badge {
         self.last_frame.is_some() || !self.bursts.is_empty() || self.tab_start.is_some() || self.dizzy_start.is_some()
     }
     /// Registers a badge click at `now`.
-    pub(crate) fn click(&mut self, now: Instant, reduced: bool) {
+    pub(crate) fn click(&mut self, now: Instant, reduced: bool) -> u8 {
         self.combo = if self.last_click.is_some_and(|last| {
             now.saturating_duration_since(last) < Duration::from_millis(u64::from(toy::COMBO_WINDOW_MS))
         }) {
@@ -121,7 +121,7 @@ impl Badge {
         }
         if reduced {
             self.angle = (self.angle + toy::STEP) % 360.0;
-            return;
+            return self.combo as u8;
         }
         self.target = None;
         self.velocity = (self.velocity.max(0.0) + toy::IMPULSE * (1.0 + toy::COMBO_STEP * (self.combo - 1) as f32))
@@ -142,6 +142,7 @@ impl Badge {
         }
         self.bursts.push(Burst { start: now, sparks });
         self.last_frame = Some(now);
+        self.combo as u8
     }
     /// Starts the independent tab-change star, label and delayed spark animations.
     pub(crate) fn tab_changed(&mut self, now: Instant, reduced: bool) {
@@ -193,7 +194,7 @@ impl Badge {
             self.last_frame = None;
         }
     }
-    /// Draws the badge at the panel corner and returns its response.
+    /// Draws the badge at the panel corner and returns the combo of an accepted star click.
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
@@ -201,8 +202,30 @@ impl Badge {
         panel: Rect,
         id: Id,
         label: &str,
-        turn: Option<f32>,
-    ) -> Response {
+        enabled: bool,
+    ) -> Option<u8> {
+        self.run(ui, style, panel, id, label, enabled, None)
+    }
+    /// Draws the badge again, opaque, with every colour as it looks under `scrim`.
+    ///
+    /// The badge hangs over the panel's corner, and a scrim that covers the panel leaves the part outside it bright.
+    /// Drawn over the scrim, this copy replaces the dimmed part and dims the rest to the same tone.
+    pub(crate) fn dimmed(&mut self, ui: &mut Ui, style: &Style, panel: Rect, label: &str, scrim: Color32) {
+        self.run(ui, style, panel, Id::NULL, label, false, Some(scrim));
+    }
+    /// Draws the badge, or its dimmed copy when `scrim` is set, which takes no clicks and throws no sparks.
+    #[expect(clippy::too_many_arguments, reason = "the badge's one drawing routine, shared by its two callers")]
+    fn run(
+        &mut self,
+        ui: &mut Ui,
+        style: &Style,
+        panel: Rect,
+        id: Id,
+        label: &str,
+        enabled: bool,
+        scrim: Option<Color32>,
+    ) -> Option<u8> {
+        let tone = |colour: Color32| scrim.map_or(colour, |scrim| colour.blend(scrim));
         self.advance(style.now);
         let rect = Rect::from_min_size(
             // The badge is positioned against the panel's padding box, inside the rim.
@@ -211,27 +234,26 @@ impl Badge {
         );
         let center = rect.min + vec2(41.0, 43.0);
         let elapsed = self.tab_start.map(|start| style.now.saturating_duration_since(start).as_secs_f32() * 1000.0);
-        let tab_turn = elapsed
-            .map(|ms| {
-                crate::motion::cubic_bezier(
-                    tokens::BADGE_TURN.ease,
-                    (ms / tokens::BADGE_TURN.ms as f32).clamp(0.0, 1.0),
-                )
-            })
-            .or(turn);
+        let tab_turn = elapsed.map(|ms| {
+            crate::motion::cubic_bezier(tokens::BADGE_TURN.ease, (ms / tokens::BADGE_TURN.ms as f32).clamp(0.0, 1.0))
+        });
         let rotation =
             (tokens::BADGE_TILT + self.angle + tab_turn.map_or(0.0, |v| tokens::BADGE_TURN_FROM_DEG * (1.0 - v)))
                 .to_radians();
-        let response = ui.interact(rect, id, Sense::click());
-        if response.clicked()
+        let response = scrim.is_none().then(|| ui.interact(rect, id, Sense::click()));
+        let clicked = if enabled
+            && let Some(response) = response
+            && response.clicked()
             && response
                 .interact_pointer_pos()
                 .is_some_and(|p| contains(&star_points(center, tokens::BADGE_STAR_R + 5.0, rotation), p))
         {
-            self.click(style.now, style.reduced_motion);
-        }
+            Some(self.click(style.now, style.reduced_motion))
+        } else {
+            None
+        };
         let scale = tab_turn.map_or(1.0, |v| tokens::BADGE_TURN_FROM_SCALE + (1.0 - tokens::BADGE_TURN_FROM_SCALE) * v);
-        paint(ui.painter(), center, rotation, scale, style);
+        paint(ui.painter(), center, rotation, scale, style, scrim);
         let label_progress = elapsed.map_or(1.0, |ms| (ms / tokens::BADGE_LABEL.ms as f32).clamp(0.0, 1.0));
         let label_ease = crate::motion::cubic_bezier(tokens::BADGE_LABEL.ease, label_progress);
         let mut label_scale = tokens::BADGE_LABEL_FROM_SCALE + (1.0 - tokens::BADGE_LABEL_FROM_SCALE) * label_ease;
@@ -259,14 +281,15 @@ impl Badge {
         let opacity = (label_progress / tokens::BADGE_LABEL_FADE_UNTIL).min(1.0);
         for offset in [vec2(1.6, 1.6), vec2(-1.0, 0.0), vec2(0.0, -1.0), vec2(1.0, 0.0), vec2(0.0, 1.0)] {
             ui.painter().add(
-                egui::epaint::TextShape::new(pos + offset, galley.clone(), fixed::STAR_RIM)
-                    .with_override_text_color(fixed::STAR_RIM)
+                egui::epaint::TextShape::new(pos + offset, galley.clone(), tone(fixed::STAR_RIM))
+                    .with_override_text_color(tone(fixed::STAR_RIM))
                     .with_angle_and_anchor(label_angle.to_radians(), Align2::CENTER_CENTER)
                     .with_opacity_factor(opacity),
             );
         }
         ui.painter().add(
-            egui::epaint::TextShape::new(pos, galley, fixed::BADGE_TEXT)
+            egui::epaint::TextShape::new(pos, galley, tone(fixed::BADGE_TEXT))
+                .with_override_text_color(tone(fixed::BADGE_TEXT))
                 .with_angle_and_anchor(label_angle.to_radians(), Align2::CENTER_CENTER)
                 .with_opacity_factor(opacity),
         );
@@ -286,9 +309,12 @@ impl Badge {
                 center + rotated * fling,
                 radius * scale,
                 (-tokens::SPARK_SPIN_DEG * (1.0 - eased)).to_radians(),
-                fixed::SPARK.gamma_multiply(opacity),
-                Stroke::new(if index == 0 { 1.6 } else { 1.3 }, fixed::STAR_RIM.gamma_multiply(opacity)),
+                tone(fixed::SPARK.gamma_multiply(opacity)),
+                Stroke::new(if index == 0 { 1.6 } else { 1.3 }, tone(fixed::STAR_RIM.gamma_multiply(opacity))),
             );
+        }
+        if scrim.is_some() {
+            return None;
         }
         let foreground = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, id.with("bursts")));
         for burst in &self.bursts {
@@ -312,7 +338,7 @@ impl Badge {
                 }
             }
         }
-        response
+        clicked
     }
 }
 /// Tests whether a point lies within a polygon, including concave stars.
@@ -329,19 +355,26 @@ pub(crate) fn contains(points: &[Pos2], p: Pos2) -> bool {
     }
     inside
 }
-fn paint(painter: &Painter, center: Pos2, rotation: f32, scale: f32, style: &Style) {
+/// Paints the star. Under a `scrim` the colours are dimmed and the shadow, which falls on what the scrim does not
+/// cover, stays as it was.
+fn paint(painter: &Painter, center: Pos2, rotation: f32, scale: f32, style: &Style, scrim: Option<Color32>) {
     let radius = tokens::BADGE_STAR_R * scale;
-    shapes::star(
-        painter,
-        center + vec2(tokens::BADGE_SHADOW, tokens::BADGE_SHADOW),
-        radius,
-        rotation,
-        style.palette.shadow,
-        Stroke::new(10.0, style.palette.shadow),
-    );
-    shapes::star(painter, center, radius, rotation, fixed::STAR_RIM, Stroke::new(10.0, fixed::STAR_RIM));
-    shapes::star(painter, center, radius, rotation, fixed::STAR_KEYLINE, Stroke::new(6.0, fixed::STAR_KEYLINE));
-    shapes::star(painter, center, radius, rotation, fixed::STAR_FILL, Stroke::new(1.2, fixed::STAR_RIM));
+    let tone = |colour: Color32| scrim.map_or(colour, |scrim| colour.blend(scrim));
+    if scrim.is_none() {
+        shapes::star(
+            painter,
+            center + vec2(tokens::BADGE_SHADOW, tokens::BADGE_SHADOW),
+            radius,
+            rotation,
+            style.palette.shadow,
+            Stroke::new(10.0, style.palette.shadow),
+        );
+    }
+    let rim = tone(fixed::STAR_RIM);
+    shapes::star(painter, center, radius, rotation, rim, Stroke::new(10.0, rim));
+    let keyline = tone(fixed::STAR_KEYLINE);
+    shapes::star(painter, center, radius, rotation, keyline, Stroke::new(6.0, keyline));
+    shapes::star(painter, center, radius, rotation, tone(fixed::STAR_FILL), Stroke::new(1.2, rim));
 }
 
 #[cfg(test)]
@@ -358,6 +391,16 @@ mod tests {
         assert!((hang.fall - 3.0).abs() < 1e-4 && (hang.alpha - 1.0).abs() < 1e-5);
         let gone = Flight::at(0.999);
         assert!(gone.alpha < 0.01 && (gone.fall - 8.0).abs() < 0.1 && gone.scale < 0.25);
+    }
+
+    #[test]
+    fn click_combo_caps_and_resets_even_with_reduced_motion() {
+        let mut badge = Badge::default();
+        let start = Instant::now();
+        for i in 0..10 {
+            assert_eq!(badge.click(start + Duration::from_millis(i * 10), true), (i + 1).min(8) as u8);
+        }
+        assert_eq!(badge.click(start + Duration::from_secs(2), true), 1);
     }
 
     #[test]

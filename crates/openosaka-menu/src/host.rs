@@ -58,15 +58,47 @@ pub enum Request {
     Screens,
     /// The sound output devices of this machine. Answered with [`Reply::SoundDevices`].
     SoundDevices,
-    /// Plays a menu sound cue. The menu asks for `kettei` when the player confirms a dialog; the application plays
-    /// `open` when the menu opens and `cancel` when it closes.
-    Cue(&'static str),
+    /// Plays feedback through the game's audio output while the menu is open.
+    Cue(Cue),
     /// The menu closed: unpause the game.
     Resume,
     /// Quit the game now. The waiting [`ExitOp`]s run after it saves.
     Quit,
     /// Quit and start the game again. The waiting [`ExitOp`]s run in between.
     Restart,
+}
+
+/// Sound feedback for the OpenOsaka menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cue {
+    /// The player moved to another tab, row or filter.
+    Move,
+    /// A switch turned on.
+    ToggleOn,
+    /// A switch turned off.
+    ToggleOff,
+    /// A numeric control moved up.
+    StepUp,
+    /// A numeric control moved down.
+    StepDown,
+    /// The player committed a change or confirmed an action.
+    Apply,
+    /// The menu showed an informational notice.
+    Notice,
+    /// An action was refused or failed.
+    Error,
+    /// A destructive action was completed or queued.
+    Delete,
+    /// The menu, a dialog or another panel opened.
+    PanelOpen,
+    /// The menu, a dialog or another panel closed.
+    PanelClose,
+    /// An operation completed.
+    Success,
+    /// The pointer entered a sticker's responsive region.
+    StickerHover,
+    /// The badge star was clicked, with its current combo from 1 through 8.
+    BadgeSpin(u8),
 }
 
 /// A question about the saves directory.

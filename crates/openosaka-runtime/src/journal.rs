@@ -334,7 +334,7 @@ impl MenuEntry {
             MenuCommand::Sound(on) => Some(Self::Sound(on)),
             MenuCommand::Resolution(value) => Some(Self::Resolution(value)),
             MenuCommand::Clip(on) => Some(Self::Clip(on)),
-            MenuCommand::Cue(_) => None,
+            MenuCommand::Cue(_) | MenuCommand::InterfaceCue(_) => None,
         }
     }
 

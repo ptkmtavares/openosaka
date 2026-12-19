@@ -2,7 +2,7 @@
 
 use super::{Action, Event, SettingsView, State, Tone};
 use crate::catalog::{Entry, Env, entries};
-use crate::host::{PresetRow, PresetsRequest, Request};
+use crate::host::{Cue, PresetRow, PresetsRequest, Request};
 use openosaka_config::is_machine_key;
 use openosaka_config::keys::{Control, Key, key};
 use std::collections::HashMap;
@@ -321,6 +321,11 @@ fn wheel_refusal(name: &str, binding: Option<openosaka_config::Binding>) -> Opti
         _ => None,
     }
 }
+fn refuse_binding(state: &mut State, out: &mut Vec<Request>, message: String) {
+    state.capture_error = Some(message);
+    out.push(Request::Cue(Cue::Error));
+}
+
 /// The setting an action edits, when it edits one.
 fn edited(action: &Action) -> Option<&'static str> {
     match action {
@@ -345,12 +350,12 @@ fn on_wallpaper(state: &mut State, action: &Action, out: &mut Vec<Request>) {
             match openosaka_config::Binding::parse(text) {
                 Ok(binding) => {
                     if let Some(refusal) = wheel_refusal(name, binding) {
-                        state.capture_error = Some(refusal.into());
+                        refuse_binding(state, out, refusal.into());
                         return;
                     }
                 }
                 Err(error) => {
-                    state.capture_error = Some(error.to_string());
+                    refuse_binding(state, out, error.to_string());
                     return;
                 }
             }
@@ -487,24 +492,24 @@ pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>)
                 let binding = match openosaka_config::Binding::parse(value) {
                     Ok(binding) => binding,
                     Err(error) => {
-                        state.capture_error = Some(error.to_string());
+                        refuse_binding(state, out, error.to_string());
                         return true;
                     }
                 };
                 if let Some(refusal) = wheel_refusal(name, binding) {
-                    state.capture_error = Some(refusal.into());
+                    refuse_binding(state, out, refusal.into());
                     return true;
                 }
                 if let Some(binding) = binding {
                     let panel = ["controls.back_key", "controls.peek_key", "controls.search_key"].contains(&name);
                     if panel && !matches!(binding.trigger, openosaka_config::Trigger::Key(_)) {
-                        state.capture_error = Some("Only a keyboard key can do this.".into());
+                        refuse_binding(state, out, "Only a keyboard key can do this.".into());
                         return true;
                     }
                     if (panel || name == "controls.exit_key")
                         && matches!(binding.trigger, openosaka_config::Trigger::Key(key) if openosaka_config::MENU_NAVIGATION_KEYS.contains(&key))
                     {
-                        state.capture_error = Some(format!("{value} moves through this menu, so it cannot do this."));
+                        refuse_binding(state, out, format!("{value} moves through this menu, so it cannot do this."));
                         return true;
                     }
                     if let Some(other) = entries().find(|e| {
