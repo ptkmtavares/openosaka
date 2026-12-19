@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! openosaka debug audit dress --out DIR            # flags below; the library entry point is `audit::dress_audit`
-//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(the_dress_audit_gate_passes)'
+//! cargo nextest run -p openosaka-runtime --offline --cargo-profile tier2 --profile tier2 --run-ignored only -E 'test(the_dress_audit_gate_passes)'
 //! ```
 //!
 //! The existing measure of the dress (`DynamicCloth::penetration`, the gates built on it) looks at dress POINTS against the

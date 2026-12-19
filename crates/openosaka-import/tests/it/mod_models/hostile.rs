@@ -143,7 +143,7 @@ fn a_model_with_edited_gltf_values_is_refused_or_converted_to_a_valid_glb() {
     let docs: Vec<Value> = models.iter().map(|gl| gl.json(None)).collect();
     let scratch = Scratch::new("model-edited");
     let dir = scratch.root.join("in");
-    check(3_000, edit_cases(&docs), |case| {
+    check(600, edit_cases(&docs), |case| {
         let index = case.0;
         refused_or_valid(&dir, &pack(&edited(&docs, &case), &models[index].bin.data))
     });

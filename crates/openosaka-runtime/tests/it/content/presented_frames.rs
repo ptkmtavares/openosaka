@@ -1,6 +1,7 @@
 //! What the window draws, through the `Session`: a blend into a scene the presenter reuses equals a blend into a fresh
 //! copy, and the frames of a seed (with their blends) repeat exactly within one build. Both compare runs of this build
-//! with each other; nothing is recorded or compared with another build (`openosaka debug replay` does that).
+//! with each other; nothing is recorded or compared with another build (`openosaka debug replay` does that). One run
+//! per presentation checks both: it asserts the blends while it hashes, and its twin run is the repeat.
 use openosaka_config::VisualOptions;
 use openosaka_runtime::session::{Command, Session, SessionConfig, SessionError};
 use openosaka_scene::animation::BlendPlan;
@@ -8,10 +9,12 @@ use openosaka_scene::scene::{BlendQueueId, PreparedScene};
 
 use crate::support::content;
 
-/// Seed of the run: its shop opens at about update 6600, so the overlay draws are part of it.
+/// Seed of the run.
 const SEED: u32 = 1;
-/// Updates of the run.
-const TICKS: u32 = 7000;
+/// Updates of the run: a stretch of the seed's own play, then the shop and its overlay.
+const TICKS: u32 = 2500;
+/// The update that offers an item, so the overlay draws are part of the run.
+const OFFER_TICK: u32 = 1200;
 /// The `t` of the blends of each pair of consecutive frames, taken in this order into one reused scene.
 const BLEND_TS: [f32; 3] = [0.25, 0.5, 0.75];
 
@@ -76,9 +79,14 @@ fn frame_words(visual: VisualOptions) -> Vec<u64> {
         let mut words = Vec::new();
         let mut reused: Option<PreparedScene<'_, '_>> = None;
         let mut plan = BlendPlan::default();
+        let mut overlay_drawn = false;
         for tick in 0..TICKS {
+            if tick == OFFER_TICK {
+                session.command(Command::ForceOffer("greenCap".into())).expect("the offer opens");
+            }
             session.step(1)?;
             let frame = session.frame()?;
+            overlay_drawn |= frame.scene.overlay.is_some();
             let mut hash = Fnv(scene_digest(&frame.scene));
             if let Some(previous) = frame.previous.as_ref()
                 && plan.fit(&previous.scene, &frame.scene)
@@ -101,40 +109,46 @@ fn frame_words(visual: VisualOptions) -> Vec<u64> {
             }
             words.push(hash.0);
         }
+        assert!(overlay_drawn, "the offer draws an overlay");
         Ok(words)
     })
     .expect("the session runs")
 }
 
-/// The presentation options a player can pick: everything modern (the defaults), everything original, and smoothed
-/// transitions over the original dress and hair.
-fn variants() -> [VisualOptions; 3] {
-    [
-        VisualOptions::default(),
-        VisualOptions::original(),
-        VisualOptions { secondary_physics: false, ..VisualOptions::default() },
-    ]
+/// The frames of two runs of one presentation, run side by side. The three presentations a player can pick are the
+/// modern defaults, everything original, and smoothed transitions over the original dress and hair.
+fn twin_runs(visual: VisualOptions) -> (Vec<u64>, Vec<u64>) {
+    std::thread::scope(|scope| {
+        let second = scope.spawn(|| frame_words(visual));
+        (frame_words(visual), second.join().expect("the twin run does not panic"))
+    })
 }
 
-/// A blend into a reused scene equals the blend into a fresh copy, at every tick of a run, for every presentation.
-#[test]
-#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn a_reused_blend_scene_equals_a_fresh_one() {
-    // `frame_words` asserts it at every blend.
-    for visual in variants() {
-        assert_eq!(frame_words(visual).len(), TICKS as usize);
-    }
+/// A blend into a reused scene equals the blend into a fresh copy at every tick of a run (`frame_words` asserts it), and
+/// the same seed and options present the same frames and blends in two runs of this build.
+fn presents_the_same_frames_twice(visual: VisualOptions) {
+    let (first, second) = twin_runs(visual);
+    assert_eq!(first.len(), TICKS as usize);
+    let tick = first.iter().zip(&second).position(|(a, b)| a != b);
+    assert!(tick.is_none(), "the frames first differ at update {tick:?}");
 }
 
-/// The same seed and options present the same frames and blends in two runs of this build, for every presentation.
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-fn the_presented_frames_of_a_seed_repeat_exactly() {
-    for visual in variants() {
-        let (first, second) = (frame_words(visual), frame_words(visual));
-        let tick = first.iter().zip(&second).position(|(a, b)| a != b);
-        assert!(tick.is_none(), "the frames first differ at update {tick:?}");
-    }
+fn the_frames_repeat_and_blend_the_same_with_the_default_options() {
+    presents_the_same_frames_twice(VisualOptions::default());
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_frames_repeat_and_blend_the_same_with_the_original_options() {
+    presents_the_same_frames_twice(VisualOptions::original());
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_frames_repeat_and_blend_the_same_over_the_original_dress_and_hair() {
+    presents_the_same_frames_twice(VisualOptions { secondary_physics: false, ..VisualOptions::default() });
 }
 
 #[test]

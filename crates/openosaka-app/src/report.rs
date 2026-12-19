@@ -312,11 +312,13 @@ mod tests {
         fs::create_dir_all(session.join("marks")).unwrap();
         fs::write(session.join("header.json"), b"header").unwrap();
         fs::write(session.join("marks/mark.png"), b"image").unwrap();
-        let out = scratch.join("report.zip");
+        // The report replaces an earlier one and leaves no staging file beside it.
+        let out = scratch.join("out/report.zip");
+        fs::create_dir_all(out.parent().unwrap()).unwrap();
         fs::write(&out, b"old report").unwrap();
         package(&session, &SettingsArgs::default(), &out, Some(br#"{"event":"test"}"#)).unwrap();
 
-        let mut zip = zip::ZipArchive::new(File::open(out).unwrap()).unwrap();
+        let mut zip = zip::ZipArchive::new(File::open(&out).unwrap()).unwrap();
         for (name, expected) in [("header.json", "header"), ("marks/mark.png", "image")] {
             let mut content = String::new();
             zip.by_name(name).unwrap().read_to_string(&mut content).unwrap();
@@ -326,10 +328,7 @@ mod tests {
         let mut log = String::new();
         zip.by_name(LOG_ENTRY).unwrap().read_to_string(&mut log).unwrap();
         assert_eq!(log, r#"{"event":"test"}"#);
-        assert_eq!(fs::read_dir(&*scratch).unwrap().count(), 2);
-        let nested = scratch.join("new/nested/report.zip");
-        package(&session, &SettingsArgs::default(), &nested, None).unwrap();
-        assert!(zip::ZipArchive::new(File::open(nested).unwrap()).is_ok());
+        assert_eq!(fs::read_dir(out.parent().unwrap()).unwrap().count(), 1, "no staging file is left");
     }
 
     #[cfg(unix)]

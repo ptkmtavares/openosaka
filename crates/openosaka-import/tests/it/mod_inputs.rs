@@ -92,7 +92,7 @@ fn refused_or_loadable(
 fn wav_seeds() -> Vec<Vec<u8>> {
     let floats: Vec<u8> = (0..120).flat_map(|n| ((n as f32 * 0.3).sin() * 0.5).to_le_bytes()).collect();
     vec![
-        wav(1, 22_050, &sine(22_050, 1, 0.01)),
+        wav(1, 22_050, &sine(22_050, 1, 0.001)),
         wav(2, 48_000, &sine(48_000, 2, 0.004)),
         riff_of(&fmt_extensible(3, 1, 44_100, 32), &floats),
     ]
@@ -346,7 +346,7 @@ fn three_channel_wav_rejected() {
 }
 
 #[test]
-fn sound_duration_limit_accepts_a_near_limit_wav_and_refuses_longer_inputs() {
+fn sound_duration_limit_refuses_longer_inputs_from_the_header() {
     let scratch = Scratch::new("long");
     let message = error(sound(&scratch, "sounds/x", "long.wav", &wav(1, 1_000, &sine(1_000, 1, 601.0))));
     assert!(message.contains("601.0 s") && message.contains("10-minute"), "{message}");
@@ -358,8 +358,6 @@ fn sound_duration_limit_accepts_a_near_limit_wav_and_refuses_longer_inputs() {
         &wav_declaring(2, 96_000, &sine(96_000, 2, 0.1), Some(96_000 * 1_200)),
     ));
     assert!(message.contains("10-minute"), "{message}");
-    let near_limit = wav(1, 8_000, &sine(8_000, 1, 599.0));
-    sound(&scratch, "sounds/x", "near-limit.wav", &near_limit).expect("599 seconds is under the cap");
 }
 
 #[test]
@@ -606,7 +604,7 @@ fn rate_192k_still_converts() {
 fn a_one_hertz_sound_does_not_plan_a_giant_resampler() {
     // The resampler block must not scale with the rate ratio: 1 Hz would otherwise plan a 49-million-point FFT.
     let scratch = Scratch::new("one-hertz");
-    let (result, peak) = peak_bytes(|| sound(&scratch, "sounds/x", "slow.wav", &wav(1, 1, &sine(22_050, 1, 0.01))));
-    result.expect("220 s is under the cap");
+    let (result, peak) = peak_bytes(|| sound(&scratch, "sounds/x", "slow.wav", &wav(1, 1, &sine(22_050, 1, 0.001))));
+    result.expect("22 s is under the cap");
     assert!(peak <= CEILING, "the conversion held {peak} bytes at once");
 }

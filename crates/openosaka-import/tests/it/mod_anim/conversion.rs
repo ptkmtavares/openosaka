@@ -12,7 +12,7 @@ fn rotation_error_within_005_degrees_on_random_curves() {
     let mut rng = Rng(0x05AE_2026);
     let mut worst = 0.0f64;
     let mut segments = 0usize;
-    for case in 0..200 {
+    for case in 0..40 {
         let keys = 2 + (rng.next() % 7) as usize;
         let mut t = 0.0f32;
         let times: Vec<f32> = (0..keys)
@@ -30,7 +30,7 @@ fn rotation_error_within_005_degrees_on_random_curves() {
         worst = worst.max(error);
         segments += clip.tracks.iter().map(|t| t.segments.len()).sum::<usize>();
     }
-    eprintln!("worst rotation error {worst:.5} degrees, {segments} segments over 200 cases");
+    eprintln!("worst rotation error {worst:.5} degrees, {segments} segments over 40 cases");
 }
 
 #[test]

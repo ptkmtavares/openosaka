@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! openosaka debug audit transitions --out DIR      # flags below; the library entry point is `audit::transition_audit`
-//! cargo nextest run -p openosaka-runtime --offline --profile tier2 --run-ignored only -E 'test(the_transition_audit_gate_passes)'
+//! cargo nextest run -p openosaka-runtime --offline --cargo-profile tier2 --profile tier2 --run-ignored only -E 'test(the_transition_audit_gate_passes)'
 //! ```
 //!
 //! Sources: (1) natural: `--seeds` real-world seeds stepped `--updates` updates each;
@@ -56,10 +56,9 @@
 //!   `GLIDE_*`, the vacuum-pose bed entry `BED_ENTRY_*`) do not fail; the report lists each reason's rows (the first
 //!   `ACCEPTED_LISTED` per group) with their numbers.
 //!
-//! Gate and release check: the gate is the default run, 20 natural seeds with the forced
-//! matrix and the natural-sequence group (about 6 minutes of test time with 8 threads, after the build). Before a release run the
-//! full audit with 200 natural seeds and every other setting at its default (about 11 minutes of test time), which
-//! must also end with 0 enforced failing rows:
+//! Gate and release check: the tier-2 gate runs a few natural seeds, one forced pair in eight and the natural-sequence
+//! group (a few minutes with 8 threads). Before a release run the full audit with 200 natural seeds and every other
+//! setting at its default (about 11 minutes of test time), which must also end with 0 enforced failing rows:
 //!
 //! ```text
 //! openosaka --content $OPENOSAKA_RUNTIME/content-import/content debug audit transitions --seeds 200 --threads 8 --out DIR

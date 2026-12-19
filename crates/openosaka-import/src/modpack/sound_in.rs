@@ -83,3 +83,17 @@ pub(super) fn too_long_error(frames: u64, rate: u32) -> ImportError {
     let minutes = MAX_DECODED_FRAMES as u64 / RUNTIME_RATE / SECONDS_PER_MINUTE;
     reject(format!("sound duration {:.1} s exceeds the {minutes}-minute limit", frames as f64 / f64::from(rate)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_duration_cap_is_ten_minutes_at_any_rate() {
+        for rate in [1, 8_000, 44_100, 48_000, 96_000, MAX_SAMPLE_RATE] {
+            let cap = 600 * u64::from(rate);
+            assert!(!too_long(cap, rate), "ten minutes at {rate} Hz is the limit itself");
+            assert!(too_long(cap + 1, rate), "one frame over ten minutes at {rate} Hz");
+        }
+    }
+}

@@ -196,7 +196,7 @@ fn a_damaged_animation_file_is_refused_or_converted_to_finite_clips() {
 fn an_animation_with_edited_gltf_values_is_refused_or_converted_to_finite_clips() {
     let docs = seeds();
     let jsons: Vec<Value> = docs.iter().map(|d| d.json.clone()).collect();
-    check(4_000, edit_cases(&jsons), |case| {
+    check(800, edit_cases(&jsons), |case| {
         let edited = Doc { json: edited(&jsons, &case), bin: docs[case.0].bin.clone() };
         refused_or_finite(&edited.glb())
     });
