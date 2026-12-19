@@ -10,9 +10,13 @@
 
 use epaint::ClippedPrimitive;
 use epaint::textures::TexturesDelta;
+use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
 
 use crate::RenderError;
 use crate::context::GpuContext;
+
+/// Size of the uniform block `shaders/ui_grade.wgsl` reads: the gain, padded to the 16 bytes of a uniform block.
+const GAIN_BYTES: u64 = 16;
 
 /// Everything the menu asks the renderer to draw in one frame.
 pub struct UiPaint<'a> {
@@ -34,47 +38,225 @@ pub(crate) fn target_format(offscreen: bool, surface: wgpu::TextureFormat) -> wg
     if offscreen { wgpu::TextureFormat::Rgba8Unorm } else { surface }
 }
 
+/// What the interface is drawn into.
+pub(crate) struct UiTarget<'a> {
+    /// The surface or the stage.
+    pub(crate) view: &'a wgpu::TextureView,
+    /// Its size in pixels.
+    pub(crate) size: (u32, u32),
+    /// `color.ui_brightness` in percent.
+    pub(crate) brightness_percent: u16,
+}
+
 /// The egui renderer and the format it was built for.
 pub(crate) struct UiPass {
     format: wgpu::TextureFormat,
     renderer: egui_wgpu::Renderer,
+    /// What `color.ui_brightness` needs, built the first time the brightness is not neutral.
+    grade: Option<Grade>,
+}
+
+/// The pass that lays the menu over the frame with a gain: a layer the menu is drawn into first, and the pipeline that
+/// composites it.
+struct Grade {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    gain: wgpu::Buffer,
+    layer: Option<Layer>,
+}
+
+/// The layer of one target size.
+struct Layer {
+    size: (u32, u32),
+    view: wgpu::TextureView,
+    group: wgpu::BindGroup,
+}
+
+impl Grade {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("menu grade bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(GAIN_BYTES),
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let layout_ref = [Some(&layout)];
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("menu grade pipeline layout"),
+            bind_group_layouts: &layout_ref,
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("menu grade shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/ui_grade.wgsl").into()),
+        });
+        let over = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let targets = [Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(wgpu::BlendState { color: over, alpha: over }),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("menu grade"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_grade"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_grade"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let gain = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("menu grade gain"),
+            size: GAIN_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self { pipeline, layout, gain, layer: None }
+    }
+
+    /// The layer for a target of `size`, made again when the size changed.
+    fn layer(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        size: (u32, u32),
+    ) -> (&wgpu::RenderPipeline, &Layer) {
+        let kept = self.layer.take().filter(|layer| layer.size == size);
+        let layer = if let Some(layer) = kept {
+            layer
+        } else {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("menu layer"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("menu grade bind group"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: self.gain.as_entire_binding() },
+                ],
+            });
+            Layer { size, view, group }
+        };
+        (&self.pipeline, &*self.layer.insert(layer))
+    }
 }
 
 impl UiPass {
     fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let options = egui_wgpu::RendererOptions { dithering: false, ..egui_wgpu::RendererOptions::default() };
-        Self { format, renderer: egui_wgpu::Renderer::new(device, format, options) }
+        Self { format, renderer: egui_wgpu::Renderer::new(device, format, options), grade: None }
     }
 
     /// Records the interface into `target` over what it holds. Returns the command buffers the renderer made, which
     /// are submitted before `encoder`'s.
+    ///
+    /// At a brightness other than neutral the interface is drawn into a transparent layer first, and the layer is laid
+    /// over the target with the gain; at the neutral value it is drawn straight into the target.
     pub(crate) fn encode(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        size: (u32, u32),
+        UiTarget { view: target, size, brightness_percent }: UiTarget<'_>,
         paint: &UiPaint<'_>,
     ) -> Vec<wgpu::CommandBuffer> {
         let screen =
             egui_wgpu::ScreenDescriptor { size_in_pixels: [size.0, size.1], pixels_per_point: paint.pixels_per_point };
         let buffers = self.renderer.update_buffers(device, queue, encoder, paint.primitives, &screen);
+        let draw = |renderer: &mut egui_wgpu::Renderer,
+                    encoder: &mut wgpu::CommandEncoder,
+                    view: &wgpu::TextureView,
+                    load: wgpu::LoadOp<wgpu::Color>| {
+            let color_attachments = [Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })];
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &color_attachments,
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            renderer.render(&mut pass.forget_lifetime(), paint.primitives, &screen);
+        };
+        if brightness_percent == DEFAULT_BRIGHTNESS_PERCENT {
+            draw(&mut self.renderer, encoder, target, wgpu::LoadOp::Load);
+            return buffers;
+        }
+        let format = self.format;
+        let grade = self.grade.get_or_insert_with(|| Grade::new(device, format));
+        let mut block = [0_u8; GAIN_BYTES as usize];
+        block[..4]
+            .copy_from_slice(&(f32::from(brightness_percent) / f32::from(DEFAULT_BRIGHTNESS_PERCENT)).to_ne_bytes());
+        queue.write_buffer(&grade.gain, 0, &block);
+        let (pipeline, layer) = grade.layer(device, format, size);
+        draw(&mut self.renderer, encoder, &layer.view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
         let color_attachments = [Some(wgpu::RenderPassColorAttachment {
             view: target,
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
         })];
-        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("menu grade"),
             color_attachments: &color_attachments,
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.renderer.render(&mut pass.forget_lifetime(), paint.primitives, &screen);
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &layer.group, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
         buffers
     }
 }

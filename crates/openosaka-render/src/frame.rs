@@ -28,7 +28,7 @@ use crate::{
     resources::SceneResources,
     smaa::SmaaTargets,
     stage::present_pass,
-    ui::{UiPaint, target_format},
+    ui::{UiPaint, UiTarget, target_format},
     uploads::Uploads,
 };
 
@@ -510,7 +510,8 @@ impl GpuContext {
                 (None, None) => return Err(RenderError("the interface needs a stage, which was not made".into())),
             };
             let pass = self.ui.as_mut().ok_or_else(|| RenderError("the interface renderer was not made".into()))?;
-            ui_commands = pass.encode(&self.device, &self.queue, &mut encoder, target, size, paint);
+            let target = UiTarget { view: target, size, brightness_percent: presenter.ui_brightness_percent };
+            ui_commands = pass.encode(&self.device, &self.queue, &mut encoder, target, paint);
         }
         self.belt.finish();
         self.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
@@ -673,6 +674,33 @@ mod tests {
             let (primitives, mut textures) = rect_paint((64, 48), frame_blue);
             draw_ui(&mut context, &mut presenter, source, (&primitives, &mut textures), false);
             assert_eq!(centre(&mut context, &mut presenter, (64, 48)), [0x5C, 0x82, 0xCF, 0xFF]);
+        });
+    }
+
+    /// `color.ui_brightness` scales the menu's colours as it would scale them over any background: half the gain halves
+    /// them, twice the gain saturates them, and the alpha stays.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn the_menu_follows_the_interface_brightness() {
+        with_prepared_scene(false, |assets, scene| {
+            let (mut context, mut presenter) = small_context();
+            let frame_blue = epaint::Color32::from_rgb(0x5C, 0x82, 0xCF);
+            for (percent, expected) in [(50, [0x2E, 0x41, 0x68]), (200, [0xB8, 0xFF, 0xFF]), (100, [0x5C, 0x82, 0xCF])]
+            {
+                presenter
+                    .set_render_options(crate::presenter::RenderOptions {
+                        ui_brightness_percent: percent,
+                        ..crate::presenter::RenderOptions::default()
+                    })
+                    .unwrap();
+                let (primitives, mut textures) = rect_paint((64, 48), frame_blue);
+                draw_ui(&mut context, &mut presenter, (assets, &*scene), (&primitives, &mut textures), false);
+                let pixel = centre(&mut context, &mut presenter, (64, 48));
+                for channel in 0..3 {
+                    assert!(pixel[channel].abs_diff(expected[channel]) <= 1, "{percent}%: {pixel:?} for {expected:?}");
+                }
+                assert_eq!(pixel[3], 0xFF, "{percent}%: alpha");
+            }
         });
     }
 

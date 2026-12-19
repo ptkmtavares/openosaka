@@ -300,7 +300,7 @@ Brightness and grading of the picture. Every key here changes the 3D view only; 
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
 | `color.brightness` | shared | `100` | Brightness of the 3D view, `0` to `200` percent; `0` is black, `100` unchanged. |
-| `color.ui_brightness` | shared | `100` | Brightness of the in-game interface, `0` to `200` percent; `0` is black, `100` unchanged. |
+| `color.ui_brightness` | shared | `100` | Brightness of the in-game interface and the OpenOsaka menu, `0` to `200` percent; `0` is black, `100` unchanged. |
 | `color.gamma` | shared | `1.0` | Gamma of the 3D view, `0.2` to `3.0`: above `1` lightens mid-tones, below `1` darkens them. |
 | `color.contrast` | shared | `100` | Contrast of the 3D view, `0` to `200` percent; `0` is flat grey, `100` unchanged. |
 | `color.saturation` | shared | `100` | Saturation of the 3D view, `0` to `200` percent; `0` is black and white, `100` unchanged. |

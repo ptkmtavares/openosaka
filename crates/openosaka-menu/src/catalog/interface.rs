@@ -83,7 +83,7 @@ pub(super) static ENTRIES: &[Entry] = &[
         key: "color.ui_brightness",
         group: Group::Interface,
         label: "Interface brightness",
-        about: "Brightness of the shop card and the credits. The menu keeps its own colours. 100 leaves them unchanged.",
+        about: "Brightness of the menu, the shop card and the credits. 100 leaves them unchanged.",
         options: &[],
         basics: false,
         needs: None,
