@@ -7,12 +7,14 @@
 //! shared; tests that spawn children take it exclusive.
 use std::{
     fs,
+    hash::{Hash, Hasher},
     ops::Deref,
     path::{Path, PathBuf},
     sync::{
         PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicU32, Ordering},
     },
+    time::{Duration, SystemTime},
 };
 
 static GATE: RwLock<()> = RwLock::new(());
@@ -64,6 +66,59 @@ impl Scratch {
     pub fn dir(&self) -> PathBuf {
         self.join("profile")
     }
+}
+
+/// How long a cached fixture of another key survives; a newer build removes the older ones past this.
+const CACHE_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
+/// Written last into a cached fixture: a directory without it is the leftover of a build that did not finish.
+const CACHE_READY: &str = ".ready";
+
+/// A directory that `build` fills once per `key` and every test process reuses until the base is cleaned. Nextest runs
+/// each test in its own process, so a fixture that costs seconds to build (an import of the original game) would
+/// otherwise be built again by every test; here the first process builds it while the others wait on a file lock.
+///
+/// The key must change whenever the fixture would: callers use [`current_exe_key`] when `build` is code of the test
+/// binary. The directory is immutable: no test may write into it, and nothing removes it while a build of the same
+/// `name` has the same key; one of another key removes it after [`CACHE_RETENTION`].
+pub fn cached(name: &str, key: &str, build: impl FnOnce(&Path)) -> PathBuf {
+    let root = base().join("cache");
+    fs::create_dir_all(&root).unwrap();
+    let mut hasher = std::hash::DefaultHasher::new();
+    key.hash(&mut hasher);
+    let prefix = format!("{name}-");
+    let dir = root.join(format!("{prefix}{:016x}", hasher.finish()));
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(format!("{name}.lock")))
+        .unwrap();
+    lock.lock().unwrap();
+    if !dir.join(CACHE_READY).is_file() {
+        for entry in fs::read_dir(&root).unwrap().flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let old = entry.metadata().and_then(|meta| meta.modified()).is_ok_and(|modified| {
+                SystemTime::now().duration_since(modified).is_ok_and(|age| age > CACHE_RETENTION)
+            });
+            if path == dir || (name.to_string_lossy().starts_with(&prefix) && old) {
+                let _ = fs::remove_dir_all(&path);
+            }
+        }
+        fs::create_dir_all(&dir).unwrap();
+        build(&dir);
+        fs::write(dir.join(CACHE_READY), b"").unwrap();
+    }
+    drop(lock);
+    dir.canonicalize().unwrap()
+}
+
+/// A [`cached`] key that identifies the running test binary: its path, size and modification time, which change
+/// whenever any crate it links is rebuilt.
+pub fn current_exe_key() -> String {
+    let exe = std::env::current_exe().unwrap();
+    let meta = fs::metadata(&exe).unwrap();
+    format!("{} {} {:?}", exe.display(), meta.len(), meta.modified().unwrap())
 }
 
 fn base() -> PathBuf {
@@ -133,6 +188,27 @@ mod tests {
         let second = Scratch::new("unique");
         assert_ne!(*second, path, "a later scratch never reuses a path");
         assert!(second.is_dir());
+    }
+
+    #[test]
+    fn a_cached_fixture_is_built_once_per_key_and_rebuilt_for_another() {
+        let name = format!("cache-test-{}", std::process::id());
+        let builds = AtomicU32::new(0);
+        let build = |dir: &Path| {
+            builds.fetch_add(1, Ordering::Relaxed);
+            fs::write(dir.join("file"), b"built").unwrap();
+        };
+        let first = cached(&name, "key a", build);
+        let again = cached(&name, "key a", build);
+        assert_eq!(first, again);
+        assert_eq!(builds.load(Ordering::Relaxed), 1, "the same key is built once");
+        assert_eq!(fs::read(first.join("file")).unwrap(), b"built");
+        let other = cached(&name, "key b", build);
+        assert_ne!(first, other);
+        assert_eq!(builds.load(Ordering::Relaxed), 2, "another key is built again");
+        for dir in [first, other] {
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]
