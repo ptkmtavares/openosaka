@@ -148,7 +148,7 @@ pub(crate) fn tab_counted(ui: &mut Ui, style: &Style, label: &str, selected: boo
             p.gold,
             Stroke::new(1.0, fixed::STAR_RIM),
         );
-        x += TAB_STAR_SPACE - 2.0;
+        x += TAB_STAR_SPACE;
     }
     let ink = p.ink;
     ui.painter().galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley.clone(), ink);
@@ -173,7 +173,7 @@ pub(crate) fn rail_item(ui: &mut Ui, style: &Style, label: &str, count: Option<u
         ui.painter().rect_stroke(rect, 7.0, Stroke::new(1.5, p.line), StrokeKind::Inside);
     }
     if selected {
-        shapes::star(ui.painter(), pos2(rect.left() + 10.0, rect.center().y), 4.5, 0.0, p.gold2, Stroke::NONE);
+        shapes::mark_star(ui.painter(), pos2(rect.left() + 10.5, rect.center().y), p.gold2);
     } else {
         ui.painter().circle_filled(pos2(rect.left() + 10.0, rect.center().y), 1.4, p.ink3);
     }

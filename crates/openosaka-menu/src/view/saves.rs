@@ -195,7 +195,7 @@ fn paint_pill(ui: &Ui, painter: &egui::Painter, style: &Style, origin: egui::Pos
     }
     let mark = Rect::from_center_size(pos2(rect.left() + 6.0 + icon_width / 2.0, rect.center().y), vec2(9.0, 9.0));
     match pill.icon {
-        Some(PillIcon::Star) => shapes::star(painter, mark.center(), 4.6, 0.0, pill.ink, Stroke::NONE),
+        Some(PillIcon::Star) => shapes::mark_star(painter, mark.center(), pill.ink),
         Some(PillIcon::Restart) => icons::paint_icon(painter, mark, icons::RESTART, pill.ink, 1.0),
         Some(PillIcon::Box) => icons::paint_icon(painter, mark, icons::BOX, pill.ink, 1.0),
         None => {}

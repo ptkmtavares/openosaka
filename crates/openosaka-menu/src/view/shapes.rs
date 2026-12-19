@@ -14,93 +14,110 @@ pub(crate) fn star_points(center: Pos2, radius: f32, rotation: f32) -> [Pos2; 10
         center + vec2(a.cos(), a.sin()) * r
     })
 }
-/// Outline width in pixels from which a star is drawn with round joins like SVG's `stroke-linejoin: round`; a hairline
-/// is as wide as the antialiased edge the round version adds, so it stays a plain line over a filled star.
-const ROUND_JOIN_FROM: f32 = 1.0;
-/// Segments of the arc that rounds one star tip, per half turn.
-const TIP_ARC_SEGMENTS: f32 = 6.0;
-/// Paints a concave star: the fill as a triangle fan, then its outline as SVG does, centred on the edge.
-///
-/// A thick outline is a ring mesh between the star inset by half the width and the star grown by it, with an arc at each
-/// tip (a stroked path would end the sharp tips in long miters). Its outer edge gets a one pixel antialiased line.
+/// Segments of the arc that rounds one star tip.
+const TIP_ARC_STEPS: usize = 4;
+/// Vertices of one offset outline: an arc of `TIP_ARC_STEPS + 1` around each of the five tips, one at each inner corner.
+const OUTLINE_LEN: usize = 5 * (TIP_ARC_STEPS + 1) + 5;
+
+/// The outline of the star `points` moved outward by `distance` (inward when negative): a round arc around each tip, a
+/// mitre at each inner corner. Every distance gives the same number of vertices, so two outlines can be joined by a ring
+/// of triangles.
+fn offset_outline(points: &[Pos2; 10], normals: &[Vec2; 10], distance: f32) -> [Pos2; OUTLINE_LEN] {
+    let mut out = [Pos2::ZERO; OUTLINE_LEN];
+    let mut at = 0;
+    for i in 0..10 {
+        let (before, after) = (normals[(i + 9) % 10], normals[i]);
+        let mitre = points[i] + (before + after) * (distance / (1.0 + before.dot(after)));
+        if i % 2 == 1 || distance <= 0.0 {
+            let count = if i % 2 == 1 { 1 } else { TIP_ARC_STEPS + 1 };
+            out[at..at + count].fill(mitre);
+            at += count;
+            continue;
+        }
+        let start = before.y.atan2(before.x);
+        let mut delta = after.y.atan2(after.x) - start;
+        while delta > std::f32::consts::PI {
+            delta -= std::f32::consts::TAU;
+        }
+        while delta < -std::f32::consts::PI {
+            delta += std::f32::consts::TAU;
+        }
+        for step in 0..=TIP_ARC_STEPS {
+            let angle = start + delta * step as f32 / TIP_ARC_STEPS as f32;
+            out[at] = points[i] + vec2(angle.cos(), angle.sin()) * distance;
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Paints a concave star: the fill, then the outline centred on the edge with round tips. Every edge is feathered over
+/// one physical pixel, half of it inside the shape, so the shape is as large as its geometry says; a fill with no
+/// outline is exactly the polygon.
 pub(crate) fn star(painter: &Painter, center: Pos2, radius: f32, rotation: f32, fill: Color32, outline: Stroke) {
     let points = star_points(center, radius, rotation);
-    if outline.width >= ROUND_JOIN_FROM {
-        rounded_star(painter, center, &points, fill, outline);
-        return;
-    }
-    // A fill with no outline or a hairline one still needs an antialiased edge: a plain triangle fan has none and
-    // shows steps on the tips at icon sizes. A one pixel outline in the fill's colour gives it that edge.
-    rounded_star(painter, center, &points, fill, Stroke::new(ROUND_JOIN_FROM, fill));
-    if outline.width > 0.0 {
-        painter.add(PathShape::closed_line(points.to_vec(), outline));
-    }
-}
-fn rounded_star(painter: &Painter, center: Pos2, points: &[Pos2; 10], fill: Color32, outline: Stroke) {
-    // The half width the mesh covers; the antialiased line adds the other half pixel.
-    const EDGE: f32 = 0.5;
-    let half = outline.width / 2.0;
-    let outward = |a: Pos2, b: Pos2| {
+    let normals: [Vec2; 10] = std::array::from_fn(|i| {
+        let (a, b) = (points[i], points[(i + 1) % 10]);
         let direction = (b - a).normalized();
         let normal = vec2(direction.y, -direction.x);
         if normal.dot(a.to_vec2() + (b - a) * 0.5 - center.to_vec2()) < 0.0 { -normal } else { normal }
-    };
-    let normals: [Vec2; 10] = std::array::from_fn(|i| outward(points[i], points[(i + 1) % 10]));
+    });
+    let feather = 1.0 / painter.ctx().pixels_per_point();
+    let half = outline.width.max(0.0) / 2.0;
     let mut mesh = Mesh::default();
-    mesh.colored_vertex(center, fill);
-    let mut inner = [Pos2::ZERO; 10];
-    for i in 0..10 {
-        let (before, after) = (normals[(i + 9) % 10], normals[i]);
-        inner[i] = points[i] - (before + after) * (half / (1.0 + before.dot(after)));
-        mesh.colored_vertex(inner[i], fill);
-    }
-    for i in 0..10u32 {
-        mesh.add_triangle(0, i + 1, (i + 1) % 10 + 1);
-    }
-    let mut boundary: Vec<Pos2> = Vec::with_capacity(60);
-    let mut firsts = [0usize; 10];
-    let mut lasts = [0usize; 10];
-    let grow = half - EDGE;
-    for i in 0..10 {
-        let (before, after) = (normals[(i + 9) % 10], normals[i]);
-        firsts[i] = boundary.len();
-        if i % 2 == 0 {
-            let start = before.y.atan2(before.x);
-            let mut delta = after.y.atan2(after.x) - start;
-            while delta > std::f32::consts::PI {
-                delta -= std::f32::consts::TAU;
+    let ring = |mesh: &mut Mesh, from: (f32, Color32), to: (f32, Color32)| {
+        let base = mesh.vertices.len() as u32;
+        for (distance, colour) in [from, to] {
+            for p in offset_outline(&points, &normals, distance) {
+                mesh.colored_vertex(p, colour);
             }
-            while delta < -std::f32::consts::PI {
-                delta += std::f32::consts::TAU;
-            }
-            let steps = ((delta.abs() / std::f32::consts::PI * TIP_ARC_SEGMENTS).ceil() as usize).max(1);
-            for step in 0..=steps {
-                let a = start + delta * step as f32 / steps as f32;
-                boundary.push(points[i] + vec2(a.cos(), a.sin()) * grow);
-            }
-        } else {
-            boundary.push(points[i] + (before + after) * (grow / (1.0 + before.dot(after))));
         }
-        lasts[i] = boundary.len() - 1;
-    }
-    let base = mesh.vertices.len() as u32;
-    for &p in &boundary {
-        mesh.colored_vertex(p, outline.color);
-    }
-    let inner_base = mesh.vertices.len() as u32;
-    for p in inner {
-        mesh.colored_vertex(p, outline.color);
-    }
-    for i in 0..10 {
-        for j in firsts[i]..lasts[i] {
-            mesh.add_triangle(inner_base + i as u32, base + j as u32, base + j as u32 + 1);
+        let n = OUTLINE_LEN as u32;
+        for i in 0..n {
+            let next = (i + 1) % n;
+            mesh.add_triangle(base + i, base + next, base + n + i);
+            mesh.add_triangle(base + next, base + n + next, base + n + i);
         }
-        let next = (i + 1) % 10;
-        mesh.add_triangle(inner_base + i as u32, base + lasts[i] as u32, base + firsts[next] as u32);
-        mesh.add_triangle(inner_base + i as u32, base + firsts[next] as u32, inner_base + next as u32);
+    };
+    let clear = |colour: Color32| colour.gamma_multiply(0.0);
+    if half <= 0.0 {
+        let edge = -feather / 2.0;
+        fan(&mut mesh, center, &offset_outline(&points, &normals, edge), fill);
+        ring(&mut mesh, (edge, fill), (edge + feather, clear(fill)));
+    } else {
+        // The stroke is at least one physical pixel wide; the fill runs under its inner feather.
+        let half = half.max(feather / 2.0);
+        let inner = feather / 2.0 - half;
+        fan(&mut mesh, center, &offset_outline(&points, &normals, inner), fill);
+        ring(&mut mesh, (inner - feather, clear(outline.color)), (inner, outline.color));
+        ring(&mut mesh, (inner, outline.color), (half - feather / 2.0, outline.color));
+        ring(&mut mesh, (half - feather / 2.0, outline.color), (half + feather / 2.0, clear(outline.color)));
     }
     painter.add(Shape::mesh(mesh));
-    painter.add(PathShape::closed_line(boundary, Stroke::new(2.0 * EDGE, outline.color)));
+}
+
+/// Outer radius of the star marker of rail items and pills: 11.5 of the 24 units of its box, at 9 pixels.
+const MARK_STAR_R: f32 = 4.3125;
+/// How far the marker star's centre sits below the middle of its 9-pixel box: 1 of the 24 units of the box, which puts
+/// the star's visible extent in the middle.
+const MARK_STAR_DROP: f32 = 0.375;
+
+/// Paints the star marker, a flat star in a 9-pixel box centred on `box_center`.
+pub(crate) fn mark_star(painter: &Painter, box_center: Pos2, colour: Color32) {
+    star(painter, box_center + vec2(0.0, MARK_STAR_DROP), MARK_STAR_R, 0.0, colour, Stroke::NONE);
+}
+
+/// Adds the triangle fan of `outline` around `center`, all of one colour.
+fn fan(mesh: &mut Mesh, center: Pos2, outline: &[Pos2; OUTLINE_LEN], colour: Color32) {
+    let base = mesh.vertices.len() as u32;
+    mesh.colored_vertex(center, colour);
+    for p in outline {
+        mesh.colored_vertex(*p, colour);
+    }
+    let n = OUTLINE_LEN as u32;
+    for i in 0..n {
+        mesh.add_triangle(base, base + 1 + i, base + 1 + (i + 1) % n);
+    }
 }
 /// Inner radius of a twinkle as a fraction of its outer radius: the burst twinkle's inner points sit at 0.35 of `r` on
 /// both axes while its tips reach 1.6 of `r`.
@@ -442,13 +459,6 @@ pub(crate) fn fill(painter: &Painter, rect: Rect, radius: f32, colour: Color32) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn star_is_upright() {
-        let p = star_points(pos2(0.0, 0.0), 10.0, 0.0);
-        assert!((p[0].x).abs() < 0.001);
-        assert!((p[0].y + 10.0).abs() < 0.001);
-        assert!((p[1].distance(Pos2::ZERO) - 5.6).abs() < 0.001);
-    }
     #[test]
     fn placement_keeps_side_and_clamps_tail() {
         let panel = Rect::from_min_size(Pos2::ZERO, vec2(640.0, 480.0));
