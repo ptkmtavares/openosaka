@@ -70,7 +70,7 @@ fn add_folder_installs_builds_and_appends_order() {
     }
     assert_eq!(std::fs::read(built.join("mod.toml")).expect("mod.toml"), mod_toml("swap-test").as_bytes());
     let record = BuildRecord::read(&built).expect("build.toml");
-    assert_eq!(record.api, 1);
+    assert_eq!(record.api, openosaka_content::BUILD_API);
     assert!(record.sources.iter().any(|s| s.path == "textures/WHITETEX.ktx2"));
     assert!(record.is_fresh(&scratch.mods().join("swap-test")).expect("fresh check"));
 
