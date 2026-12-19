@@ -54,30 +54,37 @@ fn panels(state: &State) -> [bool; 3] {
     [state.dialog.is_some(), state.sheet, state.shelf.is_some()]
 }
 
+/// The sound of a move: a tab is the largest, a section or filter the middle, a row the lightest. A link that crosses
+/// to another tab sounds as a tab, and one that stays on the tab as a row.
 pub(super) fn interaction(state: &State, action: &Action) -> Option<Cue> {
-    let moved = match action {
-        Action::Tab(tab) => state.tab != *tab,
-        Action::View(SettingsView::Group(group)) => {
-            state.view != SettingsView::All || state.group != Some(*group) || !state.settings_search.is_empty()
-        }
-        Action::View(view) => state.view != *view || !state.settings_search.is_empty(),
-        Action::SelectSetting(key) => state.selected_setting != *key,
-        Action::SelectPreset(name) => state.selected_preset != *name,
-        Action::SelectSave(name) => state.selected_save.as_ref() != Some(name),
-        Action::SelectMod(id) => state.selected_mod.as_ref() != Some(id),
-        Action::SaveSort(sort) => state.save_sort != *sort,
-        Action::ModFilter(filter) => state.mod_filter != *filter,
-        Action::ShelfClass(class) => state.shelf.as_ref().is_some_and(|shelf| shelf.class != *class),
-        Action::GotoSetting(key) => state.tab != Tab::Settings || state.selected_setting != *key,
-        Action::GotoSave => {
-            state.tab != Tab::Saves
-                || state.snapshot.as_ref().is_some_and(|s| Some(&s.save) != state.selected_save.as_ref())
-        }
-        Action::GotoMod(id) => state.tab != Tab::Mods || state.selected_mod.as_ref() != Some(id),
-        Action::Slide(up) => return Some(step(*up)),
-        _ => false,
+    let goto = |tab: Tab, row_changed: bool| {
+        if state.tab != tab { Some(Cue::Tab) } else { row_changed.then_some(Cue::Row) }
     };
-    moved.then_some(Cue::Move)
+    match action {
+        Action::Tab(tab) => (state.tab != *tab).then_some(Cue::Tab),
+        Action::View(SettingsView::Group(group)) => {
+            let moved =
+                state.view != SettingsView::All || state.group != Some(*group) || !state.settings_search.is_empty();
+            moved.then_some(Cue::Section)
+        }
+        Action::View(view) => (state.view != *view || !state.settings_search.is_empty()).then_some(Cue::Section),
+        Action::SaveSort(sort) => (state.save_sort != *sort).then_some(Cue::Section),
+        Action::ModFilter(filter) => (state.mod_filter != *filter).then_some(Cue::Section),
+        Action::ShelfClass(class) => {
+            state.shelf.as_ref().is_some_and(|shelf| shelf.class != *class).then_some(Cue::Section)
+        }
+        Action::SelectSetting(key) => (state.selected_setting != *key).then_some(Cue::Row),
+        Action::SelectPreset(name) => (state.selected_preset != *name).then_some(Cue::Row),
+        Action::SelectSave(name) => (state.selected_save.as_ref() != Some(name)).then_some(Cue::Row),
+        Action::SelectMod(id) => (state.selected_mod.as_ref() != Some(id)).then_some(Cue::Row),
+        Action::GotoSetting(key) => goto(Tab::Settings, state.selected_setting != *key),
+        Action::GotoSave => {
+            goto(Tab::Saves, state.snapshot.as_ref().is_some_and(|s| Some(&s.save) != state.selected_save.as_ref()))
+        }
+        Action::GotoMod(id) => goto(Tab::Mods, state.selected_mod.as_ref() != Some(id)),
+        Action::Slide(up) => Some(step(*up)),
+        _ => None,
+    }
 }
 
 pub(super) fn write_cue(state: &State, action: &Action) -> Option<Cue> {

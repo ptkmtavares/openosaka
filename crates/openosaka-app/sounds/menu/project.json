@@ -12,9 +12,259 @@
   },
   "sounds": [
     {
-      "id": "move",
+      "id": "tab",
       "category": "ui",
-      "notes": "A dry middle bar, damped promptly for navigation.",
+      "notes": "Two bars a fourth apart, the second landing as the page turns: a change of tab.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0,
+          "length": 0.1708,
+          "pitch": 586,
+          "gain_db": -6,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.0024,
+              0.25,
+              "db"
+            ],
+            [
+              0.0175,
+              1,
+              "db"
+            ],
+            [
+              0.0414,
+              0.844899,
+              "db"
+            ],
+            [
+              0.1524,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1708,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0,
+          "length": 0.1023,
+          "pitch": 2267.819,
+          "gain_db": -33.269999999999996,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.002,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0084,
+              1,
+              "db"
+            ],
+            [
+              0.0816,
+              0.019231,
+              "cos"
+            ],
+            [
+              0.1023,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.0529,
+          "pitch": 873.139,
+          "gain_db": -32.16,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.0028,
+              0.31,
+              "cos"
+            ],
+            [
+              0.0115,
+              1,
+              "db"
+            ],
+            [
+              0.0379,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.0529,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
+          },
+          "start": 0.04,
+          "length": 0.1782,
+          "pitch": 782,
+          "gain_db": 0,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.0025,
+              0.25,
+              "db"
+            ],
+            [
+              0.0182,
+              1,
+              "db"
+            ],
+            [
+              0.0432,
+              0.844899,
+              "db"
+            ],
+            [
+              0.159,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.1782,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
+          "start": 0.04,
+          "length": 0.1068,
+          "pitch": 3026.339,
+          "gain_db": -27.27,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.002,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0088,
+              1,
+              "db"
+            ],
+            [
+              0.0852,
+              0.019231,
+              "cos"
+            ],
+            [
+              0.1068,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0.04,
+          "length": 0.0552,
+          "pitch": 1165.179,
+          "gain_db": -26.16,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.0029,
+              0.31,
+              "cos"
+            ],
+            [
+              0.012,
+              1,
+              "db"
+            ],
+            [
+              0.0396,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.0552,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -5.5
+    },
+    {
+      "id": "section",
+      "category": "ui",
+      "notes": "A dry middle bar, damped promptly, for a change of section or filter.",
       "layers": [
         {
           "source": {
@@ -146,33 +396,533 @@
       "trim_db": -7
     },
     {
-      "id": "sticker_hover",
+      "id": "row",
       "category": "ui",
-      "notes": "A short, muted lift as an individual shelf sticker rises.",
+      "notes": "A short high bar, light enough for arrow-key repeats: a change of row.",
       "layers": [
         {
-          "source": { "type": "noise", "color": "pink" },
-          "start": 0,
-          "length": 0.092,
-          "gain_db": 0,
-          "filter": {
-            "type": "bandpass",
-            "cutoff": [[0, 550], [0.022, 1150], [0.092, 690]],
-            "q": 0.85
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 15
           },
-          "env": [[0, 0, "cos"], [0.0015, 0.34, "cos"], [0.018, 1, "db"], [0.065, 0.1, "cos"], [0.092, 0]]
+          "start": 0,
+          "length": 0.0742,
+          "pitch": 985,
+          "gain_db": 0,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.001,
+              0.25,
+              "db"
+            ],
+            [
+              0.0076,
+              1,
+              "db"
+            ],
+            [
+              0.018,
+              0.844899,
+              "db"
+            ],
+            [
+              0.0663,
+              0.007079,
+              "cos"
+            ],
+            [
+              0.0742,
+              0
+            ]
+          ]
         },
         {
-          "source": { "type": "osc", "wave": "sine", "phase": 25 },
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 56
+          },
           "start": 0,
-          "length": 0.086,
-          "pitch": [[0, 465], [0.022, 570], [0.086, 570]],
-          "gain_db": -4,
-          "env": [[0, 0, "cos"], [0.0015, 0.30, "cos"], [0.024, 1, "db"], [0.063, 0.08, "cos"], [0.086, 0]]
+          "length": 0.0445,
+          "pitch": 3811.948,
+          "gain_db": -27.27,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.0008,
+              0.39,
+              "cos"
+            ],
+            [
+              0.0037,
+              1,
+              "db"
+            ],
+            [
+              0.0355,
+              0.019231,
+              "cos"
+            ],
+            [
+              0.0445,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 105
+          },
+          "start": 0,
+          "length": 0.023,
+          "pitch": 1467.649,
+          "gain_db": -26.16,
+          "env": [
+            [
+              0.0,
+              0,
+              "cos"
+            ],
+            [
+              0.0012,
+              0.31,
+              "cos"
+            ],
+            [
+              0.005,
+              1,
+              "db"
+            ],
+            [
+              0.0165,
+              0.089125,
+              "cos"
+            ],
+            [
+              0.023,
+              0
+            ]
+          ]
         }
       ],
-      "chain": { "eq": { "high_cut_hz": 2900 } },
-      "vary": { "pitch_cents": 5, "time_pct": 2, "gain_db": 0.4 },
+      "chain": {
+        "eq": {
+          "high_cut_hz": 5800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -10
+    },
+    {
+      "id": "sticker_hover",
+      "category": "ui",
+      "notes": "Rubber bup that rises with the lift of a shelf sticker and settles with its overshoot; the first of three takes played in turn.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 20
+          },
+          "start": 0,
+          "length": 0.085,
+          "pitch": [
+            [
+              0,
+              300.0
+            ],
+            [
+              0.016,
+              560.0
+            ],
+            [
+              0.04,
+              500.0
+            ],
+            [
+              0.085,
+              470.0
+            ]
+          ],
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0015,
+              0.3,
+              "db"
+            ],
+            [
+              0.008,
+              1,
+              "db"
+            ],
+            [
+              0.026,
+              0.55,
+              "db"
+            ],
+            [
+              0.079,
+              0.007,
+              "cos"
+            ],
+            [
+              0.085,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 60
+          },
+          "start": 0,
+          "length": 0.05,
+          "pitch": [
+            [
+              0,
+              820.0
+            ],
+            [
+              0.016,
+              1530.0
+            ],
+            [
+              0.05,
+              1380.0
+            ]
+          ],
+          "gain_db": -18,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0015,
+              0.3,
+              "db"
+            ],
+            [
+              0.006,
+              1,
+              "db"
+            ],
+            [
+              0.014,
+              0.55,
+              "db"
+            ],
+            [
+              0.044000000000000004,
+              0.007,
+              "cos"
+            ],
+            [
+              0.05,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 4800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -12
+    },
+    {
+      "id": "sticker_hover_2",
+      "category": "ui",
+      "notes": "Rubber bup that rises with the lift of a shelf sticker and settles with its overshoot; the second, a little above the first of three takes played in turn.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 20
+          },
+          "start": 0,
+          "length": 0.085,
+          "pitch": [
+            [
+              0,
+              321.0
+            ],
+            [
+              0.016,
+              599.2
+            ],
+            [
+              0.04,
+              535.0
+            ],
+            [
+              0.085,
+              502.90000000000003
+            ]
+          ],
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0015,
+              0.3,
+              "db"
+            ],
+            [
+              0.008,
+              1,
+              "db"
+            ],
+            [
+              0.026,
+              0.55,
+              "db"
+            ],
+            [
+              0.079,
+              0.007,
+              "cos"
+            ],
+            [
+              0.085,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 60
+          },
+          "start": 0,
+          "length": 0.05,
+          "pitch": [
+            [
+              0,
+              877.4000000000001
+            ],
+            [
+              0.016,
+              1637.1000000000001
+            ],
+            [
+              0.05,
+              1476.6000000000001
+            ]
+          ],
+          "gain_db": -18,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0015,
+              0.3,
+              "db"
+            ],
+            [
+              0.006,
+              1,
+              "db"
+            ],
+            [
+              0.014,
+              0.55,
+              "db"
+            ],
+            [
+              0.044000000000000004,
+              0.007,
+              "cos"
+            ],
+            [
+              0.05,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 4800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
+      "trim_db": -12
+    },
+    {
+      "id": "sticker_hover_3",
+      "category": "ui",
+      "notes": "Rubber bup that rises with the lift of a shelf sticker and settles with its overshoot; the third, a little below the first of three takes played in turn.",
+      "layers": [
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 20
+          },
+          "start": 0,
+          "length": 0.085,
+          "pitch": [
+            [
+              0,
+              280.5
+            ],
+            [
+              0.016,
+              523.6
+            ],
+            [
+              0.04,
+              467.5
+            ],
+            [
+              0.085,
+              439.45000000000005
+            ]
+          ],
+          "gain_db": 0,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0015,
+              0.3,
+              "db"
+            ],
+            [
+              0.008,
+              1,
+              "db"
+            ],
+            [
+              0.026,
+              0.55,
+              "db"
+            ],
+            [
+              0.079,
+              0.007,
+              "cos"
+            ],
+            [
+              0.085,
+              0
+            ]
+          ]
+        },
+        {
+          "source": {
+            "type": "osc",
+            "wave": "sine",
+            "phase": 60
+          },
+          "start": 0,
+          "length": 0.05,
+          "pitch": [
+            [
+              0,
+              766.7
+            ],
+            [
+              0.016,
+              1430.5500000000002
+            ],
+            [
+              0.05,
+              1290.3000000000002
+            ]
+          ],
+          "gain_db": -18,
+          "env": [
+            [
+              0,
+              0,
+              "cos"
+            ],
+            [
+              0.0015,
+              0.3,
+              "db"
+            ],
+            [
+              0.006,
+              1,
+              "db"
+            ],
+            [
+              0.014,
+              0.55,
+              "db"
+            ],
+            [
+              0.044000000000000004,
+              0.007,
+              "cos"
+            ],
+            [
+              0.05,
+              0
+            ]
+          ]
+        }
+      ],
+      "chain": {
+        "eq": {
+          "high_cut_hz": 4800
+        }
+      },
+      "vary": {
+        "pitch_cents": 5,
+        "time_pct": 2,
+        "gain_db": 0.4
+      },
       "trim_db": -12
     },
     {
@@ -6751,11 +7501,24 @@
       "name": "Enter and return",
       "sounds": [
         "menu_open",
-        "move",
+        "section",
         "sticker_hover",
         "menu_close"
       ],
       "gap": 0.1
+    },
+    {
+      "name": "Navigation levels",
+      "sounds": [
+        "tab",
+        "section",
+        "row",
+        "row",
+        "row",
+        "section",
+        "tab"
+      ],
+      "gap": 0.12
     },
     {
       "name": "Settings and confirmation",

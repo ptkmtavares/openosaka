@@ -19,7 +19,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::PhysicalKey;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::menu_audio::{Feedback, MENU_CLOSE, MENU_OPEN, member};
+use super::menu_audio::{Feedback, MENU_CLOSE, MENU_OPEN};
 use super::{App, Event, Exit};
 use crate::menu_data;
 use crate::simulate::hud::Persist;
@@ -426,7 +426,8 @@ impl App<'_, '_> {
             && host.menu.is_open()
             && host.feedback.allow(cue, Instant::now())
         {
-            self.interface_cue(member(cue));
+            let sound = host.feedback.sound(cue);
+            self.interface_cue(sound);
         }
         handled
     }

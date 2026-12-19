@@ -95,7 +95,8 @@ closes.
 How the menu looks is set by the [`[interface]`](Settings.md#interface) keys: colours (`interface.menu_theme`),
 motion (`interface.menu_motion`), the darkening of the room (`interface.menu_dim`), text size and the key hints.
 
-Menu sounds follow the game's volume and mute settings. Sliders give feedback as their value changes during a drag,
+Menu sounds follow the game's volume and mute settings. Changing tab, section or filter, and row each have their own
+sound, from the fullest for a tab to the lightest for a row. Sliders give feedback as their value changes during a drag,
 before the setting is saved on release. Point at an item sticker on a shelf for a soft pop. Click the star badge in quick
 succession to spin it faster and hear higher notes.
 

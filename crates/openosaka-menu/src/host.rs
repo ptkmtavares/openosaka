@@ -71,8 +71,12 @@ pub enum Request {
 /// Sound feedback for the OpenOsaka menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cue {
-    /// The player moved to another tab, row or filter.
-    Move,
+    /// The player moved to another tab, or followed a link into one.
+    Tab,
+    /// The player moved to another section of a page or another filter of a list.
+    Section,
+    /// The player moved to another row of a list.
+    Row,
     /// A switch turned on.
     ToggleOn,
     /// A switch turned off.

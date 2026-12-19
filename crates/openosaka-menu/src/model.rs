@@ -1691,8 +1691,15 @@ mod tests {
             assert!(cues.eq(expected), "{out:?}");
         };
         check(Action::Tab(Tab::Settings), None);
-        check(Action::Tab(Tab::Saves), Some(Cue::Move));
+        check(Action::Tab(Tab::Saves), Some(Cue::Tab));
         check(Action::Tab(Tab::Saves), None);
+        check(Action::SaveSort(SaveSort::Name), Some(Cue::Section));
+        check(Action::SaveSort(SaveSort::Name), None);
+        check(Action::GotoMod("other".into()), Some(Cue::Tab));
+        check(Action::GotoMod("another".into()), Some(Cue::Row));
+        check(Action::SelectMod("another".into()), None);
+        check(Action::SelectMod("other".into()), Some(Cue::Row));
+        check(Action::Tab(Tab::Settings), Some(Cue::Tab));
         check(Action::Search(Tab::Saves, "old".into()), None);
         check(Action::Toggle("audio.mute_when_hidden"), Some(Cue::ToggleOff));
         check(Action::Toggle("audio.mute_when_hidden"), Some(Cue::ToggleOn));
