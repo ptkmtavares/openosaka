@@ -53,6 +53,20 @@ pub(super) static KEYS: &[Key] = &[
         "Use the textures' mip chains for smoother minification; false samples level 0 only, like the original.",
         |s| s.graphics.mipmaps
     ),
+    bool_key!(
+        "graphics.contact_shadows",
+        Scope::Shared,
+        "false",
+        "Draw an experimental contact shadow under the base room's TV stand.",
+        |s| s.graphics.contact_shadows
+    ),
+    bool_key!(
+        "graphics.room_shadows",
+        Scope::Shared,
+        "false",
+        "Draw soft shadows and contact occlusion from room geometry. Needs Vulkan or Direct3D 12; elsewhere it warns and stays off.",
+        |s| s.graphics.room_shadows
+    ),
     enum_key!(
         "graphics.texture_compression",
         Scope::Shared,

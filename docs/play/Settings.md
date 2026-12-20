@@ -284,6 +284,8 @@ How the scene is drawn.
 | `graphics.backend` | shared | `auto` | `auto`, `vulkan`, `dx12` or `opengl`. `auto` tries Vulkan then OpenGL (on Windows Vulkan, `dx12`, OpenGL). `dx12` is Windows only. |
 | `graphics.gpu` | shared | `auto` | Which card renders: `auto`, `high-performance`, `low-power`, or part of an adapter's name (`nvidia`, `intel`). An unknown name warns and uses `auto`. Read at startup. |
 | `graphics.mipmaps` | shared | `false` | Smoother textures at a distance; `false` is the original's sampling. `anisotropy` and `mipmap_bias` apply only when this is `true`. |
+| `graphics.contact_shadows` | shared | `false` | An experimental soft shadow under the base room's TV stand. Ignored with `graphics.room_shadows`. Read at startup. |
+| `graphics.room_shadows` | shared | `false` | Soft shadows and contact darkening in the room, including items and mods. Replaces the original shadow under Osaka and disables `graphics.contact_shadows`. Needs Vulkan or Direct3D 12; on another backend the game warns and draws the room without it. Read at startup. |
 | `graphics.anisotropy` | shared | `16` | Anisotropic filtering of scene textures, `1` to `16`, for sharper slanted floors and walls; `1` is off. Needs `graphics.mipmaps`. Read at startup. |
 | `graphics.mipmap_bias` | shared | `-1.0` | Mip level offset, `-2.0` to `2.0`: negative is sharper, positive softer, `0` is the card's own choice. Needs `graphics.mipmaps`. Read at startup. |
 | `graphics.texture_compression` | shared | `auto` | `auto` keeps scene textures compressed (BC7) on cards that support it, saving GPU memory with no visible change; `off` uses plain pixels. Read at startup. |

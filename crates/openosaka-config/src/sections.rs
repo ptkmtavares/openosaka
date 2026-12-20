@@ -233,6 +233,10 @@ pub struct GraphicsSettings {
     /// `graphics.mipmaps`: scene textures upload and sample their whole mip chain (off: level 0 only, the original's
     /// one-level footprint).
     pub mipmaps: bool,
+    /// `graphics.contact_shadows`: the experimental shadow under the base room's TV stand.
+    pub contact_shadows: bool,
+    /// `graphics.room_shadows`: soft shadows and contact occlusion for the room and its contents.
+    pub room_shadows: bool,
     /// `graphics.texture_compression`: whether scene textures may be kept compressed on the GPU (BC7).
     pub texture_compression: TextureCompression,
     /// `graphics.antialiasing`: multisampling of the 3D view's edges.
@@ -261,6 +265,8 @@ impl Default for GraphicsSettings {
             backend: Backend::Auto,
             gpu: Gpu::Auto,
             mipmaps: false,
+            contact_shadows: false,
+            room_shadows: false,
             texture_compression: TextureCompression::Auto,
             antialiasing: Antialiasing::Off,
             post_aa: PostAa::Off,

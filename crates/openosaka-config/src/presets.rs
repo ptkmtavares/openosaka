@@ -68,6 +68,8 @@ ui_scale = "original"
 
 [graphics]
 mipmaps = false
+contact_shadows = false
+room_shadows = false
 texture_compression = "off"
 antialiasing = "off"
 post_aa = "off"
@@ -534,7 +536,11 @@ mod tests {
             (Pacing::Original, UiScale::Original, Fit::Letterbox, SplashSource::Original, false)
         );
         assert!(
-            !original.visual.smooth_transitions && !original.visual.secondary_physics && !original.graphics.mipmaps
+            !original.visual.smooth_transitions
+                && !original.visual.secondary_physics
+                && !original.graphics.mipmaps
+                && !original.graphics.contact_shadows
+                && !original.graphics.room_shadows
         );
         assert!(!original.game.hidden_content, "the original never used the content it stores");
         assert_eq!(
