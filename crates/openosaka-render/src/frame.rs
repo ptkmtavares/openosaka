@@ -26,7 +26,6 @@ use crate::{
     pipelines::PresentKind,
     presenter::Presenter,
     resources::SceneResources,
-    shadow::ShadowTargets,
     smaa::SmaaTargets,
     stage::present_pass,
     ui::{UiPaint, UiTarget, target_format},
@@ -38,9 +37,10 @@ fn uniforms_for<'a>(
     slot: &'a mut Option<UniformSlots>,
     device: &wgpu::Device,
     resources: &SceneResources,
+    world: bool,
 ) -> Result<&'a mut UniformSlots, RenderError> {
     if slot.as_ref().is_none_or(|slots| slots.resources_id != resources.id) {
-        *slot = Some(UniformSlots::new(device, resources)?);
+        *slot = Some(UniformSlots::new(device, resources, world)?);
     }
     slot.as_mut().ok_or_else(|| RenderError("uniform slots missing after creation".into()))
 }
@@ -242,7 +242,6 @@ impl GpuContext {
         // copies a label into a `String` of its own for the encoder and for each pass, every frame. A validation error
         // names what failed and is caught after the submit.
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let mut uploads = Uploads::new(&mut self.belt, &mut encoder);
         let frame: FrameKey =
             ((scene.producer_id, scene.revision), group_overlay.map(|(_, scene)| (scene.producer_id, scene.revision)));
         let reuse = (share || ui.is_some_and(|paint| paint.reuse_scene)) && group.drawn == Some(frame);
@@ -255,23 +254,13 @@ impl GpuContext {
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
                 primary.prepare_frame(&self.device, &self.queue, assets, scene)?;
                 if let Some(shadow) = &mut primary.shadow {
-                    shadow.prepare(
-                        &self.device,
-                        &mut uploads,
-                        assets,
-                        scene,
-                        &mut group.shadow,
-                        (group.capacity, (key.width, key.height)),
-                        clip_scale,
-                    )?;
+                    shadow.prepare(&self.device, &self.queue, assets, scene)?;
                 }
-                let shadow = primary.shadow.as_ref().and(group.shadow.as_ref()).map(ShadowTargets::mask_group);
-                let slots = uniforms_for(&mut group.uniforms, &self.device, primary)?;
-                slots.prepare(&self.device, &mut uploads, primary, scene, extent)?;
+                let slots = uniforms_for(&mut group.uniforms, &self.device, primary, true)?;
+                slots.prepare(&self.device, primary, scene, extent)?;
                 if self.retain_draws {
-                    slots.retain_draws(&self.device, self.depth_format, scene, primary, shadow, 0..world_end)?;
+                    slots.retain_draws(&self.device, self.depth_format, scene, primary, 0..world_end)?;
                 }
-                primary.upload_cloth(&mut uploads, scene)?;
             }
             if let Some((assets, overlay_scene)) = group_overlay {
                 let resources = overlay_resources(
@@ -283,14 +272,12 @@ impl GpuContext {
                     assets,
                     overlay_scene,
                 )?;
-                uniforms_for(&mut group.overlay_uniforms, &self.device, resources)?.prepare(
+                uniforms_for(&mut group.overlay_uniforms, &self.device, resources, false)?.prepare(
                     &self.device,
-                    &mut uploads,
                     resources,
                     overlay_scene,
                     extent,
                 )?;
-                resources.upload_cloth(&mut uploads, overlay_scene)?;
             }
         }
         if has_interface {
@@ -309,9 +296,8 @@ impl GpuContext {
             if interface_start.is_some() {
                 let (_, primary) =
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
-                uniforms_for(&mut stage.primary_ui, &self.device, primary)?.prepare(
+                uniforms_for(&mut stage.primary_ui, &self.device, primary, false)?.prepare(
                     &self.device,
-                    &mut uploads,
                     primary,
                     scene,
                     stage_extent,
@@ -327,18 +313,54 @@ impl GpuContext {
                     assets,
                     overlay_scene,
                 )?;
-                uniforms_for(&mut stage.overlay_ui, &self.device, resources)?.prepare(
+                uniforms_for(&mut stage.overlay_ui, &self.device, resources, false)?.prepare(
                     &self.device,
-                    &mut uploads,
                     resources,
                     overlay_scene,
                     stage_extent,
                 )?;
-                resources.upload_cloth(&mut uploads, overlay_scene)?;
             }
         }
         if let Some(error) = self.take_uncaptured_error() {
             return Err(RenderError::context("wgpu reported an uncaptured device error", error));
+        }
+        {
+            let stage = presenter.stage.as_ref().filter(|_| has_interface);
+            let world_slots = group.uniforms.as_ref().filter(|_| !reuse);
+            let overlay_slots = group.overlay_uniforms.as_ref().filter(|_| !reuse && group_overlay.is_some());
+            let interface_slots =
+                stage.and_then(|stage| stage.primary_ui.as_ref()).filter(|_| interface_start.is_some());
+            let interface_overlay_slots =
+                stage.and_then(|stage| stage.overlay_ui.as_ref()).filter(|_| overlay.is_some());
+            let slots = [world_slots, overlay_slots, interface_slots, interface_overlay_slots];
+            let overlay_upload = if has_interface { overlay } else { group_overlay.filter(|_| !reuse) };
+            if self.quality.room_shadows {
+                let mut bytes = slots.into_iter().flatten().map(UniformSlots::staging_bytes).sum();
+                if let Some((_, primary)) = self.primary.as_ref().filter(|_| !reuse) {
+                    bytes += primary.cloth_staging_bytes(scene);
+                }
+                if let Some((_, scene)) = overlay_upload
+                    && let Some((_, resources)) = &self.overlay
+                {
+                    bytes += resources.cloth_staging_bytes(scene);
+                }
+                self.reserve_shadow_uploads(bytes);
+            }
+            let mut uploads = Uploads::new(&mut self.belt, &mut encoder);
+            if let Some(slots) = world_slots {
+                slots.upload(&mut uploads)?;
+                if let Some((_, primary)) = &self.primary {
+                    primary.upload_cloth(&mut uploads, scene)?;
+                }
+            }
+            for slots in [overlay_slots, interface_slots, interface_overlay_slots].into_iter().flatten() {
+                slots.upload(&mut uploads)?;
+            }
+            if let Some((_, scene)) = overlay_upload
+                && let Some((_, resources)) = &self.overlay
+            {
+                resources.upload_cloth(&mut uploads, scene)?;
+            }
         }
         presenter.has_readable_frame = false;
         let surface_view =
@@ -347,9 +369,8 @@ impl GpuContext {
             let (_, primary) =
                 self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing before encoding".into()))?;
             if let Some(shadow) = &mut primary.shadow {
-                shadow.encode(&self.queue, &mut encoder, group.shadow.as_ref())?;
+                shadow.encode(&self.queue, &mut encoder);
             }
-            let shadow = primary.shadow.as_ref().and(group.shadow.as_ref()).map(ShadowTargets::mask_group);
             let primary_uniforms =
                 group.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
             let encoded: Result<(), RenderError>;
@@ -410,7 +431,7 @@ impl GpuContext {
                             scene,
                             primary,
                             primary.scene_pass_pipelines(),
-                            primary_uniforms.bindings(shadow),
+                            primary_uniforms.bindings(),
                             0..world_end,
                         )?,
                     }
@@ -420,7 +441,7 @@ impl GpuContext {
                             scene,
                             resources,
                             resources.scene_pass_pipelines(),
-                            uniforms.bindings(None),
+                            uniforms.bindings(),
                             0..scene.draws.len(),
                         )?;
                     }
@@ -481,15 +502,10 @@ impl GpuContext {
                     let slots = stage.primary_ui.as_ref().ok_or_else(|| {
                         RenderError("the interface's uniform slots are missing before encoding".into())
                     })?;
-                    let shadow = primary.shadow.as_ref().and(group.shadow.as_ref()).map(ShadowTargets::mask_group);
-                    encode_draws(
-                        &mut pass,
-                        scene,
-                        primary,
-                        &primary.pipelines,
-                        slots.bindings(shadow),
-                        start..scene.draws.len(),
-                    )?;
+                    // The interface packs its own raster constants, but shares the world pass's shadow bindings.
+                    let mut bindings = slots.bindings();
+                    bindings.shadow = group.uniforms.as_ref().and_then(|world| world.bindings().shadow);
+                    encode_draws(&mut pass, scene, primary, &primary.pipelines, bindings, start..scene.draws.len())?;
                 }
                 if let Some((_, overlay_scene)) = overlay {
                     let resources = &self
@@ -506,7 +522,7 @@ impl GpuContext {
                         overlay_scene,
                         resources,
                         &resources.pipelines,
-                        slots.bindings(None),
+                        slots.bindings(),
                         0..overlay_scene.draws.len(),
                     )?;
                 }

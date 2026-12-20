@@ -12,7 +12,7 @@ use crate::{
         TRIANGLE_LIST, create_clamp_sampler, create_contact_shadow_pipeline, create_scene_pipelines, draw_layout,
         frame_bind_layout, scene_bind_layout, vertex_stride,
     },
-    shadow::{ShadowPass, eligible, legacy_shadow, shadow_bind_layout},
+    shadow::{ShadowPass, legacy_shadow, shadow_bind_layout},
     transcode::{Prepared, for_each_ordered, prepare_texture},
     uploads::Uploads,
     validate::validate_draw,
@@ -100,7 +100,8 @@ pub(crate) struct SceneResources {
     pixel_lighting: bool,
     pub(crate) shadow: Option<ShadowPass>,
     shadow_layout: Option<wgpu::BindGroupLayout>,
-    shadow_draws: Vec<ShadowDraw>,
+    /// Per draw of the scene last validated, with room shadows: the source's painted shadow, which they replace.
+    replaced_shadows: Vec<bool>,
     has_list_pipelines: bool,
     /// The samples per pixel of the scene pass these resources were built for.
     pub(crate) samples: u32,
@@ -119,18 +120,14 @@ pub(crate) struct SceneResources {
     /// Offset of the bone palette binding in a presenter's frame buffer: the frame constants rounded up to the
     /// device's uniform offset alignment.
     pub(crate) frame_palette_offset: u64,
+    /// The alignment of every binding in a presenter's frame buffer: the uniform offset alignment, and with room
+    /// shadows the storage offset alignment too.
+    pub(crate) frame_alignment: u64,
     /// Rows between two valid palette window offsets: the device's uniform offset alignment in palette rows.
     pub(crate) palette_align_rows: usize,
     pub(crate) draw_capacity: usize,
     uploaded_cloth_revision: Option<(u64, u64)>,
     validated_revision: Option<(u64, u64)>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ShadowDraw {
-    Unshaded,
-    Receive,
-    Replaced,
 }
 
 impl SceneResources {
@@ -179,6 +176,11 @@ impl SceneResources {
             align_up(DRAW_BLOCK_BYTES, alignment).ok_or_else(|| RenderError("uniform stride overflow".into()))?;
         let frame_palette_offset = align_up(FRAME_BLOCK_BYTES, alignment)
             .ok_or_else(|| RenderError("frame palette offset overflow".into()))?;
+        let frame_alignment = if quality.room_shadows {
+            alignment.max(u64::from(limits.min_storage_buffer_offset_alignment.max(1)))
+        } else {
+            alignment
+        };
         // Every source submesh can become a draw when traversal gates change, so the dynamic
         // uniform buffer covers all of them, not only the first prepared scene's draws.
         let draw_capacity = assets.draw_capacity().max(scene.draws.len());
@@ -205,7 +207,7 @@ impl SceneResources {
         let scene_layout = scene_bind_layout(device);
         let frame_layout = frame_bind_layout(device);
         let shadow_layout = quality.room_shadows.then(|| shadow_bind_layout(device));
-        let shadow = shadow_layout.as_ref().map(|layout| ShadowPass::new(device, layout));
+        let shadow = quality.room_shadows.then(|| ShadowPass::new(device));
         let mip_bias = if quality.mipmaps { quality.mip_bias_milli } else { 0 };
         // The scene pass draws at `samples` per pixel, the interface's pass over the stage at one.
         let sample_counts: &[u32] = if samples > 1 { &[1, samples] } else { &[1] };
@@ -307,7 +309,7 @@ impl SceneResources {
             pixel_lighting: quality.pixel_lighting,
             shadow,
             shadow_layout,
-            shadow_draws: Vec::new(),
+            replaced_shadows: Vec::new(),
             has_list_pipelines: false,
             samples,
             scene_layout,
@@ -320,6 +322,7 @@ impl SceneResources {
             generated_tip_words: None,
             uniform_stride,
             frame_palette_offset,
+            frame_alignment,
             palette_align_rows: usize::try_from(alignment).unwrap_or(usize::MAX).div_ceil(ROW_BYTES).max(1),
             draw_capacity,
             uploaded_cloth_revision: None,
@@ -343,12 +346,13 @@ impl SceneResources {
         }
     }
 
-    pub(crate) fn receives_shadow(&self, draw: usize) -> bool {
-        self.shadow_draws.get(draw) == Some(&ShadowDraw::Receive)
+    pub(crate) fn replaces_shadow(&self, draw: usize) -> bool {
+        self.replaced_shadows.get(draw) == Some(&true)
     }
 
-    pub(crate) fn replaces_shadow(&self, draw: usize) -> bool {
-        self.shadow_draws.get(draw) == Some(&ShadowDraw::Replaced)
+    /// The layout of the scene pass's group 2, with room shadows.
+    pub(crate) fn shadow_layout(&self) -> Option<&wgpu::BindGroupLayout> {
+        self.shadow_layout.as_ref()
     }
 
     /// Uploads geometry of draws not seen before (gate changes) and validates them, once per scene revision.
@@ -362,16 +366,10 @@ impl SceneResources {
         let revision = (scene.producer_id, scene.revision);
         if self.validated_revision != Some(revision) {
             let room_shadows = self.shadow.is_some();
-            self.shadow_draws.clear();
+            self.replaced_shadows.clear();
             for draw in &scene.draws {
                 if room_shadows {
-                    self.shadow_draws.push(if legacy_shadow(assets, draw) {
-                        ShadowDraw::Replaced
-                    } else if eligible(assets, draw)? {
-                        ShadowDraw::Receive
-                    } else {
-                        ShadowDraw::Unshaded
-                    });
+                    self.replaced_shadows.push(legacy_shadow(assets, draw));
                 }
                 prepare_geometry(
                     device,
@@ -410,6 +408,20 @@ impl SceneResources {
             self.validated_revision = Some(revision);
         }
         Ok(())
+    }
+
+    /// Space for the cloth uploads of this scene in the frame's staging chunk.
+    pub(crate) fn cloth_staging_bytes(&self, scene: &PreparedScene<'_, '_>) -> u64 {
+        if self.uploaded_cloth_revision == Some((scene.producer_id, scene.revision)) {
+            return 0;
+        }
+        scene
+            .draws
+            .iter()
+            .filter(|draw| draw.vertex_source == VertexSource::DynamicCloth)
+            .filter_map(|draw| draw.cloth_index.and_then(|index| scene.cloths.get(index)))
+            .map(|cloth| crate::uploads::staging_bytes(cloth.output_vertices().len()))
+            .sum()
     }
 
     /// Uploads the solver output of every dynamic cloth draw unless `scene`'s revision is already on the GPU.

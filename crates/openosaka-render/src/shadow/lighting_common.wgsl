@@ -7,8 +7,7 @@ struct Frame {
 
 @group(0) @binding(0) var<uniform> lab: Frame;
 @group(0) @binding(1) var positions: texture_2d<f32>;
-// x: rigid triangle index + 1, or 0 on deforming geometry and the background; y: its barycentrics as unorm16x2, or 1 on
-// recently moved rigid geometry.
+// x: rigid triangle index + 1, or 0 on deforming geometry and the background; y: its barycentrics as unorm16x2.
 @group(0) @binding(2) var surfaces: texture_2d<u32>;
 
 @vertex fn fullscreen(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -62,29 +61,6 @@ fn normal_at(packed: f32) -> vec3f {
     return normalize(vec3f(select(o, oct_fold(o), z < 0.0), z));
 }
 
-// The texel and face of a radial cube map of `size` texels per face that `direction` points at.
-fn cube_texel(direction: vec3f, size: vec2i) -> vec3i {
-    let a = abs(direction);
-    var face: i32;
-    var uv: vec2f;
-    var major: f32;
-    if a.x >= a.y && a.x >= a.z {
-        major = a.x;
-        if direction.x >= 0.0 { face = 0; uv = vec2f(-direction.z, direction.y); }
-        else { face = 1; uv = vec2f(direction.z, direction.y); }
-    } else if a.y >= a.z {
-        major = a.y;
-        if direction.y >= 0.0 { face = 2; uv = vec2f(direction.x, -direction.z); }
-        else { face = 3; uv = vec2f(direction.x, direction.z); }
-    } else {
-        major = a.z;
-        if direction.z >= 0.0 { face = 4; uv = vec2f(direction.x, direction.y); }
-        else { face = 5; uv = vec2f(-direction.x, direction.y); }
-    }
-    let xy = vec2f(uv.x / major, -uv.y / major) * 0.5 + vec2f(0.5);
-    return vec3i(clamp(vec2i(xy * vec2f(size)), vec2i(0), size - vec2i(1)), face);
-}
-
 // Screen-space horizon occlusion within `lab.eye.w`. With `deforming_only`, only deforming pixels occlude.
 fn contact_visibility(pixel: vec2i, p: vec3f, n: vec3f, deforming_only: bool) -> f32 {
     let world_radius = lab.eye.w;
@@ -132,8 +108,7 @@ struct CameraTargets {
     @location(1) surface: vec2u,
 }
 
-// Deforming geometry is drawn as instance 1 and recently moved rigid geometry as instance 2; both are receivers without
-// baked nodes. Every stream is an unindexed triangle list.
+// Deforming geometry is drawn as instance 1. Both streams are unindexed triangle lists.
 @vertex fn world_in_camera(@location(0) world: vec4f, @builtin(instance_index) instance: u32,
                            @builtin(vertex_index) vertex: u32) -> CameraVertex {
     var clip = vec4f(dot(lab.camera[0], world), dot(lab.camera[1], world),
@@ -150,7 +125,7 @@ struct CameraTargets {
     let unit = select(eye, area * inverseSqrt(max(squared, 1e-20)), squared > 1e-20);
     let normal = select(unit, -unit, dot(unit, eye) < 0.0);
     let packed = encode_normal(normal);
-    let surface = select(vec2u(input.triangle + 1u, pack2x16unorm(saturate(input.barycentric))),
-                         vec2u(0u, u32(input.deforming == 2u)), input.deforming != 0u);
+    let surface = select(vec2u(input.triangle + 1u, pack2x16unorm(saturate(input.barycentric))), vec2u(0u),
+                         input.deforming != 0u);
     return CameraTargets(vec4f(input.world, select(packed, -packed, input.deforming != 0u)), surface);
 }

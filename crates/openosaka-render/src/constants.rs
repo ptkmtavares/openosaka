@@ -7,6 +7,7 @@ use crate::{
     context::with_error_scopes,
     draws::{DrawBindings, RetainedDraws},
     resources::SceneResources,
+    shadow::{SHADOW_FRAME_BYTES, inverse_view, lighting_geometry::Receiver, lit_to_world},
     uploads::Uploads,
 };
 use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
@@ -34,14 +35,17 @@ const DRAW_AMBIENT: usize = DRAW_MATERIAL + ROW_BYTES;
 const DRAW_OBJECT_LIGHT: usize = DRAW_AMBIENT + ROW_BYTES;
 /// Offset of the two texture-coordinate rows (`c91`, `c92`).
 const DRAW_UV: usize = DRAW_OBJECT_LIGHT + ROW_BYTES;
-/// Offset of the index words: the first palette row of the draw and the index of its light.
+/// Offset of the index words: the first palette row of the draw, the index of its light, how it receives room shadows
+/// and its first baked rigid triangle.
 const DRAW_INDICES: usize = DRAW_UV + 2 * ROW_BYTES;
 /// Offset of the raster row: clip-space XY scale to fit the surface (`[1.0; 2]` for unscaled draws).
 const DRAW_RASTER: usize = DRAW_INDICES + ROW_BYTES;
 /// The material colour added independently of the room's ambient visibility.
 const DRAW_MATERIAL_EXTRA: usize = DRAW_RASTER + ROW_BYTES;
+/// Offset of the three rows from the space the draw's fragments light in to the world, for room shadows.
+const DRAW_LIT_TO_WORLD: usize = DRAW_MATERIAL_EXTRA + ROW_BYTES;
 /// Bytes one draw binds. The slot of each draw is this rounded up to the device's uniform offset alignment.
-pub(crate) const DRAW_BLOCK_BYTES: u64 = (DRAW_MATERIAL_EXTRA + ROW_BYTES) as u64;
+pub(crate) const DRAW_BLOCK_BYTES: u64 = (DRAW_LIT_TO_WORLD + 3 * ROW_BYTES) as u64;
 
 // Per frame: the `FrameConstants` struct and the `skin_palette` array of `shaders/scene.wgsl` (group 1, bindings 0
 // and 1), two bindings of one buffer.
@@ -73,6 +77,8 @@ pub(crate) const PALETTE_BYTES: u64 = (PALETTE_BINDING_ROWS * ROW_BYTES) as u64;
 
 /// Bone palette entries one draw may address from its first (the source's per-draw register window of 28 matrices).
 const DRAW_PALETTE_ENTRIES: usize = 28;
+/// Two empty trees, each with one header row.
+const MIN_SHADOW_TREE_BYTES: usize = 2 * ROW_BYTES;
 
 /// Writes native-order words without silently dropping data when the destination is too short.
 fn put_bytes(
@@ -109,7 +115,8 @@ fn put_rows<'a>(
 /// Per draw an alignment-rounded slot of `draw_buffer` (matrix, material, ambient, light direction, texture rows, the first
 /// row of its palette and the index of its light) at a dynamic offset; per frame one `frame_buffer` holding the
 /// constants and lights and, at the next offset alignment, every bone palette row of the frame, which draws address
-/// by their first row. Only uniform buffers with dynamic offsets: the GLES 3.0 baseline has no storage buffers.
+/// by their first row. Only uniform buffers with dynamic offsets: the GLES 3.0 baseline has no storage buffers. With
+/// room shadows the frame buffer also holds, after the palette, the frame's shadow data ([`ShadowRegion`]).
 pub(crate) struct UniformSlots {
     /// `SceneResources::id` the bind groups were built against.
     pub(crate) resources_id: u64,
@@ -125,12 +132,54 @@ pub(crate) struct UniformSlots {
     palette_windows: Vec<u32>,
     pub(crate) frame_group: wgpu::BindGroup,
     pub(crate) groups: Vec<wgpu::BindGroup>,
+    /// Where the frame's room shadow data lies in `frame_buffer`, and the group that binds it; `None` without room
+    /// shadows.
+    shadow: Option<SlotShadow>,
+    /// Bytes of packed draw and frame constants, excluding unused capacity.
+    packed_bytes: [usize; 2],
     packed_revision: Option<UniformRevision>,
     uploaded_revision: Option<UniformRevision>,
     retained: RetainedDraws,
 }
 
-type UniformRevision = (u64, u64, u32, u32, [u32; 2], u16);
+/// The room shadow data of a frame buffer: its region and group 2 of the scene pass.
+struct SlotShadow {
+    region: ShadowRegion,
+    group: wgpu::BindGroup,
+    /// The `ShadowPass::bindings_generation` the group was made for.
+    bindings_generation: u64,
+}
+
+/// The frame's `ShadowFrame` at `offset` and its trees at `trees_offset`, after the palette, each at the binding
+/// offset alignment.
+#[derive(Clone, Copy)]
+struct ShadowRegion {
+    offset: usize,
+    trees_offset: usize,
+    trees_capacity: usize,
+}
+
+impl ShadowRegion {
+    /// The region after a palette that ends at `palette_end`, with room for `trees` bytes of trees.
+    fn after(palette_end: usize, resources: &SceneResources, trees: usize) -> Result<Self, RenderError> {
+        let overflow = || RenderError("room shadow region offset overflow".into());
+        let alignment = usize::try_from(resources.frame_alignment).map_err(|_| overflow())?;
+        let offset = palette_end.checked_next_multiple_of(alignment).ok_or_else(overflow)?;
+        let trees_offset = (SHADOW_FRAME_BYTES as usize)
+            .checked_next_multiple_of(alignment)
+            .and_then(|bytes| offset.checked_add(bytes))
+            .ok_or_else(overflow)?;
+        let trees_capacity = trees.max(MIN_SHADOW_TREE_BYTES).checked_next_power_of_two().ok_or_else(overflow)?;
+        Ok(Self { offset, trees_offset, trees_capacity })
+    }
+
+    fn end(self) -> usize {
+        self.trees_offset + self.trees_capacity
+    }
+}
+
+/// The scene, extent, brightness and room shadow data generation constants were packed for.
+type UniformRevision = (u64, u64, u32, u32, [u32; 2], u16, u64);
 
 /// The render target dimensions, clip-space scale and brightness a scene's constants are packed for.
 #[derive(Clone, Copy)]
@@ -146,7 +195,7 @@ pub(crate) struct SceneExtent {
 }
 
 impl SceneExtent {
-    fn revision(self, scene: &PreparedScene<'_, '_>) -> UniformRevision {
+    fn revision(self, scene: &PreparedScene<'_, '_>, shadow_generation: u64) -> UniformRevision {
         (
             scene.producer_id,
             scene.revision,
@@ -154,12 +203,13 @@ impl SceneExtent {
             self.height,
             self.clip_scale.map(f32::to_bits),
             self.brightness_percent,
+            shadow_generation,
         )
     }
 }
 
 impl UniformSlots {
-    pub(crate) fn new(device: &wgpu::Device, resources: &SceneResources) -> Result<Self, RenderError> {
+    pub(crate) fn new(device: &wgpu::Device, resources: &SceneResources, world: bool) -> Result<Self, RenderError> {
         with_error_scopes(device, "creating renderer resources", || {
             let draw_bytes = resources.uniform_stride * resources.draw_capacity as u64;
             let draw_size = usize::try_from(draw_bytes)
@@ -177,7 +227,19 @@ impl UniformSlots {
             });
             let palette_offset = usize::try_from(resources.frame_palette_offset)
                 .map_err(|_| RenderError("frame palette offset does not fit host address space".into()))?;
-            let (frame_buffer, frame_group) = frame_bindings(device, resources, PALETTE_BINDING_ROWS)?;
+            let palette_end = palette_offset + PALETTE_BINDING_ROWS * ROW_BYTES;
+            let region = resources
+                .shadow
+                .as_ref()
+                .filter(|_| world)
+                .map(|pass| {
+                    let (_, trees) = pass.frame_data();
+                    ShadowRegion::after(palette_end, resources, trees.iter().map(|tree| tree.len()).sum())
+                })
+                .transpose()?;
+            let (frame_buffer, frame_group) = frame_bindings(device, resources, PALETTE_BINDING_ROWS, region)?;
+            let shadow =
+                region.map(|region| slot_shadow(device, resources, &frame_buffer, region)).transpose()?.flatten();
             let draw_binding =
                 NonZeroU64::new(DRAW_BLOCK_BYTES).ok_or_else(|| RenderError("draw block has no size".into()))?;
             let groups = resources
@@ -217,12 +279,14 @@ impl UniformSlots {
                 draw_buffer,
                 draw_scratch,
                 frame_buffer,
-                frame_scratch: vec![0; palette_offset + PALETTE_BINDING_ROWS * ROW_BYTES],
+                frame_scratch: vec![0; region.map_or(palette_end, ShadowRegion::end)],
                 palette_offset,
                 palette_capacity_rows: PALETTE_BINDING_ROWS,
                 palette_windows: Vec::with_capacity(resources.draw_capacity),
                 frame_group,
                 groups,
+                shadow,
+                packed_bytes: [0; 2],
                 packed_revision: None,
                 uploaded_revision: None,
                 retained: RetainedDraws::with_capacity(resources.draw_capacity),
@@ -237,7 +301,6 @@ impl UniformSlots {
         depth_format: wgpu::TextureFormat,
         scene: &PreparedScene<'_, '_>,
         resources: &SceneResources,
-        shadow: Option<&wgpu::BindGroup>,
         range: Range<usize>,
     ) -> Result<(), RenderError> {
         self.retained.sync(
@@ -249,7 +312,7 @@ impl UniformSlots {
                 frame_group: &self.frame_group,
                 groups: &self.groups,
                 windows: &self.palette_windows,
-                shadow,
+                shadow: self.shadow.as_ref().map(|shadow| &shadow.group),
             },
             range,
         )
@@ -260,28 +323,56 @@ impl UniformSlots {
         self.retained.bundle()
     }
 
-    /// Packs and uploads the constants of `scene` unless this presenter already uploaded them.
+    /// Packs the constants of `scene`, making room for them before the frame reserves its staging space.
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
-        uploads: &mut Uploads<'_>,
         resources: &SceneResources,
         scene: &PreparedScene<'_, '_>,
         extent: SceneExtent,
     ) -> Result<(), RenderError> {
-        if self.packed_revision != Some(extent.revision(scene)) {
+        let shadow_generation = self.shadow.as_ref().and(resources.shadow.as_ref()).map_or(0, |pass| pass.generation());
+        let revision = extent.revision(scene, shadow_generation);
+        if self.packed_revision != Some(revision) {
             // A failed rebuild may leave the windows or scratch buffers partially replaced.
             self.packed_revision = None;
             self.uploaded_revision = None;
-            self.ensure_palette_capacity(device, resources, scene)?;
+            self.ensure_capacity(device, resources, scene)?;
         }
-        if self.write_uniforms(resources, scene, extent)? {
+        if let (Some(shadow), Some(pass)) = (&mut self.shadow, &resources.shadow)
+            && shadow.bindings_generation != pass.bindings_generation()
+            && let Some(remade) = slot_shadow(device, resources, &self.frame_buffer, shadow.region)?
+        {
+            *shadow = remade;
+        }
+        if self.packed_revision != Some(revision) {
+            self.write_uniforms(resources, scene, extent)?;
             let draws = scene.draws.len() * resources.uniform_stride as usize;
-            uploads.write(&self.draw_buffer, &self.draw_scratch[..draws])?;
-            let palette = scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY * ROW_BYTES;
-            uploads.write(&self.frame_buffer, &self.frame_scratch[..self.palette_offset + palette])?;
+            let end = match (&self.shadow, &resources.shadow) {
+                (Some(shadow), Some(pass)) => {
+                    let (_, [deforming, moved]) = pass.frame_data();
+                    shadow.region.trees_offset + deforming.len() + moved.len()
+                }
+                _ => self.palette_offset + scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY * ROW_BYTES,
+            };
+            self.packed_bytes = [draws, end];
+            self.packed_revision = Some(revision);
         }
         Ok(())
+    }
+
+    fn pending_bytes(&self) -> [usize; 2] {
+        if self.packed_revision == self.uploaded_revision { [0; 2] } else { self.packed_bytes }
+    }
+
+    pub(crate) fn staging_bytes(&self) -> u64 {
+        self.pending_bytes().into_iter().map(crate::uploads::staging_bytes).sum()
+    }
+
+    pub(crate) fn upload(&self, uploads: &mut Uploads<'_>) -> Result<(), RenderError> {
+        let [draws, frame] = self.pending_bytes();
+        uploads.write(&self.draw_buffer, &self.draw_scratch[..draws])?;
+        uploads.write(&self.frame_buffer, &self.frame_scratch[..frame])
     }
 
     /// Marks the prepared constants usable after the commands uploading them have been submitted.
@@ -289,9 +380,10 @@ impl UniformSlots {
         self.uploaded_revision = self.packed_revision;
     }
 
-    /// Grows the frame buffer (and with it the frame bind group and the retained commands that name it) when a window
-    /// of `scene` would reach past its end; it never shrinks.
-    fn ensure_palette_capacity(
+    /// Grows the frame buffer (and with it the frame bind group, the room shadow group and the retained commands that
+    /// name them) when a window of `scene` would reach past its palette or the frame's shadow trees past their room; it
+    /// never shrinks.
+    fn ensure_capacity(
         &mut self,
         device: &wgpu::Device,
         resources: &SceneResources,
@@ -309,14 +401,26 @@ impl UniformSlots {
             self.palette_windows.push(offset);
         }
         let rows = reach.max(scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY);
-        if rows <= self.palette_capacity_rows {
+        let trees = resources.shadow.as_ref().map_or(0, |pass| {
+            let (_, [deforming, moved]) = pass.frame_data();
+            deforming.len() + moved.len()
+        });
+        let trees_fit = self.shadow.as_ref().is_none_or(|shadow| trees <= shadow.region.trees_capacity);
+        if rows <= self.palette_capacity_rows && trees_fit {
             return Ok(());
         }
-        let rows = rows.next_multiple_of(PALETTE_BINDING_ROWS);
-        let (buffer, group) = frame_bindings(device, resources, rows)?;
-        self.frame_scratch.resize(self.palette_offset + rows * ROW_BYTES, 0);
+        let rows = rows.max(self.palette_capacity_rows).next_multiple_of(PALETTE_BINDING_ROWS);
+        let palette_end = self.palette_offset + rows * ROW_BYTES;
+        let region = match &self.shadow {
+            Some(shadow) => Some(ShadowRegion::after(palette_end, resources, trees.max(shadow.region.trees_capacity))?),
+            None => None,
+        };
+        let (buffer, group) = frame_bindings(device, resources, rows, region)?;
+        let shadow = region.map(|region| slot_shadow(device, resources, &buffer, region)).transpose()?.flatten();
+        self.frame_scratch.resize(region.map_or(palette_end, ShadowRegion::end), 0);
         self.frame_buffer = buffer;
         self.frame_group = group;
+        self.shadow = shadow;
         self.palette_capacity_rows = rows;
         // The new buffer is empty and the retained commands name the old group.
         self.packed_revision = None;
@@ -326,9 +430,14 @@ impl UniformSlots {
     }
 
     /// The bind groups and palette windows the draws of the scene last prepared are encoded against, with the room
-    /// shadow mask `shadow` of the scene group when the resources draw room shadows.
-    pub(crate) fn bindings<'a>(&'a self, shadow: Option<&'a wgpu::BindGroup>) -> DrawBindings<'a> {
-        DrawBindings { frame_group: &self.frame_group, groups: &self.groups, windows: &self.palette_windows, shadow }
+    /// shadow group when the resources draw room shadows.
+    pub(crate) fn bindings(&self) -> DrawBindings<'_> {
+        DrawBindings {
+            frame_group: &self.frame_group,
+            groups: &self.groups,
+            windows: &self.palette_windows,
+            shadow: self.shadow.as_ref().map(|shadow| &shadow.group),
+        }
     }
 
     fn write_uniforms(
@@ -336,7 +445,7 @@ impl UniformSlots {
         resources: &SceneResources,
         scene: &PreparedScene<'_, '_>,
         extent: SceneExtent,
-    ) -> Result<bool, RenderError> {
+    ) -> Result<(), RenderError> {
         if scene.draws.len() > resources.draw_capacity {
             return Err(RenderError(format!(
                 "prepared scene has {} draws, exceeding preallocated capacity {}",
@@ -345,10 +454,6 @@ impl UniformSlots {
             )));
         }
         let SceneExtent { width, height, clip_scale, brightness_percent } = extent;
-        let revision = extent.revision(scene);
-        if self.packed_revision == Some(revision) {
-            return Ok(self.uploaded_revision != Some(revision));
-        }
         // D3D8 pixel centers are integer-based; wgpu viewport centers are half-integer.
         // NDC spans two units across each extent, so a half-pixel shift is +/-1/extent.
         let gain = f32::from(brightness_percent) / f32::from(DEFAULT_BRIGHTNESS_PERCENT);
@@ -356,6 +461,20 @@ impl UniformSlots {
         write_frame_constants(&mut self.frame_scratch[..self.palette_offset], scene, raster_origin)?;
         let palette_end = self.palette_offset + scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY * ROW_BYTES;
         put_rows(&mut self.frame_scratch[self.palette_offset..palette_end], 0, scene.palette_rows.iter().flatten())?;
+        if let (Some(shadow), Some(pass)) = (&self.shadow, &resources.shadow) {
+            let region = shadow.region;
+            let (header, [deforming, moved]) = pass.frame_data();
+            let short = || RenderError("room shadow data outgrew its region".into());
+            self.frame_scratch
+                .get_mut(region.offset..region.offset + header.len())
+                .ok_or_else(short)?
+                .copy_from_slice(header);
+            let trees = self.frame_scratch.get_mut(region.trees_offset..region.end()).ok_or_else(short)?;
+            trees.get_mut(..deforming.len()).ok_or_else(short)?.copy_from_slice(deforming);
+            trees.get_mut(deforming.len()..deforming.len() + moved.len()).ok_or_else(short)?.copy_from_slice(moved);
+        }
+        let pass = self.shadow.as_ref().and(resources.shadow.as_ref());
+        let inverse_view = pass.map(|_| inverse_view(scene));
         let stride = usize::try_from(resources.uniform_stride)
             .map_err(|_| RenderError("uniform stride does not fit host address space".into()))?;
         for (index, draw) in scene.draws.iter().enumerate() {
@@ -372,31 +491,42 @@ impl UniformSlots {
                 .draw_scratch
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
-            write_draw_block(dest, scene, draw, clip_scale, window, resources.receives_shadow(index))?;
+            let shadow = pass.zip(inverse_view.as_ref()).and_then(|(pass, inverse)| {
+                let receiver = pass.receiver(index);
+                (receiver != Receiver::None).then(|| (receiver.words(), lit_to_world(draw, inverse)))
+            });
+            write_draw_block(dest, scene, draw, clip_scale, window, shadow)?;
         }
-        self.packed_revision = Some(revision);
-        Ok(true)
+        Ok(())
     }
 }
 
-/// The frame buffer for a palette region of `rows` rows, and the group that binds the frame constants and the first
-/// palette window of it (rebound per draw at a dynamic offset).
+/// The frame buffer for a palette region of `rows` rows and, with room shadows, the shadow `region` after it, and the
+/// group that binds the frame constants and the first palette window of it (rebound per draw at a dynamic offset).
 fn frame_bindings(
     device: &wgpu::Device,
     resources: &SceneResources,
     rows: usize,
+    region: Option<ShadowRegion>,
 ) -> Result<(wgpu::Buffer, wgpu::BindGroup), RenderError> {
-    let size = resources.frame_palette_offset + (rows * ROW_BYTES) as u64;
-    let limit = device.limits().max_buffer_size;
-    if size > limit {
+    let palette_end = resources.frame_palette_offset + (rows * ROW_BYTES) as u64;
+    let size = region.map_or(palette_end, |region| region.end() as u64);
+    let limits = device.limits();
+    if size > limits.max_buffer_size {
         return Err(RenderError(format!(
-            "frame palette of {rows} rows needs a {size}-byte buffer, over the device limit {limit}"
+            "frame palette of {rows} rows needs a {size}-byte buffer, over the device limit {}",
+            limits.max_buffer_size
         )));
     }
+    if region.is_some_and(|region| region.trees_capacity as u64 > limits.max_storage_buffer_binding_size) {
+        return Err(RenderError("room shadow trees exceed the device's storage binding limit".into()));
+    }
+    let mut usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+    usage.set(wgpu::BufferUsages::STORAGE, region.is_some());
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("source frame constants and bone palettes"),
         size,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        usage,
         mapped_at_creation: false,
     });
     let frame_binding =
@@ -426,6 +556,40 @@ fn frame_bindings(
         ],
     });
     Ok((buffer, group))
+}
+
+/// Group 2 of the scene pass for the shadow `region` of the frame buffer `buffer`: the region's `ShadowFrame` and
+/// trees, then what the shadow pass binds. `None` without room shadows.
+fn slot_shadow(
+    device: &wgpu::Device,
+    resources: &SceneResources,
+    buffer: &wgpu::Buffer,
+    region: ShadowRegion,
+) -> Result<Option<SlotShadow>, RenderError> {
+    let (Some(pass), Some(layout)) = (&resources.shadow, resources.shadow_layout()) else { return Ok(None) };
+    let bindings = pass.bindings();
+    let size = |bytes: u64| NonZeroU64::new(bytes).ok_or_else(|| RenderError("room shadow binding has no size".into()));
+    let slice = |offset: usize, bytes: u64| -> Result<wgpu::BindingResource<'_>, RenderError> {
+        Ok(wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer,
+            offset: offset as u64,
+            size: Some(size(bytes)?),
+        }))
+    };
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("room shadow bindings"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: slice(region.offset, SHADOW_FRAME_BYTES)? },
+            wgpu::BindGroupEntry { binding: 1, resource: slice(region.trees_offset, region.trees_capacity as u64)? },
+            wgpu::BindGroupEntry { binding: 2, resource: bindings.rigid_tree.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: bindings.node_table.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: bindings.rigid_vertices.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: bindings.nodes.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(bindings.raster_faces) },
+        ],
+    });
+    Ok(Some(SlotShadow { region, group, bindings_generation: pass.bindings_generation() }))
 }
 
 /// The first palette row of the window each draw of `draws` is drawn with, in order. The window (`PALETTE_BINDING_ROWS`
@@ -481,14 +645,15 @@ pub(crate) fn write_frame_constants(
 }
 
 /// The block of `draw` into `dest` (the `DrawBlock`, `DRAW_BLOCK_BYTES` long; the rest of the slot is left alone).
-/// `palette_origin` is the first row of the palette window the draw is drawn with (see [`palette_windows`]).
+/// `palette_origin` is the first row of the palette window the draw is drawn with (see [`palette_windows`]); `shadow`
+/// is how the draw receives room shadows (`Receiver::words`) and its rows to the world, `None` when it does not.
 pub(crate) fn write_draw_block(
     dest: &mut [u8],
     scene: &PreparedScene<'_, '_>,
     draw: &PreparedDraw<'_, '_>,
     clip_scale: [f32; 2],
     palette_origin: usize,
-    receives_shadow: bool,
+    shadow: Option<([u32; 2], [[f32; 4]; 3])>,
 ) -> Result<(), RenderError> {
     let dest = dest
         .get_mut(..DRAW_BLOCK_BYTES as usize)
@@ -515,8 +680,10 @@ pub(crate) fn write_draw_block(
     put_words(dest, DRAW_AMBIENT, std::array::from_fn::<f32, 4, _>(|lane| draw.ambient[lane] + extra[lane]))?;
     put_words(dest, DRAW_OBJECT_LIGHT, draw.object_light_position)?;
     put_rows(dest, DRAW_UV, &draw.uv_rows)?;
-    put_bytes(dest, DRAW_INDICES, [palette_row, light_index, u32::from(receives_shadow), 0].map(u32::to_ne_bytes))?;
+    let ([receiver, base], lit_to_world) = shadow.unwrap_or_default();
+    put_bytes(dest, DRAW_INDICES, [palette_row, light_index, receiver, base].map(u32::to_ne_bytes))?;
     put_words(dest, DRAW_RASTER, [clip_scale[0], clip_scale[1], 0.0, 0.0])?;
     put_words(dest, DRAW_MATERIAL_EXTRA, extra)?;
+    put_rows(dest, DRAW_LIT_TO_WORLD, &lit_to_world)?;
     Ok(())
 }

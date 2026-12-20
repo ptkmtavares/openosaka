@@ -1,30 +1,38 @@
 use wgpu::util::DeviceExt;
 
-use super::lighting::{COMMON_SHADER, MASK_FORMAT, Upload};
+use super::lighting::{COMMON_SHADER, MASK_FORMAT, TRACE_SHADER};
 use super::lighting_geometry::Triangles;
 use crate::RenderError;
 
 const LEAF_TRIANGLES: usize = 4;
 /// The bytes of a tree without triangles: its node count, zero.
-const EMPTY_TREE_BYTES: u64 = 16;
+pub(crate) const EMPTY_TREE_BYTES: u64 = 16;
 
 struct Tree {
     buffer: wgpu::Buffer,
 }
 
+/// How much a refitted tree's nodes may grow, as the sum of their surface areas against the tree as built, before
+/// [`TreeBuilder::update`] builds it again: past that its rays visit too many nodes.
+const REFIT_GROWTH: f32 = 2.0;
+
 /// The memory a tree is built in, kept between builds so that the tree rebuilt on every frame allocates nothing once
 /// it has grown to the frame's geometry.
 #[derive(Default)]
-struct TreeBuilder {
+pub(crate) struct TreeBuilder {
     triangles: Vec<Triangle>,
     nodes: Vec<Node>,
     bytes: Vec<u8>,
+    /// The sum of the nodes' surface areas when the tree was built.
+    built_area: f32,
 }
 
 #[derive(Clone, Copy)]
 struct Triangle {
     vertices: [[f32; 4]; 3],
     center: [f32; 3],
+    /// The triangle's index in the vertices the tree was built from.
+    source: u32,
 }
 
 struct Node {
@@ -71,10 +79,20 @@ fn build_nodes(triangles: &mut [Triangle], start: usize, nodes: &mut Vec<Node>) 
     Ok(())
 }
 
+/// Half the surface area of the box from `min` to `max`.
+fn half_area(min: [f32; 3], max: [f32; 3]) -> f32 {
+    let [x, y, z] = std::array::from_fn(|axis| max[axis] - min[axis]);
+    x * y + y * z + z * x
+}
+
+fn finite(vertices: &[[f32; 4]; 3]) -> bool {
+    vertices.iter().all(|v| v[..3].iter().all(|x| x.is_finite()))
+}
+
 impl TreeBuilder {
     /// Lays out the tree of `vertices` (an unindexed triangle list) as the storage words the shader walks: the node
     /// count, two words per node, then three per triangle in leaf order.
-    fn build(&mut self, limits: &wgpu::Limits, vertices: &[[f32; 4]]) -> Result<&[u8], RenderError> {
+    pub(crate) fn build(&mut self, limits: &wgpu::Limits, vertices: &[[f32; 4]]) -> Result<&[u8], RenderError> {
         if !vertices.len().is_multiple_of(3) {
             return Err(RenderError("lighting BVH has incomplete triangles".into()));
         }
@@ -83,8 +101,8 @@ impl TreeBuilder {
         triangles
             .try_reserve(vertices.len() / 3)
             .map_err(|_| RenderError("lighting BVH triangle allocation failed".into()))?;
-        for &vertices in vertices.as_chunks::<3>().0 {
-            if vertices.iter().any(|v| v[..3].iter().any(|x| !x.is_finite())) {
+        for (source, &vertices) in vertices.as_chunks::<3>().0.iter().enumerate() {
+            if !finite(&vertices) {
                 return Err(RenderError("lighting BVH has non-finite vertices".into()));
             }
             triangles.push(Triangle {
@@ -92,12 +110,76 @@ impl TreeBuilder {
                     (vertices[0][axis] / 3.0) + (vertices[1][axis] / 3.0) + (vertices[2][axis] / 3.0)
                 }),
                 vertices,
+                source: u32::try_from(source)
+                    .map_err(|_| RenderError("lighting BVH triangle index overflow".into()))?,
             });
         }
         self.nodes.clear();
         if !triangles.is_empty() {
             build_nodes(triangles, 0, &mut self.nodes)?;
         }
+        self.built_area = self.nodes.iter().map(|node| half_area(node.min, node.max)).sum();
+        self.lay_out(limits)
+    }
+
+    /// The tree of `vertices` like [`Self::build`], but when they hold as many triangles as the tree last built, in the
+    /// same order, the nodes keep their triangles and only their bounds follow the new positions, until they grew
+    /// [`REFIT_GROWTH`] times: deforming geometry keeps its triangles from frame to frame.
+    pub(crate) fn update(&mut self, limits: &wgpu::Limits, vertices: &[[f32; 4]]) -> Result<&[u8], RenderError> {
+        if self.nodes.is_empty() || vertices.len() != self.triangles.len() * 3 || !self.refit(vertices)? {
+            return self.build(limits, vertices);
+        }
+        self.lay_out(limits)
+    }
+
+    /// Moves every triangle to its position in `vertices` and refits the nodes' bounds, children before their parent.
+    /// Returns whether the refitted tree is still within [`REFIT_GROWTH`].
+    fn refit(&mut self, vertices: &[[f32; 4]]) -> Result<bool, RenderError> {
+        let sources = vertices.as_chunks::<3>().0;
+        for triangle in &mut self.triangles {
+            let moved = sources
+                .get(triangle.source as usize)
+                .ok_or_else(|| RenderError("lighting BVH triangle outside the vertices".into()))?;
+            if !finite(moved) {
+                return Err(RenderError("lighting BVH has non-finite vertices".into()));
+            }
+            triangle.vertices = *moved;
+        }
+        let mut area = 0.0;
+        // Preorder: a node's children follow it, the first at the next index and the second at that one's escape.
+        for index in (0..self.nodes.len()).rev() {
+            let node = &self.nodes[index];
+            let (min, max) = if node.count != 0 {
+                let start = node.start as usize;
+                let mut min = [f32::INFINITY; 3];
+                let mut max = [f32::NEG_INFINITY; 3];
+                for vertex in self.triangles[start..start + node.count as usize].iter().flat_map(|t| t.vertices) {
+                    for axis in 0..3 {
+                        min[axis] = min[axis].min(vertex[axis]);
+                        max[axis] = max[axis].max(vertex[axis]);
+                    }
+                }
+                (min, max)
+            } else {
+                let left = &self.nodes[index + 1];
+                let right = &self.nodes[left.escape as usize];
+                (
+                    std::array::from_fn(|axis| left.min[axis].min(right.min[axis])),
+                    std::array::from_fn(|axis| left.max[axis].max(right.max[axis])),
+                )
+            };
+            area += half_area(min, max);
+            let node = &mut self.nodes[index];
+            node.min = min;
+            node.max = max;
+        }
+        Ok(area <= self.built_area * REFIT_GROWTH)
+    }
+
+    /// The words of the current nodes and triangles: the node count, two words per node, then three per triangle in
+    /// leaf order.
+    fn lay_out(&mut self, limits: &wgpu::Limits) -> Result<&[u8], RenderError> {
+        let triangles = &self.triangles;
         let node_count =
             u32::try_from(self.nodes.len()).map_err(|_| RenderError("lighting BVH node count overflow".into()))?;
         let size = 16_usize
@@ -112,7 +194,7 @@ impl TreeBuilder {
         let bytes = &mut self.bytes;
         bytes.clear();
         bytes.try_reserve(size).map_err(|_| RenderError("lighting BVH allocation failed".into()))?;
-        let mut word = |values: [f32; 4]| bytes.extend(values.iter().flat_map(|value| value.to_ne_bytes()));
+        let mut word = |values: [f32; 4]| bytes.extend_from_slice(values.map(f32::to_ne_bytes).as_flattened());
         word([f32::from_bits(node_count), 0.0, 0.0, 0.0]);
         for node in &self.nodes {
             word([node.min[0], node.min[1], node.min[2], f32::from_bits(node.escape)]);
@@ -124,6 +206,19 @@ impl TreeBuilder {
             }
         }
         Ok(&self.bytes)
+    }
+
+    /// Whether the laid-out tree already holds the same triangles, in their input order.
+    pub(crate) fn matches(&self, vertices: &[[f32; 4]]) -> bool {
+        let (source, rest) = vertices.as_chunks::<3>();
+        rest.is_empty()
+            && source.len() == self.triangles.len()
+            && self.triangles.iter().all(|triangle| source[triangle.source as usize] == triangle.vertices)
+    }
+
+    /// The words [`Self::build`] or [`Self::update`] last laid out.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
     }
 }
 
@@ -144,14 +239,11 @@ pub(crate) struct World {
     pipeline: wgpu::RenderPipeline,
     reference_pipeline: wgpu::RenderPipeline,
     rigid: Tree,
-    /// The second tree: the deforming geometry in the lighting comparison, the recently moved rigid geometry in the
-    /// renderer, rebuilt on every frame.
+    /// The deforming geometry, in the lighting comparison.
     moving: Tree,
     group: wgpu::BindGroup,
     rigid_key: Option<u64>,
     builder: TreeBuilder,
-    /// Whether `moving` holds triangles, so that an empty frame after a moving one writes the empty tree once.
-    moving_written: bool,
 }
 
 impl World {
@@ -172,7 +264,7 @@ impl World {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("world lighting shader"),
             source: wgpu::ShaderSource::Wgsl(
-                format!("{COMMON_SHADER}\n{}", include_str!("lighting_world.wgsl")).into(),
+                format!("{COMMON_SHADER}\n{TRACE_SHADER}\n{}", include_str!("lighting_world.wgsl")).into(),
             ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -213,7 +305,7 @@ impl World {
             buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("empty world lighting BVH"),
                 contents: &[0; EMPTY_TREE_BYTES as usize],
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE,
             }),
         };
         let rigid = empty();
@@ -228,7 +320,6 @@ impl World {
             group,
             rigid_key: None,
             builder: TreeBuilder::default(),
-            moving_written: false,
         }
     }
 
@@ -265,56 +356,25 @@ impl World {
         Ok(())
     }
 
+    /// Builds the rigid tree when `rigid_key` is not the key it was built for. Returns whether it was built.
     pub(crate) fn prepare_rigid(
         &mut self,
         device: &wgpu::Device,
-        triangles: &Triangles,
+        rigid: &[[f32; 4]],
         rigid_key: u64,
-    ) -> Result<(), RenderError> {
-        if self.rigid_key != Some(rigid_key) {
-            self.rigid = Tree::build(device, &mut self.builder, &triangles.rigid)?;
-            self.rigid_key = Some(rigid_key);
-            self.group = Self::bindings(device, &self.layout, &self.rigid, &self.moving);
+    ) -> Result<bool, RenderError> {
+        if self.rigid_key == Some(rigid_key) {
+            return Ok(false);
         }
-        Ok(())
+        self.rigid = Tree::build(device, &mut self.builder, rigid)?;
+        self.rigid_key = Some(rigid_key);
+        self.group = Self::bindings(device, &self.layout, &self.rigid, &self.moving);
+        Ok(true)
     }
 
-    /// Rebuilds the second tree from the recently moved rigid geometry and writes it through `upload`. Its buffer only
-    /// grows, so a frame allocates only when the moved geometry outgrows every frame before it.
-    pub(crate) fn prepare_moved(
-        &mut self,
-        device: &wgpu::Device,
-        upload: &mut impl Upload,
-        moved: &[[f32; 4]],
-    ) -> Result<(), RenderError> {
-        if moved.is_empty() && !self.moving_written {
-            return Ok(());
-        }
-        let limits = device.limits();
-        let bytes = self.builder.build(&limits, moved)?;
-        let size = bytes.len() as u64;
-        if size > self.moving.buffer.size() {
-            let capacity =
-                size.next_power_of_two().min(limits.max_buffer_size).min(limits.max_storage_buffer_binding_size);
-            self.moving = Tree {
-                buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("moved world lighting BVH"),
-                    size: capacity,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }),
-            };
-            self.group = Self::bindings(device, &self.layout, &self.rigid, &self.moving);
-        }
-        upload.write(&self.moving.buffer, bytes)?;
-        self.moving_written = !moved.is_empty();
-        Ok(())
-    }
-
-    /// Writes the moved tree again with the next [`Self::prepare_moved`], even an empty one: the frame that wrote it
-    /// through the frame's encoder may have been dropped before its submit.
-    pub(crate) fn invalidate_moved(&mut self) {
-        self.moving_written = true;
+    /// The rigid tree, for the scene's own traces.
+    pub(crate) fn rigid_tree(&self) -> &wgpu::Buffer {
+        &self.rigid.buffer
     }
 
     pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
@@ -354,5 +414,90 @@ impl World {
         pass.set_bind_group(0, input, &[]);
         pass.set_bind_group(1, &self.group, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A laid out node: its box, escape, first triangle and triangle count.
+    type Decoded = ([f32; 3], [f32; 3], usize, usize, usize);
+
+    /// The words of a laid out tree: its nodes, then its triangles.
+    fn decode(bytes: &[u8]) -> (Vec<Decoded>, Vec<[[f32; 4]; 3]>) {
+        let words: Vec<[u32; 4]> = bytes
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .map(|row| std::array::from_fn(|i| u32::from_ne_bytes(row[i * 4..i * 4 + 4].try_into().unwrap())))
+            .collect();
+        let count = words[0][0] as usize;
+        let float = |word: u32| f32::from_bits(word);
+        let nodes = (0..count)
+            .map(|node| {
+                let (low, high) = (words[1 + 2 * node], words[2 + 2 * node]);
+                (
+                    [float(low[0]), float(low[1]), float(low[2])],
+                    [float(high[0]), float(high[1]), float(high[2])],
+                    low[3] as usize,
+                    (high[3] & 0x1fff_ffff) as usize,
+                    (high[3] >> 29) as usize,
+                )
+            })
+            .collect();
+        let triangles =
+            words[1 + 2 * count..].as_chunks::<3>().0.iter().map(|rows| rows.map(|row| row.map(float))).collect();
+        (nodes, triangles)
+    }
+
+    /// Every triangle of a node's subtree lies in the node's box, and the tree holds each input triangle once.
+    fn check(name: &str, bytes: &[u8], vertices: &[[f32; 4]]) {
+        let (nodes, triangles) = decode(bytes);
+        let mut held: Vec<_> = triangles.iter().map(|t| t.map(|v| v.map(f32::to_bits))).collect();
+        let mut expected: Vec<_> = vertices.as_chunks::<3>().0.iter().map(|t| t.map(|v| v.map(f32::to_bits))).collect();
+        held.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(held, expected, "{name}: the tree holds the input triangles");
+        for (index, &(min, max, escape, _, _)) in nodes.iter().enumerate() {
+            for &(_, _, _, start, count) in &nodes[index..escape] {
+                for vertex in triangles[start..start + count].iter().flatten() {
+                    for axis in 0..3 {
+                        assert!(
+                            min[axis] <= vertex[axis] && vertex[axis] <= max[axis],
+                            "{name}: node {index} misses a vertex"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A strip of `count` triangles along x, each moved by `offset(i)`.
+    fn strip(count: usize, offset: impl Fn(usize) -> [f32; 3]) -> Vec<[f32; 4]> {
+        (0..count)
+            .flat_map(|i| {
+                let [dx, dy, dz] = offset(i);
+                let x = i as f32 + dx;
+                [[x, dy, dz, 1.0], [x + 1.0, dy, dz, 1.0], [x, 1.0 + dy, dz, 1.0]]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refitted_tree_bounds_the_moved_triangles() {
+        let limits = wgpu::Limits::default();
+        let mut builder = TreeBuilder::default();
+        builder.build(&limits, &strip(40, |_| [0.0; 3])).unwrap();
+        for (name, moved) in [
+            ("a small sway", strip(40, |i| [0.0, (i as f32 * 0.3).sin() * 0.5, 0.0])),
+            ("triangles swapping places", strip(40, |i| [if i % 2 == 0 { 3.0 } else { -3.0 }, 0.0, 0.0])),
+            ("a fold far past the built bounds", strip(40, |i| [-(i as f32), i as f32 * 2.0, i as f32])),
+        ] {
+            let bytes = builder.update(&limits, &moved).unwrap().to_vec();
+            check(name, &bytes, &moved);
+        }
+        let other = strip(7, |_| [5.0; 3]);
+        check("another triangle count", builder.update(&limits, &other).unwrap(), &other);
     }
 }

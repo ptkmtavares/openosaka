@@ -279,7 +279,7 @@ mod tests {
                     .find(|offset| !(storage.as_ptr() as usize + offset).is_multiple_of(std::mem::align_of::<f32>()))
                     .unwrap();
                 let slot = &mut storage[offset..offset + 256];
-                write_draw_block(slot, frame, &draw, clip_scale, 0, false).unwrap();
+                write_draw_block(slot, frame, &draw, clip_scale, 0, None).unwrap();
                 let block = &storage[offset..offset + DRAW_BLOCK_BYTES as usize];
                 let row = |index: usize| floats(&block[index * 16..index * 16 + 16]);
                 let context = format!("palette {first_entry}, light {light_index}");
@@ -818,6 +818,34 @@ mod tests {
         run(&assets, &mut prepared)
     }
 
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn moving_the_main_light_without_changing_the_revision_updates_room_shadows() {
+        with_prepared_scene(false, |assets, scene| {
+            let (mut context, mut presenter) = crate::GpuContext::headless(
+                (320, 240),
+                openosaka_config::Backend::Vulkan,
+                crate::GpuProfile::Interactive,
+                &openosaka_config::Gpu::Auto,
+                crate::SceneQuality { room_shadows: true, ..crate::SceneQuality::LEVEL_ZERO },
+            )
+            .unwrap();
+            assert_eq!(context.shadows_warning(), None);
+            let mut capture = |frame: &_| {
+                context.draw(&mut presenter, assets, frame, None).unwrap();
+                context.readback_rgba(&mut presenter).unwrap()
+            };
+            let before = capture(scene);
+            let light = &mut scene.lights.make_mut()[0];
+            light.world_position[0] += 160.0;
+            light.view_position[0] += 160.0;
+            let same_revision = capture(scene);
+            scene.revision += 1;
+            assert!(same_revision != before, "the moved light changes the image");
+            assert!(same_revision == capture(scene), "a new revision must not change the shadow of the same frame");
+        });
+    }
+
     /// The render bundle that retains the primary scene's draws draws the pixels of the direct loop: for the whole
     /// draw list and for a shorter one, and it is recorded on the second present of a shape list, kept after, and dropped
     /// when the shapes change.
@@ -875,7 +903,7 @@ mod tests {
             context.retain_draws = false;
             context.draw(&mut presenter, assets, scene, None).unwrap();
             let one_window = context.readback_rgba(&mut presenter).unwrap();
-            let windows = presenter.with_uniforms(|slots| slots.bindings(None).windows.to_vec()).unwrap();
+            let windows = presenter.with_uniforms(|slots| slots.bindings().windows.to_vec()).unwrap();
             assert!(windows.iter().all(|&window| window == 0), "the real scene fits one window");
 
             // Entries: the real palette, 400 filler entries no draw reads, the real palette again. Every second skinned
@@ -900,7 +928,7 @@ mod tests {
                     scene.revision += 1;
                     context.draw(&mut presenter, assets, scene, None).unwrap();
                     let windows: std::collections::BTreeSet<_> = presenter
-                        .with_uniforms(|slots| slots.bindings(None).windows.to_vec())
+                        .with_uniforms(|slots| slots.bindings().windows.to_vec())
                         .unwrap()
                         .into_iter()
                         .collect();

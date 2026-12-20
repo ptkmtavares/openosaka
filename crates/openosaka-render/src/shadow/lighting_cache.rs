@@ -1,7 +1,7 @@
 use wgpu::util::DeviceExt;
 
 use super::{
-    lighting::{COMMON_SHADER, MASK_FORMAT, MeshBuffers, Upload},
+    lighting::{COMMON_SHADER, MASK_FORMAT, MeshBuffers, TRACE_SHADER},
     lighting_deforming::DeformingMap,
     lighting_spheres::MAX_SPHERES,
 };
@@ -106,7 +106,7 @@ impl Cache {
             label: Some("hybrid lighting shader"),
             source: wgpu::ShaderSource::Wgsl(
                 format!(
-                    "{COMMON_SHADER}\n{}\n{}",
+                    "{COMMON_SHADER}\n{TRACE_SHADER}\n{}\n{}",
                     include_str!("lighting_world.wgsl"),
                     include_str!("lighting_cache.wgsl")
                 )
@@ -173,20 +173,15 @@ impl Cache {
     }
 
     /// Keeps the baked nodes while the rigid geometry and main light are the ones they were baked for, else lays out
-    /// new ones to bake, and uploads this frame's rigid vertices (`mesh`, holding the triangles of `rigid` in order)
-    /// and deforming `spheres`. `moved` tells the lookup that the per-frame raster faces hold recently moved rigid
-    /// geometry ([`super::lighting_raster::Raster::encode_moved`]).
-    #[expect(clippy::too_many_arguments, reason = "the shared cache prepares rigid and deforming inputs together")]
-    pub(crate) fn prepare(
+    /// new ones to bake for `rigid` (the triangles `mesh.rigid` holds, in order). With `regroup` the bind group is made
+    /// again even when the nodes are kept, for a `mesh` whose buffers were made again.
+    pub(crate) fn prepare_nodes(
         &mut self,
         device: &wgpu::Device,
-        upload: &mut impl Upload,
         rigid: &[[f32; 4]],
         mesh: &MeshBuffers,
         light: [f32; 4],
-        spheres: &[[f32; 4]],
-        moved: bool,
-        reuse_group: bool,
+        regroup: bool,
     ) -> Result<Bake, RenderError> {
         let key = Key { rigid: mesh.rigid_key, light: light.map(f32::to_bits) };
         let now = !self.store.as_ref().is_some_and(|store| store.committed && store.key == key);
@@ -194,19 +189,7 @@ impl Cache {
             self.store = Some(Store::new(device, rigid, key)?);
         }
         let Some(store) = &self.store else { return Err(RenderError("the lighting node store is missing".into())) };
-        let spheres = &spheres[..spheres.len().min(MAX_SPHERES)];
-        let around = bounds(spheres);
-        let view = self.deforming.prepare(upload, light, around)?;
-        let mut words = [[0.0; 4]; OCCLUDER_WORDS];
-        words[0][0] = f32::from_bits(spheres.len() as u32);
-        words[1] = around;
-        words[2..2 + spheres.len()].copy_from_slice(spheres);
-        words[2 + MAX_SPHERES..6 + MAX_SPHERES].copy_from_slice(&view.rows);
-        words[6 + MAX_SPHERES] = view.params;
-        words[6 + MAX_SPHERES][2] = if moved { 1.0 } else { 0.0 };
-        let bytes = words.map(|row| row.map(f32::to_ne_bytes));
-        upload.write(&self.spheres, bytes.as_flattened().as_flattened())?;
-        if now || !reuse_group || self.group.is_none() {
+        if now || regroup || self.group.is_none() {
             self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("hybrid lighting nodes"),
                 layout: &self.layout,
@@ -224,6 +207,38 @@ impl Cache {
             }));
         }
         Ok(Bake { now, nodes: store.node_count })
+    }
+
+    /// [`Self::prepare_nodes`], then this frame's deforming `spheres` and map: the lighting comparison's lookup.
+    #[expect(clippy::too_many_arguments, reason = "the shared cache prepares rigid and deforming inputs together")]
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rigid: &[[f32; 4]],
+        mesh: &MeshBuffers,
+        light: [f32; 4],
+        spheres: &[[f32; 4]],
+        reuse_group: bool,
+    ) -> Result<Bake, RenderError> {
+        let bake = self.prepare_nodes(device, rigid, mesh, light, !reuse_group)?;
+        let spheres = &spheres[..spheres.len().min(MAX_SPHERES)];
+        let around = bounds(spheres);
+        let view = self.deforming.prepare(queue, light, around);
+        let mut words = [[0.0; 4]; OCCLUDER_WORDS];
+        words[0][0] = f32::from_bits(spheres.len() as u32);
+        words[1] = around;
+        words[2..2 + spheres.len()].copy_from_slice(spheres);
+        words[2 + MAX_SPHERES..6 + MAX_SPHERES].copy_from_slice(&view.rows);
+        words[6 + MAX_SPHERES] = view.params;
+        let bytes = words.map(|row| row.map(f32::to_ne_bytes));
+        queue.write_buffer(&self.spheres, 0, bytes.as_flattened().as_flattened());
+        Ok(bake)
+    }
+
+    /// The node table and the baked nodes, for the scene's own lookup; `None` before the first [`Self::prepare_nodes`].
+    pub(crate) fn node_buffers(&self) -> Option<(&wgpu::Buffer, &wgpu::Buffer)> {
+        self.store.as_ref().map(|store| (&store.table, &store.nodes))
     }
 
     /// Bakes every node; a frame calls it only when [`Self::prepare`] reported a bake.
@@ -304,7 +319,7 @@ impl Cache {
 }
 
 /// A sphere around `spheres`: centred on their mean centre, reaching the farthest one.
-fn bounds(spheres: &[[f32; 4]]) -> [f32; 4] {
+pub(crate) fn bounds(spheres: &[[f32; 4]]) -> [f32; 4] {
     if spheres.is_empty() {
         return [0.0; 4];
     }
@@ -341,6 +356,11 @@ impl Grid {
         };
         let normal = cross(edge(0, 1), edge(0, 2));
         let twice_area = length(normal);
+        if twice_area == 0.0 {
+            // A degenerate triangle covers no pixel; it keeps its place in the rigid set's numbering with the fewest
+            // nodes.
+            return Self { corner: 0, texels: [1, 1], face: [0.0, 1.0, 0.0] };
+        }
         let sine = |corner: usize| {
             let lengths = length(edge(corner, corner + 1)) * length(edge(corner, corner + 2));
             if lengths > 0.0 { twice_area / lengths } else { 0.0 }

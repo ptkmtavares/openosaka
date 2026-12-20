@@ -7,6 +7,7 @@ use openosaka_scene::scene::{PreparedDraw, ShaderFamily};
 
 use crate::constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, MAX_LIGHTS, PALETTE_BINDING_ROWS, PALETTE_BYTES};
 use crate::look::{PRESENT_BYTES, PresentLook, present_bytes};
+use crate::shadow::{SCENE_SHADOWS_SHADER, lighting_spheres::MAX_SPHERES};
 
 /// Bind layout of the source scene draws (group 0): the draw's block at a dynamic offset, one texture, one sampler.
 /// The per-pixel lighting programs also read the draw's block in the fragment stage.
@@ -170,7 +171,13 @@ fn scene_program(
             f64::from(mip_bias_milli) / f64::from(openosaka_config::MILLI)
         )
     };
-    let source = include_str!("shaders/scene.wgsl")
+    // Room shadows read the primitive index, which their module enables first, and add their code after the scene's.
+    let source = match shadow_layout {
+        Some(_) => format!("enable primitive_index;\n{}\n{}", include_str!("shaders/scene.wgsl"), SCENE_SHADOWS_SHADER)
+            .replace("__MAX_SPHERES__", &MAX_SPHERES.to_string()),
+        None => include_str!("shaders/scene.wgsl").to_owned(),
+    };
+    let source = source
         .replace("__MAX_LIGHTS__", &MAX_LIGHTS.to_string())
         .replace("__PALETTE_BINDING_ROWS__", &PALETTE_BINDING_ROWS.to_string())
         .replace("__SAMPLE_SOURCE__", &sample);
@@ -536,12 +543,37 @@ mod tests {
     #[test]
     fn scene_shader_compiles_with_and_without_mip_bias() {
         let (context, _) = crate::tests::headless((4, 4));
+        check_mip_bias(&context, [(false, None), (true, None)]);
+    }
+
+    #[test]
+    fn shadow_shader_compiles_with_and_without_mip_bias() {
+        let context = crate::GpuContext::headless(
+            (4, 4),
+            openosaka_config::Backend::Auto,
+            crate::GpuProfile::Interactive,
+            &openosaka_config::Gpu::Auto,
+            crate::SceneQuality { room_shadows: true, ..crate::SceneQuality::LEVEL_ZERO },
+        )
+        .unwrap()
+        .0;
+        if context.shadows_warning().is_some() {
+            // An OpenGL-only adapter can exercise the baseline shader but cannot compile this variant.
+            return;
+        }
+        let shadow = crate::shadow::shadow_bind_layout(&context.device);
+        check_mip_bias(&context, [(false, Some(&shadow))]);
+    }
+
+    fn check_mip_bias<const N: usize>(
+        context: &crate::GpuContext,
+        variants: [(bool, Option<&wgpu::BindGroupLayout>); N],
+    ) {
         let device = &context.device;
         let scene = scene_bind_layout(device);
         let frame = frame_bind_layout(device);
-        let shadow = crate::shadow::shadow_bind_layout(device);
         for bias in [0, -250, 500] {
-            for (pixel_lighting, shadow_layout) in [(false, None), (true, None), (false, Some(&shadow))] {
+            for (pixel_lighting, shadow_layout) in variants {
                 let _pipelines = create_scene_pipelines(
                     device,
                     context.depth_format,

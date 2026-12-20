@@ -4,6 +4,11 @@ use wgpu::util::StagingBelt;
 
 use crate::RenderError;
 
+/// Space a write takes in the belt, including padding before the next mapped range.
+pub(crate) fn staging_bytes(len: usize) -> u64 {
+    (len as u64).next_multiple_of(wgpu::MAP_ALIGNMENT)
+}
+
 /// The buffer writes a frame makes every time it is drawn (the constants and the cloth vertices), each a copy command at
 /// the start of the frame's own encoder from a chunk of the context's [`StagingBelt`]. A `Queue::write_buffer` makes
 /// its own staging buffer for each call and an encoder of its own for the copies; the belt reuses its chunks.

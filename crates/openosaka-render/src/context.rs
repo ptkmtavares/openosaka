@@ -142,11 +142,14 @@ const MULTISAMPLE_COUNTS: [u32; 3] = [8, 4, 2];
 /// formats (1 and 4), as wgpu's sample-count validation reports them.
 const GUARANTEED_MULTISAMPLE_COUNT: u32 = 4;
 
-/// Whether an adapter can draw `graphics.room_shadows`: the visibility bake uses compute and the visibility lookup reads
-/// storage buffers, which the pass asks for on Vulkan and Direct3D 12 with wgpu's default limits. Elsewhere the room is
-/// drawn as without the setting, on the GLES 3.0 baseline limits.
-fn room_shadows_supported(backend: wgpu::Backend, limits: &wgpu::Limits) -> bool {
-    matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12) && wgpu::Limits::default().check_limits(limits)
+/// Whether an adapter can draw `graphics.room_shadows`: the visibility bake uses compute, the scene's fragments read
+/// storage buffers and their primitive index, which the pass asks for on Vulkan and Direct3D 12 with wgpu's default
+/// limits and [`wgpu::Features::PRIMITIVE_INDEX`]. Elsewhere the room is drawn as without the setting, on the GLES 3.0
+/// baseline limits.
+fn room_shadows_supported(backend: wgpu::Backend, limits: &wgpu::Limits, features: wgpu::Features) -> bool {
+    matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12)
+        && wgpu::Limits::default().check_limits(limits)
+        && features.contains(wgpu::Features::PRIMITIVE_INDEX)
 }
 
 /// The effective sample count for `requested` samples per pixel, and the warning when it is lower: the highest of
@@ -231,6 +234,7 @@ pub struct GpuContext {
     /// The chunks of staging memory the frame's constants and cloth vertices are written through (see
     /// [`crate::uploads::Uploads`]).
     pub(crate) belt: wgpu::util::StagingBelt,
+    upload_chunk_bytes: u64,
     /// The interface renderer of the in-game menu, built by the first paint and dropped by [`GpuContext::release_ui`].
     pub(crate) ui: Option<crate::ui::UiPass>,
 }
@@ -640,11 +644,11 @@ impl GpuContext {
 
         let adapter_info = adapter.get_info();
         let shadows_warning = (quality.room_shadows
-            && !room_shadows_supported(adapter_info.backend, &adapter.limits()))
+            && !room_shadows_supported(adapter_info.backend, &adapter.limits(), adapter.features()))
         .then(|| {
             quality.room_shadows = false;
             format!(
-                "graphics.room_shadows needs Vulkan or Direct3D 12 with compute, which {} on {:?} does not give; the room is drawn without it",
+                "graphics.room_shadows needs Vulkan or Direct3D 12 with compute and the primitive index, which {} on {:?} does not give; the room is drawn without it",
                 adapter_info.name, adapter_info.backend
             )
         });
@@ -652,6 +656,7 @@ impl GpuContext {
         let mut required_features = wgpu::Features::empty();
         required_features.set(wgpu::Features::TEXTURE_COMPRESSION_BC, bc);
         required_features.set(format_features, adapter_specific);
+        required_features.set(wgpu::Features::PRIMITIVE_INDEX, quality.room_shadows);
         let limits =
             if quality.room_shadows { wgpu::Limits::default() } else { wgpu::Limits::downlevel_webgl2_defaults() };
         let descriptor = wgpu::DeviceDescriptor {
@@ -706,6 +711,7 @@ impl GpuContext {
             quality,
             retain_draws: true,
             belt,
+            upload_chunk_bytes: BELT_CHUNK_BYTES,
             ui: None,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
             adapter_warning: None,
@@ -771,6 +777,18 @@ impl GpuContext {
     /// and the context runs on [`GpuContext::samples`] instead; `None` otherwise.
     pub fn samples_warning(&self) -> Option<&str> {
         self.samples_warning.as_deref()
+    }
+
+    /// Grows staging chunks for a shadowed frame before its first write. Each chunk remaps independently after
+    /// submit, so keep the constants and cloth in one chunk whenever the device's buffer limit permits it.
+    pub(crate) fn reserve_shadow_uploads(&mut self, bytes: u64) {
+        if bytes > self.upload_chunk_bytes {
+            let capacity = bytes.checked_next_power_of_two().unwrap_or(bytes).min(self.device.limits().max_buffer_size);
+            if capacity > self.upload_chunk_bytes {
+                self.belt = wgpu::util::StagingBelt::new(self.device.clone(), capacity);
+                self.upload_chunk_bytes = capacity;
+            }
+        }
     }
 
     /// The warning to show when `graphics.room_shadows` asked for room shadows this adapter cannot draw and the context
@@ -1035,19 +1053,43 @@ mod tests {
         }
     }
 
-    /// Room shadows run only where the pass's compute and storage buffers are: Vulkan or Direct3D 12 with wgpu's
-    /// default limits. OpenGL, or an adapter held to the GLES 3.0 baseline, draws the room without them.
+    /// Room shadows run only where the pass's compute, storage buffers and primitive index are: Vulkan or Direct3D 12
+    /// with wgpu's default limits and the primitive index. OpenGL, an adapter held to the GLES 3.0 baseline, or one
+    /// without the primitive index (Vulkan without geometry shaders) draws the room without them.
     #[test]
-    fn room_shadows_need_vulkan_or_direct3d_12_with_the_default_limits() {
-        use wgpu::{Backend, Limits};
-        let check = |backend, limits: Limits, supported| {
-            assert_eq!(room_shadows_supported(backend, &limits), supported, "{backend:?}");
+    fn room_shadows_need_vulkan_or_direct3d_12_with_the_default_limits_and_the_primitive_index() {
+        use wgpu::{Backend, Features, Limits};
+        let check = |backend, limits: Limits, features, supported| {
+            assert_eq!(room_shadows_supported(backend, &limits, features), supported, "{backend:?} {features:?}");
         };
-        check(Backend::Vulkan, Limits::default(), true);
-        check(Backend::Dx12, Limits::default(), true);
-        check(Backend::Gl, Limits::default(), false);
-        check(Backend::Vulkan, Limits::downlevel_webgl2_defaults(), false);
-        check(Backend::Vulkan, Limits { max_storage_buffers_per_shader_stage: 0, ..Limits::default() }, false);
+        let index = Features::PRIMITIVE_INDEX;
+        check(Backend::Vulkan, Limits::default(), index, true);
+        check(Backend::Dx12, Limits::default(), index, true);
+        check(Backend::Vulkan, Limits::default(), Features::empty(), false);
+        check(Backend::Gl, Limits::default(), index, false);
+        check(Backend::Vulkan, Limits::downlevel_webgl2_defaults(), index, false);
+        check(Backend::Vulkan, Limits { max_storage_buffers_per_shader_stage: 0, ..Limits::default() }, index, false);
+    }
+
+    #[test]
+    fn a_large_shadow_frame_uses_one_staging_chunk() {
+        let (mut context, _) = crate::tests::headless((4, 4));
+        let draws = 12;
+        let frame = 3 * 1024 * 1024;
+        let cloth = 28;
+        context.reserve_shadow_uploads([draws, frame, cloth].into_iter().map(crate::uploads::staging_bytes).sum());
+        let alignment = wgpu::BufferSize::new(wgpu::MAP_ALIGNMENT).unwrap();
+        let mut allocate = |size| {
+            let slice = context.belt.allocate(wgpu::BufferSize::new(size).unwrap(), alignment);
+            (slice.buffer().clone(), slice.offset())
+        };
+        let (first, _) = allocate(draws as u64);
+        let (second, frame_offset) = allocate(frame as u64);
+        let (third, cloth_offset) = allocate(cloth as u64);
+        assert_eq!(first, second, "the shadow frame must not start a second remap");
+        assert_eq!(first, third, "cloth must not start a second remap");
+        assert_eq!(frame_offset, 16);
+        assert_eq!(cloth_offset, 16 + frame as u64);
     }
 
     /// A sample count is available when the device may use it (the guaranteed 4, or any with the adapter's own format

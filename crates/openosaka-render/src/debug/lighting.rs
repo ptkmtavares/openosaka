@@ -290,9 +290,8 @@ impl LightingLab {
         for position in &triangles.rigid {
             position.map(f32::to_bits).hash(&mut key);
         }
-        let mut queue = self.queue.clone();
         let mut mesh = MeshBuffers::new(&self.device);
-        mesh.update(&self.device, &mut queue, triangles, key.finish(), true)?;
+        mesh.update(&self.device, &self.queue, triangles, key.finish(), true)?;
         let start = Instant::now();
         self.world.prepare(&self.device, &self.queue, triangles, mesh.rigid_key)?;
         let hierarchy_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -309,16 +308,8 @@ impl LightingLab {
         let start = Instant::now();
         let occluders = spheres(&triangles.moving);
         let spheres_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let bake = self.cache.prepare(
-            &self.device,
-            &mut queue,
-            &triangles.rigid,
-            &mesh,
-            uniforms[5],
-            &occluders,
-            false,
-            false,
-        )?;
+        let bake =
+            self.cache.prepare(&self.device, &self.queue, &triangles.rigid, &mesh, uniforms[5], &occluders, false)?;
 
         let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
         let target = |format, usage| {

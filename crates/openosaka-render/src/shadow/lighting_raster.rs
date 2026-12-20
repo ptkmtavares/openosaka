@@ -14,6 +14,7 @@ pub(crate) struct Raster {
     depth: wgpu::TextureView,
     textures_layout: wgpu::BindGroupLayout,
     shadow_group: wgpu::BindGroup,
+    rigid_array: wgpu::TextureView,
     cached_rigid: Option<(u64, [u32; 3])>,
 }
 
@@ -208,12 +209,17 @@ impl Raster {
             depth,
             textures_layout,
             shadow_group,
+            rigid_array,
             cached_rigid: None,
         }
     }
 
-    /// The layout of [`Self::shadow_group`]: binding 0 holds the rigid faces and binding 1 the faces of the geometry
-    /// drawn every frame.
+    /// The six rigid faces as one array: radial depth around the main light, in face order.
+    pub(crate) fn rigid_faces(&self) -> &wgpu::TextureView {
+        &self.rigid_array
+    }
+
+    /// The layout of [`Self::shadow_group`]: binding 0 holds the rigid faces and binding 1 the deforming faces.
     pub(crate) fn textures_layout(&self) -> &wgpu::BindGroupLayout {
         &self.textures_layout
     }
@@ -283,18 +289,6 @@ impl Raster {
             }
             self.cached_rigid = Some(key);
         }
-    }
-
-    /// Draws the rigid geometry that moved recently (`mesh.moved`) into the per-frame faces, after
-    /// [`Self::encode_rigid`] wrote this frame's light into the face constants. Returns whether there was any.
-    pub(crate) fn encode_moved(&self, encoder: &mut wgpu::CommandEncoder, mesh: &MeshBuffers) -> bool {
-        if mesh.moved_vertices == 0 {
-            return false;
-        }
-        for face in 0..6 {
-            self.face_pass(encoder, face, &self.moving_faces[face], &mesh.moved, mesh.moved_vertices);
-        }
-        true
     }
 
     pub(crate) fn encode(

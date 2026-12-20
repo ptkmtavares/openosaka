@@ -23,7 +23,7 @@ pub(crate) struct DrawBindings<'a> {
     pub(crate) groups: &'a [wgpu::BindGroup],
     /// Dynamic offset of the palette binding of each draw.
     pub(crate) windows: &'a [u32],
-    /// Group 2: the room shadow mask of the scene group, with `graphics.room_shadows`.
+    /// Group 2: the room shadow data of the frame, with `graphics.room_shadows`.
     pub(crate) shadow: Option<&'a wgpu::BindGroup>,
 }
 
@@ -126,7 +126,7 @@ pub(crate) struct RetainedDraws {
     /// The generated vertex buffer the commands were recorded against: the balloon and the ending mask share one
     /// slot that is recreated when their sizes differ, which no shape records.
     generated: Option<wgpu::Buffer>,
-    /// The room shadow mask group the commands bind, remade with the scene group's shadow targets.
+    /// The room shadow group the commands bind, remade when what it binds is made again.
     shadow: Option<wgpu::BindGroup>,
     bundle: Option<wgpu::RenderBundle>,
 }

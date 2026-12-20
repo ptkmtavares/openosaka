@@ -60,14 +60,48 @@ pub(crate) fn eligible(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> Res
     Ok(!texture.image.alpha)
 }
 
+/// How a draw receives room shadows: what the scene pass reads its visibility from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Receiver {
+    /// Not lit by the main light, or drawn without room shadows.
+    None,
+    /// Rigid geometry in the baked set, from its triangles' nodes; `base` is the index of its first triangle in
+    /// [`Triangles::rigid`], which its triangles follow in the order the GPU numbers their primitives.
+    Baked { base: u32 },
+    /// Skinned and cloth geometry.
+    Deforming,
+    /// Rigid geometry that moved within [`SETTLE_FRAMES`].
+    Moved,
+}
+
+impl Receiver {
+    /// The kind and the first triangle the scene shader reads (`DrawBlock::indices.zw`).
+    pub(crate) fn words(self) -> [u32; 2] {
+        match self {
+            Self::None => [0, 0],
+            Self::Baked { base } => [1, base],
+            Self::Deforming => [2, 0],
+            Self::Moved => [3, 0],
+        }
+    }
+}
+
 pub(crate) struct TriangleCache {
     pub(crate) triangles: Triangles,
     positions: Vec<[f32; 4]>,
     key: Option<u64>,
+    /// Identity of the extracted rigid triangle order, not just of the set of draws.
+    rigid_generation: u64,
     /// Every rigid draw seen so far, by [`identity`].
     tracks: HashMap<u64, Track>,
     /// Per draw of the scene being extracted: a rigid draw that moved within [`SETTLE_FRAMES`].
     recent: Vec<bool>,
+    /// Per draw of the scene being extracted: its key in the rigid set, or `None` outside it.
+    hashes: Vec<Option<u64>>,
+    /// The first triangle of each draw of the rigid set in [`Triangles::rigid`], by its key in the set.
+    bases: HashMap<u64, u32>,
+    /// Per draw of the scene last extracted.
+    pub(crate) receivers: Vec<Receiver>,
 }
 
 impl TriangleCache {
@@ -76,8 +110,12 @@ impl TriangleCache {
             triangles: Triangles { rigid: Vec::new(), moving: Vec::new(), moved: Vec::new() },
             positions: Vec::new(),
             key: None,
+            rigid_generation: 0,
             tracks: HashMap::new(),
             recent: Vec::new(),
+            hashes: Vec::new(),
+            bases: HashMap::new(),
+            receivers: Vec::new(),
         }
     }
 
@@ -93,16 +131,19 @@ impl TriangleCache {
         track.still < SETTLE_FRAMES
     }
 
-    pub(crate) fn update(
-        &mut self,
-        assets: &SceneAssets,
-        scene: &PreparedScene<'_, '_>,
-    ) -> Result<(u64, bool), RenderError> {
+    /// Extracts the shadow casters of `scene` and how each of its draws receives: the rigid set again only when it
+    /// changed, the rest on every call.
+    pub(crate) fn update(&mut self, assets: &SceneAssets, scene: &PreparedScene<'_, '_>) -> Result<u64, RenderError> {
         // The sum of the rigid draws' own hashes: the scene may list the same draws in another order from frame to
         // frame, and the same set keeps the triangles and the nodes baked for them.
         let mut key = 0u64;
         self.recent.clear();
-        self.recent.try_reserve(scene.draws.len()).map_err(|_| RenderError("draw flag allocation failed".into()))?;
+        self.hashes.clear();
+        self.receivers.clear();
+        let draws = scene.draws.len();
+        self.recent.try_reserve(draws).map_err(|_| RenderError("draw flag allocation failed".into()))?;
+        self.hashes.try_reserve(draws).map_err(|_| RenderError("draw key allocation failed".into()))?;
+        self.receivers.try_reserve(draws).map_err(|_| RenderError("receiver allocation failed".into()))?;
         for draw in scene.draws.iter() {
             let rigid = !legacy_shadow(assets, draw)
                 && eligible(assets, draw)?
@@ -113,6 +154,7 @@ impl TriangleCache {
             let moved = rigid && self.moved(draw);
             self.recent.push(moved);
             if !rigid || moved {
+                self.hashes.push(None);
                 continue;
             }
             let mut hash = DefaultHasher::new();
@@ -124,18 +166,22 @@ impl TriangleCache {
             draw.vertex_count.hash(&mut hash);
             draw.primitive_type.hash(&mut hash);
             draw.world.map(f32::to_bits).hash(&mut hash);
-            key = key.wrapping_add(hash.finish());
+            let hash = hash.finish();
+            self.hashes.push(Some(hash));
+            key = key.wrapping_add(hash);
         }
         let rigid_changed = self.key != Some(key);
         if rigid_changed {
             self.key = None;
             self.triangles.rigid.clear();
+            self.bases.clear();
         }
         self.triangles.moving.clear();
         self.triangles.moved.clear();
         let mut inverse_view = None;
-        for (draw, &moved) in scene.draws.iter().zip(&self.recent) {
+        for ((draw, &moved), &hash) in scene.draws.iter().zip(&self.recent).zip(&self.hashes) {
             if legacy_shadow(assets, draw) || !eligible(assets, draw)? {
+                self.receivers.push(Receiver::None);
                 continue;
             }
             let asset = assets.assets.get(draw.asset_index).ok_or_else(|| error(draw, "missing asset"))?;
@@ -149,6 +195,14 @@ impl TriangleCache {
             }
             let skin = matches!(draw.shader_family, ShaderFamily::Skin2 | ShaderFamily::Skin3 | ShaderFamily::Skin4);
             let cloth = draw.shader_family == ShaderFamily::Dynamic;
+            self.receivers.push(if skin || cloth {
+                Receiver::Deforming
+            } else if moved {
+                Receiver::Moved
+            } else {
+                // Filled in below, once the rigid set holds this draw's triangles.
+                Receiver::None
+            });
             if !skin && !cloth && !moved && !rigid_changed {
                 continue;
             }
@@ -251,6 +305,7 @@ impl TriangleCache {
                 return Err(error(draw, "invalid index span"));
             }
             let indices = &geometry.index_bytes[start * 2..end * 2];
+            let numbered = !skin && !cloth && !moved;
             let target = if skin || cloth {
                 &mut self.triangles.moving
             } else if moved {
@@ -267,6 +322,12 @@ impl TriangleCache {
             };
             if target.len().checked_add(max_new).is_none_or(|len| len > MAX_TRIANGLE_VERTICES) {
                 return Err(error(draw, "triangle limit exceeded"));
+            }
+            if let Some(hash) = hash.filter(|_| numbered) {
+                // Below `MAX_TRIANGLE_VERTICES`, so the triangle index fits.
+                let base = (target.len() / 3) as u32;
+                self.bases.try_reserve(1).map_err(|_| error(draw, "triangle base allocation failed"))?;
+                self.bases.entry(hash).or_insert(base);
             }
             target.try_reserve(max_new).map_err(|_| error(draw, "triangle allocation failed"))?;
             let mut strip = [0usize; 2];
@@ -298,13 +359,24 @@ impl TriangleCache {
                     strip = [strip[1], index];
                     n += 1;
                 }
-                if triangle[0] != triangle[1] && triangle[1] != triangle[2] && triangle[0] != triangle[2] {
+                // The rigid set keeps degenerate triangles: the GPU numbers them, and a baked receiver finds its
+                // triangles by that number.
+                let degenerate = triangle[0] == triangle[1] || triangle[1] == triangle[2] || triangle[0] == triangle[2];
+                if !degenerate || numbered {
                     target.extend(triangle.map(|index| positions[index]));
                 }
             }
         }
+        for (receiver, hash) in self.receivers.iter_mut().zip(&self.hashes) {
+            if let Some(&base) = hash.as_ref().and_then(|hash| self.bases.get(hash)) {
+                *receiver = Receiver::Baked { base };
+            }
+        }
         self.key = Some(key);
-        Ok((key, rigid_changed))
+        if rigid_changed {
+            self.rigid_generation += 1;
+        }
+        Ok(self.rigid_generation)
     }
 }
 
@@ -344,7 +416,7 @@ fn transform(p: [f32; 4], m: &[f32; 16]) -> [f32; 4] {
     std::array::from_fn(|axis| p[0] * m[axis] + p[1] * m[4 + axis] + p[2] * m[8 + axis] + p[3] * m[12 + axis])
 }
 
-fn invert_affine(m: &[f32; 16]) -> Option<[f32; 16]> {
+pub(crate) fn invert_affine(m: &[f32; 16]) -> Option<[f32; 16]> {
     let [a, b, c, _, d, e, f, _, g, h, i, _, x, y, z, _] = *m;
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
     if !det.is_finite() || det.abs() < f32::EPSILON {

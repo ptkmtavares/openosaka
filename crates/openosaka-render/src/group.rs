@@ -15,7 +15,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-use crate::{RGBA_BYTES, RenderError, constants::UniformSlots, shadow::ShadowTargets};
+use crate::{RGBA_BYTES, RenderError, constants::UniformSlots};
 
 /// The step, in pixels, an exclusive group's textures are rounded up to on each axis: a window being resized stays on
 /// one target until a size passes the next multiple. A step of 128 px keeps a drag across the screen to a handful of
@@ -95,9 +95,6 @@ pub(crate) struct SceneGroup {
     /// The frame the last pass drew, when it was drawn for sharing ([`crate::GpuContext::draw_shared`]); `None` after
     /// any other pass, which may have drawn a scene its revision does not describe.
     pub(crate) drawn: Option<FrameKey>,
-    /// The targets the room shadow pass draws this group's scene into, made by its first pass with
-    /// `graphics.room_shadows` on.
-    pub(crate) shadow: Option<ShadowTargets>,
 }
 
 impl SceneGroup {
@@ -171,7 +168,6 @@ impl SceneGroup {
             padded_bytes_per_row,
             generation: 0,
             drawn: None,
-            shadow: None,
         })
     }
 

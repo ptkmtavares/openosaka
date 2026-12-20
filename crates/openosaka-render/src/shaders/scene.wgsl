@@ -16,11 +16,14 @@ struct DrawBlock {
     object_light: vec4<f32>,
     // c91, c92: texture-coordinate rows.
     uv: array<vec4<f32>, 2>,
-    // x: first row in the bound bone palette window; y: light index; z: receives a room shadow.
+    // x: first row in the bound bone palette window; y: light index; z: how the draw receives room shadows (0: it does
+    // not); w: the first rigid triangle of a draw with baked room shadows.
     indices: vec4<u32>,
     // xy: clip-space scale (1.0 on each axis that is not expanded, and for full-surface ending fills).
     raster: vec4<f32>,
     material_extra: vec4<f32>,
+    // Rows from the space of `PixelLitOutput::lit_position` to the world, for room shadows.
+    lit_to_world: array<vec4<f32>, 3>,
 }
 
 // One point light: c81 (colour, multiplies the lighting amount), c83 (view-space position), c84 (world position).
@@ -51,7 +54,6 @@ struct FrameConstants {
 // Three rows (a 3x4 matrix) per bone; the bound window (a dynamic offset) starts at or before the first palette row of
 // every draw that uses it, and `draw.indices.x` is relative to the window.
 @group(1) @binding(1) var<uniform> skin_palette: array<vec4<f32>, __PALETTE_BINDING_ROWS__>;
-@group(2) @binding(0) var room_visibility: texture_2d<f32>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -323,36 +325,6 @@ struct FlatInput {
     let diffuse = source_lighting(input.lit_position, normal, input.light_position, frame.lights[draw.indices.y].rgba,
                                   input.color, input.global_multiplier != 0u);
     return __SAMPLE_SOURCE__ * diffuse;
-}
-
-// Shadow strengths fitted to the base room's desk in the fixed-camera lamp-on capture, in output RGB order.
-const ROOM_SHADOW_STRENGTH: vec3<f32> = vec3<f32>(0.672, 0.590, 0.599);
-const ROOM_DIRECT_WEIGHT: f32 = 0.78;
-const ROOM_AMBIENT_WEIGHT: f32 = 0.55;
-
-fn exposure(rgb: vec3<f32>) -> vec3<f32> {
-    return round(saturate(rgb) * 255.0) / 255.0;
-}
-
-@fragment fn fs_room_shadows(input: PixelLitOutput) -> @location(0) vec4<f32> {
-    let texel = __SAMPLE_SOURCE__;
-    let normal = vec4<f32>(normalize(input.normal.xyz), input.normal.w);
-    let light = direct_light(input.lit_position, normal, input.light_position, frame.lights[draw.indices.y].rgba);
-    let global = input.global_multiplier != 0u;
-    let full = texel * source_diffuse(light, draw.ambient.xyz, input.color, global);
-    if draw.indices.z == 0u {
-        return full;
-    }
-    let mask = textureLoad(room_visibility, vec2<i32>(input.position.xy), 0);
-    if mask.z == 0.0 || all(mask.xy == vec2<f32>(1.0)) {
-        return full;
-    }
-    // Separate the two light contributions after applying the source's clamp and texture modulation.
-    let ambient = exposure(texel.rgb * source_diffuse(vec4<f32>(0.0), draw.ambient.xyz, input.color, global).rgb);
-    let extra = exposure(texel.rgb * source_diffuse(vec4<f32>(0.0), draw.material_extra.xyz, input.color, global).rgb);
-    let direct_loss = max(exposure(full.rgb) - ambient, vec3<f32>(0.0)) * (ROOM_DIRECT_WEIGHT * (1.0 - mask.x));
-    let ambient_loss = max(ambient - extra, vec3<f32>(0.0)) * (ROOM_AMBIENT_WEIGHT * (1.0 - mask.y));
-    return vec4<f32>(exposure(full.rgb) - ROOM_SHADOW_STRENGTH * (direct_loss + ambient_loss), full.a);
 }
 
 struct StandShadowOutput {
