@@ -107,6 +107,12 @@ fn scene_scale() -> f32 {
     return max(length(high - low), 1e-3);
 }
 
+// The diagonal of the rigid tree's bounds: the bake's ray bias follows the room, whichever geometry moves.
+fn rigid_scale() -> f32 {
+    if tree_word(0u, 0u).x == 0u { return 1.0; }
+    return max(length(bitcast<vec3f>(tree_word(0u, 2u).xyz) - bitcast<vec3f>(tree_word(0u, 1u).xyz)), 1e-3);
+}
+
 fn basis_x(n: vec3f) -> vec3f {
     let helper = select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), abs(n.z) > 0.9);
     return normalize(cross(helper, n));

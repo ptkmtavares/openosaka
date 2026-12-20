@@ -1,7 +1,7 @@
 use wgpu::util::DeviceExt;
 
 use super::{
-    lighting::{COMMON_SHADER, MASK_FORMAT, MeshBuffers},
+    lighting::{COMMON_SHADER, MASK_FORMAT, MeshBuffers, Upload},
     lighting_deforming::DeformingMap,
     lighting_spheres::MAX_SPHERES,
 };
@@ -180,7 +180,7 @@ impl Cache {
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        upload: &mut impl Upload,
         rigid: &[[f32; 4]],
         mesh: &MeshBuffers,
         light: [f32; 4],
@@ -196,7 +196,7 @@ impl Cache {
         let Some(store) = &self.store else { return Err(RenderError("the lighting node store is missing".into())) };
         let spheres = &spheres[..spheres.len().min(MAX_SPHERES)];
         let around = bounds(spheres);
-        let view = self.deforming.prepare(queue, light, around);
+        let view = self.deforming.prepare(upload, light, around)?;
         let mut words = [[0.0; 4]; OCCLUDER_WORDS];
         words[0][0] = f32::from_bits(spheres.len() as u32);
         words[1] = around;
@@ -205,7 +205,7 @@ impl Cache {
         words[6 + MAX_SPHERES] = view.params;
         words[6 + MAX_SPHERES][2] = if moved { 1.0 } else { 0.0 };
         let bytes = words.map(|row| row.map(f32::to_ne_bytes));
-        queue.write_buffer(&self.spheres, 0, bytes.as_flattened().as_flattened());
+        upload.write(&self.spheres, bytes.as_flattened().as_flattened())?;
         if now || !reuse_group || self.group.is_none() {
             self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("hybrid lighting nodes"),
@@ -268,8 +268,9 @@ impl Cache {
             resolve_target: None,
             ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
         })];
+        // Unlabelled: wgpu copies a pass label into a new string every frame.
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("hybrid visibility mask"),
+            label: None,
             color_attachments: &colors,
             depth_stencil_attachment: None,
             timestamp_writes: None,

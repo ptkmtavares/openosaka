@@ -26,6 +26,7 @@ use crate::{
     pipelines::PresentKind,
     presenter::Presenter,
     resources::SceneResources,
+    shadow::ShadowTargets,
     smaa::SmaaTargets,
     stage::present_pass,
     ui::{UiPaint, UiTarget, target_format},
@@ -253,10 +254,22 @@ impl GpuContext {
                 let (_, primary) =
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
                 primary.prepare_frame(&self.device, &self.queue, assets, scene)?;
+                if let Some(shadow) = &mut primary.shadow {
+                    shadow.prepare(
+                        &self.device,
+                        &mut uploads,
+                        assets,
+                        scene,
+                        &mut group.shadow,
+                        (group.capacity, (key.width, key.height)),
+                        clip_scale,
+                    )?;
+                }
+                let shadow = primary.shadow.as_ref().and(group.shadow.as_ref()).map(ShadowTargets::mask_group);
                 let slots = uniforms_for(&mut group.uniforms, &self.device, primary)?;
                 slots.prepare(&self.device, &mut uploads, primary, scene, extent)?;
-                if self.retain_draws && primary.shadow.is_none() {
-                    slots.retain_draws(&self.device, self.depth_format, scene, primary, 0..world_end)?;
+                if self.retain_draws {
+                    slots.retain_draws(&self.device, self.depth_format, scene, primary, shadow, 0..world_end)?;
                 }
                 primary.upload_cloth(&mut uploads, scene)?;
             }
@@ -334,17 +347,9 @@ impl GpuContext {
             let (_, primary) =
                 self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing before encoding".into()))?;
             if let Some(shadow) = &mut primary.shadow {
-                primary.shadow_group = Some(shadow.encode(
-                    &self.device,
-                    &self.queue,
-                    &mut encoder,
-                    assets,
-                    scene,
-                    &mut group.shadow,
-                    (group.capacity, (key.width, key.height)),
-                    clip_scale,
-                )?);
+                shadow.encode(&self.queue, &mut encoder, group.shadow.as_ref())?;
             }
+            let shadow = primary.shadow.as_ref().and(group.shadow.as_ref()).map(ShadowTargets::mask_group);
             let primary_uniforms =
                 group.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
             let encoded: Result<(), RenderError>;
@@ -405,7 +410,7 @@ impl GpuContext {
                             scene,
                             primary,
                             primary.scene_pass_pipelines(),
-                            primary_uniforms.bindings(),
+                            primary_uniforms.bindings(shadow),
                             0..world_end,
                         )?,
                     }
@@ -415,7 +420,7 @@ impl GpuContext {
                             scene,
                             resources,
                             resources.scene_pass_pipelines(),
-                            uniforms.bindings(),
+                            uniforms.bindings(None),
                             0..scene.draws.len(),
                         )?;
                     }
@@ -476,12 +481,13 @@ impl GpuContext {
                     let slots = stage.primary_ui.as_ref().ok_or_else(|| {
                         RenderError("the interface's uniform slots are missing before encoding".into())
                     })?;
+                    let shadow = primary.shadow.as_ref().and(group.shadow.as_ref()).map(ShadowTargets::mask_group);
                     encode_draws(
                         &mut pass,
                         scene,
                         primary,
                         &primary.pipelines,
-                        slots.bindings(),
+                        slots.bindings(shadow),
                         start..scene.draws.len(),
                     )?;
                 }
@@ -500,7 +506,7 @@ impl GpuContext {
                         overlay_scene,
                         resources,
                         &resources.pipelines,
-                        slots.bindings(),
+                        slots.bindings(None),
                         0..overlay_scene.draws.len(),
                     )?;
                 }

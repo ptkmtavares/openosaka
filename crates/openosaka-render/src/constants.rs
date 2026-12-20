@@ -237,6 +237,7 @@ impl UniformSlots {
         depth_format: wgpu::TextureFormat,
         scene: &PreparedScene<'_, '_>,
         resources: &SceneResources,
+        shadow: Option<&wgpu::BindGroup>,
         range: Range<usize>,
     ) -> Result<(), RenderError> {
         self.retained.sync(
@@ -244,7 +245,12 @@ impl UniformSlots {
             depth_format,
             scene,
             resources,
-            DrawBindings { frame_group: &self.frame_group, groups: &self.groups, windows: &self.palette_windows },
+            DrawBindings {
+                frame_group: &self.frame_group,
+                groups: &self.groups,
+                windows: &self.palette_windows,
+                shadow,
+            },
             range,
         )
     }
@@ -319,9 +325,10 @@ impl UniformSlots {
         Ok(())
     }
 
-    /// The bind groups and palette windows the draws of the scene last prepared are encoded against.
-    pub(crate) fn bindings(&self) -> DrawBindings<'_> {
-        DrawBindings { frame_group: &self.frame_group, groups: &self.groups, windows: &self.palette_windows }
+    /// The bind groups and palette windows the draws of the scene last prepared are encoded against, with the room
+    /// shadow mask `shadow` of the scene group when the resources draw room shadows.
+    pub(crate) fn bindings<'a>(&'a self, shadow: Option<&'a wgpu::BindGroup>) -> DrawBindings<'a> {
+        DrawBindings { frame_group: &self.frame_group, groups: &self.groups, windows: &self.palette_windows, shadow }
     }
 
     fn write_uniforms(

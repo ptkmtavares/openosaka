@@ -239,8 +239,9 @@ impl Raster {
                 store: wgpu::StoreOp::Store,
             },
         })];
+        // Unlabelled: wgpu copies a pass label into a new string every frame.
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("raster shadow face"),
+            label: None,
             color_attachments: &colors,
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth,

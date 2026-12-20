@@ -875,7 +875,7 @@ mod tests {
             context.retain_draws = false;
             context.draw(&mut presenter, assets, scene, None).unwrap();
             let one_window = context.readback_rgba(&mut presenter).unwrap();
-            let windows = presenter.with_uniforms(|slots| slots.bindings().windows.to_vec()).unwrap();
+            let windows = presenter.with_uniforms(|slots| slots.bindings(None).windows.to_vec()).unwrap();
             assert!(windows.iter().all(|&window| window == 0), "the real scene fits one window");
 
             // Entries: the real palette, 400 filler entries no draw reads, the real palette again. Every second skinned
@@ -900,7 +900,7 @@ mod tests {
                     scene.revision += 1;
                     context.draw(&mut presenter, assets, scene, None).unwrap();
                     let windows: std::collections::BTreeSet<_> = presenter
-                        .with_uniforms(|slots| slots.bindings().windows.to_vec())
+                        .with_uniforms(|slots| slots.bindings(None).windows.to_vec())
                         .unwrap()
                         .into_iter()
                         .collect();

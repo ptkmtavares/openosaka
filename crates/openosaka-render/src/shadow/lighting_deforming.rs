@@ -1,4 +1,5 @@
-use super::lighting::MeshBuffers;
+use super::lighting::{MeshBuffers, Upload};
+use crate::RenderError;
 
 /// Texels per side of the deforming geometry's map: about one room unit per texel around a standing actor.
 const MAP_SIZE: u32 = 256;
@@ -126,13 +127,18 @@ impl DeformingMap {
 
     /// Fits the frustum from `light` (`[x, y, z, emitter radius]`) around `bounds` (`[x, y, z, r]`), widened by the
     /// emitter radius so the penumbra beyond the outline stays inside, and uploads it for the next [`Self::encode`].
-    pub(crate) fn prepare(&mut self, queue: &wgpu::Queue, light: [f32; 4], bounds: [f32; 4]) -> DeformingView {
+    pub(crate) fn prepare(
+        &mut self,
+        upload: &mut impl Upload,
+        light: [f32; 4],
+        bounds: [f32; 4],
+    ) -> Result<DeformingView, RenderError> {
         let axis: [f32; 3] = std::array::from_fn(|i| bounds[i] - light[i]);
         let distance = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
         let radius = bounds[3] + light[3];
         self.drawn = bounds[3] > 0.0 && distance > radius * 1.01;
         if !self.drawn {
-            return DeformingView { rows: [[0.0; 4]; 4], params: [0.0; 4] };
+            return Ok(DeformingView { rows: [[0.0; 4]; 4], params: [0.0; 4] });
         }
         let forward = axis.map(|v| v / distance);
         let helper = if forward[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
@@ -160,12 +166,16 @@ impl DeformingMap {
             row(forward, 1.0, 0.0),
         ];
         let words = [rows[0], rows[1], rows[2], rows[3], light].map(|row| row.map(f32::to_ne_bytes));
-        queue.write_buffer(&self.uniform, 0, words.as_flattened().as_flattened());
+        upload.write(&self.uniform, words.as_flattened().as_flattened())?;
         // An angle of `tangent` from the axis reaches the map's edge, half the map away.
-        DeformingView { rows, params: [MAP_SIZE as f32 * 0.5 / tangent, 1.0, 0.0, 0.0] }
+        Ok(DeformingView { rows, params: [MAP_SIZE as f32 * 0.5 / tangent, 1.0, 0.0, 0.0] })
     }
 
+    /// Draws the map; without deforming geometry in front of the light the lookup does not read it, so nothing is drawn.
     pub(crate) fn encode(&self, encoder: &mut wgpu::CommandEncoder, mesh: &MeshBuffers) {
+        if !self.drawn || mesh.moving_vertices == 0 {
+            return;
+        }
         let colors = [Some(wgpu::RenderPassColorAttachment {
             view: &self.map,
             depth_slice: None,
@@ -175,8 +185,9 @@ impl DeformingMap {
                 store: wgpu::StoreOp::Store,
             },
         })];
+        // Unlabelled: wgpu copies a pass label into a new string every frame.
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("deforming map"),
+            label: None,
             color_attachments: &colors,
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth,
@@ -187,11 +198,9 @@ impl DeformingMap {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if self.drawn && mesh.moving_vertices != 0 {
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.group, &[]);
-            pass.set_vertex_buffer(0, mesh.moving.slice(..));
-            pass.draw(0..mesh.moving_vertices, 0..1);
-        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_vertex_buffer(0, mesh.moving.slice(..));
+        pass.draw(0..mesh.moving_vertices, 0..1);
     }
 }

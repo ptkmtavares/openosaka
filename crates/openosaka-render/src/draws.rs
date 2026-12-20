@@ -23,6 +23,8 @@ pub(crate) struct DrawBindings<'a> {
     pub(crate) groups: &'a [wgpu::BindGroup],
     /// Dynamic offset of the palette binding of each draw.
     pub(crate) windows: &'a [u32],
+    /// Group 2: the room shadow mask of the scene group, with `graphics.room_shadows`.
+    pub(crate) shadow: Option<&'a wgpu::BindGroup>,
 }
 
 /// Encodes the draws `range` of `scene` against `resources` into `encoder`: a render pass, or the render bundle that
@@ -37,8 +39,8 @@ pub(crate) fn encode_draws<'a>(
     bindings: DrawBindings<'a>,
     range: Range<usize>,
 ) -> Result<(), RenderError> {
-    let DrawBindings { frame_group, groups, windows } = bindings;
-    if let Some(group) = &resources.shadow_group {
+    let DrawBindings { frame_group, groups, windows, shadow } = bindings;
+    if let Some(group) = shadow {
         encoder.set_bind_group(2, Some(group), &[]);
     }
     let first = range.start;
@@ -124,19 +126,22 @@ pub(crate) struct RetainedDraws {
     /// The generated vertex buffer the commands were recorded against: the balloon and the ending mask share one
     /// slot that is recreated when their sizes differ, which no shape records.
     generated: Option<wgpu::Buffer>,
+    /// The room shadow mask group the commands bind, remade with the scene group's shadow targets.
+    shadow: Option<wgpu::BindGroup>,
     bundle: Option<wgpu::RenderBundle>,
 }
 
 impl RetainedDraws {
     /// A record with room for `draws` shapes, the most a scene of the presenter's resources can have.
     pub(crate) fn with_capacity(draws: usize) -> Self {
-        Self { shapes: Vec::with_capacity(draws), generated: None, bundle: None }
+        Self { shapes: Vec::with_capacity(draws), generated: None, shadow: None, bundle: None }
     }
 
     /// Forgets the shapes and the bundle, keeping the room.
     pub(crate) fn reset(&mut self) {
         self.shapes.clear();
         self.generated = None;
+        self.shadow = None;
         self.bundle = None;
     }
 
@@ -156,6 +161,7 @@ impl RetainedDraws {
         let generated = resources.generated.as_ref().map(|geometry| &geometry.vertex);
         let repeated = self.shapes.len() == draws.len()
             && self.generated.as_ref() == generated
+            && self.shadow.as_ref() == bindings.shadow
             && self
                 .shapes
                 .iter()
@@ -166,6 +172,7 @@ impl RetainedDraws {
             self.shapes.clear();
             self.shapes.extend(draws.iter().zip(windows).map(|(draw, &window)| DrawShape::of(draw, window)));
             self.generated = generated.cloned();
+            self.shadow = bindings.shadow.cloned();
             self.bundle = None;
         } else if self.bundle.is_none() {
             let mut encoder = device.create_render_bundle_encoder(&wgpu::RenderBundleEncoderDescriptor {
