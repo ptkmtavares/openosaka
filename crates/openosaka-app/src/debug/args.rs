@@ -243,6 +243,9 @@ pub(crate) struct CaptureArgs {
     /// directories, read only; the menu's theme and sizes follow the variant's keys like any setting
     #[arg(long, value_name = "PAGE")]
     pub menu: Option<MenuPage>,
+    /// Compare legacy, raster, world and hybrid lighting on the same frame with neutral presentation settings.
+    #[arg(long, conflicts_with_all = ["menu", "crop"])]
+    pub lighting: bool,
     /// Also write a contact sheet: a row per variant, a column per update
     #[arg(long)]
     pub sheet: bool,

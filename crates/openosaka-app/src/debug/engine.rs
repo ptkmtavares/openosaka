@@ -99,6 +99,8 @@ pub(super) enum Request {
     /// Replays the recording the world was started from (`StartRequest::replay`) up to this update (`None`: its end).
     ReplayTo(Option<u64>),
     Capture,
+    /// Compare the two lighting experiments on the current frame.
+    CaptureLighting,
     /// Like `Capture`, with the OpenOsaka menu open on this page over the frame.
     CaptureMenu(crate::debug_args::MenuPage),
     /// A fixed answer that needs no world (the `list_*` tools); it is answered with or without a running world.
@@ -383,6 +385,10 @@ fn handle(
                 png,
             })
         }
+        Request::CaptureLighting => {
+            let (png, info) = capture.lighting(session).map_err(Failure::Refused)?;
+            Ok(Output::Image { png, info })
+        }
         Request::CaptureMenu(page) => {
             let (png, (width, height)) = capture.menu_png(session, page).map_err(Failure::Refused)?;
             Ok(Output::Image {
@@ -431,7 +437,10 @@ mod capture {
     use openosaka_config::Settings;
     use openosaka_menu::host::{ModsRequest, PresetsRequest, Request, SavesRequest};
     use openosaka_menu::{Area, Menu, Page};
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint};
+    use openosaka_render::{
+        GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint,
+        debug::{HYBRID_COLUMNS, LightingLab},
+    };
     use openosaka_rules::Ruleset;
     use openosaka_runtime::saves::Saves;
     use openosaka_runtime::session::Session;
@@ -447,6 +456,7 @@ mod capture {
         presenter: Presenter,
         context: GpuContext,
         size: (u32, u32),
+        lighting: Option<LightingLab>,
     }
 
     pub(super) struct Capture {
@@ -481,7 +491,7 @@ mod capture {
                     if let Some(warning) = presenter.take_scale_warning() {
                         openosaka_runtime::warning!("tools", "{warning}");
                     }
-                    slot.insert(Gpu { presenter, context, size })
+                    slot.insert(Gpu { presenter, context, size, lighting: None })
                 }
             };
             if gpu.size != size {
@@ -500,6 +510,65 @@ mod capture {
         /// The current state as a PNG at the canvas size; nothing advances.
         pub(super) fn png(&mut self, session: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
             self.draw(session, None)
+        }
+
+        pub(super) fn lighting(&mut self, session: &mut Session<'_>) -> Result<(Vec<u8>, serde_json::Value), String> {
+            let size = session.canvas_size();
+            let frame = session.frame().map_err(|error| error.to_string())?;
+            let gpu = self.gpu(size)?;
+            let lab = match gpu.lighting.as_mut() {
+                Some(lab) => lab,
+                None => gpu.lighting.insert(LightingLab::new(&gpu.context).map_err(|error| error.to_string())?),
+            };
+            let shot = lab
+                .capture(&mut gpu.context, size, session.assets(), &frame.scene)
+                .map_err(|error| error.to_string())?;
+            let width = (4 + HYBRID_COLUMNS.len() as u32) * size.0;
+            let mut png = Vec::new();
+            crate::png::encode(&mut png, (width, size.1), &shot.rgba).map_err(|error| error.to_string())?;
+            let errors = shot.errors.map(|error| {
+                serde_json::json!({
+                    "direct_mae": error.direct_mae, "ambient_mae": error.ambient_mae, "pixels": error.pixels,
+                })
+            });
+            let gpu_ms = shot.gpu_ms.map(|[positions, raster, world, hybrid, bake, reference]| {
+                serde_json::json!({
+                    "positions": positions, "raster": raster, "world": world, "hybrid": hybrid,
+                    "hybrid_bake": bake, "reference": reference,
+                })
+            });
+            let state = session.state();
+            Ok((
+                png,
+                serde_json::json!({
+                    "width": width, "height": size.1,
+                    "columns": ["legacy", "raster", "world", "hybrid", "hybrid", "dense_world"],
+                    "hybrid_columns": HYBRID_COLUMNS,
+                    "legacy_wait_ms": { "frame": shot.legacy.frame_ms, "empty_submission": shot.legacy.empty_ms },
+                    "pixel_lit_wait_ms": {
+                        "frame": shot.pixel_lit.frame_ms, "empty_submission": shot.pixel_lit.empty_ms,
+                    },
+                    "adapter": gpu.context.device_name(), "backend": format!("{:?}", gpu.context.backend()),
+                    "triangles": { "rigid": shot.triangles[0], "deforming": shot.triangles[1] },
+                    "light": shot.light,
+                    "cpu_ms": {
+                        "geometry": shot.geometry_ms, "hierarchy": shot.hierarchy_ms, "spheres": shot.spheres_ms,
+                    },
+                    "gpu_ms": gpu_ms,
+                    "mask_error": { "raster": errors[0], "world": errors[1], "hybrid": errors[2] },
+                    "hybrid": {
+                        "baked": shot.hybrid_baked, "nodes": shot.hybrid_nodes, "spheres": shot.hybrid_spheres,
+                    },
+                    "raster_cache_rebuilt": shot.raster_cache_rebuilt,
+                    "presentation": "neutral", "receiver_scope": "opaque world geometry",
+                    "gpu_timing_scope": "passes only; excludes CPU preparation, uploads and readback",
+                    "representation_bytes": {
+                        "raster": shot.representation_bytes[0], "world": shot.representation_bytes[1],
+                        "hybrid_nodes": shot.representation_bytes[2],
+                    },
+                    "clock_seconds": state.clock.seconds, "sleeping": state.sleeping,
+                }),
+            ))
         }
 
         /// The current state as a PNG with the OpenOsaka menu open on `page` over it. The saves, mods and presets come
@@ -643,6 +712,10 @@ mod capture {
 
         pub(super) fn png(&mut self, _: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
             Err("frame_capture is unavailable: this build has no `window` feature".into())
+        }
+
+        pub(super) fn lighting(&mut self, _: &mut Session<'_>) -> Result<(Vec<u8>, serde_json::Value), String> {
+            Err("lighting comparison is unavailable: this build has no `window` feature".into())
         }
 
         pub(super) fn menu_png(
