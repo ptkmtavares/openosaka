@@ -30,8 +30,11 @@
 //!
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.
 
+mod baked_shadows;
 mod constants;
 mod context;
+/// Offscreen renderer experiments.
+pub mod debug;
 mod draws;
 mod frame;
 mod group;
@@ -43,6 +46,7 @@ mod present_mode;
 mod presenter;
 mod readback;
 mod resources;
+mod shadow;
 mod smaa;
 mod splash;
 mod stage;
@@ -77,6 +81,13 @@ pub struct SceneQuality {
     /// Scene textures upload the content's whole mip chain and are sampled trilinearly; UI and mask textures stay
     /// level 0. `false`: every texture is level 0 only, the original's one-level footprint.
     pub mipmaps: bool,
+    /// Draw the experimental shadow under the base room's TV stand.
+    pub contact_shadows: bool,
+    /// Evaluate the source's lamp lighting for every pixel instead of every vertex. No setting selects it yet: only
+    /// the debug lighting comparison does.
+    pub pixel_lighting: bool,
+    /// Draw soft shadows and contact occlusion from room geometry on the shared scene target.
+    pub room_shadows: bool,
     /// The anisotropic filtering level of the scene sampler, 1 (off) to 16; it applies only with `mipmaps`, because
     /// anisotropy follows the mip chain.
     pub anisotropy: u8,
@@ -95,6 +106,9 @@ impl SceneQuality {
     /// The original's quality: level 0 only, the pixels the content decodes to and one sample per pixel.
     pub const LEVEL_ZERO: Self = Self {
         mipmaps: false,
+        contact_shadows: false,
+        pixel_lighting: false,
+        room_shadows: false,
         anisotropy: 1,
         mip_bias_milli: 0,
         compression: TextureCompression::Off,
@@ -105,6 +119,9 @@ impl SceneQuality {
     pub fn from_settings(settings: &Settings) -> Self {
         Self {
             mipmaps: settings.graphics.mipmaps,
+            contact_shadows: settings.graphics.contact_shadows,
+            pixel_lighting: false,
+            room_shadows: settings.graphics.room_shadows,
             anisotropy: settings.graphics.anisotropy,
             mip_bias_milli: settings.graphics.mipmap_bias_milli,
             compression: settings.graphics.texture_compression,
@@ -262,7 +279,7 @@ mod tests {
                     .find(|offset| !(storage.as_ptr() as usize + offset).is_multiple_of(std::mem::align_of::<f32>()))
                     .unwrap();
                 let slot = &mut storage[offset..offset + 256];
-                write_draw_block(slot, frame, &draw, clip_scale, 0).unwrap();
+                write_draw_block(slot, frame, &draw, clip_scale, 0, false).unwrap();
                 let block = &storage[offset..offset + DRAW_BLOCK_BYTES as usize];
                 let row = |index: usize| floats(&block[index * 16..index * 16 + 16]);
                 let context = format!("palette {first_entry}, light {light_index}");
@@ -366,6 +383,8 @@ mod tests {
         use openosaka_config::{Antialiasing, PostAa, Settings, TextureCompression, UpscaleFilter};
         let mut settings = Settings::default();
         settings.graphics.mipmaps = true;
+        settings.graphics.contact_shadows = true;
+        settings.graphics.room_shadows = true;
         settings.graphics.anisotropy = 8;
         settings.graphics.mipmap_bias_milli = -250;
         settings.graphics.texture_compression = TextureCompression::Off;
@@ -384,6 +403,9 @@ mod tests {
             SceneQuality::from_settings(&settings),
             SceneQuality {
                 mipmaps: true,
+                contact_shadows: true,
+                pixel_lighting: false,
+                room_shadows: true,
                 anisotropy: 8,
                 mip_bias_milli: -250,
                 compression: TextureCompression::Off,

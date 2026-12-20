@@ -38,8 +38,10 @@ const DRAW_UV: usize = DRAW_OBJECT_LIGHT + ROW_BYTES;
 const DRAW_INDICES: usize = DRAW_UV + 2 * ROW_BYTES;
 /// Offset of the raster row: clip-space XY scale to fit the surface (`[1.0; 2]` for unscaled draws).
 const DRAW_RASTER: usize = DRAW_INDICES + ROW_BYTES;
+/// The material colour added independently of the room's ambient visibility.
+const DRAW_MATERIAL_EXTRA: usize = DRAW_RASTER + ROW_BYTES;
 /// Bytes one draw binds. The slot of each draw is this rounded up to the device's uniform offset alignment.
-pub(crate) const DRAW_BLOCK_BYTES: u64 = (DRAW_RASTER + ROW_BYTES) as u64;
+pub(crate) const DRAW_BLOCK_BYTES: u64 = (DRAW_MATERIAL_EXTRA + ROW_BYTES) as u64;
 
 // Per frame: the `FrameConstants` struct and the `skin_palette` array of `shaders/scene.wgsl` (group 1, bindings 0
 // and 1), two bindings of one buffer.
@@ -363,7 +365,7 @@ impl UniformSlots {
                 .draw_scratch
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
-            write_draw_block(dest, scene, draw, clip_scale, window)?;
+            write_draw_block(dest, scene, draw, clip_scale, window, resources.receives_shadow(index))?;
         }
         self.packed_revision = Some(revision);
         Ok(true)
@@ -479,6 +481,7 @@ pub(crate) fn write_draw_block(
     draw: &PreparedDraw<'_, '_>,
     clip_scale: [f32; 2],
     palette_origin: usize,
+    receives_shadow: bool,
 ) -> Result<(), RenderError> {
     let dest = dest
         .get_mut(..DRAW_BLOCK_BYTES as usize)
@@ -505,7 +508,8 @@ pub(crate) fn write_draw_block(
     put_words(dest, DRAW_AMBIENT, std::array::from_fn::<f32, 4, _>(|lane| draw.ambient[lane] + extra[lane]))?;
     put_words(dest, DRAW_OBJECT_LIGHT, draw.object_light_position)?;
     put_rows(dest, DRAW_UV, &draw.uv_rows)?;
-    put_bytes(dest, DRAW_INDICES, [palette_row, light_index, 0, 0].map(u32::to_ne_bytes))?;
+    put_bytes(dest, DRAW_INDICES, [palette_row, light_index, u32::from(receives_shadow), 0].map(u32::to_ne_bytes))?;
     put_words(dest, DRAW_RASTER, [clip_scale[0], clip_scale[1], 0.0, 0.0])?;
+    put_words(dest, DRAW_MATERIAL_EXTRA, extra)?;
     Ok(())
 }

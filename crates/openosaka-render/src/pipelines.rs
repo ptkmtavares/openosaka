@@ -9,13 +9,14 @@ use crate::constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, MAX_LIGHTS, PALETTE_
 use crate::look::{PRESENT_BYTES, PresentLook, present_bytes};
 
 /// Bind layout of the source scene draws (group 0): the draw's block at a dynamic offset, one texture, one sampler.
+/// The per-pixel lighting programs also read the draw's block in the fragment stage.
 pub(crate) fn scene_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("source scene bindings"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
@@ -47,9 +48,9 @@ pub(crate) fn scene_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
 /// palettes at a dynamic offset (a draw whose palette lies outside the bound window rebinds it). Uniform bindings
 /// only (no storage buffer, the GLES 3.0 baseline has none).
 pub(crate) fn frame_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    let uniform = |binding, size, has_dynamic_offset| wgpu::BindGroupLayoutEntry {
+    let uniform = |binding, size, has_dynamic_offset, visibility| wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::VERTEX,
+        visibility,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset,
@@ -59,7 +60,10 @@ pub(crate) fn frame_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
     };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("source frame bindings"),
-        entries: &[uniform(0, FRAME_BLOCK_BYTES, false), uniform(1, PALETTE_BYTES, true)],
+        entries: &[
+            uniform(0, FRAME_BLOCK_BYTES, false, wgpu::ShaderStages::VERTEX_FRAGMENT),
+            uniform(1, PALETTE_BYTES, true, wgpu::ShaderStages::VERTEX),
+        ],
     })
 }
 
@@ -142,21 +146,18 @@ pub(crate) fn create_present_group(
     })
 }
 
-/// The scene pipelines: pipeline layout and `scene.wgsl` are created here from `scene_layout` (group 0, per draw) and
-/// `frame_layout` (group 1, per frame).
-pub(crate) fn create_scene_pipelines(
+fn scene_program(
     device: &wgpu::Device,
-    depth_format: wgpu::TextureFormat,
     scene_layout: &wgpu::BindGroupLayout,
     frame_layout: &wgpu::BindGroupLayout,
+    shadow_layout: Option<&wgpu::BindGroupLayout>,
     mip_bias_milli: i32,
-    sample_counts: &[u32],
-    topologies: &[bool],
-) -> Vec<Vec<wgpu::RenderPipeline>> {
-    let layouts = [Some(scene_layout), Some(frame_layout)];
+) -> (wgpu::PipelineLayout, wgpu::ShaderModule) {
+    let layouts = [Some(scene_layout), Some(frame_layout), shadow_layout];
+    let count = if shadow_layout.is_some() { layouts.len() } else { layouts.len() - 1 };
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("source scene pipeline layout"),
-        bind_group_layouts: &layouts,
+        bind_group_layouts: &layouts[..count],
         immediate_size: 0,
     });
     // The array sizes of the shader are the Rust constants that size the buffers: substituted, never copied. A scene
@@ -177,6 +178,24 @@ pub(crate) fn create_scene_pipelines(
         label: Some("scene vertex programs"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
+    (layout, shader)
+}
+
+/// Source scene pipelines, with the draw and frame binding layouts used by retained bundles. With `pixel_lighting`,
+/// the lit families evaluate the source's lighting per pixel instead of per vertex.
+#[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
+pub(crate) fn create_scene_pipelines(
+    device: &wgpu::Device,
+    depth_format: wgpu::TextureFormat,
+    scene_layout: &wgpu::BindGroupLayout,
+    frame_layout: &wgpu::BindGroupLayout,
+    mip_bias_milli: i32,
+    pixel_lighting: bool,
+    shadow_layout: Option<&wgpu::BindGroupLayout>,
+    sample_counts: &[u32],
+    topologies: &[bool],
+) -> Vec<Vec<wgpu::RenderPipeline>> {
+    let (layout, shader) = scene_program(device, scene_layout, frame_layout, shadow_layout, mip_bias_milli);
     let shader = &shader;
     let layout = &layout;
     // Source: the render-state initializer at 0x00465a93 uses SRCALPHA/INVSRCALPHA blending.
@@ -185,7 +204,12 @@ pub(crate) fn create_scene_pipelines(
     // Source models are strips; content (mod) models may be triangle lists.
     for &list in topologies {
         // Source: the pass table at 0x4715f0 selects depth writes per pass and LESS_EQUAL comparison.
-        for (family, narrow, entry_point, name) in FAMILIES {
+        for (family, narrow, vertex_entry, pixel_entry, name) in FAMILIES {
+            let (entry_point, fragment_entry) = match pixel_entry {
+                Some(pixel_entry) if shadow_layout.is_some() => (pixel_entry, "fs_room_shadows"),
+                Some(pixel_entry) if pixel_lighting => (pixel_entry, "fs_modulate_pixel"),
+                _ => (vertex_entry, "fs_modulate"),
+            };
             for depth_write in [false, true] {
                 let (stride, attributes) = vertex_layout_for(family, narrow);
                 let buffers = [Some(wgpu::VertexBufferLayout {
@@ -231,7 +255,7 @@ pub(crate) fn create_scene_pipelines(
                     multisample: wgpu::MultisampleState { count: 1, mask: !0, alpha_to_coverage_enabled: false },
                     fragment: Some(wgpu::FragmentState {
                         module: shader,
-                        entry_point: Some("fs_modulate"),
+                        entry_point: Some(fragment_entry),
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
                         targets: &color_targets,
                     }),
@@ -246,6 +270,47 @@ pub(crate) fn create_scene_pipelines(
         }
     }
     pipelines
+}
+
+pub(crate) fn create_contact_shadow_pipeline(
+    device: &wgpu::Device,
+    depth_format: wgpu::TextureFormat,
+    scene_layout: &wgpu::BindGroupLayout,
+    frame_layout: &wgpu::BindGroupLayout,
+    samples: u32,
+) -> wgpu::RenderPipeline {
+    let (layout, shader) = scene_program(device, scene_layout, frame_layout, None, 0);
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("TV stand contact shadow"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_tv_stand_shadow"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_tv_stand_shadow"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// How the presentation pass reads its source target.
@@ -424,18 +489,19 @@ pub(crate) fn draw_layout(draw: &PreparedDraw<'_, '_>) -> (usize, &'static [wgpu
     vertex_layout_for(draw.shader_family, dynamic_narrow(draw))
 }
 
-/// Scene pipeline variants in the same order used for construction and lookup.
-const FAMILIES: [(ShaderFamily, bool, &str, &str); 10] = [
-    (ShaderFamily::Room, false, "vs_room", "room"),
-    (ShaderFamily::Static, false, "vs_static", "static"),
-    (ShaderFamily::Skin4, false, "vs_skin4", "skin4"),
-    (ShaderFamily::Skin3, false, "vs_skin3", "skin3"),
-    (ShaderFamily::Dynamic, false, "vs_dynamic", "dynamic"),
-    (ShaderFamily::Skin2, false, "vs_skin2", "skin2"),
-    (ShaderFamily::OverlayStatic, false, "vs_overlay_static", "overlay static"),
-    (ShaderFamily::OverlayRoom, false, "vs_overlay_room", "overlay room"),
-    (ShaderFamily::OverlayFlat, false, "vs_overlay_flat", "overlay flat"),
-    (ShaderFamily::Dynamic, true, "vs_dynamic", "dynamic56"),
+/// Scene pipeline variants in the same order used for construction and lookup: the family, whether it is the narrow
+/// dynamic layout, its vertex program, its per-pixel lighting program when it lights, and a label.
+const FAMILIES: [(ShaderFamily, bool, &str, Option<&str>, &str); 10] = [
+    (ShaderFamily::Room, false, "vs_room", Some("vs_room_pixel"), "room"),
+    (ShaderFamily::Static, false, "vs_static", Some("vs_static_pixel"), "static"),
+    (ShaderFamily::Skin4, false, "vs_skin4", Some("vs_skin4_pixel"), "skin4"),
+    (ShaderFamily::Skin3, false, "vs_skin3", Some("vs_skin3_pixel"), "skin3"),
+    (ShaderFamily::Dynamic, false, "vs_dynamic", Some("vs_dynamic_pixel"), "dynamic"),
+    (ShaderFamily::Skin2, false, "vs_skin2", Some("vs_skin2_pixel"), "skin2"),
+    (ShaderFamily::OverlayStatic, false, "vs_overlay_static", None, "overlay static"),
+    (ShaderFamily::OverlayRoom, false, "vs_overlay_room", None, "overlay room"),
+    (ShaderFamily::OverlayFlat, false, "vs_overlay_flat", None, "overlay flat"),
+    (ShaderFamily::Dynamic, true, "vs_dynamic", Some("vs_dynamic_pixel"), "dynamic56"),
 ];
 const PIPELINES_PER_TOPOLOGY: usize = FAMILIES.len() * 2;
 
@@ -452,7 +518,7 @@ const SCENE_BLEND: wgpu::BlendState = wgpu::BlendState { color: SCENE_BLEND_COMP
 pub(crate) fn pipeline_index(draw: &PreparedDraw<'_, '_>) -> usize {
     let Some(family) = FAMILIES
         .iter()
-        .position(|&(family, narrow, _, _)| family == draw.shader_family && narrow == dynamic_narrow(draw))
+        .position(|&(family, narrow, _, _, _)| family == draw.shader_family && narrow == dynamic_narrow(draw))
     else {
         return usize::MAX;
     };
@@ -473,10 +539,26 @@ mod tests {
         let device = &context.device;
         let scene = scene_bind_layout(device);
         let frame = frame_bind_layout(device);
+        let shadow = crate::shadow::shadow_bind_layout(device);
         for bias in [0, -250, 500] {
-            let _pipelines =
-                create_scene_pipelines(device, context.depth_format, &scene, &frame, bias, &[1], &[false, true]);
-            assert_eq!(context.take_uncaptured_error(), None, "scene pipelines with mip bias {bias}");
+            for (pixel_lighting, shadow_layout) in [(false, None), (true, None), (false, Some(&shadow))] {
+                let _pipelines = create_scene_pipelines(
+                    device,
+                    context.depth_format,
+                    &scene,
+                    &frame,
+                    bias,
+                    pixel_lighting,
+                    shadow_layout,
+                    &[1],
+                    &[false, true],
+                );
+                assert_eq!(
+                    context.take_uncaptured_error(),
+                    None,
+                    "scene pipelines with mip bias {bias}, pixel lighting {pixel_lighting}"
+                );
+            }
         }
     }
 }

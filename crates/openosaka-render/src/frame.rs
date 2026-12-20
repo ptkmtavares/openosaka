@@ -255,7 +255,7 @@ impl GpuContext {
                 primary.prepare_frame(&self.device, &self.queue, assets, scene)?;
                 let slots = uniforms_for(&mut group.uniforms, &self.device, primary)?;
                 slots.prepare(&self.device, &mut uploads, primary, scene, extent)?;
-                if self.retain_draws {
+                if self.retain_draws && primary.shadow.is_none() {
                     slots.retain_draws(&self.device, self.depth_format, scene, primary, 0..world_end)?;
                 }
                 primary.upload_cloth(&mut uploads, scene)?;
@@ -331,11 +331,20 @@ impl GpuContext {
         let surface_view =
             acquired.as_ref().map(|(texture, _)| texture.texture.create_view(&wgpu::TextureViewDescriptor::default()));
         if !reuse {
-            let primary = &self
-                .primary
-                .as_ref()
-                .ok_or_else(|| RenderError("primary resources missing before encoding".into()))?
-                .1;
+            let (_, primary) =
+                self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing before encoding".into()))?;
+            if let Some(shadow) = &mut primary.shadow {
+                primary.shadow_group = Some(shadow.encode(
+                    &self.device,
+                    &self.queue,
+                    &mut encoder,
+                    assets,
+                    scene,
+                    &mut group.shadow,
+                    (group.capacity, (key.width, key.height)),
+                    clip_scale,
+                )?);
+            }
             let primary_uniforms =
                 group.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
             let encoded: Result<(), RenderError>;
@@ -516,10 +525,18 @@ impl GpuContext {
         self.belt.finish();
         self.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
         self.belt.recall();
+        let submit_error = self.take_uncaptured_error();
         if !reuse {
             group.generation += 1;
+            if let Some(shadow) = self.primary.as_mut().and_then(|(_, resources)| resources.shadow.as_mut()) {
+                if submit_error.is_some() {
+                    shadow.invalidate();
+                } else {
+                    shadow.commit();
+                }
+            }
         }
-        if let Some(error) = self.take_uncaptured_error() {
+        if let Some(error) = submit_error {
             return Err(RenderError::context("wgpu reported an uncaptured device error", error));
         }
         if let Some((surface_texture, _)) = acquired {

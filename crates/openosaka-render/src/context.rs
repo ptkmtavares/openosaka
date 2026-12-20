@@ -142,6 +142,13 @@ const MULTISAMPLE_COUNTS: [u32; 3] = [8, 4, 2];
 /// formats (1 and 4), as wgpu's sample-count validation reports them.
 const GUARANTEED_MULTISAMPLE_COUNT: u32 = 4;
 
+/// Whether an adapter can draw `graphics.room_shadows`: the visibility bake uses compute and the visibility lookup reads
+/// storage buffers, which the pass asks for on Vulkan and Direct3D 12 with wgpu's default limits. Elsewhere the room is
+/// drawn as without the setting, on the GLES 3.0 baseline limits.
+fn room_shadows_supported(backend: wgpu::Backend, limits: &wgpu::Limits) -> bool {
+    matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12) && wgpu::Limits::default().check_limits(limits)
+}
+
 /// The effective sample count for `requested` samples per pixel, and the warning when it is lower: the highest of
 /// [`MULTISAMPLE_COUNTS`] that does not exceed `requested` and that `supported` accepts, 1 when none does.
 fn resolve_samples(requested: u8, supported: impl Fn(u32) -> bool) -> (u32, Option<String>) {
@@ -215,6 +222,8 @@ pub struct GpuContext {
     pub(crate) samples: u32,
     /// Why `samples` is below what `graphics.antialiasing` asked for; `None` when it was honoured.
     samples_warning: Option<String>,
+    /// Why `graphics.room_shadows` is off on this adapter although the setting asked for it; `None` otherwise.
+    shadows_warning: Option<String>,
     /// Whether the primary scene's draw commands are kept as a render bundle between presents (see
     /// [`crate::draws::RetainedDraws`]). Always on: the tests turn it off to compare a bundle's pixels with the direct
     /// encoding's.
@@ -603,7 +612,7 @@ impl GpuContext {
     fn from_adapter(
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
-        quality: SceneQuality,
+        mut quality: SceneQuality,
     ) -> Result<Self, RenderError> {
         let depth_format = [wgpu::TextureFormat::Depth24PlusStencil8, wgpu::TextureFormat::Depth24Plus]
             .into_iter()
@@ -630,17 +639,25 @@ impl GpuContext {
         }
 
         let adapter_info = adapter.get_info();
+        let shadows_warning = (quality.room_shadows
+            && !room_shadows_supported(adapter_info.backend, &adapter.limits()))
+        .then(|| {
+            quality.room_shadows = false;
+            format!(
+                "graphics.room_shadows needs Vulkan or Direct3D 12 with compute, which {} on {:?} does not give; the room is drawn without it",
+                adapter_info.name, adapter_info.backend
+            )
+        });
         let bc = wants_bc(quality.compression, AdapterKind::from(adapter_info.device_type), adapter.features());
         let mut required_features = wgpu::Features::empty();
         required_features.set(wgpu::Features::TEXTURE_COMPRESSION_BC, bc);
         required_features.set(format_features, adapter_specific);
-        // This renderer uses no storage/compute features; keep the shared fallback baseline at GLES 3.0,
-        // but take the texture-dimension (surface size) limits from the adapter. BC7 textures and the adapter's own
-        // sample counts are the features asked for.
+        let limits =
+            if quality.room_shadows { wgpu::Limits::default() } else { wgpu::Limits::downlevel_webgl2_defaults() };
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("osaka shared renderer"),
             required_features,
-            required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            required_limits: limits.using_resolution(adapter.limits()),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         };
@@ -694,6 +711,7 @@ impl GpuContext {
             adapter_warning: None,
             samples,
             samples_warning,
+            shadows_warning,
         })
     }
 
@@ -755,10 +773,16 @@ impl GpuContext {
         self.samples_warning.as_deref()
     }
 
-    /// Every warning the context has for its frontend to show, one per line: [`GpuContext::adapter_warning`], then
-    /// [`GpuContext::samples_warning`].
+    /// The warning to show when `graphics.room_shadows` asked for room shadows this adapter cannot draw and the context
+    /// draws the room without them; `None` otherwise.
+    pub fn shadows_warning(&self) -> Option<&str> {
+        self.shadows_warning.as_deref()
+    }
+
+    /// Every warning the context has for its frontend to show, one per line: [`GpuContext::adapter_warning`],
+    /// [`GpuContext::samples_warning`], then [`GpuContext::shadows_warning`].
     pub fn warnings(&self) -> impl Iterator<Item = &str> {
-        self.adapter_warning().into_iter().chain(self.samples_warning())
+        self.adapter_warning().into_iter().chain(self.samples_warning()).chain(self.shadows_warning())
     }
 
     /// What the device's allocator holds now; `None` on a backend that does not report it (Vulkan and Direct3D 12 do).
@@ -1009,6 +1033,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Room shadows run only where the pass's compute and storage buffers are: Vulkan or Direct3D 12 with wgpu's
+    /// default limits. OpenGL, or an adapter held to the GLES 3.0 baseline, draws the room without them.
+    #[test]
+    fn room_shadows_need_vulkan_or_direct3d_12_with_the_default_limits() {
+        use wgpu::{Backend, Limits};
+        let check = |backend, limits: Limits, supported| {
+            assert_eq!(room_shadows_supported(backend, &limits), supported, "{backend:?}");
+        };
+        check(Backend::Vulkan, Limits::default(), true);
+        check(Backend::Dx12, Limits::default(), true);
+        check(Backend::Gl, Limits::default(), false);
+        check(Backend::Vulkan, Limits::downlevel_webgl2_defaults(), false);
+        check(Backend::Vulkan, Limits { max_storage_buffers_per_shader_stage: 0, ..Limits::default() }, false);
     }
 
     /// A sample count is available when the device may use it (the guaranteed 4, or any with the adapter's own format
