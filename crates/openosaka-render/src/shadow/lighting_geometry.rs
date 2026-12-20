@@ -98,7 +98,9 @@ impl TriangleCache {
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
     ) -> Result<(u64, bool), RenderError> {
-        let mut hash = DefaultHasher::new();
+        // The sum of the rigid draws' own hashes: the scene may list the same draws in another order from frame to
+        // frame, and the same set keeps the triangles and the nodes baked for them.
+        let mut key = 0u64;
         self.recent.clear();
         self.recent.try_reserve(scene.draws.len()).map_err(|_| RenderError("draw flag allocation failed".into()))?;
         for draw in scene.draws.iter() {
@@ -113,6 +115,7 @@ impl TriangleCache {
             if !rigid || moved {
                 continue;
             }
+            let mut hash = DefaultHasher::new();
             (draw.geometry as *const _ as usize).hash(&mut hash);
             draw.asset_index.hash(&mut hash);
             draw.geometry_index.hash(&mut hash);
@@ -121,8 +124,8 @@ impl TriangleCache {
             draw.vertex_count.hash(&mut hash);
             draw.primitive_type.hash(&mut hash);
             draw.world.map(f32::to_bits).hash(&mut hash);
+            key = key.wrapping_add(hash.finish());
         }
-        let key = hash.finish();
         let rigid_changed = self.key != Some(key);
         if rigid_changed {
             self.key = None;
