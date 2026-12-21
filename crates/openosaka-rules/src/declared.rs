@@ -68,7 +68,7 @@ impl Declared {
 
     /// Reads the prototypes of the rules that carry functions, in order, and puts the choices together; the other
     /// families are left to their own reader. `gates` is what [`Declared::install`] returned: it is filled with the
-    /// gates read and made read-only, and the VM is frozen, so no function can add a global afterwards.
+    /// gates read, and the VM is frozen, so no function can add a global afterwards.
     pub(crate) fn read(vm: &Vm, gates: &Table, prototypes: &Prototypes) -> Result<Self, ScriptError> {
         let mut declared = Self::default();
         for prototype in prototypes.iter().filter(|p| family_of(&p.kind) == Some(Family::Rules)) {
@@ -78,7 +78,6 @@ impl Declared {
                 .map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
         }
         declared.assemble_choices()?;
-        gate::freeze_table(vm)?;
         vm.freeze();
         Ok(declared)
     }

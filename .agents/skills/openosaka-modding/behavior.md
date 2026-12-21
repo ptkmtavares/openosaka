@@ -1,7 +1,7 @@
 # Actor behavior
 
 Read [`Rules.md`](../../../docs/modding/Rules.md) and [`Rules-Reference.md`](../../../docs/modding/Rules-Reference.md). Find the actual built-in gate, choice, stage, record, script and command in [the Luau sources](../../../crates/openosaka-rules/rules/).
-Put mod Luau files under `rules/`; use file names that preserve any required declaration order.
+Put mod Luau files under `rules/`; use file names that preserve any required declaration order. A mod's files share globals of their own: they read the built-in functions, `go_out` and `come_back` among them, and cannot replace them for the game.
 
 - For odds or eligibility, change `gate`, `choice`, `choice_stage` or `choice_record`. Use the existing stage when adding a peer behavior. Compare weights within the same stage and condition set; a weight is not an unconditional percentage. Preserve each stage's unconditional fallback and the intended declaration order.
 - For behavior, attach a `script` to its chooser or use `replace` to swap the script the timed choice (`supplier_awake`, `supplier_asleep`) picked; it does not reach `fallback` picks. Distinguish a `command` from an action and a clip; registering one does not create the others. A mod script that queues a name that is neither an action nor a command fails. Use [Animation and faces](animation-faces.md) for a new playable clip.

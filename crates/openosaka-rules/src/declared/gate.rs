@@ -26,15 +26,10 @@ pub(super) fn install_table(vm: &Vm) -> Result<Table, ScriptError> {
     let metatable = lua.create_table().map_err(setup)?;
     metatable.set("__index", unknown).map_err(setup)?;
     gates.set_metatable(Some(metatable)).map_err(setup)?;
+    // Only the reader of the declarations writes it: every file and every function shares the table.
+    gates.set_readonly(true);
     vm.env().set("gates", gates.clone()).map_err(setup)?;
     Ok(gates)
-}
-
-/// Makes `gates` read-only: a gate is declared by the data stage and read by the run stage.
-pub(super) fn freeze_table(vm: &Vm) -> Result<(), ScriptError> {
-    let gates: Table = vm.env().get("gates").map_err(|e| ScriptError::lua("ending the data stage", e))?;
-    gates.set_readonly(true);
-    Ok(())
 }
 
 impl Declared {
@@ -64,7 +59,10 @@ impl Declared {
             return Err(ScriptError::invalid(format!("{what}: the chance {bound} is not in 0..=1")));
         }
         self.gates.insert(name.to_owned(), GateDef { bound });
-        gates.set(name, bound).map_err(|e| ScriptError::lua(what, e))
+        gates.set_readonly(false);
+        let written = gates.set(name, bound);
+        gates.set_readonly(true);
+        written.map_err(|e| ScriptError::lua(what, e))
     }
 
     /// The bound of the gate `name`.

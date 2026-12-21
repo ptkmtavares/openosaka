@@ -351,3 +351,12 @@ The `run` function of a script receives the actor `a`.
 | `draw` | `() -> number` | A draw from 0 to 1 from the random stream. |
 | `rand` | `() -> number` | A raw 15-bit draw from the random stream. |
 | `rolled` | `(command: string, modulus: number, offset: number) -> ()` | Queues `command` with a draw modulo `modulus`, plus `offset`, as its parameter. `modulus` is not zero. |
+
+## Helpers
+
+Functions of the game's own rules that a script calls with its `a`.
+
+| Member | Type | Meaning |
+|---|---|---|
+| `go_out` | `(a: Actor) -> ()` | Queues the walk to the front door and out of it: she is out of the room until she comes back. |
+| `come_back` | `(a: Actor) -> ()` | Queues her return through the front door, after `go_out`. |

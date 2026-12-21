@@ -94,6 +94,16 @@ pub const ACTOR: &[Member] = &[
     ),
 ];
 
+/// The functions of the game's own rules that a mod's script calls too.
+pub const HELPERS: &[Member] = &[
+    member(
+        "go_out",
+        "(a: Actor) -> ()",
+        "Queues the walk to the front door and out of it: she is out of the room until she comes back.",
+    ),
+    member("come_back", "(a: Actor) -> ()", "Queues her return through the front door, after `go_out`."),
+];
+
 /// The type of a field as the reference prints it.
 fn describe(shape: Shape) -> String {
     match shape {
@@ -205,6 +215,7 @@ pub fn markdown() -> String {
     for (title, intro, members) in [
         ("Facts", "A condition, a weight and a stage receive the facts `f`.", FACTS),
         ("Actor", "The `run` function of a script receives the actor `a`.", ACTOR),
+        ("Helpers", "Functions of the game's own rules that a script calls with its `a`.", HELPERS),
     ] {
         let _ = writeln!(out, "## {title}\n\n{intro}\n");
         let _ = writeln!(out, "| Member | Type | Meaning |\n|---|---|---|");
@@ -264,6 +275,10 @@ pub fn luau_definitions() -> String {
     let _ = writeln!(out, "declare gates: {{ [string]: number }}");
     let _ = writeln!(out, "-- `x` rounded to a 32-bit float.");
     let _ = writeln!(out, "declare function f32(x: number): number");
+    for member in HELPERS {
+        let arguments = member.luau.trim_end_matches(" -> ()");
+        let _ = writeln!(out, "-- {}\ndeclare function {}{arguments}: ()", member.doc, member.name);
+    }
     text
 }
 
@@ -274,7 +289,7 @@ mod tests {
     /// The names of the facts and of the actor are listed once each.
     #[test]
     fn a_member_is_documented_once() {
-        for members in [FACTS, ACTOR] {
+        for members in [FACTS, ACTOR, HELPERS] {
             for (at, member) in members.iter().enumerate() {
                 assert!(!members[..at].iter().any(|earlier| earlier.name == member.name), "{} twice", member.name);
                 assert!(!member.doc.is_empty(), "{} has no documentation", member.name);

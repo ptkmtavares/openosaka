@@ -378,6 +378,8 @@ impl DataStage {
         data.set("extend", call("data:extend", Store::extend, true)?).map_err(setup)?;
         data.set("modify", call("data:modify", Store::modify, false)?).map_err(setup)?;
         data.set("remove", call("data:remove", Store::remove, false)?).map_err(setup)?;
+        // Every file shares the table: a mod that replaced a call would change it for the mods after it.
+        data.set_readonly(true);
         vm.env().set("data", data).map_err(setup)?;
         Ok(Self { store, ended })
     }
@@ -392,7 +394,7 @@ impl DataStage {
                 store.file = Rc::from(file.name);
                 store.owner = file.owner.map(Rc::from);
             }
-            vm.run_file(file.name, file.source)?;
+            vm.run_file(file.owner, file.name, file.source)?;
         }
         self.ended.set(true);
         vm.env().set("data", Value::Nil).map_err(|e| ScriptError::lua("ending the data stage", e))?;

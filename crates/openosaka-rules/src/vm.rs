@@ -1,4 +1,7 @@
-//! The sandboxed Luau VM of a world: its environment, its budgets and the error type of everything written in it.
+//! The sandboxed Luau VM of a world: its environments, its budgets and the error type of everything written in it.
+//!
+//! The game's files share one environment. The files of a mod share one of their own, which reads the globals of the
+//! game's files and keeps what the mod writes to itself, so a mod cannot change a function the game's rules call.
 //!
 //! The only library a file sees is a frozen copy of `math` (without `random`) and the few base functions that neither
 //! reach the host nor expose an address or an iteration order: no `string`, `table`, `utf8`, `pairs`, `tostring` or
@@ -10,7 +13,7 @@
 
 use mlua::chunk::ChunkMode;
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 
@@ -103,10 +106,12 @@ struct Budget {
     left: Cell<u32>,
 }
 
-/// One sandboxed Luau VM and the environment every file of the rules runs in.
+/// One sandboxed Luau VM and the environments the files of the rules run in.
 pub struct Vm {
     lua: Lua,
     env: Table,
+    /// The environment of each mod whose files have run, by mod id.
+    mods: RefCell<Vec<(String, Table)>>,
     budget: Rc<Budget>,
 }
 
@@ -134,7 +139,7 @@ impl Vm {
             Ok(VmState::Continue)
         });
         let env = Self::environment(&lua).map_err(setup)?;
-        Ok(Self { lua, env, budget })
+        Ok(Self { lua, env, mods: RefCell::new(Vec::new()), budget })
     }
 
     /// The environment of the rules: the allowed base functions, the frozen libraries and `f32`.
@@ -168,21 +173,38 @@ impl Vm {
         &self.lua
     }
 
-    /// The environment the files run in.
+    /// The environment of the game's files, which the environment of every mod reads.
     pub fn env(&self) -> &Table {
         &self.env
     }
 
-    /// Runs one file of the data stage in the environment.
-    pub fn run_file(&self, name: &str, source: &str) -> Result<(), ScriptError> {
+    /// Runs one file of the data stage: in the environment of the mod `owner`, or the game's when there is none.
+    pub fn run_file(&self, owner: Option<&str>, name: &str, source: &str) -> Result<(), ScriptError> {
+        let env = match owner {
+            Some(owner) => self.environment_of(owner).map_err(|e| ScriptError::lua(name, e))?,
+            None => self.env.clone(),
+        };
         self.start(DATA_BUDGET);
         self.lua
             .load(source)
             .set_name(name)
             .set_mode(ChunkMode::Text)
-            .set_environment(self.env.clone())
+            .set_environment(env)
             .exec()
             .map_err(|e| ScriptError::lua(name, e))
+    }
+
+    /// The environment of the mod `owner`, made for its first file.
+    fn environment_of(&self, owner: &str) -> mlua::Result<Table> {
+        if let Some((_, env)) = self.mods.borrow().iter().find(|(id, _)| id == owner) {
+            return Ok(env.clone());
+        }
+        let env = self.lua.create_table()?;
+        let metatable = self.lua.create_table()?;
+        metatable.set("__index", self.env.clone())?;
+        env.set_metatable(Some(metatable))?;
+        self.mods.borrow_mut().push((owner.to_owned(), env.clone()));
+        Ok(env)
     }
 
     /// Gives the next call, or the data stage, its budget of interrupts.
@@ -206,8 +228,11 @@ impl Vm {
         function.call(args).map_err(|e| ScriptError::lua(what, e))
     }
 
-    /// The environment the files ran in, frozen: no function can add a global afterwards.
+    /// Freezes the environments the files ran in: no function can add a global afterwards.
     pub fn freeze(&self) {
         self.env.set_readonly(true);
+        for (_, env) in self.mods.borrow().iter() {
+            env.set_readonly(true);
+        }
     }
 }

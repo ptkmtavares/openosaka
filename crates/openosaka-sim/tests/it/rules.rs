@@ -185,6 +185,49 @@ fn a_failing_rule_of_a_mod_names_its_file() {
     }
 }
 
+/// The files of a mod share globals of their own over the game's: what a mod writes changes neither the game's rules
+/// nor another mod's.
+#[test]
+fn a_mods_globals_are_its_own() {
+    const GAME: &str = r#"
+function helper(a) a.cue("blend") end
+data:extend {
+  { type = "command", name = "blend" },
+  { type = "script", name = "stock", run = function(a) helper(a) end },
+}
+"#;
+    let owned = |name: &'static str, source: &'static str| {
+        let owner = name.split_once('/').map(|(owner, _)| owner);
+        SourceFile { owner, name, source }
+    };
+    let rules = Rules::load_files(&[
+        SourceFile::builtin("required.luau", REQUIRED),
+        SourceFile::builtin("game.luau", GAME),
+        owned("one/a.luau", "function helper(a) end shared = 1"),
+        owned(
+            "one/b.luau",
+            r#"data:extend { { type = "script", name = "one:run", run = function(a)
+                helper(a) assert(shared == 1) end } }"#,
+        ),
+        owned(
+            "two/a.luau",
+            r#"data:extend { { type = "script", name = "two:run", run = function(a)
+                assert(shared == nil) helper(a) end },
+              { type = "script", name = "two:write", run = function(a) helper = nil end } }"#,
+        ),
+    ])
+    .expect("the rules load");
+    let queued = |key: &str| expand_script(key, &actor(&rules), &mut Rng::new(1)).expect("the script runs").len();
+    assert_eq!([queued("stock"), queued("one:run"), queued("two:run")], [1, 0, 1]);
+    let error = expand_script("two:write", &actor(&rules), &mut Rng::new(1)).expect_err("frozen").to_string();
+    assert!(error.contains("readonly"), "{error}");
+    for source in ["data.extend = nil", "gates.supplier_guard = 1", "math.floor = nil"] {
+        let files = [SourceFile::builtin("required.luau", REQUIRED), owned("one/a.luau", source)];
+        let error = Rules::load_files(&files).expect_err("the game's tables are read-only").to_string();
+        assert!(error.contains("readonly"), "{source}: {error}");
+    }
+}
+
 #[test]
 fn a_script_is_bounded_and_its_arguments_are_checked() {
     for (body, named) in [

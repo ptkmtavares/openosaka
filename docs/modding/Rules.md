@@ -19,6 +19,23 @@ The game runs the rule files of the built-in rules first, then the files of each
 mod in the lexicographic order of the file names. Each file sees what the files before it left. Name the files with a
 numeric prefix when the order matters.
 
+The files of one mod share their global variables and functions. A mod reads the globals of the built-in rules, but what
+it writes stays its own: a function of a built-in name replaces that function for the mod's files only, and no mod sees
+another mod's globals.
+
+The built-in rules have two functions for a script to call with its `a`: `go_out(a)` queues the walk to the front door
+and out of it, and `come_back(a)` the way back in.
+
+```lua
+data:extend {
+  { type = "script", name = "errand", run = function(a)
+    go_out(a)
+    a.emit("wait", "3000t")
+    come_back(a)
+  end },
+}
+```
+
 ## The three calls
 
 A rule is a table with a `type` and a `name`; the pair identifies it. A file changes the rules with three calls:
