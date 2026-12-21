@@ -247,6 +247,20 @@ fn the_menu_tools_click_a_tab_and_say_which_layer_takes_a_press() {
     assert_eq!(centre["top_layer"], "Tooltip");
     let beside = server.json("menu_hit_test", json!({ "x": scale * (pill[0] - 6.0), "y": row }));
     assert_ne!(beside["top_layer"], "Tooltip", "a toast must not take presses beside its pill: {beside}");
+    // The dump gives every text row its baseline: a saves list heading and its note stand on one line.
+    server.json("menu_open", json!({ "page": "saves" }));
+    let dump = server.json("menu_dump", json!({}));
+    let baseline = |needle: &str| {
+        dump["texts"]
+            .as_array()
+            .expect("texts")
+            .iter()
+            .find(|run| run["text"].as_str().is_some_and(|text| text.to_lowercase().contains(needle)))
+            .and_then(|run| run["baseline"].as_f64())
+            .unwrap_or_else(|| panic!("no text with {needle:?} in the dump"))
+    };
+    assert!((baseline("this game") - baseline("belong to the save")).abs() < 0.5, "{dump}");
+    assert!(dump["widgets"].as_array().is_some_and(|widgets| !widgets.is_empty()));
     assert_eq!(server.json("menu_close", json!({}))["was_open"], true);
     server.finish();
 }

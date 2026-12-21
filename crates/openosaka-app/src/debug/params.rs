@@ -203,6 +203,8 @@ pub(super) enum MenuCall {
     HitTest([f32; 2]),
     /// Every widget the last frame laid out.
     Widgets,
+    /// Every row of text the last frame drew with its baseline, and every widget.
+    Dump,
     /// A PNG of the menu as it is, over the world.
     Frame,
     /// Closes the menu.

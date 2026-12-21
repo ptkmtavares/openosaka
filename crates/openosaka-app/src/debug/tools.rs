@@ -66,6 +66,7 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
             Request::Menu(MenuCall::HitTest([p.x, p.y]))
         }
         "menu_widgets" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Widgets))?,
+        "menu_dump" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Dump))?,
         "menu_frame" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Frame))?,
         "menu_close" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Close))?,
         _ => return Err(unknown_tool(tool)),

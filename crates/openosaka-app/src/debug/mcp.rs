@@ -343,6 +343,13 @@ impl Server {
         self.call(Request::Menu(MenuCall::Widgets)).await
     }
 
+    #[tool(
+        description = "The layout of the open menu's last frame as numbers: every row of text with its characters, left edge, top, height, baseline and font height, and every widget as in menu_widgets (all in menu points; `scale` converts pixels to points). Use it to check that texts stand on one baseline or inside their controls."
+    )]
+    async fn menu_dump(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::Dump)).await
+    }
+
     #[tool(description = "A PNG of the open menu as it is now, over the world, at the canvas size.")]
     async fn menu_frame(&self) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Menu(MenuCall::Frame)).await

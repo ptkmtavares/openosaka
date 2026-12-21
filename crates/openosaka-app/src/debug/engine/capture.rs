@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use openosaka_config::Settings;
 use openosaka_menu::host::{ModsRequest, PresetsRequest, Request, SavesRequest};
-use openosaka_menu::{Area, Menu, Page, PointerEvent, WidgetInfo};
+use openosaka_menu::{Area, Menu, Page, PointerEvent, TextRun, WidgetInfo};
 use openosaka_render::{
     GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint,
     debug::{HYBRID_COLUMNS, LightingComparison, ShadowMap},
@@ -51,6 +51,17 @@ impl Drop for LiveMenu {
             frame.textures.clear();
         }
     }
+}
+
+fn text_json(run: &TextRun) -> serde_json::Value {
+    serde_json::json!({
+        "text": run.text,
+        "left": run.left,
+        "top": run.top,
+        "height": run.height,
+        "baseline": run.baseline,
+        "font_height": run.font_height,
+    })
 }
 
 fn widget_json(widget: &WidgetInfo) -> serde_json::Value {
@@ -311,6 +322,7 @@ impl Capture {
             state.items.iter().copied(),
         );
         let mut menu = Menu::new();
+        menu.record_text(true);
         menu.open(snapshot);
         menu.goto(self.page_of(page)?);
         let size = session.canvas_size();
@@ -454,6 +466,12 @@ impl Capture {
                 let live = self.menu.as_ref().ok_or(NO_MENU)?;
                 let widgets: Vec<_> = live.menu.widgets().iter().map(widget_json).collect();
                 Output::Json(serde_json::json!({ "scale": live.area.scale(), "widgets": widgets }))
+            }
+            MenuCall::Dump => {
+                let live = self.menu.as_ref().ok_or(NO_MENU)?;
+                let texts: Vec<_> = live.menu.texts().iter().map(text_json).collect();
+                let widgets: Vec<_> = live.menu.widgets().iter().map(widget_json).collect();
+                Output::Json(serde_json::json!({ "scale": live.area.scale(), "texts": texts, "widgets": widgets }))
             }
             MenuCall::Frame => {
                 let (png, size) = self.menu_frame(session)?;

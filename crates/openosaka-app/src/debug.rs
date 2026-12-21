@@ -58,7 +58,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
     openosaka debug guard --record --baseline DIR on the build to protect, then openosaka debug guard --baseline DIR
   a shader constant's effect without a rebuild: add --tune NAME=VALUE to `debug capture|replay|run|bench` (the `render_tune` tool without values lists the constants with their ranges); capture variants take `tune.NAME=VALUE`
   the room shadows: tools `shadow_stats` (layout, crops, bytes) and `shadow_map` (rigid, moving or occlusion as a PNG) in `debug run` or `debug mcp`, with --set graphics.room_shadows=true
-  a press that does not reach a control, or a menu state: tools `menu_open`, `menu_click`, `menu_pointer`, `menu_notice`, `menu_hit_test`, `menu_widgets` and `menu_frame` in `debug run` or `debug mcp`
+  a press that does not reach a control, or a menu state: tools `menu_open`, `menu_click`, `menu_pointer`, `menu_notice`, `menu_hit_test`, `menu_widgets`, `menu_dump` (text baselines and widget rectangles) and `menu_frame` in `debug run` or `debug mcp`
   performance (time and allocations per update): openosaka debug bench --updates 30000 --json
   where a frame's GPU time goes (shadow maps, scene, presentation, interface): openosaka debug bench --render --gpu-passes --json
   whether one build is faster than another, in alternating rounds: openosaka debug bench --compare OLD NEW --rounds 5 --updates 3000 --render --frame
