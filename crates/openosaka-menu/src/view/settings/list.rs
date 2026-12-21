@@ -62,6 +62,7 @@ pub(super) fn list_page(ui: &mut Ui, ctx: &mut Ctx<'_>) {
         SettingsView::Changed => "changed",
         _ => "all",
     };
+    let list_area = ui.available_rect_before_wrap();
     egui::ScrollArea::vertical().id_salt(("settings", scroll_id)).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         if entries.is_empty() {
@@ -108,7 +109,7 @@ pub(super) fn list_page(ui: &mut Ui, ctx: &mut Ctx<'_>) {
             }
             row(ui, ctx, entry);
         }
-        let follow = scroll_follows_user(ui, offset, ctx.to_group.is_some());
+        let follow = scroll_follows_user(ui, list_area, offset, ctx.to_group.is_some());
         if let Some(header) = sticky {
             if follow
                 && let Some(group) = header.group
@@ -138,17 +139,18 @@ struct ScrollMemory {
 /// Whether the highlighted group may follow the list: when the list moved and the player has acted on it since a jump
 /// to a group. A jump to a group near the end cannot bring its header to the top, and the list eases towards it over
 /// several frames; the header on top on the way would otherwise take the highlight from the group the player chose.
-fn scroll_follows_user(ui: &Ui, offset: f32, jump: bool) -> bool {
+/// `area` is where the list sits: a press elsewhere, such as on another group of the list of groups while the list
+/// still eases towards the first, is not the player acting on the list.
+fn scroll_follows_user(ui: &Ui, area: Rect, offset: f32, jump: bool) -> bool {
     let id = ui.scope_id().with("scroll-memory");
     let mut memory: ScrollMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
     let moved = (offset - memory.offset).abs() > 0.5;
     memory.offset = offset;
     let touched = ui.input(|input| {
-        input.pointer.any_pressed()
-            || input
-                .events
-                .iter()
-                .any(|event| matches!(event, egui::Event::MouseWheel { .. } | egui::Event::Key { pressed: true, .. }))
+        let pressed = input.pointer.any_pressed().then(|| input.pointer.press_origin()).flatten();
+        let wheel = input.events.iter().any(|event| matches!(event, egui::Event::MouseWheel { .. }));
+        let key = input.events.iter().any(|event| matches!(event, egui::Event::Key { pressed: true, .. }));
+        acts_on_list(area, pressed, input.pointer.hover_pos().filter(|_| wheel), key)
     });
     if jump {
         memory.jumped = true;
@@ -158,6 +160,12 @@ fn scroll_follows_user(ui: &Ui, offset: f32, jump: bool) -> bool {
     let follow = moved && !memory.jumped;
     ui.data_mut(|data| data.insert_temp(id, memory));
     follow
+}
+
+/// Whether the player acted on the list of `area`: a press that began inside it, the wheel turned over it
+/// (`wheeled_at` is the pointer then), or a key.
+fn acts_on_list(area: Rect, pressed_at: Option<egui::Pos2>, wheeled_at: Option<egui::Pos2>, key: bool) -> bool {
+    key || [pressed_at, wheeled_at].into_iter().flatten().any(|at| area.contains(at))
 }
 
 /// A header of the list with its Japanese name and its note at the right edge.

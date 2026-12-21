@@ -147,6 +147,22 @@ mod tests {
         text: f32,
         events: Vec<egui::Event>,
     ) -> (Vec<Action>, Vec<egui::epaint::ClippedShape>) {
+        let (mut actions, shapes) = run_raw(egui, state, size, palette, text, events, None);
+        actions.retain(|action| !matches!(action, Action::ScrollSpy(_)));
+        (actions, shapes)
+    }
+
+    /// One frame of the page with every action it reported, the scroll spy's too, as when the model asks the list to
+    /// scroll to `to_group`.
+    fn run_raw(
+        egui: &egui::Context,
+        state: &State,
+        size: egui::Vec2,
+        palette: &'static crate::tokens::Palette,
+        text: f32,
+        events: Vec<egui::Event>,
+        to_group: Option<crate::catalog::Group>,
+    ) -> (Vec<Action>, Vec<egui::epaint::ClippedShape>) {
         let now = Instant::now();
         let style = Style { palette, text, reduced_motion: true, now };
         let mut tweens = Tweens::default();
@@ -175,14 +191,13 @@ mod tests {
                 screens: false,
                 sound_devices: false,
                 reveal: false,
-                to_group: None,
+                to_group,
                 focus_search: false,
             };
             show(ui, &mut ctx, Rect::from_min_size(pos2(10.0, 10.0), vec2(620.0, 350.0)));
         });
         output.textures_delta.clear();
         assert!(!output.shapes.is_empty());
-        actions.retain(|action| !matches!(action, Action::ScrollSpy(_)));
         (actions, output.shapes)
     }
 
@@ -196,16 +211,26 @@ mod tests {
         run(&new_context(), state, size, palette, text, Vec::new()).0
     }
 
+    /// The centre of a text shape that reads exactly `label`.
+    fn text_in(shape: &egui::epaint::Shape, label: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::epaint::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() / 2.0),
+            egui::epaint::Shape::Vec(items) => items.iter().find_map(|s| text_in(s, label)),
+            _ => None,
+        }
+    }
+
     /// The centre of the last text shape that reads exactly `label`: the detail page paints after the list.
     fn text_centre(shapes: &[egui::epaint::ClippedShape], label: &str) -> Option<egui::Pos2> {
-        fn find(shape: &egui::epaint::Shape, label: &str) -> Option<egui::Pos2> {
-            match shape {
-                egui::epaint::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() / 2.0),
-                egui::epaint::Shape::Vec(items) => items.iter().find_map(|s| find(s, label)),
-                _ => None,
-            }
-        }
-        shapes.iter().rev().find_map(|clipped| find(&clipped.shape, label))
+        shapes.iter().rev().find_map(|clipped| text_in(&clipped.shape, label))
+    }
+
+    /// The centre of the first text shape that reads exactly `label` inside `area`.
+    fn text_centre_in(shapes: &[egui::epaint::ClippedShape], label: &str, area: Rect) -> Option<egui::Pos2> {
+        shapes
+            .iter()
+            .filter(|clipped| clipped.clip_rect.intersects(area))
+            .find_map(|clipped| text_in(&clipped.shape, label).filter(|at| area.contains(*at)))
     }
 
     /// Clicks the text `label` of the page showing `state` with the primary button and returns the actions.
@@ -275,6 +300,43 @@ mod tests {
             "[Capture(\"controls.menu_key\")]",
         );
         check_click("graphics.anisotropy", None, "Turn on Mipmaps", "[Fix(\"graphics.mipmaps\")]");
+    }
+
+    /// The frames of a jump to the Controls group, and a press at `label` on the second of them, while the list
+    /// eases towards it: whether the scroll spy took the highlight from the group the player chose.
+    fn spy_reports_during_a_jump(label: &str, area: Rect) -> bool {
+        let egui = new_context();
+        let mut state = open_state();
+        state.view = SettingsView::All;
+        let size = vec2(1280.0, 720.0);
+        let run =
+            |events: Vec<egui::Event>, to_group| run_raw(&egui, &state, size, &tokens::LIGHT, 1.0, events, to_group);
+        run(Vec::new(), None);
+        let (_, shapes) = run(Vec::new(), None);
+        let at = text_centre_in(&shapes, label, area).unwrap_or_else(|| panic!("no text `{label}` on the page"));
+        run(vec![egui::Event::PointerMoved(at)], Some(crate::catalog::Group::Controls));
+        let press = egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut reported = run(vec![press], None).0;
+        for _ in 0..30 {
+            reported.extend(run(Vec::new(), None).0);
+        }
+        reported.iter().any(|action| matches!(action, Action::ScrollSpy(_)))
+    }
+
+    /// Pressing another group while the list eases to the first one is the player choosing, not touching the list: the
+    /// header passing the top must not take the highlight, or the group list flickers through the groups on the way.
+    #[test]
+    fn a_press_on_the_group_list_does_not_hand_the_highlight_to_the_scroll_spy() {
+        // The columns of the page at 620 by 350 points: the rail, then the list.
+        let rail = Rect::from_min_max(pos2(0.0, 0.0), pos2(124.0, 360.0));
+        let list = Rect::from_min_max(pos2(124.0, 78.0), pos2(360.0, 358.0));
+        assert!(!spy_reports_during_a_jump("Basics", rail), "a press on the rail released the scroll spy");
+        assert!(spy_reports_during_a_jump("Window", list), "a press on the list must release the scroll spy");
     }
 
     /// A presets view with a built-in preset and one of the player's, the second one selected.
