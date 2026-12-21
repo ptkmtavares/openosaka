@@ -106,6 +106,12 @@ fn api4_registries_refuse_ambiguous_or_required_edits() {
             "bad:<slug>",
         ),
         (r#"data:extend { { type = "face", name = "bad:smile", slot = 1, texture = "SMILE" } }"#, "declared twice"),
+        (
+            r#"data:extend { { type = "gate", name = "odds", chance = 0.5, layer = "original", source = "x" } }"#,
+            "bad:<slug>",
+        ),
+        (r#"data:extend { { type = "script", name = "other:run", run = function(a) end } }"#, "bad:<slug>"),
+        (r#"data:extend { { type = "command", name = "bad:run" } }"#, "not open to mods"),
     ] {
         let error = refusal(&[registry_mod("bad", source)]);
         assert!(error.to_string().contains(expected), "{error}");
@@ -149,13 +155,13 @@ fn a_declaration_nothing_consumes_is_refused() {
         ),
         (r#"data:modify { type = "accessory", name = "greenCap", bucket = 4 }"#, "`bucket` 4"),
         (
-            r#"data:extend { { type = "choice", name = "idle", source = "x" },
-                             { type = "choice_stage", name = "idle_only", choice = "idle" },
-                             { type = "choice_record", name = "idle_stand", stage = "idle_only", key = "stand", weight = 1 } }"#,
+            r#"data:extend { { type = "choice", name = "idle:pick", source = "x" },
+                             { type = "choice_stage", name = "idle:only", choice = "idle:pick" },
+                             { type = "choice_record", name = "idle:stand", stage = "idle:only", key = "stand", weight = 1 } }"#,
             "nothing picks from it",
         ),
         (
-            r#"data:extend { { type = "replace", name = "r", group = "first_supplier", from = "eat", to = "change" } }"#,
+            r#"data:extend { { type = "replace", name = "idle:swap", group = "first_supplier", from = "eat", to = "change" } }"#,
             "`group` is `first_supplier`",
         ),
     ] {
@@ -194,16 +200,16 @@ fn a_mod_changes_adds_and_removes_gates() {
             "gates",
             r#"
             data:modify { type = "gate", name = "dance_monkey", chance = 0.75 }
-            data:extend { { type = "gate", name = "tuner_extra", chance = 0.25, layer = "original", source = "A new draw." } }
-            data:extend { { type = "gate", name = "tuner_gone", chance = 0.5, layer = "original", source = "Short lived." } }
-            data:remove { type = "gate", name = "tuner_gone" }
+            data:extend { { type = "gate", name = "tuner:extra", chance = 0.25, layer = "original", source = "A new draw." } }
+            data:extend { { type = "gate", name = "tuner:gone", chance = 0.5, layer = "original", source = "Short lived." } }
+            data:remove { type = "gate", name = "tuner:gone" }
             "#,
         )],
     )])
     .expect("the rules load");
     assert_eq!(gate_of(&ruleset, "dance_monkey"), Some(0.75));
-    assert_eq!(gate_of(&ruleset, "tuner_extra"), Some(0.25));
-    assert_eq!(gate_of(&ruleset, "tuner_gone"), None);
+    assert_eq!(gate_of(&ruleset, "tuner:extra"), Some(0.25));
+    assert_eq!(gate_of(&ruleset, "tuner:gone"), None);
     assert_eq!(gate_of(Ruleset::builtin(), "dance_monkey"), Some(0.2f32 as f64), "the built-in rules do not change");
 }
 
@@ -213,15 +219,16 @@ fn a_mod_sees_what_the_mods_before_it_declared() {
         "first",
         &[(
             "gates",
-            r#"data:extend { { type = "gate", name = "shared", chance = 0.1, layer = "original", source = "First." } }"#,
+            r#"data:extend { { type = "gate", name = "first:shared", chance = 0.1, layer = "original", source = "First." } }"#,
         )],
     );
-    let second = mod_rules("second", &[("gates", r#"data:modify { type = "gate", name = "shared", chance = 0.9 }"#)]);
+    let second =
+        mod_rules("second", &[("gates", r#"data:modify { type = "gate", name = "first:shared", chance = 0.9 }"#)]);
     let ruleset = Ruleset::with_mods(&[first.clone(), second.clone()]).expect("the rules load");
-    assert_eq!(gate_of(&ruleset, "shared"), Some(f64::from(0.9f32)));
+    assert_eq!(gate_of(&ruleset, "first:shared"), Some(f64::from(0.9f32)));
     let error = refusal(&[second, first]);
     assert_eq!(error.mod_id(), Some("second"), "{error}");
-    assert!(error.to_string().contains("no gate `shared` is declared"), "{error}");
+    assert!(error.to_string().contains("no gate `first:shared` is declared"), "{error}");
 }
 
 #[test]
@@ -231,13 +238,13 @@ fn the_files_of_a_mod_run_in_the_order_given() {
         &[
             (
                 "a",
-                r#"data:extend { { type = "gate", name = "late", chance = 0.1, layer = "original", source = "A." } }"#,
+                r#"data:extend { { type = "gate", name = "ordered:late", chance = 0.1, layer = "original", source = "A." } }"#,
             ),
-            ("b", r#"data:modify { type = "gate", name = "late", chance = 0.2 }"#),
+            ("b", r#"data:modify { type = "gate", name = "ordered:late", chance = 0.2 }"#),
         ],
     )])
     .expect("the rules load");
-    assert_eq!(gate_of(&ruleset, "late"), Some(f64::from(0.2f32)));
+    assert_eq!(gate_of(&ruleset, "ordered:late"), Some(f64::from(0.2f32)));
 }
 
 #[test]
@@ -260,19 +267,19 @@ fn the_first_mod_that_breaks_the_rules_is_named_and_the_others_still_load() {
         "good",
         &[(
             "gates",
-            r#"data:extend { { type = "gate", name = "good_gate", chance = 0.5, layer = "original", source = "Ok." } }"#,
+            r#"data:extend { { type = "gate", name = "good:gate", chance = 0.5, layer = "original", source = "Ok." } }"#,
         )],
     );
     let broken = mod_rules(
         "broken",
         &[("gates", r#"data:modify { type = "gate", name = "nobody_declared_this", chance = 1 }"#)],
     );
-    let later = mod_rules("later", &[("gates", r#"data:modify { type = "gate", name = "good_gate", chance = 0.6 }"#)]);
+    let later = mod_rules("later", &[("gates", r#"data:modify { type = "gate", name = "good:gate", chance = 0.6 }"#)]);
     let error = refusal(&[good.clone(), broken.clone(), later.clone()]);
     assert_eq!(error.mod_id(), Some("broken"), "{error}");
     assert!(error.to_string().contains("nobody_declared_this"), "{error}");
     let ruleset = Ruleset::with_mods(&[good, later]).expect("the rules without the broken mod load");
-    assert_eq!(gate_of(&ruleset, "good_gate"), Some(f64::from(0.6f32)));
+    assert_eq!(gate_of(&ruleset, "good:gate"), Some(f64::from(0.6f32)));
 }
 
 #[test]
@@ -298,10 +305,10 @@ fn the_calls_of_the_mods_are_recorded_and_the_games_own_are_not() {
             &[(
                 "gates",
                 r#"data:modify { type = "gate", name = "dance_monkey", chance = 0.5 }
-                   data:extend { { type = "gate", name = "temporary", chance = 0.5, layer = "original", source = "A." } }"#,
+                   data:extend { { type = "gate", name = "a:temporary", chance = 0.5, layer = "original", source = "A." } }"#,
             )],
         ),
-        mod_rules("b", &[("gates", r#"data:remove { type = "gate", name = "temporary" }"#)]),
+        mod_rules("b", &[("gates", r#"data:remove { type = "gate", name = "a:temporary" }"#)]),
     ])
     .expect("the rules load");
     let touches: Vec<_> = ruleset
@@ -313,8 +320,8 @@ fn the_calls_of_the_mods_are_recorded_and_the_games_own_are_not() {
         touches,
         [
             ("a", Operation::Modify, "gate", "dance_monkey"),
-            ("a", Operation::Add, "gate", "temporary"),
-            ("b", Operation::Remove, "gate", "temporary"),
+            ("a", Operation::Add, "gate", "a:temporary"),
+            ("b", Operation::Remove, "gate", "a:temporary"),
         ]
     );
     assert!(Ruleset::builtin().touches().is_empty());
@@ -329,7 +336,7 @@ fn the_diff_against_the_built_in_rules_names_what_a_mod_did() {
             r#"
             data:modify { type = "gate", name = "dance_monkey", chance = 0.75 }
             data:modify { type = "choice_record", name = "fallback_chair", when = function(f) return true end }
-            data:extend { { type = "gate", name = "tuner_extra", chance = 0.25, layer = "original", source = "A new draw." } }
+            data:extend { { type = "gate", name = "tuner:extra", chance = 0.25, layer = "original", source = "A new draw." } }
             data:remove { type = "item", name = "furin" }
             "#,
         )],
@@ -339,7 +346,7 @@ fn the_diff_against_the_built_in_rules_names_what_a_mod_did() {
         diff(&Ruleset::builtin().prototypes().unwrap(), &ruleset.prototypes().unwrap(), ruleset.touches());
     let removed = differences.iter().any(|d| matches!(d, Difference::Removed(view) if view.name == "furin"));
     let added = differences.iter().any(
-        |d| matches!(d, Difference::Added(view) if view.name == "tuner_extra" && view.origin == "tuner/tune.luau"),
+        |d| matches!(d, Difference::Added(view) if view.name == "tuner:extra" && view.origin == "tuner/tune.luau"),
     );
     let chance = differences.iter().any(|d| matches!(d, Difference::Changed { name, fields, .. }
         if name == "dance_monkey" && fields.iter().any(|(field, _, after)| field == "chance" && after.as_deref() == Some("0.75"))));

@@ -96,6 +96,10 @@ const fn field(name: &'static str, shape: Shape, required: bool, doc: &'static s
 /// The condition a stage, a record or a replacement carries.
 const CONDITION: Shape = Shape::Function("(f: Facts) -> boolean");
 
+/// The events an `audio_event` can play on, and `manual` for one a script plays.
+pub(crate) const TRIGGERS: &[&str] =
+    &["manual", "action-start", "shop-offer", "shop-purchase", "item-worn", "item-shown", "decor-cycle"];
+
 /// The effects picking a script can have on the actor. Source: `0044bf80`.
 const EFFECTS: &[&str] =
     &["eat", "wakeup", "sleep", "roll", "relax", "change", "grooming", "teleporter", "doorbell", "other"];
@@ -106,9 +110,10 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "gate",
         family: Family::Rules,
         moddable: true,
-        summary: "A named probability. A draw is compared with its bound, and a function reads it as `gates.<name>`. \
-                  The game reads the gate `supplier_guard`, which must exist, and its own functions read the other \
-                  gates they name, so no gate the game's rules declare can be removed: change its `chance` instead.",
+        summary: "A named probability. A draw is compared with its bound, and a function reads it as `gates.<name>`, \
+                  or `gates[\"<mod-id>:<slug>\"]` for a mod's. The game reads the gate `supplier_guard`, which must \
+                  exist, and its own functions read the other gates they name, so no gate the game's rules declare can \
+                  be removed: change its `chance` instead.",
         fields: &[
             field(
                 "chance",
@@ -208,20 +213,15 @@ pub(crate) const KINDS: &[Kind] = &[
             ),
         ],
     },
-    Kind {
-        name: "command",
-        family: Family::Rules,
-        moddable: true,
-        summary: "A command name a script may queue. The name may have capitals.",
-        fields: &[],
-    },
+    // The names a script queues besides actions, which only the game's own queue understands.
+    Kind { name: "command", family: Family::Rules, moddable: false, summary: "", fields: &[] },
     Kind {
         name: "item",
         family: Family::Tables,
         moddable: true,
         summary: "Something the shop sells and the actor can own: an accessory, a piece of clothing, a room object or the \
-                  ending. The game keeps items in key order, as the original keeps its registry, whatever `after` and \
-                  `before` say. The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, \
+                  ending. The game keeps items in key order, as the original keeps its registry. The items `chair`, \
+                  `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, \
                   `chiyoMimi` and `ending` must stay, with their classes. A room item shows a model and a card in the \
                   shop and the room when `item_model` and `shop_card` give it them.",
         fields: &[
@@ -595,7 +595,7 @@ pub(crate) const KINDS: &[Kind] = &[
         summary: "A sound played by a script or by a supported event.",
         fields: &[
             field("sound", Shape::Text, true, "The sound member name without the sounds/ prefix."),
-            field("trigger", Shape::Text, true, "The event trigger; use manual to play it from a script."),
+            field("trigger", Shape::OneOf(TRIGGERS), true, "The event that plays it, or `manual` for a script."),
             field("action", Shape::Name("action"), false, "The registered action for an action trigger."),
             field("item", Shape::Name("item"), false, "The item for a shop or item trigger."),
             field("decor", Shape::Text, false, "The qualified decoration name for a decor-cycle trigger."),
@@ -611,9 +611,41 @@ pub(crate) const KINDS: &[Kind] = &[
     closed("menu_dialog"),
 ];
 
-/// Whether a mod needs the registry API to use this type.
-pub(crate) fn expanded_kind(name: &str) -> bool {
-    matches!(name, "action" | "face" | "audio_event" | "animation_marker" | "marker_script")
+/// Whether the name of a prototype of the type `name` is only an identifier of the rules: a mod names those it adds
+/// `<mod>:<slug>`. The names of the other types are keys the save or the content looks up.
+pub(crate) fn namespaced(name: &str) -> bool {
+    matches!(
+        name,
+        "gate"
+            | "choice"
+            | "choice_stage"
+            | "choice_record"
+            | "replace"
+            | "script"
+            | "command"
+            | "face"
+            | "action"
+            | "audio_event"
+            | "animation_marker"
+            | "marker_script"
+    )
+}
+
+/// Whether the game reads the order of the prototypes of the type `name`, which `after` and `before` set.
+pub(crate) fn keeps_order(name: &str) -> bool {
+    matches!(
+        name,
+        "choice_stage"
+            | "choice_record"
+            | "replace"
+            | "accessory"
+            | "garment"
+            | "sound_cue"
+            | "sound_element"
+            | "palette"
+            | "time_fade"
+            | "end_texture"
+    )
 }
 
 /// The type `kind`, or `None` for a type the rules do not have.
@@ -653,6 +685,18 @@ mod tests {
     use super::*;
     use crate::declared::Rules;
     use crate::tables;
+
+    /// The reference lists the triggers, so the reader takes each of them.
+    #[test]
+    fn the_reader_takes_every_listed_trigger() {
+        for trigger in TRIGGERS {
+            let source = format!(
+                r#"data:extend {{ {{ type = "audio_event", name = "probe", sound = "s", trigger = "{trigger}" }} }}"#
+            );
+            let error = tables::load(&[("probe.luau", &source)]).err().map(|error| error.to_string());
+            assert!(!error.unwrap_or_default().contains("unknown audio event trigger"), "{trigger}");
+        }
+    }
 
     /// A type listed here must have a reader of its family, and the data stage must know every type a reader has: the list
     /// and the readers' `match` arms are one set.

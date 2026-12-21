@@ -205,7 +205,7 @@ fn resolution_and_build_share_admitted_marker_layers() {
     let rules = b"data:extend {
         { type = 'animation_marker', name = 'marker:beat', clip = 'provider--clip', frame = 2 },
         { type = 'script', name = 'marker:react', run = function(a) end },
-        { type = 'script', name = 'late_collision', run = function(a) end },
+        { type = 'item', name = 'late_collision', class = 'room', price = 1 },
     }";
     scratch.build_mod("marker", &[("rules/marker.luau", rules), ("anims/marker--owned.glb", &owned)]).unwrap();
     let manifest = b"api = 5\nid = 'dependent'\nname = 'Dependent'\nversion = '1'\n[[requires]]\nid = 'marker'\n";
@@ -231,7 +231,7 @@ fn resolution_and_build_share_admitted_marker_layers() {
     let needs_marker =
         b"api = 5\nid = 'needs-marker'\nname = 'Needs marker'\nversion = '1'\n[[requires]]\nid = 'marker'\n";
     assert!(scratch.build_mod("needs-marker", &[("mod.toml", needs_marker)]).is_err());
-    let conflicting = b"data:extend { { type = 'script', name = 'late_collision', run = function(a) end } }";
+    let conflicting = b"data:extend { { type = 'item', name = 'late_collision', class = 'room', price = 1 } }";
     let error = scratch.build_mod("conflicting", &[("rules/conflict.luau", conflicting)]).unwrap_err();
     assert!(error.to_string().contains("late_collision"), "{error}");
 }

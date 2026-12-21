@@ -3,7 +3,7 @@
 //! Turning a Lua string into a Rust value costs an allocation in `mlua`: an owned `String` copies it, and a
 //! `BorrowedStr` or a `String` handle takes a reference to the value that allocates its counter. The words a script
 //! passes (a command, an action object, a blend, a stream) are short, so a [`Word`] copies the bytes from the stack into
-//! an inline buffer, and a longer one, which no name of the rules is, falls back to an owned `String`.
+//! an inline buffer, and a longer one, as a mod's `<mod>:<slug>` can be, falls back to an owned `String`.
 
 use mlua::state::RawLua;
 use mlua::{FromLua, Lua, Value, ffi};
@@ -11,7 +11,7 @@ use openosaka_rules::declared::MAX_NAME;
 use std::ffi::c_int;
 use std::slice;
 
-/// Bytes a [`Word`] keeps inline: the longest name the data stage accepts, so every name of the rules fits.
+/// Bytes a [`Word`] keeps inline: the longest unqualified name the data stage accepts, so every name of the game's fits.
 pub(super) const INLINE_BYTES: usize = MAX_NAME;
 const _: () = assert!(INLINE_BYTES <= u8::MAX as usize, "the length of an inline word is a `u8`");
 

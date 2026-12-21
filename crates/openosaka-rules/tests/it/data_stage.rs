@@ -125,12 +125,16 @@ fn a_change_that_cannot_apply_names_what_is_missing() {
         (r#"data:remove { type = "gate", name = "ghost" }"#, "no gate `ghost`"),
         (r#"data:modify { type = "ghost", name = "x" }"#, "is not one of"),
         (
-            r#"data:extend { { type = "script", name = "late", run = function(a) end, after = "ghost" } }"#,
+            r#"data:extend { { type = "choice_record", name = "r", stage = "fallback_only", key = "stand", weight = 1, after = "ghost" } }"#,
             "after `ghost`",
         ),
         (
-            r#"data:extend { { type = "script", name = "late", run = function(a) end, before = "walk", after = "stand" } }"#,
+            r#"data:extend { { type = "choice_record", name = "r", stage = "fallback_only", key = "stand", weight = 1, before = "fallback_walk", after = "fallback_stand" } }"#,
             "both `after` and `before`",
+        ),
+        (
+            r#"data:extend { { type = "script", name = "late", run = function(a) end, after = "walk" } }"#,
+            "`after` does nothing",
         ),
         (
             r#"data:extend { { type = "choice_record", name = "r", stage = "fallback_only", key = "stand", weight = 1, after = "walk" } }"#,

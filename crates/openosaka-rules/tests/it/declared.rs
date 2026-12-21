@@ -196,6 +196,11 @@ fn a_declaration_outside_its_bounds_is_refused_with_its_name() {
         ),
         (r#"data:extend { { type = "itm", name = "x", class = "room", price = 1 } }"#.to_owned(), "is not one of gate"),
         (r#"data:extend { { type = "command", name = "bad name" } }"#.to_owned(), "letters, digits"),
+        (
+            format!(r#"data:extend {{ {{ type = "command", name = "{}" }} }}"#, "x".repeat(49)),
+            "at most 48 are allowed",
+        ),
+        (r#"data:extend { { type = "command", name = "My:run" } }"#.to_owned(), "`<mod>:<slug>`"),
         (r#"data:extend { { type = "command", name = "walk" }, { type = "command", name = "walk" } }"#.to_owned(), "twice"),
         (r#"data:extend { { type = "command", name = "walk", source = "x" } }"#.to_owned(), "`source`"),
     ] {

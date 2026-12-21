@@ -28,7 +28,7 @@ and out of it, and `come_back(a)` the way back in.
 
 ```lua
 data:extend {
-  { type = "script", name = "errand", run = function(a)
+  { type = "script", name = "my-mod:errand", run = function(a)
     go_out(a)
     a.emit("wait", "3000t")
     come_back(a)
@@ -43,10 +43,9 @@ A rule is a table with a `type` and a `name`; the pair identifies it. A file cha
 ```lua
 -- Add rules. `after` or `before` places a new rule next to one of its own type; the default is the end.
 data:extend {
-  { type = "gate", name = "my_gate", chance = 0.25, layer = "original",
-    source = "Draw below which my script runs." },
-  { type = "choice_record", name = "fallback_my_script", stage = "fallback_awake",
-    key = "my_script", weight = 20, after = "fallback_dance" },
+  { type = "script", name = "my-mod:pause", run = function(a) a.emit("stand", "1500t") end },
+  { type = "choice_record", name = "my-mod:fallback_pause", stage = "fallback_awake",
+    key = "my-mod:pause", weight = 20, after = "fallback_dance" },
 }
 
 -- Change fields of a rule. A field is replaced as a whole; `unset` removes fields.
@@ -67,30 +66,39 @@ limits when rules load:
 
 - A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
 - Every stage keeps one record of the original layer with no `when` and a fixed weight, so a pick always has an answer.
-- Names of gates, choices and replacements are lowercase identifiers of at most 48 bytes. Names of scripts and commands may
-  have capitals.
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
 - A record's `key` and a replacement's `from` and `to` must name scripts that exist.
+- `after` and `before` place a new rule only where the game reads the order, as the reference says; elsewhere they are an
+  error.
+
+## Names
+
+A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
+replacement, script, action, face, audio event, animation marker or marker script. The slug is up to 64 lowercase
+letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
+`gates["my-mod:odds"]`.
+
+An item, its `accessory` or `garment`, and the other types are named after what the game or the save looks up, such as an
+item's key or a scene node, so their names stay plain.
 
 The model sets and the models the scene finds by role are not open to mods.
 
 ## Actions, faces and audio events
 
-Use `<mod-id>:<slug>` when adding an action, face, audio event, animation marker or marker script. Other mods can edit or
-remove it by that name. A clip or sound uses its exact resource name without its folder or extension.
+A clip or sound uses its exact resource name without its folder or extension.
 
 ```lua
 data:extend {
   { type = "action", name = "dance:dance", kind = "clip", group = "dance--gesture", zero_root = false },
   { type = "face", name = "dance:smile", texture = "DANCE_SMILE" },
   { type = "audio_event", name = "dance:beat", sound = "dance--beat", trigger = "manual" },
-  { type = "script", name = "dance_gesture", run = function(a)
+  { type = "script", name = "dance:gesture", run = function(a)
     a.emit("face", 0, "dance:smile", 1500)
     a.sound("dance:beat")
     a.cue("dance:dance")
   end },
-  { type = "choice_record", name = "fallback_dance_gesture", stage = "fallback_awake",
-    key = "dance_gesture", weight = 8 },
+  { type = "choice_record", name = "dance:fallback_gesture", stage = "fallback_awake",
+    key = "dance:gesture", weight = 8 },
 }
 ```
 
@@ -154,8 +162,8 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
   give it a model and a card.
 - The name of an item is 1 to 255 printable ASCII characters, and the game and its mods declare at most 255 items
   together: the save stores them that way. `openosaka mod build` refuses a mod that breaks either limit.
-- The game keeps items in key order, so `after` and `before` do nothing for them. The wardrobe and the accessories keep
-  their declaration order, and the wardrobe holds at most 32 garments.
+- The game keeps items in key order. The wardrobe and the accessories keep their declaration order, and the wardrobe
+  holds at most 32 garments.
 - The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must
   stay, with their classes, because the game reads them by name. Only `ending` is of the class `ending`.
 - Removing an item takes away its model, its card and its picture in the shop. Remove its `accessory` or `garment` too.
@@ -243,9 +251,9 @@ Rule files run in a sandbox. They see `math` (without `random`), `assert`, `erro
 access to files, the clock or the network. All chance comes from `f.draw`, `a.draw`, `a.rand` and `a.rolled`, so the same
 seed and the same rules give the same world. A rule function must not keep state in a variable of its file.
 
-The name a mod's script gives `a.emit`, `a.cue`, `a.at_origin` or `a.rolled` is an action of the game or of a mod, or a
-declared `command`. Any other name is an error of the script. The action `fadeColor` keeps the queue busy for its duration
-and draws nothing.
+The name a mod's script gives `a.emit`, `a.cue`, `a.at_origin` or `a.rolled` is an action of the game or of a mod, or one
+of the game's own commands, such as `face` and `blend`. Any other name is an error of the script. The action
+`fadeColor` keeps the queue busy for its duration and draws nothing.
 
 A file must be Luau text. Compiled bytecode is refused. A rule file is at most 256 KiB and a mod has at most 32 of them.
 A call that loops without end is stopped by a budget of instructions and the file is reported as an error.

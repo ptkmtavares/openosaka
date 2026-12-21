@@ -36,12 +36,17 @@ fn load(extra: &str) -> Result<Rules, ScriptError> {
 
 /// A choice `probe` whose only conditional record runs `body` as its `when` function.
 fn probe(body: &str) -> String {
+    probe_named("probe", body)
+}
+
+/// [`probe`] under the name `name`, which its stage and records start with.
+fn probe_named(name: &str, body: &str) -> String {
     format!(
         r#"data:extend {{
-            {{ type = "choice", name = "probe", source = "test" }},
-            {{ type = "choice_stage", name = "probe_only", choice = "probe" }},
-            {{ type = "choice_record", name = "probe_always", stage = "probe_only", key = "always", weight = 1 }},
-            {{ type = "choice_record", name = "probe_maybe", stage = "probe_only", key = "maybe", weight = 1,
+            {{ type = "choice", name = "{name}", source = "test" }},
+            {{ type = "choice_stage", name = "{name}_only", choice = "{name}" }},
+            {{ type = "choice_record", name = "{name}_always", stage = "{name}_only", key = "always", weight = 1 }},
+            {{ type = "choice_record", name = "{name}_maybe", stage = "{name}_only", key = "maybe", weight = 1,
                when = function(f) {body} end }},
         }}"#
     )
@@ -121,10 +126,11 @@ fn run_script(body: &str) -> Result<Vec<Command>, ExpansionError> {
     expand_script("probe", &actor(&rules), &mut Rng::new(1))
 }
 
-/// The rules with a mod whose script `tuner:run` runs `script` and whose choice `probe` asks `when` and `weight`, and
-/// what running both reports.
+/// The rules with a mod whose script `tuner:run` runs `script` and whose choice `tuner:probe` asks `when` and `weight`,
+/// and what running both reports.
 fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
-    let source = probe(&format!("{when} end, weight = function(f) {weight}")).replace("weight = 1,\n", "");
+    let source =
+        probe_named("tuner:probe", &format!("{when} end, weight = function(f) {weight}")).replace("weight = 1,\n", "");
     let source = format!(
         "{source}\ndata:extend {{ {{ type = \"script\", name = \"tuner:run\", run = function(a) {script} end }} }}"
     );
@@ -142,7 +148,7 @@ fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
     let origins = [ActionOrigin { action_name: "stand", stored_origin: [0.0; 3], clip_period: Some(200.0) }];
     let with_clip = Actor { action_origins: &origins, ..actor(&rules) };
     let ran = expand_script("tuner:run", &with_clip, &mut Rng::new(1)).err().map(|error| error.to_string());
-    ran.into_iter().chain(picked(&rules).err().map(|error| error.to_string())).collect()
+    ran.into_iter().chain(picked_from(&rules, "tuner:probe").err().map(|error| error.to_string())).collect()
 }
 
 /// The game leaves a mod out when an error names one of its files, so every way a mod's function can fail must.

@@ -2,7 +2,7 @@
 //! definitions a Luau language server loads. Both come from the same documented types, facts and actor members, so
 //! neither can name a field the readers refuse.
 
-use crate::registry::{Field, KINDS, Kind, Shape};
+use crate::registry::{Field, KINDS, Kind, Shape, keeps_order, namespaced};
 use std::fmt::Write;
 
 /// One member of `f` or `a`: its name, its Luau type and what it means.
@@ -183,6 +183,13 @@ fn open_kinds() -> impl Iterator<Item = &'static Kind> {
     KINDS.iter().filter(|kind| kind.moddable)
 }
 
+/// The types of `open_kinds` that `wanted` holds, as a sentence lists them.
+fn listed(wanted: fn(&str) -> bool) -> String {
+    let names: Vec<String> =
+        open_kinds().filter(|kind| wanted(kind.name)).map(|kind| format!("`{}`", kind.name)).collect();
+    names.join(", ")
+}
+
 /// The reference page: the types a mod may use, the facts and the actor.
 pub fn markdown() -> String {
     let mut page = String::new();
@@ -196,8 +203,15 @@ pub fn markdown() -> String {
     let _ = writeln!(out, "## Types\n");
     let _ = writeln!(
         out,
-        "Every rule has a `type` and a `name`. `data:extend` also takes `after` or `before`, the name of a rule of the same type \
-         to place the new one next to, and `data:modify` takes `unset`, a list of the fields to remove.\n"
+        "Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types {}; the names \
+         of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.\n",
+        listed(namespaced)
+    );
+    let _ = writeln!(
+        out,
+        "`data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, \
+         for the types {}, whose order the game reads.\n",
+        listed(keeps_order)
     );
     for kind in open_kinds() {
         let _ = writeln!(out, "### `{}`\n\n{}\n", kind.name, kind.summary);
@@ -252,8 +266,9 @@ pub fn luau_definitions() -> String {
     for kind in open_kinds() {
         let name = pascal(kind.name);
         let _ = writeln!(out, "-- {}", kind.summary);
-        let _ =
-            writeln!(out, "type {name} = {}", luau_table(kind, &[("after", "string?"), ("before", "string?")], false));
+        let places: &[(&str, &str)] =
+            if keeps_order(kind.name) { &[("after", "string?"), ("before", "string?")] } else { &[] };
+        let _ = writeln!(out, "type {name} = {}", luau_table(kind, places, false));
         let _ = writeln!(out, "type {name}Change = {}\n", luau_table(kind, &[("unset", "{ string }?")], true));
         prototypes.push(name.clone());
         changes.push(format!("{name}Change"));

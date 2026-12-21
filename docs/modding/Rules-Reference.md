@@ -4,11 +4,13 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. `data:extend` also takes `after` or `before`, the name of a rule of the same type to place the new one next to, and `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+
+`data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
 ### `gate`
 
-A named probability. A draw is compared with its bound, and a function reads it as `gates.<name>`. The game reads the gate `supplier_guard`, which must exist, and its own functions read the other gates they name, so no gate the game's rules declare can be removed: change its `chance` instead.
+A named probability. A draw is compared with its bound, and a function reads it as `gates.<name>`, or `gates["<mod-id>:<slug>"]` for a mod's. The game reads the gate `supplier_guard`, which must exist, and its own functions read the other gates they name, so no gate the game's rules declare can be removed: change its `chance` instead.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
@@ -67,15 +69,9 @@ The commands one key queues, and what picking the key does to the actor. The nam
 | `run` | `(a: Actor) -> ()` | yes | Queues the commands of the script. |
 | `effect` | `"eat"`, `"wakeup"`, `"sleep"`, `"roll"`, `"relax"`, `"change"`, `"grooming"`, `"teleporter"`, `"doorbell"`, `"other"` | no | What picking the script does to the actor. The default is `other`. |
 
-### `command`
-
-A command name a script may queue. The name may have capitals.
-
-It has no fields besides `type` and `name`.
-
 ### `item`
 
-Something the shop sells and the actor can own: an accessory, a piece of clothing, a room object or the ending. The game keeps items in key order, as the original keeps its registry, whatever `after` and `before` say. The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must stay, with their classes. A room item shows a model and a card in the shop and the room when `item_model` and `shop_card` give it them.
+Something the shop sells and the actor can own: an accessory, a piece of clothing, a room object or the ending. The game keeps items in key order, as the original keeps its registry. The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must stay, with their classes. A room item shows a model and a card in the shop and the room when `item_model` and `shop_card` give it them.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
@@ -302,7 +298,7 @@ A sound played by a script or by a supported event.
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `sound` | string | yes | The sound member name without the sounds/ prefix. |
-| `trigger` | string | yes | The event trigger; use manual to play it from a script. |
+| `trigger` | `"manual"`, `"action-start"`, `"shop-offer"`, `"shop-purchase"`, `"item-worn"`, `"item-shown"`, `"decor-cycle"` | yes | The event that plays it, or `manual` for a script. |
 | `action` | the name of a `action` | no | The registered action for an action trigger. |
 | `item` | the name of a `item` | no | The item for a shop or item trigger. |
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |

@@ -40,8 +40,8 @@ use mlua::Table;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-/// Longest name of a gate, choice, replacement, script or command, in bytes: an identifier, not a sentence. The run stage
-/// sizes the words it reads off the Lua stack by it.
+/// Longest unqualified name of a gate, choice, replacement, script or command, in bytes: an identifier, not a sentence.
+/// The run stage sizes the words it reads off the Lua stack by it; a mod's `<mod>:<slug>` may be longer.
 pub const MAX_NAME: usize = 48;
 
 /// What the data stage declared.
@@ -126,11 +126,25 @@ impl Declared {
     }
 }
 
-/// Fails unless `name` is a lowercase identifier (digits and `_` after the first letter included), or one with capitals
-/// when `allow_capitals`: the spelling of a script or a command is the original's.
+/// Fails unless `name` is a mod's `<mod>:<slug>` or an identifier of at most [`MAX_NAME`] bytes, lowercase letters,
+/// digits and `_`, with capitals when `allow_capitals`: the spelling of a script or a command is the original's.
 fn check_name(what: &str, name: &str, allow_capitals: bool) -> Result<(), ScriptError> {
+    if let Some((namespace, slug)) = name.split_once(':') {
+        if openosaka_content::is_valid_slug(namespace) && openosaka_content::is_valid_slug(slug) {
+            return Ok(());
+        }
+        return Err(ScriptError::invalid(format!(
+            "{what}: the name is not `<mod>:<slug>`, each part up to {} lowercase letters, digits, `-` and `_`",
+            openosaka_content::MAX_SLUG_LEN
+        )));
+    }
+    if name.len() > MAX_NAME {
+        return Err(ScriptError::invalid(format!(
+            "{what}: the name is {} bytes long, and at most {MAX_NAME} are allowed",
+            name.len()
+        )));
+    }
     let valid = !name.is_empty()
-        && name.len() <= MAX_NAME
         && name.bytes().all(|b| {
             b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || (allow_capitals && b.is_ascii_uppercase())
         });

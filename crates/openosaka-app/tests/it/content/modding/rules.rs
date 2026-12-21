@@ -17,7 +17,7 @@ data:modify { type = "choice_record", name = "fallback_wash", weight = 1 }
 
 /// A record whose condition reads a gate nobody declared: it fails at the first pick, not when the rules load.
 const FAILING_RECORD: &str = r#"
-data:extend { { type = "choice_record", name = "fallback_broken", stage = "fallback_awake", key = "stand",
+data:extend { { type = "choice_record", name = "broken:fallback", stage = "fallback_awake", key = "stand",
   weight = 1, when = function(f) return gates.nobody_declared_this < 1 end } }
 "#;
 
@@ -25,7 +25,7 @@ data:extend { { type = "choice_record", name = "fallback_broken", stage = "fallb
 const FAILING_SCRIPT: &str = r#"
 data:extend {
   { type = "script", name = "broken:lost", run = function(a) a.walk_to("nowhere", "both") end },
-  { type = "choice_record", name = "fallback_lost", stage = "fallback_awake", key = "broken:lost", weight = 30000 },
+  { type = "choice_record", name = "broken:fallback_lost", stage = "fallback_awake", key = "broken:lost", weight = 30000 },
 }
 "#;
 

@@ -47,12 +47,12 @@ Add `evening-routine/rules/30-evening-pause.luau`:
 
 ```lua
 data:extend {
-  { type = "script", name = "evening_routine_pause", run = function(a)
+  { type = "script", name = "evening-routine:pause", run = function(a)
     a.emit("stand", "1500t")
   end },
-  { type = "choice_record", name = "fallback_evening_routine_pause", stage = "fallback_awake",
-    key = "evening_routine_pause", weight = 20, after = "fallback_dance",
-    when = function(f) return f.hour >= 18 and not f.latest_is("evening_routine_pause") end },
+  { type = "choice_record", name = "evening-routine:fallback_pause", stage = "fallback_awake",
+    key = "evening-routine:pause", weight = 20, after = "fallback_dance",
+    when = function(f) return f.hour >= 18 and not f.latest_is("evening-routine:pause") end },
 }
 ```
 

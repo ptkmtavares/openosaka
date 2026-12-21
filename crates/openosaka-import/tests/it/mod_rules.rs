@@ -30,7 +30,9 @@ fn rules_mod(from: &Path, id: &str, api: u32, files: &[(&str, &[u8])]) -> PathBu
 }
 
 const GATE: &str =
-    r#"data:extend { { type = "gate", name = "shared_gate", chance = 0.4, layer = "original", source = "A draw." } }"#;
+    r#"data:extend { { type = "gate", name = "tuner:gate", chance = 0.4, layer = "original", source = "A draw." } }"#;
+/// A rule two mods can both declare, so that the second to load breaks: an item's name is not the mod's own.
+const ITEM: &str = r#"data:extend { { type = "item", name = "sharedCoupon", class = "room", price = 1 } }"#;
 
 fn gate(ruleset: &Ruleset, name: &str) -> Option<f64> {
     ruleset.rules().unwrap().gate(name)
@@ -44,7 +46,7 @@ fn a_built_mod_changes_the_rules_of_the_session() {
         "tuner",
         5,
         &[
-            ("20-tune.luau", br#"data:modify { type = "gate", name = "shared_gate", chance = 0.9 }"#),
+            ("20-tune.luau", br#"data:modify { type = "gate", name = "tuner:gate", chance = 0.9 }"#),
             ("10-add.luau", GATE.as_bytes()),
         ],
     );
@@ -55,14 +57,14 @@ fn a_built_mod_changes_the_rules_of_the_session() {
     assert!(opened.warnings().is_empty(), "{:?}", opened.warnings());
     let resolution = openosaka_rules::resolve(&opened).unwrap();
     assert!(resolution.skipped().is_empty());
-    assert_eq!(gate(resolution.ruleset(), "shared_gate"), Some(f64::from(0.9f32)));
-    assert_eq!(gate(Ruleset::builtin(), "shared_gate"), None);
+    assert_eq!(gate(resolution.ruleset(), "tuner:gate"), Some(f64::from(0.9f32)));
+    assert_eq!(gate(Ruleset::builtin(), "tuner:gate"), None);
 
     let listed = modpack::list(&root, &mods).unwrap();
     assert_eq!(listed.mods[0].state, ModState::Ok);
     let changes: Vec<_> =
         listed.mods[0].rule_changes.iter().map(|t| (t.operation, t.kind.as_str(), t.name.as_str())).collect();
-    assert_eq!(changes, [(Operation::Add, "gate", "shared_gate"), (Operation::Modify, "gate", "shared_gate")]);
+    assert_eq!(changes, [(Operation::Add, "gate", "tuner:gate"), (Operation::Modify, "gate", "tuner:gate")]);
     let files: Vec<_> = listed.mods[0].rule_changes.iter().map(|t| t.file.as_str()).collect();
     assert_eq!(files, ["tuner/10-add.luau", "tuner/20-tune.luau"]);
     assert!(listed.conflicts.is_empty(), "a mod that changes its own prototype is no conflict");
@@ -120,12 +122,12 @@ fn the_build_refuses_rules_that_cannot_run_and_names_the_file() {
 #[test]
 fn a_mod_whose_rules_stop_loading_is_left_out_and_the_others_keep_playing() {
     let (root, mods) = tree("rules-mod-skip");
-    // Both mods declare the same gate. Each builds on its own: the second is built while the first is not in the order,
+    // Both mods declare the same item. Each builds on its own: the second is built while the first is not in the order,
     // which a later reordering can undo.
-    let second = rules_mod(&root.join("sources"), "second", 5, &[("gate.luau", GATE.as_bytes())]);
+    let second = rules_mod(&root.join("sources"), "second", 5, &[("item.luau", ITEM.as_bytes())]);
     modpack::add(&root, &mods, &second).unwrap();
     modpack::set_enabled(&mods, "second", false).unwrap();
-    let first = rules_mod(&root.join("sources"), "first", 5, &[("gate.luau", GATE.as_bytes())]);
+    let first = rules_mod(&root.join("sources"), "first", 5, &[("item.luau", ITEM.as_bytes())]);
     modpack::add(&root, &mods, &first).unwrap();
     modpack::set_enabled(&mods, "second", true).unwrap();
 
@@ -137,7 +139,7 @@ fn a_mod_whose_rules_stop_loading_is_left_out_and_the_others_keep_playing() {
     assert_eq!(content.mods().iter().map(|info| info.id.as_str()).collect::<Vec<_>>(), ["first"]);
     let warning = content.warnings().iter().find(|warning| warning.starts_with("mod `second` ignored")).unwrap();
     assert!(warning.contains("its rules do not load") && warning.contains("declared twice"), "{warning}");
-    assert_eq!(gate(resolution.ruleset(), "shared_gate"), Some(f64::from(0.4f32)));
+    assert!(resolution.ruleset().tables().items.iter().any(|item| item.name == "sharedCoupon"));
     let asset = rules_mod(&root.join("sources"), "asset", 5, &[]);
     fs::create_dir_all(asset.join("sounds")).unwrap();
     fs::write(asset.join("sounds/HELI2.wav"), crate::support::mod_inputs::wav(1, 48_000, &[0; 480])).unwrap();

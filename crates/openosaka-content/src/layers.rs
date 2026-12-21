@@ -152,7 +152,7 @@ pub fn hash_file(path: &Path) -> Result<String> {
 }
 
 /// Longest accepted slug: one leading character plus up to 63 more.
-pub(crate) const MAX_SLUG_LEN: usize = 64;
+pub const MAX_SLUG_LEN: usize = 64;
 
 /// Whether `id` is a lowercase `[a-z0-9][a-z0-9_-]` slug of at most 64 characters, which makes it one plain
 /// path component. Mod ids, decoration, clip and sound slugs, and requirement ids use it.

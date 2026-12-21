@@ -187,22 +187,28 @@ impl Store {
         self.admit("data:extend", &kind)?;
         let after = text(prototype, "after", "a prototype").map_err(invalid)?;
         let before = text(prototype, "before", "a prototype").map_err(invalid)?;
+        if !registry::keeps_order(&kind) && (after.is_some() || before.is_some()) {
+            let word = if after.is_some() { "after" } else { "before" };
+            return Err(mlua::Error::runtime(format!(
+                "data:extend: {kind} `{name}`: `{word}` does nothing, as the order of `{kind}` rules has no effect"
+            )));
+        }
         if let Some(owner) = self.owner.as_deref()
-            && (registry::expanded_kind(&kind) || (kind == "script" && name.contains(':')))
+            && registry::namespaced(&kind)
         {
             if !name
                 .split_once(':')
                 .is_some_and(|(namespace, slug)| namespace == owner && openosaka_content::is_valid_slug(slug))
             {
-                return Err(mlua::Error::runtime(format!("data:extend: {kind} `{name}` must use `{owner}:<slug>`")));
+                return Err(mlua::Error::runtime(format!(
+                    "data:extend: {kind} `{name}` must use `{owner}:<slug>`, the slug up to {} lowercase letters, \
+                     digits, `-` and `_`",
+                    openosaka_content::MAX_SLUG_LEN
+                )));
             }
-            if kind == "action" {
-                let action_kind = required_text(prototype, "kind", "data:extend of action").map_err(invalid)?;
-                if action_kind != "clip" || after.is_some() || before.is_some() {
-                    return Err(mlua::Error::runtime(format!(
-                        "data:extend: action `{name}` must be a clip appended in load order"
-                    )));
-                }
+            if kind == "action" && required_text(prototype, "kind", "data:extend of action").map_err(invalid)? != "clip"
+            {
+                return Err(mlua::Error::runtime(format!("data:extend: action `{name}` must be a clip")));
             }
         }
         // The position words are the store's, not a field of the type.
