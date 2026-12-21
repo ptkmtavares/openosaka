@@ -48,7 +48,7 @@ pub(crate) fn encode_draws<'a>(
     // The palette window is bound with the first draw and again whenever it moves.
     let mut bound_window = None;
     for (index, draw) in draws.iter().enumerate().map(|(offset, draw)| (first + offset, draw)) {
-        if resources.replaces_shadow(index) {
+        if resources.replaces_shadow(draw) {
             continue;
         }
         let geometry = draw_buffers(resources.generated.as_ref(), &resources.geometry_buffers, draw)

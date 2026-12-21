@@ -1,0 +1,722 @@
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    hash::{DefaultHasher, Hash, Hasher},
+};
+
+use openosaka_content::vertex_layout;
+use openosaka_scene::scene::{PreparedDraw, PreparedScene, QueuePass, SceneAssets, ShaderFamily, VertexSource};
+
+use super::source::{BoneColumns, CasterSource};
+use crate::RenderError;
+
+const MAX_TRIANGLE_VERTICES: usize = 12_000_000;
+
+/// The frames a rigid draw keeps its world transform before it joins the baked rigid set again. A draw that moved more
+/// recently (the fan's head and blades, the chair or the door an action moves) is extracted into [`Triangles::moved`]
+/// every frame instead, so its motion does not rebake the rigid set on every frame; rejoining rebakes it once. The
+/// frames are those of the scene's draws, not seconds: a paused scene that is drawn again settles as well. Source:
+/// tuned, with no original counterpart.
+const SETTLE_FRAMES: u32 = 60;
+/// The longest a draw waits to rejoin the rigid set, after settling and moving again several times.
+const MAX_SETTLE_FRAMES: u32 = SETTLE_FRAMES * 16;
+
+/// The highest point of geometry that lies on the floor, such as a rug, which casts no shadow. The base room's rug is
+/// at most 1.15 above the floor in the game, where items stand one unit higher than in the model, and the lowest rigid
+/// piece that rises above the floor starts 2.5 above it. Source: those heights of the base room's models, so 2.0 sits
+/// between them (`a_rug_casts_no_shadow_and_a_moved_piece_keeps_its_occlusion_where_it_rested`).
+const FLOOR_DECAL_TOP: f32 = 2.0;
+
+/// The world transform a rigid draw had last frame, the one it last kept for its settling window, and for how many
+/// frames it has kept the first.
+struct Track {
+    world: [u32; 16],
+    rest: [u32; 16],
+    still: u32,
+    /// The frames the draw must keep still to rejoin the rigid set: [`SETTLE_FRAMES`], doubled (up to
+    /// [`MAX_SETTLE_FRAMES`]) each time it moves again after settling for a second time, so a piece that starts and
+    /// stops over and over does not rebake the rigid set and the occlusion volume every time.
+    settle: u32,
+    /// Whether the draw has moved since it was first seen.
+    moved_before: bool,
+}
+
+impl Track {
+    fn new(world: [u32; 16]) -> Self {
+        Self { world, rest: world, still: SETTLE_FRAMES, settle: SETTLE_FRAMES, moved_before: false }
+    }
+
+    /// Records the world transform of the draw this frame. Tells whether it moved within its settling window.
+    fn observe(&mut self, world: [u32; 16]) -> bool {
+        if self.world == world {
+            self.still = self.still.saturating_add(1);
+            if self.still >= self.settle {
+                self.rest = world;
+            }
+        } else {
+            if self.still >= self.settle && self.moved_before {
+                self.settle = (self.settle * 2).min(MAX_SETTLE_FRAMES);
+            }
+            self.moved_before = true;
+            self.world = world;
+            self.still = 0;
+        }
+        self.still < self.settle
+    }
+}
+
+/// A frame's shadow casters in world space, as unindexed triangle lists.
+pub(crate) struct Triangles {
+    /// Rigid geometry that kept its place for [`SETTLE_FRAMES`]: baked once.
+    pub(crate) rigid: Vec<[f32; 4]>,
+    /// Rigid geometry that lies on the floor: it casts no shadow, but the occlusion volume counts it.
+    pub(crate) decals: Vec<[f32; 4]>,
+    /// Rigid geometry that moved within [`SETTLE_FRAMES`], where it last rested: the occlusion volume counts it there
+    /// while it moves, so the occlusion around a piece an action animates stays.
+    pub(crate) resting: Vec<[f32; 4]>,
+    /// Skinned and cloth geometry: drawn into the views of the light every frame.
+    pub(crate) moving: Vec<[f32; 4]>,
+    /// Rigid geometry that moved within [`SETTLE_FRAMES`]: drawn into a view of the light every frame.
+    pub(crate) moved: Vec<[f32; 4]>,
+    /// Each draw's run of vertices in `moving` or `moved`, in draw order.
+    pub(crate) spans: Vec<Span>,
+}
+
+/// One draw's vertices among the moving casters.
+#[derive(Clone, Copy)]
+pub(crate) struct Span {
+    /// In [`Triangles::moved`] rather than [`Triangles::moving`].
+    pub(crate) moved: bool,
+    /// A draw of Osaka's own model.
+    pub(crate) actor: bool,
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+}
+
+/// The base model of the actor, whose parts do not shadow each other.
+const ACTOR_ASSET: &str = "OSAKA";
+
+/// Whether `draw` is a part of the actor's own model.
+fn is_actor(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> bool {
+    assets.assets.get(draw.asset_index).is_some_and(|asset| asset.is_base() && asset.name == ACTOR_ASSET)
+}
+
+/// The built-in shadow quad that the room-shadow pass replaces.
+struct BuiltInShadowQuad {
+    asset: usize,
+    geometry: usize,
+}
+
+impl BuiltInShadowQuad {
+    fn resolve(assets: &SceneAssets) -> Option<Self> {
+        let (asset, osaka) =
+            assets.assets.iter().enumerate().find(|(_, asset)| asset.is_base() && asset.name == ACTOR_ASSET)?;
+        let mesh = osaka.model.meshes.iter().find(|mesh| mesh.name == "maruKageShape")?;
+        let [quad] = mesh.submeshes.as_slice() else { return None };
+        Some(Self { asset, geometry: quad.geometry_index })
+    }
+
+    fn matches(&self, draw: &PreparedDraw<'_, '_>) -> bool {
+        !draw.generated && self.asset == draw.asset_index && self.geometry == draw.geometry_index
+    }
+}
+
+pub(crate) fn eligible(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> Result<bool, RenderError> {
+    if draw.generated
+        || !draw.depth_write
+        || draw.pass != QueuePass::Primary
+        || draw.light_index != 0
+        || matches!(
+            draw.shader_family,
+            ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat
+        )
+        || draw.material_rgba[3] < 1.0
+    {
+        return Ok(false);
+    }
+    let asset = assets.assets.get(draw.asset_index).ok_or_else(|| error(draw, "missing asset"))?;
+    if asset.is_base()
+        && asset.name == "ROOM"
+        && matches!(draw.source_transform_name, "skyCilinderDay" | "skyCilinderEvening" | "skyCilinderNight")
+    {
+        return Ok(false);
+    }
+    let texture = assets.textures.get(draw.texture_frame_id).ok_or_else(|| error(draw, "missing texture"))?;
+    Ok(!texture.image.alpha)
+}
+
+/// How a draw receives room shadows: what the scene pass reads its visibility from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Receiver {
+    /// Not lit by the main light, or drawn without room shadows.
+    None,
+    /// Rigid geometry that stood still for [`SETTLE_FRAMES`]: it receives from the cached map and the views, and casts
+    /// into the cached map unless it lies on the floor (a rug casts none).
+    Rigid,
+    /// Skinned and cloth geometry.
+    Deforming,
+    /// Rigid geometry that moved within [`SETTLE_FRAMES`].
+    Moved,
+}
+
+impl Receiver {
+    /// Bits of the draw word that hold the receiver kind; the actor flag is the bit above them.
+    pub(crate) const KIND_BITS: u32 = 4;
+
+    /// The number the scene shader knows the kind by.
+    pub(crate) const fn kind(self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::Rigid => 1,
+            Self::Deforming => 2,
+            Self::Moved => 3,
+        }
+    }
+
+    /// The word the scene shader reads in `DrawBlock::indices.z`: the kind in its low [`Self::KIND_BITS`] bits, then
+    /// whether the draw is a part of the actor's own model.
+    pub(crate) fn word(self, actor: bool) -> u32 {
+        self.kind() | (u32::from(actor) << Self::KIND_BITS)
+    }
+}
+
+pub(crate) struct TriangleCache {
+    pub(crate) triangles: Triangles,
+    built_in_shadow: Option<BuiltInShadowQuad>,
+    positions: Vec<[f32; 4]>,
+    /// The positions of the moved draw being extracted at its rest transform.
+    rest_positions: Vec<[f32; 4]>,
+    /// Per draw of the scene last extracted: the transform it last rested at, as bits.
+    rests: Vec<[u32; 16]>,
+    /// Per draw identity, how many draws of the frame so far had it: draws that only differ by instance are told apart
+    /// by their order.
+    seen: HashMap<u64, u32>,
+    /// The vertices of each geometry that casts, parsed once, by the address of the geometry.
+    sources: HashMap<usize, CasterSource>,
+    /// Scratch: the composed matrices of the bones of the skinned draw being extracted.
+    columns: Vec<BoneColumns>,
+    key: Option<u64>,
+    /// Identity of the geometry the occlusion volume counts: the rigid draws and the moved ones at their rest.
+    ambient_key: u64,
+    /// Identity of the extracted rigid casters.
+    rigid_generation: u64,
+    /// Every rigid draw seen so far, by [`identity`].
+    tracks: HashMap<u64, Track>,
+    /// Per draw of the scene last extracted.
+    pub(crate) receivers: Vec<Receiver>,
+    /// Per draw of the scene last extracted: whether it is a part of the actor's own model.
+    pub(crate) actors: Vec<bool>,
+}
+
+impl TriangleCache {
+    pub(crate) fn new(assets: &SceneAssets) -> Self {
+        Self {
+            triangles: Triangles {
+                rigid: Vec::new(),
+                decals: Vec::new(),
+                resting: Vec::new(),
+                moving: Vec::new(),
+                moved: Vec::new(),
+                spans: Vec::new(),
+            },
+            built_in_shadow: BuiltInShadowQuad::resolve(assets),
+            positions: Vec::new(),
+            rest_positions: Vec::new(),
+            rests: Vec::new(),
+            seen: HashMap::new(),
+            sources: HashMap::new(),
+            columns: Vec::new(),
+            key: None,
+            ambient_key: 0,
+            rigid_generation: 0,
+            tracks: HashMap::new(),
+            receivers: Vec::new(),
+            actors: Vec::new(),
+        }
+    }
+
+    pub(crate) fn replaces_shadow(&self, draw: &PreparedDraw<'_, '_>) -> bool {
+        self.built_in_shadow.as_ref().is_some_and(|shadow| shadow.matches(draw))
+    }
+
+    /// Records the world transform of a rigid draw. Tells whether it moved within its settling window, and the
+    /// transform it last kept for that long.
+    fn moved(&mut self, draw: &PreparedDraw<'_, '_>) -> (bool, [u32; 16]) {
+        let world = draw.world.map(f32::to_bits);
+        let identity = identity(draw);
+        let count = self.seen.entry(identity).or_insert(0);
+        // Two draws of one geometry, span and node (instances) would share a track, and each would see the other's
+        // transform as a move. Their order in the scene tells them apart; if it changes between frames they both read
+        // as moved, which is only slower, never wrong.
+        let key = identity.wrapping_add(u64::from(*count).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        *count += 1;
+        let track = self.tracks.entry(key).or_insert_with(|| Track::new(world));
+        let moved = track.observe(world);
+        (moved, track.rest)
+    }
+
+    /// Identifies the geometry the occlusion volume was baked from.
+    pub(crate) fn ambient_key(&self) -> u64 {
+        self.ambient_key
+    }
+
+    /// Extracts the shadow casters of `scene` and how each of its draws receives: the rigid set again only when it
+    /// changed, the rest on every call.
+    pub(crate) fn update(&mut self, assets: &SceneAssets, scene: &PreparedScene<'_, '_>) -> Result<u64, RenderError> {
+        // The sum of the rigid draws' own hashes: the scene may list the same draws in another order from frame to
+        // frame, and the same set keeps its triangles and their depth map.
+        let mut key = 0u64;
+        let mut ambient_key = 0u64;
+        self.seen.clear();
+        self.receivers.clear();
+        self.actors.clear();
+        self.rests.clear();
+        let draws = scene.draws.len();
+        self.receivers.try_reserve(draws).map_err(|_| RenderError("receiver allocation failed".into()))?;
+        self.actors.try_reserve(draws).map_err(|_| RenderError("receiver allocation failed".into()))?;
+        self.rests.try_reserve(draws).map_err(|_| RenderError("receiver allocation failed".into()))?;
+        for draw in scene.draws.iter() {
+            let actor = is_actor(assets, draw);
+            let mut rest = draw.world.map(f32::to_bits);
+            let receiver = if self.replaces_shadow(draw) || !eligible(assets, draw)? {
+                Receiver::None
+            } else if matches!(
+                draw.shader_family,
+                ShaderFamily::Skin2 | ShaderFamily::Skin3 | ShaderFamily::Skin4 | ShaderFamily::Dynamic
+            ) {
+                Receiver::Deforming
+            } else {
+                let (moved, at_rest) = self.moved(draw);
+                rest = at_rest;
+                // Her rigid parts, once she stands still, would shadow her body from the fixed map, and every time
+                // she stopped or moved again the fixed map and the occlusion volume would be made again.
+                if moved || actor { Receiver::Moved } else { Receiver::Rigid }
+            };
+            self.receivers.push(receiver);
+            self.actors.push(actor);
+            self.rests.push(rest);
+            if receiver == Receiver::Rigid || (receiver == Receiver::Moved && !actor) {
+                let hash = caster_hash(draw, &rest);
+                ambient_key = ambient_key.wrapping_add(hash);
+                if receiver == Receiver::Rigid {
+                    key = key.wrapping_add(hash);
+                }
+            }
+        }
+        let ambient_changed = self.ambient_key != ambient_key;
+        self.ambient_key = ambient_key;
+        let rigid_changed = self.key != Some(key);
+        // The occlusion volume counts the moved pieces where they rest, so their rest-pose triangles are made again
+        // whenever its key changed: a piece that left the scene, or arrived in it, changes it without the rigid key.
+        let rest_changed = rigid_changed || ambient_changed;
+        if rigid_changed {
+            self.key = None;
+            self.triangles.rigid.clear();
+            self.triangles.decals.clear();
+        }
+        if rest_changed {
+            self.triangles.resting.clear();
+        }
+        self.triangles.moving.clear();
+        self.triangles.moved.clear();
+        self.triangles.spans.clear();
+        let mut inverse_view = None;
+        for (((draw, &receiver), &actor), rest) in
+            scene.draws.iter().zip(&self.receivers).zip(&self.actors).zip(&self.rests)
+        {
+            if receiver == Receiver::None || (receiver == Receiver::Rigid && !rigid_changed) {
+                continue;
+            }
+            let asset = assets.assets.get(draw.asset_index).ok_or_else(|| error(draw, "missing asset"))?;
+            if !asset
+                .model
+                .geometries
+                .get(draw.geometry_index)
+                .is_some_and(|geometry| std::ptr::eq(geometry, draw.geometry))
+            {
+                return Err(error(draw, "geometry does not match asset"));
+            }
+            let skin = matches!(draw.shader_family, ShaderFamily::Skin2 | ShaderFamily::Skin3 | ShaderFamily::Skin4);
+            let cloth = draw.shader_family == ShaderFamily::Dynamic;
+            if cloth != (draw.vertex_source == VertexSource::DynamicCloth) {
+                return Err(error(draw, "vertex source does not match shader"));
+            }
+            let geometry = draw.geometry;
+            let stride = geometry.stride as usize;
+            let layout =
+                vertex_layout(geometry.mask, stride).ok_or_else(|| error(draw, "unsupported vertex layout"))?;
+            let lanes: u8 = match draw.shader_family {
+                ShaderFamily::Skin2 => 2,
+                ShaderFamily::Skin3 => 3,
+                ShaderFamily::Skin4 => 4,
+                _ => 0,
+            };
+            let bytes = if cloth {
+                draw.cloth_index
+                    .and_then(|index| scene.cloths.get(index))
+                    .ok_or_else(|| error(draw, "missing cloth output"))?
+                    .output_vertices()
+            } else {
+                &geometry.vertex_bytes
+            };
+            let count = draw.vertex_count as usize;
+            if count > MAX_TRIANGLE_VERTICES
+                || count != geometry.vertex_count as usize
+                || count.checked_mul(stride) != Some(bytes.len())
+            {
+                return Err(error(draw, "invalid vertex span"));
+            }
+            let palette = scene
+                .palette_rows
+                .get(draw.palette_rows.clone())
+                .ok_or_else(|| error(draw, "invalid palette range"))?;
+            let view_to_world = if skin {
+                if inverse_view.is_none() {
+                    inverse_view = Some(
+                        invert_affine(&scene.camera.view)
+                            .ok_or_else(|| error(draw, "camera view is not invertible"))?,
+                    );
+                }
+                inverse_view.as_ref()
+            } else {
+                None
+            };
+            let positions = &mut self.positions;
+            positions.clear();
+            positions.try_reserve(count).map_err(|_| error(draw, "vertex allocation failed"))?;
+            // A moved piece the occlusion volume counts where it last rested.
+            let at_rest = receiver == Receiver::Moved && !actor && rest_changed;
+            let rest_positions = &mut self.rest_positions;
+            rest_positions.clear();
+            if at_rest {
+                rest_positions.try_reserve(count).map_err(|_| error(draw, "vertex allocation failed"))?;
+            }
+            if cloth {
+                // The cloth's vertices are new every frame, already in world space.
+                for vertex in bytes.chunks_exact(stride) {
+                    let p = [
+                        word(vertex, layout.position),
+                        word(vertex, layout.position + 4),
+                        word(vertex, layout.position + 8),
+                        1.0,
+                    ];
+                    if !p.iter().all(|value| value.is_finite()) {
+                        return Err(error(draw, "non-finite world position"));
+                    }
+                    positions.push(p);
+                }
+            } else {
+                let key = draw.geometry as *const _ as usize;
+                let source = match self.sources.entry(key) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let source = CasterSource::build(bytes, &layout, skin.then_some(usize::from(lanes)))
+                            .map_err(|message| error(draw, message))?;
+                        entry.insert(source)
+                    }
+                };
+                match view_to_world {
+                    Some(inverse) if skin => source.skin(palette, inverse, &mut self.columns, positions),
+                    _ => source.place(&draw.world, positions),
+                }
+                .map_err(|message| error(draw, message))?;
+                if at_rest {
+                    source.place(&rest.map(f32::from_bits), rest_positions).map_err(|message| error(draw, message))?;
+                }
+            }
+            let start = draw.first_index as usize;
+            let end = start.checked_add(draw.index_count as usize).ok_or_else(|| error(draw, "index span overflow"))?;
+            if geometry.index_bytes.len()
+                != (geometry.index_count as usize)
+                    .checked_mul(2)
+                    .ok_or_else(|| error(draw, "index byte count overflow"))?
+                || end > geometry.index_count as usize
+            {
+                return Err(error(draw, "invalid index span"));
+            }
+            let indices = &geometry.index_bytes[start * 2..end * 2];
+            if at_rest {
+                append_triangles(draw, &mut self.triangles.resting, rest_positions, indices)?;
+            }
+            // A piece that lies on the floor casts no shadow.
+            let decal = receiver == Receiver::Rigid && positions.iter().all(|p| p[1] <= FLOOR_DECAL_TOP);
+            let target = match receiver {
+                Receiver::None => continue,
+                Receiver::Deforming => &mut self.triangles.moving,
+                Receiver::Moved => &mut self.triangles.moved,
+                Receiver::Rigid if decal => &mut self.triangles.decals,
+                Receiver::Rigid => &mut self.triangles.rigid,
+            };
+            let start = target.len();
+            append_triangles(draw, target, positions, indices)?;
+            let end = target.len();
+            if receiver != Receiver::Rigid && end > start {
+                // MAX_TRIANGLE_VERTICES keeps both within u32.
+                let moved = receiver == Receiver::Moved;
+                self.triangles.spans.push(Span { moved, actor, start: start as u32, end: end as u32 });
+            }
+        }
+        self.key = Some(key);
+        if rigid_changed {
+            self.rigid_generation += 1;
+        }
+        Ok(self.rigid_generation)
+    }
+}
+
+/// Appends the triangles of `indices`, the index span of `draw`, with their vertices from `positions`.
+fn append_triangles(
+    draw: &PreparedDraw<'_, '_>,
+    target: &mut Vec<[f32; 4]>,
+    positions: &[[f32; 4]],
+    indices: &[u8],
+) -> Result<(), RenderError> {
+    let max_new = match draw.primitive_type {
+        4 if draw.index_count >= 3 && draw.index_count.is_multiple_of(3) => draw.index_count as usize,
+        5 if draw.index_count >= 3 => {
+            (draw.index_count as usize - 2).checked_mul(3).ok_or_else(|| error(draw, "triangle count overflow"))?
+        }
+        _ => return Err(error(draw, "invalid triangle topology")),
+    };
+    if target.len().checked_add(max_new).is_none_or(|len| len > MAX_TRIANGLE_VERTICES) {
+        return Err(error(draw, "triangle limit exceeded"));
+    }
+    target.try_reserve(max_new).map_err(|_| error(draw, "triangle allocation failed"))?;
+    if draw.primitive_type == 4 {
+        // A triangle list: each triangle is three indices, six bytes.
+        for triangle in indices.as_chunks::<6>().0 {
+            let index = |at: usize| usize::from(u16::from_le_bytes([triangle[at], triangle[at + 1]]));
+            let [a, b, c] = [index(0), index(2), index(4)];
+            let (Some(&pa), Some(&pb), Some(&pc)) = (positions.get(a), positions.get(b), positions.get(c)) else {
+                return Err(error(draw, "index outside vertex span"));
+            };
+            if a != b && b != c && a != c {
+                target.extend_from_slice(&[pa, pb, pc]);
+            }
+        }
+        return Ok(());
+    }
+    let mut strip = [0usize; 2];
+    let mut n = 0usize;
+    let mut triangle = [0usize; 3];
+    for &pair in indices.as_chunks::<2>().0 {
+        let index = u16::from_le_bytes(pair) as usize;
+        if draw.primitive_type == 5 && index == u16::MAX as usize {
+            n = 0;
+            continue;
+        }
+        if index >= positions.len() {
+            return Err(error(draw, "index outside vertex span"));
+        }
+        if draw.primitive_type == 4 {
+            triangle[n % 3] = index;
+            n += 1;
+            if !n.is_multiple_of(3) {
+                continue;
+            }
+        } else {
+            if n < 2 {
+                strip[n] = index;
+                n += 1;
+                continue;
+            }
+            triangle = if n.is_multiple_of(2) { [strip[0], strip[1], index] } else { [strip[1], strip[0], index] };
+            strip = [strip[1], index];
+            n += 1;
+        }
+        if triangle[0] != triangle[1] && triangle[1] != triangle[2] && triangle[0] != triangle[2] {
+            target.extend(triangle.map(|index| positions[index]));
+        }
+    }
+    Ok(())
+}
+
+/// What tells a rigid draw standing at `world` apart from the others of a frame: its geometry, its index span and the
+/// transform.
+fn caster_hash(draw: &PreparedDraw<'_, '_>, world: &[u32; 16]) -> u64 {
+    let mut hash = DefaultHasher::new();
+    (draw.geometry as *const _ as usize).hash(&mut hash);
+    draw.asset_index.hash(&mut hash);
+    draw.geometry_index.hash(&mut hash);
+    draw.first_index.hash(&mut hash);
+    draw.index_count.hash(&mut hash);
+    draw.vertex_count.hash(&mut hash);
+    draw.primitive_type.hash(&mut hash);
+    world.hash(&mut hash);
+    hash.finish()
+}
+
+/// What tells a rigid draw apart from the others of a frame and finds it again in the next one: its geometry, index
+/// span and node.
+fn identity(draw: &PreparedDraw<'_, '_>) -> u64 {
+    let mut hash = DefaultHasher::new();
+    (draw.geometry as *const _ as usize).hash(&mut hash);
+    draw.asset_index.hash(&mut hash);
+    draw.first_index.hash(&mut hash);
+    draw.index_count.hash(&mut hash);
+    draw.source_transform_name.hash(&mut hash);
+    hash.finish()
+}
+
+fn error(draw: &PreparedDraw<'_, '_>, message: &str) -> RenderError {
+    RenderError(format!("lighting draw {}: {message}", draw.queue_sequence))
+}
+
+fn word(bytes: &[u8], offset: usize) -> f32 {
+    f32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]])
+}
+
+pub(crate) fn invert_affine(m: &[f32; 16]) -> Option<[f32; 16]> {
+    let [a, b, c, _, d, e, f, _, g, h, i, _, x, y, z, _] = *m;
+    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    if !det.is_finite() || det.abs() < f32::EPSILON {
+        return None;
+    }
+    let r = 1.0 / det;
+    let mut out = [
+        (e * i - f * h) * r,
+        (c * h - b * i) * r,
+        (b * f - c * e) * r,
+        0.0,
+        (f * g - d * i) * r,
+        (a * i - c * g) * r,
+        (c * d - a * f) * r,
+        0.0,
+        (d * h - e * g) * r,
+        (b * g - a * h) * r,
+        (a * e - b * d) * r,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ];
+    for axis in 0..3 {
+        out[12 + axis] = -(x * out[axis] + y * out[4 + axis] + z * out[8 + axis]);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A transform the tests move a draw to: only the bits matter.
+    fn at(x: f32) -> [u32; 16] {
+        let mut world = [0.0; 16];
+        world[12] = x;
+        world.map(f32::to_bits)
+    }
+
+    #[test]
+    fn a_draw_rejoins_the_rigid_set_after_its_window_and_waits_twice_as_long_after_moving_again() {
+        let mut track = Track::new(at(0.0));
+        assert!(!track.observe(at(0.0)), "a draw first seen is still");
+        assert!(track.observe(at(1.0)), "it moved");
+        for frame in 1..SETTLE_FRAMES {
+            assert!(track.observe(at(1.0)), "frame {frame} of its window");
+        }
+        assert!(!track.observe(at(1.0)), "it rejoins after the window");
+        assert_eq!(track.rest, at(1.0));
+        // It had settled, so the next window is twice as long.
+        assert!(track.observe(at(2.0)));
+        for frame in 1..2 * SETTLE_FRAMES {
+            assert!(track.observe(at(2.0)), "frame {frame} of its second window");
+        }
+        assert!(!track.observe(at(2.0)));
+        assert_eq!(track.rest, at(2.0));
+    }
+
+    #[test]
+    fn a_draw_that_keeps_moving_before_it_settles_does_not_lengthen_its_window() {
+        let mut track = Track::new(at(0.0));
+        for step in 1..=3 * SETTLE_FRAMES {
+            assert!(track.observe(at(step as f32)));
+        }
+        assert_eq!(track.settle, SETTLE_FRAMES);
+        // Only a draw that settled and moves again has its window doubled, up to a limit.
+        let mut track = Track::new(at(0.0));
+        for round in 0..8 {
+            for _ in 0..=track.settle {
+                track.observe(at(round as f32));
+            }
+            track.observe(at(round as f32 + 0.5));
+        }
+        assert_eq!(track.settle, MAX_SETTLE_FRAMES);
+    }
+
+    #[test]
+    fn the_receiver_word_carries_the_kind_and_the_actor_flag_apart() {
+        for receiver in [Receiver::None, Receiver::Rigid, Receiver::Deforming, Receiver::Moved] {
+            for actor in [false, true] {
+                let word = receiver.word(actor);
+                assert_eq!(word & ((1 << Receiver::KIND_BITS) - 1), receiver.kind());
+                assert_eq!(word >> Receiver::KIND_BITS, u32::from(actor));
+            }
+        }
+    }
+
+    /// Her rigid parts that keep still would join the baked rigid set and shadow her body from it, and each time she
+    /// stopped or moved the set would be baked again.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn osakas_parts_stay_out_of_the_rigid_set_when_she_stands_still() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            let mut cache = TriangleCache::new(assets);
+            for _ in 0..=SETTLE_FRAMES {
+                cache.update(assets, scene).unwrap();
+            }
+            let mut rigid = 0;
+            let mut still = 0;
+            for (&actor, receiver) in cache.actors.iter().zip(&cache.receivers) {
+                match receiver {
+                    Receiver::Rigid if actor => rigid += 1,
+                    Receiver::Moved if actor => still += 1,
+                    _ => {}
+                }
+            }
+            assert_eq!(rigid, 0, "parts of her model in the rigid set");
+            assert!(still > 0, "the scene has rigid parts of her model that stand still");
+        });
+    }
+
+    /// A rug lies on the floor and casts no shadow, and a piece an action moves keeps the occlusion around it where it
+    /// rested, without the occlusion volume being baked again for each frame of the motion.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_rug_casts_no_shadow_and_a_moved_piece_keeps_its_occlusion_where_it_rested() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            // The game stands its items one unit above the model's floor: the rug is a decal there as well.
+            let rug = scene.draws.iter().position(|draw| draw.mesh.name == "kotatsuShape").unwrap();
+            scene.draws.make_mut()[rug].world[13] += 1.0;
+            let mut cache = TriangleCache::new(assets);
+            for _ in 0..=SETTLE_FRAMES {
+                cache.update(assets, scene).unwrap();
+            }
+            assert!(matches!(cache.receivers[rug], Receiver::Rigid));
+            assert!(cache.triangles.decals.len() > 6, "the floor and the rug lie on the floor");
+            assert!(
+                cache.triangles.decals.iter().any(|vertex| (vertex[1] - 1.1427).abs() < 1e-3),
+                "the rug is a decal"
+            );
+            assert!(cache.triangles.decals.iter().all(|vertex| vertex[1] <= FLOOR_DECAL_TOP));
+            let counted = |cache: &TriangleCache| {
+                cache.triangles.rigid.len() + cache.triangles.decals.len() + cache.triangles.resting.len()
+            };
+            let (key, before) = (cache.ambient_key(), counted(&cache));
+            let desk = scene.draws.iter().position(|draw| draw.mesh.name == "deskShape2003").unwrap();
+            for _ in 0..3 {
+                scene.draws.make_mut()[desk].world[12] += 5.0;
+                cache.update(assets, scene).unwrap();
+                assert_eq!(cache.receivers[desk], Receiver::Moved);
+                assert_eq!(cache.ambient_key(), key, "the occlusion volume is not baked again while it moves");
+                assert_eq!(counted(&cache), before, "the occlusion volume still counts the desk");
+            }
+            assert!(!cache.triangles.resting.is_empty());
+            for _ in 0..=SETTLE_FRAMES {
+                cache.update(assets, scene).unwrap();
+            }
+            assert_ne!(cache.ambient_key(), key, "where the desk settles, the volume counts it");
+            assert!(cache.triangles.resting.is_empty());
+        });
+    }
+}

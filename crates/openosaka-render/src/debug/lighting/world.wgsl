@@ -33,9 +33,9 @@ fn visibility(pixel: vec2i, reference: bool) -> vec4f {
     let n = normal_at(position.w);
     let scale = scene_scale();
     let bias = max(scale * 0.00002, 1e-5);
-    let ao_range = lab.eye.w;
+    let ao_range = frame.eye.w;
     let origin = p + n * bias;
-    let to_light = lab.light.xyz - origin;
+    let to_light = frame.light.xyz - origin;
     let light_axis = select(n, normalize(to_light), dot(to_light, to_light) > 1e-20);
     let light_x = basis_x(light_axis);
     let light_y = cross(light_axis, light_x);
@@ -51,7 +51,7 @@ fn visibility(pixel: vec2i, reference: bool) -> vec4f {
         if i >= samples { break; }
         let s = sequence(i, rotation);
         let disk = sqrt(s.x) * vec2f(cos(s.y), sin(s.y));
-        let emitter_sample = lab.light.xyz + max(lab.light.w, 0.0) * (disk.x * light_x + disk.y * light_y);
+        let emitter_sample = frame.light.xyz + max(frame.light.w, 0.0) * (disk.x * light_x + disk.y * light_y);
         let ray = emitter_sample - origin;
         let distance = length(ray);
         if distance <= bias || trace(origin, ray / distance, distance - bias) >= distance - bias { direct += 1.0; }

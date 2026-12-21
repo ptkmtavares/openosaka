@@ -5,7 +5,7 @@ struct Frame {
     image: vec4f,
 }
 
-@group(0) @binding(0) var<uniform> lab: Frame;
+@group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var positions: texture_2d<f32>;
 // x: rigid triangle index + 1, or 0 on deforming geometry and the background; y: its barycentrics as unorm16x2.
 @group(0) @binding(2) var surfaces: texture_2d<u32>;
@@ -61,9 +61,9 @@ fn normal_at(packed: f32) -> vec3f {
     return normalize(vec3f(select(o, oct_fold(o), z < 0.0), z));
 }
 
-// Screen-space horizon occlusion within `lab.eye.w`. With `deforming_only`, only deforming pixels occlude.
+// Screen-space horizon occlusion within `frame.eye.w`. With `deforming_only`, only deforming pixels occlude.
 fn contact_visibility(pixel: vec2i, p: vec3f, n: vec3f, deforming_only: bool) -> f32 {
-    let world_radius = lab.eye.w;
+    let world_radius = frame.eye.w;
     let units_per_pixel = max(0.2,
         min(length(derivative(pixel, vec2i(1, 0), p)), length(derivative(pixel, vec2i(0, 1), p))));
     let pixel_radius = clamp(world_radius / units_per_pixel, 4.0, 40.0);
@@ -79,7 +79,7 @@ fn contact_visibility(pixel: vec2i, p: vec3f, n: vec3f, deforming_only: bool) ->
             let d = length(front);
             if d < 0.15 || d > world_radius { continue; }
             // Occupy only the interval from the visible sample to a point just behind it in camera space.
-            let back = front + normalize(q.xyz - lab.eye.xyz) * 2.0;
+            let back = front + normalize(q.xyz - frame.eye.xyz) * 2.0;
             let a = saturate(dot(front, n) / d);
             let b = saturate(dot(normalize(back), n));
             let high = max(a, b);
@@ -111,15 +111,15 @@ struct CameraTargets {
 // Deforming geometry is drawn as instance 1. Both streams are unindexed triangle lists.
 @vertex fn world_in_camera(@location(0) world: vec4f, @builtin(instance_index) instance: u32,
                            @builtin(vertex_index) vertex: u32) -> CameraVertex {
-    var clip = vec4f(dot(lab.camera[0], world), dot(lab.camera[1], world),
-                     dot(lab.camera[2], world), dot(lab.camera[3], world));
-    clip = vec4f(clip.xy * lab.image.xy + lab.image.zw * clip.w, clip.zw);
+    var clip = vec4f(dot(frame.camera[0], world), dot(frame.camera[1], world),
+                     dot(frame.camera[2], world), dot(frame.camera[3], world));
+    clip = vec4f(clip.xy * frame.image.xy + frame.image.zw * clip.w, clip.zw);
     let corner = vertex % 3u;
     return CameraVertex(clip, world.xyz, instance, vertex / 3u, vec2f(f32(corner == 1u), f32(corner == 2u)));
 }
 
 @fragment fn write_world(input: CameraVertex) -> CameraTargets {
-    let eye = normalize(lab.eye.xyz - input.world);
+    let eye = normalize(frame.eye.xyz - input.world);
     let area = cross(dpdx(input.world), dpdy(input.world));
     let squared = dot(area, area);
     let unit = select(eye, area * inverseSqrt(max(squared, 1e-20)), squared > 1e-20);

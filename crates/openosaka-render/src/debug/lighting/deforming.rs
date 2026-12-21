@@ -1,4 +1,4 @@
-use super::lighting::MeshBuffers;
+use super::buffers::MeshBuffers;
 
 /// Texels per side of the deforming geometry's map: about one room unit per texel around a standing actor.
 const MAP_SIZE: u32 = 256;
@@ -54,7 +54,7 @@ impl DeformingMap {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("deforming map shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("lighting_deforming.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(include_str!("deforming.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("deforming map layout"),

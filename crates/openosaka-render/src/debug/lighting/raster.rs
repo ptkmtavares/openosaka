@@ -1,25 +1,34 @@
-use super::lighting::{COMMON_SHADER, MASK_FORMAT, MeshBuffers};
+use super::{
+    buffers::MeshBuffers,
+    shaders::{MASK_FORMAT, common_shader},
+};
+use crate::shadow::{ATLAS_SHADER, DEPTH_SHADER};
 
+/// Texels along a face of the comparison's radial depth maps.
 const SHADOW_SIZE: u32 = 384;
 const FACE_COUNT: u32 = 6;
 
 /// Rasterized radial-depth shadows for the lighting capture.
 pub(crate) struct Raster {
-    shadow_pipeline: wgpu::RenderPipeline,
+    radial: Radial,
     mask_pipeline: wgpu::RenderPipeline,
-    face_buffers: [wgpu::Buffer; 6],
-    face_groups: [wgpu::BindGroup; 6],
     rigid_faces: [wgpu::TextureView; 6],
     moving_faces: [wgpu::TextureView; 6],
     depth: wgpu::TextureView,
     textures_layout: wgpu::BindGroupLayout,
     shadow_group: wgpu::BindGroup,
-    rigid_array: wgpu::TextureView,
     cached_rigid: Option<(u64, [u32; 3])>,
 }
 
-impl Raster {
-    pub(crate) fn new(device: &wgpu::Device, common: &wgpu::BindGroupLayout) -> Self {
+/// The projection and radial depth pipeline of the comparison's cube faces.
+struct Radial {
+    pipeline: wgpu::RenderPipeline,
+    face_buffers: [wgpu::Buffer; 6],
+    face_groups: [wgpu::BindGroup; 6],
+}
+
+impl Radial {
+    fn new(device: &wgpu::Device) -> Self {
         let face_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("raster light face"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -50,13 +59,16 @@ impl Raster {
         });
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("raster radial depth shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("lighting_raster_depth.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                format!("{DEPTH_SHADER}\n{ATLAS_SHADER}\n{}", include_str!("raster_depth.wgsl")).into(),
+            ),
         });
         let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("raster depth layout"),
             bind_group_layouts: &[Some(&face_layout)],
             immediate_size: 0,
         });
+        let targets = [Some(wgpu::TextureFormat::R32Float.into())];
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("raster radial depth"),
             layout: Some(&shadow_layout),
@@ -87,15 +99,26 @@ impl Raster {
                 module: &shadow_shader,
                 entry_point: Some("fs_depth"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::R32Float,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &targets,
             }),
             multiview_mask: None,
             cache: None,
         });
+        Self { pipeline: shadow_pipeline, face_buffers, face_groups }
+    }
+
+    fn set_light(&self, queue: &wgpu::Queue, light: [f32; 3]) {
+        for (face, buffer) in self.face_buffers.iter().enumerate() {
+            let words = [[light[0], light[1], light[2], 0.0], [face as f32, 0.0, 0.0, 0.0]]
+                .map(|row| row.map(f32::to_ne_bytes));
+            queue.write_buffer(buffer, 0, words.as_flattened().as_flattened());
+        }
+    }
+}
+
+impl Raster {
+    pub(crate) fn new(device: &wgpu::Device, common: &wgpu::BindGroupLayout) -> Self {
+        let radial = Radial::new(device);
         let array_texture = |label| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -165,9 +188,7 @@ impl Raster {
         });
         let mask_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("raster lighting mask shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                format!("{COMMON_SHADER}\n{}", include_str!("lighting_raster.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", common_shader(), include_str!("raster.wgsl")).into()),
         });
         let mask_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("raster lighting mask layout"),
@@ -200,23 +221,15 @@ impl Raster {
             cache: None,
         });
         Self {
-            shadow_pipeline,
+            radial,
             mask_pipeline,
-            face_buffers,
-            face_groups,
             rigid_faces,
             moving_faces,
             depth,
             textures_layout,
             shadow_group,
-            rigid_array,
             cached_rigid: None,
         }
-    }
-
-    /// The six rigid faces as one array: radial depth around the main light, in face order.
-    pub(crate) fn rigid_faces(&self) -> &wgpu::TextureView {
-        &self.rigid_array
     }
 
     /// The layout of [`Self::shadow_group`]: binding 0 holds the rigid faces and binding 1 the deforming faces.
@@ -258,8 +271,8 @@ impl Raster {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.shadow_pipeline);
-        pass.set_bind_group(0, &self.face_groups[face], &[]);
+        pass.set_pipeline(&self.radial.pipeline);
+        pass.set_bind_group(0, &self.radial.face_groups[face], &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..vertices, 0..1);
     }
@@ -270,25 +283,6 @@ impl Raster {
 
     pub(crate) fn invalidate(&mut self) {
         self.cached_rigid = None;
-    }
-
-    pub(crate) fn encode_rigid(
-        &mut self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        mesh: &MeshBuffers,
-        light: [f32; 3],
-    ) {
-        let key = (mesh.rigid_key, light.map(f32::to_bits));
-        if self.cached_rigid != Some(key) {
-            for face in 0..6 {
-                let words = [[light[0], light[1], light[2], 0.0], [face as f32, 0.0, 0.0, 0.0]]
-                    .map(|row| row.map(f32::to_ne_bytes));
-                queue.write_buffer(&self.face_buffers[face], 0, words.as_flattened().as_flattened());
-                self.face_pass(encoder, face, &self.rigid_faces[face], &mesh.rigid, mesh.rigid_vertices);
-            }
-            self.cached_rigid = Some(key);
-        }
     }
 
     pub(crate) fn encode(
@@ -302,11 +296,11 @@ impl Raster {
     ) -> bool {
         let key = (mesh.rigid_key, light.map(f32::to_bits));
         let redraw_rigid = self.cached_rigid != Some(key);
+        if redraw_rigid {
+            self.radial.set_light(queue, light);
+        }
         for face in 0..6 {
             if redraw_rigid {
-                let words = [[light[0], light[1], light[2], 0.0], [face as f32, 0.0, 0.0, 0.0]]
-                    .map(|row| row.map(f32::to_ne_bytes));
-                queue.write_buffer(&self.face_buffers[face], 0, words.as_flattened().as_flattened());
                 self.face_pass(encoder, face, &self.rigid_faces[face], &mesh.rigid, mesh.rigid_vertices);
             }
             self.face_pass(encoder, face, &self.moving_faces[face], &mesh.moving, mesh.moving_vertices);

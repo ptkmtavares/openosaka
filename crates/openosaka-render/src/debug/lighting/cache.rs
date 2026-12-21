@@ -1,9 +1,10 @@
 use wgpu::util::DeviceExt;
 
 use super::{
-    lighting::{COMMON_SHADER, MASK_FORMAT, MeshBuffers, TRACE_SHADER},
-    lighting_deforming::DeformingMap,
-    lighting_spheres::MAX_SPHERES,
+    buffers::MeshBuffers,
+    deforming::DeformingMap,
+    shaders::{MASK_FORMAT, TRACE_SHADER, common_shader},
+    spheres::MAX_SPHERES,
 };
 use crate::RenderError;
 
@@ -106,9 +107,10 @@ impl Cache {
             label: Some("hybrid lighting shader"),
             source: wgpu::ShaderSource::Wgsl(
                 format!(
-                    "{COMMON_SHADER}\n{TRACE_SHADER}\n{}\n{}",
-                    include_str!("lighting_world.wgsl"),
-                    include_str!("lighting_cache.wgsl")
+                    "{}\n{TRACE_SHADER}\n{}\n{}",
+                    common_shader(),
+                    include_str!("world.wgsl"),
+                    include_str!("cache.wgsl")
                 )
                 .into(),
             ),
@@ -234,11 +236,6 @@ impl Cache {
         let bytes = words.map(|row| row.map(f32::to_ne_bytes));
         queue.write_buffer(&self.spheres, 0, bytes.as_flattened().as_flattened());
         Ok(bake)
-    }
-
-    /// The node table and the baked nodes, for the scene's own lookup; `None` before the first [`Self::prepare_nodes`].
-    pub(crate) fn node_buffers(&self) -> Option<(&wgpu::Buffer, &wgpu::Buffer)> {
-        self.store.as_ref().map(|store| (&store.table, &store.nodes))
     }
 
     /// Bakes every node; a frame calls it only when [`Self::prepare`] reported a bake.

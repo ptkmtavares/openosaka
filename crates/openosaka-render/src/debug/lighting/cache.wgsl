@@ -47,11 +47,11 @@ fn bake(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) group
     let p = a * (1.0 - uv.x - uv.y) + b * uv.x + c * uv.y;
     let rotation = f32(mix_bits(node) >> 8u) / 16777216.0;
     let bias = max(rigid_scale() * 0.00002, 1e-5);
-    let ao_range = lab.eye.w;
+    let ao_range = frame.eye.w;
     for (var side = 0u; side < 2u; side++) {
         let n = select(face_of(triangle), -face_of(triangle), side == 1u);
         let origin = p + n * bias;
-        let to_light = lab.light.xyz - origin;
+        let to_light = frame.light.xyz - origin;
         let light_axis = select(n, normalize(to_light), dot(to_light, to_light) > 1e-20);
         let light_x = basis_x(light_axis);
         let light_y = cross(light_axis, light_x);
@@ -62,7 +62,7 @@ fn bake(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) group
         for (var i = 0u; i < BAKE_RAYS; i++) {
             let s = sequence(i, rotation);
             let disk = sqrt(s.x) * vec2f(cos(s.y), sin(s.y));
-            let emitter_sample = lab.light.xyz + max(lab.light.w, 0.0) * (disk.x * light_x + disk.y * light_y);
+            let emitter_sample = frame.light.xyz + max(frame.light.w, 0.0) * (disk.x * light_x + disk.y * light_y);
             let ray = emitter_sample - origin;
             let distance = length(ray);
             let limit = distance - bias;
@@ -111,10 +111,10 @@ fn deforming_shadow(p: vec3f) -> f32 {
     if any(abs(ndc) > vec2f(1.0)) { return 1.0; }
     let size = vec2f(textureDimensions(deforming_map));
     let texel = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size;
-    let distance = length(p - lab.light.xyz);
+    let distance = length(p - frame.light.xyz);
     let bias = max(0.5, distance * 0.004);
     let per_radian = occluders.deforming.x;
-    let search = max(lab.light.w / distance * per_radian, 1.0);
+    let search = max(frame.light.w / distance * per_radian, 1.0);
     var blockers = 0.0;
     var sum = 0.0;
     for (var i = 0u; i < 12u; i++) {
@@ -128,7 +128,7 @@ fn deforming_shadow(p: vec3f) -> f32 {
     }
     if blockers == 0.0 { return 1.0; }
     let blocker = sum / blockers;
-    let penumbra = max(lab.light.w * (distance - blocker) / (blocker * distance) * per_radian, 1.0);
+    let penumbra = max(frame.light.w * (distance - blocker) / (blocker * distance) * per_radian, 1.0);
     var lit = 0.0;
     for (var i = 0u; i < 16u; i++) {
         let angle = f32(i) * 2.39996323 + 0.7;
@@ -140,14 +140,14 @@ fn deforming_shadow(p: vec3f) -> f32 {
 
 // Ambient occlusion of the deforming spheres: the cosine-weighted solid angle each one subtends.
 fn sphere_ambient(p: vec3f, n: vec3f) -> f32 {
-    if distance(occluders.bounds.xyz, p) > occluders.bounds.w + lab.eye.w { return 1.0; }
+    if distance(occluders.bounds.xyz, p) > occluders.bounds.w + frame.eye.w { return 1.0; }
     var visibility = 1.0;
     for (var k = 0u; k < occluders.count.x; k++) {
         let sphere = occluders.spheres[k];
         let offset = sphere.xyz - p;
         let squared = dot(offset, offset);
         let distance = sqrt(squared);
-        if distance > sphere.w + lab.eye.w { continue; }
+        if distance > sphere.w + frame.eye.w { continue; }
         let facing = clamp(dot(n, offset) / max(distance, 1e-4), 0.0, 1.0);
         visibility *= 1.0 - facing * min(1.0, sphere.w * sphere.w / max(squared, 1e-4));
     }
@@ -156,7 +156,7 @@ fn sphere_ambient(p: vec3f, n: vec3f) -> f32 {
 
 // Direct visibility from the rigid radial depth, for deforming receivers: a fixed ring of taps over the emitter.
 fn rigid_raster_direct(p: vec3f, n: vec3f) -> f32 {
-    let ray = p - lab.light.xyz;
+    let ray = p - frame.light.xyz;
     let distance = length(ray);
     if distance < 0.02 { return 1.0; }
     let direction = ray / distance;
@@ -164,7 +164,7 @@ fn rigid_raster_direct(p: vec3f, n: vec3f) -> f32 {
     let helper = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(direction.y) > 0.9);
     let tangent = normalize(cross(helper, direction));
     let bitangent = cross(direction, tangent);
-    let spread = min(0.18, lab.light.w / distance) * 0.5;
+    let spread = min(0.18, frame.light.w / distance) * 0.5;
     let size = vec2i(textureDimensions(raster_rigid));
     var visible = 0.0;
     for (var i = 0u; i < 8u; i++) {

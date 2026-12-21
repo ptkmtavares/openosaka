@@ -84,7 +84,7 @@ pub struct SceneQuality {
     /// Evaluate the source's lamp lighting for every pixel instead of every vertex. No setting selects it yet: only
     /// the debug lighting comparison does.
     pub pixel_lighting: bool,
-    /// Draw soft shadows and contact occlusion from room geometry on the shared scene target.
+    /// Draw soft shadows from room geometry on the shared scene target.
     pub room_shadows: bool,
     /// The anisotropic filtering level of the scene sampler, 1 (off) to 16; it applies only with `mipmaps`, because
     /// anisotropy follows the mip chain.

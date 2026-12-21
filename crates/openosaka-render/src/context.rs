@@ -15,6 +15,7 @@ use crate::{
     pipelines::{PresentKind, create_clamp_sampler, create_present_pipeline, present_bind_layout},
     presenter::{Presenter, SurfaceSetup},
     resources::SceneResources,
+    shadow,
     smaa::SmaaLibrary,
 };
 
@@ -142,14 +143,21 @@ const MULTISAMPLE_COUNTS: [u32; 3] = [8, 4, 2];
 /// formats (1 and 4), as wgpu's sample-count validation reports them.
 const GUARANTEED_MULTISAMPLE_COUNT: u32 = 4;
 
-/// Whether an adapter can draw `graphics.room_shadows`: the visibility bake uses compute, the scene's fragments read
-/// storage buffers and their primitive index, which the pass asks for on Vulkan and Direct3D 12 with wgpu's default
-/// limits and [`wgpu::Features::PRIMITIVE_INDEX`]. Elsewhere the room is drawn as without the setting, on the GLES 3.0
-/// baseline limits.
-fn room_shadows_supported(backend: wgpu::Backend, limits: &wgpu::Limits, features: wgpu::Features) -> bool {
+/// The room shadow atlases use hardware depth comparisons on Vulkan and Direct3D 12, with a 16-bit depth map to draw
+/// into and sample, and the occlusion volume is an 8-bit 3D texture to sample and write.
+fn room_shadows_supported(
+    backend: wgpu::Backend,
+    downlevel: wgpu::DownlevelFlags,
+    depth_map: &wgpu::TextureFormatFeatures,
+    volume: &wgpu::TextureFormatFeatures,
+) -> bool {
+    let drawn_and_sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let sampled_and_written = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
     matches!(backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12)
-        && wgpu::Limits::default().check_limits(limits)
-        && features.contains(wgpu::Features::PRIMITIVE_INDEX)
+        && downlevel.contains(wgpu::DownlevelFlags::COMPARISON_SAMPLERS)
+        && depth_map.allowed_usages.contains(drawn_and_sampled)
+        && volume.allowed_usages.contains(sampled_and_written)
+        && volume.flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE)
 }
 
 /// The effective sample count for `requested` samples per pixel, and the warning when it is lower: the highest of
@@ -644,11 +652,16 @@ impl GpuContext {
 
         let adapter_info = adapter.get_info();
         let shadows_warning = (quality.room_shadows
-            && !room_shadows_supported(adapter_info.backend, &adapter.limits(), adapter.features()))
+            && !room_shadows_supported(
+                adapter_info.backend,
+                adapter.get_downlevel_capabilities().flags,
+                &adapter.get_texture_format_features(shadow::DEPTH_MAP_FORMAT),
+                &adapter.get_texture_format_features(shadow::OCCLUSION_FORMAT),
+            ))
         .then(|| {
             quality.room_shadows = false;
             format!(
-                "graphics.room_shadows needs Vulkan or Direct3D 12 with compute and the primitive index, which {} on {:?} does not give; the room is drawn without it",
+                "graphics.room_shadows needs Vulkan or Direct3D 12 with depth comparison sampling, which {} on {:?} does not give; the room is drawn without it",
                 adapter_info.name, adapter_info.backend
             )
         });
@@ -656,9 +669,7 @@ impl GpuContext {
         let mut required_features = wgpu::Features::empty();
         required_features.set(wgpu::Features::TEXTURE_COMPRESSION_BC, bc);
         required_features.set(format_features, adapter_specific);
-        required_features.set(wgpu::Features::PRIMITIVE_INDEX, quality.room_shadows);
-        let limits =
-            if quality.room_shadows { wgpu::Limits::default() } else { wgpu::Limits::downlevel_webgl2_defaults() };
+        let limits = wgpu::Limits::downlevel_webgl2_defaults();
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("osaka shared renderer"),
             required_features,
@@ -1053,22 +1064,20 @@ mod tests {
         }
     }
 
-    /// Room shadows run only where the pass's compute, storage buffers and primitive index are: Vulkan or Direct3D 12
-    /// with wgpu's default limits and the primitive index. OpenGL, an adapter held to the GLES 3.0 baseline, or one
-    /// without the primitive index (Vulkan without geometry shaders) draws the room without them.
     #[test]
-    fn room_shadows_need_vulkan_or_direct3d_12_with_the_default_limits_and_the_primitive_index() {
-        use wgpu::{Backend, Features, Limits};
-        let check = |backend, limits: Limits, features, supported| {
-            assert_eq!(room_shadows_supported(backend, &limits, features), supported, "{backend:?} {features:?}");
-        };
-        let index = Features::PRIMITIVE_INDEX;
-        check(Backend::Vulkan, Limits::default(), index, true);
-        check(Backend::Dx12, Limits::default(), index, true);
-        check(Backend::Vulkan, Limits::default(), Features::empty(), false);
-        check(Backend::Gl, Limits::default(), index, false);
-        check(Backend::Vulkan, Limits::downlevel_webgl2_defaults(), index, false);
-        check(Backend::Vulkan, Limits { max_storage_buffers_per_shader_stage: 0, ..Limits::default() }, index, false);
+    fn room_shadows_need_vulkan_or_direct3d_12_with_depth_comparison_sampling() {
+        use wgpu::{Backend, DownlevelFlags as Flags, TextureFormatFeatureFlags as Feature, TextureUsages as Usage};
+        let compare = Flags::COMPARISON_SAMPLERS;
+        let features = |usages, flags| wgpu::TextureFormatFeatures { allowed_usages: usages, flags };
+        let depth = features(Usage::RENDER_ATTACHMENT | Usage::TEXTURE_BINDING, Feature::empty());
+        let volume = features(Usage::TEXTURE_BINDING | Usage::COPY_DST, Feature::FILTERABLE);
+        assert!(room_shadows_supported(Backend::Vulkan, compare, &depth, &volume));
+        assert!(room_shadows_supported(Backend::Dx12, compare, &depth, &volume));
+        assert!(!room_shadows_supported(Backend::Vulkan, Flags::empty(), &depth, &volume));
+        assert!(!room_shadows_supported(Backend::Gl, compare, &depth, &volume));
+        let read_only = features(Usage::TEXTURE_BINDING, Feature::empty());
+        assert!(!room_shadows_supported(Backend::Vulkan, compare, &read_only, &volume), "a depth map to draw into");
+        assert!(!room_shadows_supported(Backend::Vulkan, compare, &depth, &read_only), "a volume to write and filter");
     }
 
     #[test]

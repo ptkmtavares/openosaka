@@ -4,18 +4,29 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod buffers;
+mod cache;
+mod deforming;
+mod raster;
+mod shaders;
+mod spheres;
+mod triangles;
+mod world;
+
+use self::{
+    buffers::{MeshBuffers, vec4_bytes},
+    cache::{Bake, Cache},
+    raster::Raster,
+    shaders::{MASK_FORMAT, common_shader},
+    spheres::spheres,
+    triangles::ComparisonTriangles,
+    world::World,
+};
 use super::lighting_colour;
+use crate::shadow::LIGHT_RADIUS;
 use crate::{
     GpuContext, GpuProfile, RenderError, SceneQuality,
     context::{block_on, with_error_scopes},
-    shadow::{
-        lighting::{COMMON_SHADER, MASK_FORMAT, MeshBuffers, vec4_bytes},
-        lighting_cache::{Bake, Cache},
-        lighting_geometry::Triangles,
-        lighting_raster::Raster,
-        lighting_spheres::spheres,
-        lighting_world::World,
-    },
 };
 use openosaka_config::{Backend, Gpu};
 use openosaka_scene::scene::{PreparedScene, SceneAssets};
@@ -28,8 +39,6 @@ const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Uint;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The number of raster/world timings on the same prepared pose, including the first draw.
 const REPEATS: usize = 7;
-/// Radius in source room units; keeps softness short at points near the receiver.
-const LIGHT_RADIUS: f32 = 16.0;
 /// Shared hemisphere range: spans the supports of the chair without filling the room with ambient shadow.
 const CONTACT_RANGE: f32 = 28.0;
 const READ_DEADLINE: Duration = Duration::from_secs(30);
@@ -80,7 +89,7 @@ pub struct FrameCost {
 }
 
 /// The geometry, pipelines and caches used only by offscreen lighting comparisons.
-pub struct LightingLab {
+pub struct LightingComparison {
     device: wgpu::Device,
     queue: wgpu::Queue,
     timestamps: bool,
@@ -91,11 +100,11 @@ pub struct LightingLab {
     uniform: wgpu::Buffer,
     camera_uniform: wgpu::BindGroup,
     common_layout: wgpu::BindGroupLayout,
-    /// Renderers on the same adapter for the new columns' per-pixel lighting exposures.
+    /// Renderers on the same adapter for the per-pixel lighting exposures of the hybrid columns.
     renderers: [GpuContext; 2],
 }
 
-impl LightingLab {
+impl LightingComparison {
     /// Opens a separate device on the capture adapter. Regular window and wallpaper devices do not get these limits.
     ///
     /// # Errors
@@ -233,7 +242,7 @@ impl LightingLab {
         let light = scene.lights.first().ok_or_else(|| RenderError("the world frame has no main light".into()))?;
         let [lx, ly, lz, _] = light.world_position;
         let start = Instant::now();
-        let triangles = Triangles::extract(assets, scene)?;
+        let triangles = ComparisonTriangles::extract(assets, scene)?;
         if triangles.rigid.is_empty() && triangles.moving.is_empty() {
             return Err(RenderError("the world frame has no opaque lighting geometry".into()));
         }
@@ -283,7 +292,7 @@ impl LightingLab {
         &mut self,
         (width, height): (u32, u32),
         scene: &PreparedScene<'_, '_>,
-        triangles: &Triangles,
+        triangles: &ComparisonTriangles,
         [lx, ly, lz]: [f32; 3],
     ) -> Result<VisibilityFrame, RenderError> {
         let mut key = DefaultHasher::new();
@@ -490,7 +499,7 @@ fn camera_pipeline(device: &wgpu::Device, camera: &wgpu::BindGroupLayout) -> wgp
     });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("lighting camera position"),
-        source: wgpu::ShaderSource::Wgsl(COMMON_SHADER.into()),
+        source: wgpu::ShaderSource::Wgsl(common_shader().into()),
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: None,

@@ -12,7 +12,7 @@ use crate::{
         TRIANGLE_LIST, create_clamp_sampler, create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout,
         vertex_stride,
     },
-    shadow::{ShadowPass, legacy_shadow, shadow_bind_layout},
+    shadow::{ShadowPass, shadow_bind_layout},
     transcode::{Prepared, for_each_ordered, prepare_texture},
     uploads::Uploads,
     validate::validate_draw,
@@ -64,8 +64,6 @@ pub(crate) struct SceneResources {
     pixel_lighting: bool,
     pub(crate) shadow: Option<ShadowPass>,
     shadow_layout: Option<wgpu::BindGroupLayout>,
-    /// Per draw of the scene last validated, with room shadows: the source's painted shadow, which they replace.
-    replaced_shadows: Vec<bool>,
     has_list_pipelines: bool,
     /// The samples per pixel of the scene pass these resources were built for.
     pub(crate) samples: u32,
@@ -84,9 +82,6 @@ pub(crate) struct SceneResources {
     /// Offset of the bone palette binding in a presenter's frame buffer: the frame constants rounded up to the
     /// device's uniform offset alignment.
     pub(crate) frame_palette_offset: u64,
-    /// The alignment of every binding in a presenter's frame buffer: the uniform offset alignment, and with room
-    /// shadows the storage offset alignment too.
-    pub(crate) frame_alignment: u64,
     /// Rows between two valid palette window offsets: the device's uniform offset alignment in palette rows.
     pub(crate) palette_align_rows: usize,
     pub(crate) draw_capacity: usize,
@@ -140,11 +135,6 @@ impl SceneResources {
             align_up(DRAW_BLOCK_BYTES, alignment).ok_or_else(|| RenderError("uniform stride overflow".into()))?;
         let frame_palette_offset = align_up(FRAME_BLOCK_BYTES, alignment)
             .ok_or_else(|| RenderError("frame palette offset overflow".into()))?;
-        let frame_alignment = if quality.room_shadows {
-            alignment.max(u64::from(limits.min_storage_buffer_offset_alignment.max(1)))
-        } else {
-            alignment
-        };
         // Every source submesh can become a draw when traversal gates change, so the dynamic
         // uniform buffer covers all of them, not only the first prepared scene's draws.
         let draw_capacity = assets.draw_capacity().max(scene.draws.len());
@@ -171,7 +161,7 @@ impl SceneResources {
         let scene_layout = scene_bind_layout(device);
         let frame_layout = frame_bind_layout(device);
         let shadow_layout = quality.room_shadows.then(|| shadow_bind_layout(device));
-        let shadow = quality.room_shadows.then(|| ShadowPass::new(device));
+        let shadow = quality.room_shadows.then(|| ShadowPass::new(device, assets));
         let mip_bias = if quality.mipmaps { quality.mip_bias_milli } else { 0 };
         // The scene pass draws at `samples` per pixel, the interface's pass over the stage at one.
         let sample_counts: &[u32] = if samples > 1 { &[1, samples] } else { &[1] };
@@ -265,7 +255,6 @@ impl SceneResources {
             pixel_lighting: quality.pixel_lighting,
             shadow,
             shadow_layout,
-            replaced_shadows: Vec::new(),
             has_list_pipelines: false,
             samples,
             scene_layout,
@@ -278,7 +267,6 @@ impl SceneResources {
             generated_tip_words: None,
             uniform_stride,
             frame_palette_offset,
-            frame_alignment,
             palette_align_rows: usize::try_from(alignment).unwrap_or(usize::MAX).div_ceil(ROW_BYTES).max(1),
             draw_capacity,
             uploaded_cloth_revision: None,
@@ -302,8 +290,8 @@ impl SceneResources {
         }
     }
 
-    pub(crate) fn replaces_shadow(&self, draw: usize) -> bool {
-        self.replaced_shadows.get(draw) == Some(&true)
+    pub(crate) fn replaces_shadow(&self, draw: &PreparedDraw<'_, '_>) -> bool {
+        self.shadow.as_ref().is_some_and(|shadow| shadow.replaces_shadow(draw))
     }
 
     /// The layout of the scene pass's group 2, with room shadows.
@@ -322,10 +310,9 @@ impl SceneResources {
         let revision = (scene.producer_id, scene.revision);
         if self.validated_revision != Some(revision) {
             let room_shadows = self.shadow.is_some();
-            self.replaced_shadows.clear();
             for draw in &scene.draws {
-                if room_shadows {
-                    self.replaced_shadows.push(legacy_shadow(assets, draw));
+                if self.replaces_shadow(draw) {
+                    continue;
                 }
                 prepare_geometry(
                     device,
@@ -772,6 +759,7 @@ fn prepare_geometry(
             )));
         }
     } else {
+        // Room shadows draw the furniture's shadows themselves, so the copies painted into the room's colours go.
         let corrected =
             if room_shadows && asset.is_base() && asset.name == "ROOM" && draw.shader_family == ShaderFamily::Room {
                 corrected_room_vertices(draw.geometry_index, vertex_bytes, geometry.mask, expected_stride)
@@ -800,4 +788,35 @@ fn prepare_geometry(
 
 fn align_up(value: u64, alignment: u64) -> Option<u64> {
     value.checked_next_multiple_of(alignment)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn room_shadows_replace_the_original_quad_before_upload() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            let quad = scene.draws.iter().find(|draw| draw.source_transform_name == "maruKage").unwrap();
+            let room = scene.draws.iter().find(|draw| draw.mesh.name == "deskShape2003").unwrap();
+            for room_shadows in [false, true] {
+                let (mut context, mut presenter) = crate::GpuContext::headless(
+                    (160, 120),
+                    openosaka_config::Backend::Vulkan,
+                    crate::GpuProfile::Interactive,
+                    &openosaka_config::Gpu::Auto,
+                    crate::SceneQuality { room_shadows, ..crate::SceneQuality::LEVEL_ZERO },
+                )
+                .unwrap();
+                let outcome = context.draw(&mut presenter, assets, scene, None).unwrap();
+                assert!(outcome.submitted);
+                let (_, resources) = context.primary.as_ref().unwrap();
+                assert_eq!(
+                    resources.geometry_buffers[quad.asset_index][quad.geometry_index].is_none(),
+                    room_shadows,
+                    "the legacy quad is uploaded only without room shadows"
+                );
+                assert!(resources.geometry_buffers[room.asset_index][room.geometry_index].is_some());
+            }
+        });
+    }
 }

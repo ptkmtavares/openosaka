@@ -7,7 +7,7 @@ use openosaka_scene::scene::{PreparedDraw, ShaderFamily};
 
 use crate::constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, MAX_LIGHTS, PALETTE_BINDING_ROWS, PALETTE_BYTES};
 use crate::look::{PRESENT_BYTES, PresentLook, present_bytes};
-use crate::shadow::{SCENE_SHADOWS_SHADER, lighting_spheres::MAX_SPHERES};
+use crate::shadow::{SCENE_SHADOWS_SHADER, frame::inject};
 
 /// Bind layout of the source scene draws (group 0): the draw's block at a dynamic offset, one texture, one sampler.
 /// The per-pixel lighting programs also read the draw's block in the fragment stage.
@@ -171,10 +171,8 @@ fn scene_program(
             f64::from(mip_bias_milli) / f64::from(openosaka_config::MILLI)
         )
     };
-    // Room shadows read the primitive index, which their module enables first, and add their code after the scene's.
     let source = match shadow_layout {
-        Some(_) => format!("enable primitive_index;\n{}\n{}", include_str!("shaders/scene.wgsl"), SCENE_SHADOWS_SHADER)
-            .replace("__MAX_SPHERES__", &MAX_SPHERES.to_string()),
+        Some(_) => inject(&format!("{}\n{}", include_str!("shaders/scene.wgsl"), SCENE_SHADOWS_SHADER)),
         None => include_str!("shaders/scene.wgsl").to_owned(),
     };
     let source = source

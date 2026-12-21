@@ -439,7 +439,7 @@ mod capture {
     use openosaka_menu::{Area, Menu, Page};
     use openosaka_render::{
         GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint,
-        debug::{HYBRID_COLUMNS, LightingLab},
+        debug::{HYBRID_COLUMNS, LightingComparison},
     };
     use openosaka_rules::Ruleset;
     use openosaka_runtime::saves::Saves;
@@ -456,7 +456,7 @@ mod capture {
         presenter: Presenter,
         context: GpuContext,
         size: (u32, u32),
-        lighting: Option<LightingLab>,
+        lighting: Option<LightingComparison>,
     }
 
     pub(super) struct Capture {
@@ -516,11 +516,11 @@ mod capture {
             let size = session.canvas_size();
             let frame = session.frame().map_err(|error| error.to_string())?;
             let gpu = self.gpu(size)?;
-            let lab = match gpu.lighting.as_mut() {
-                Some(lab) => lab,
-                None => gpu.lighting.insert(LightingLab::new(&gpu.context).map_err(|error| error.to_string())?),
+            let comparison = match gpu.lighting.as_mut() {
+                Some(comparison) => comparison,
+                None => gpu.lighting.insert(LightingComparison::new(&gpu.context).map_err(|error| error.to_string())?),
             };
-            let shot = lab
+            let shot = comparison
                 .capture(&mut gpu.context, size, session.assets(), &frame.scene)
                 .map_err(|error| error.to_string())?;
             let width = (4 + HYBRID_COLUMNS.len() as u32) * size.0;

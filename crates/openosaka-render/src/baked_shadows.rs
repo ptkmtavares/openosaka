@@ -965,4 +965,19 @@ mod tests {
         assert!(corrected_room_vertices(2, &vertices, 0, ROOM_STRIDE).is_none());
         assert!(corrected_room_vertices(usize::MAX, &vertices, ROOM_MASK, ROOM_STRIDE).is_none());
     }
+
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn room_shadows_clear_every_painted_furniture_shadow_of_the_imported_room() {
+        crate::tests::with_prepared_scene(false, |assets, _| {
+            let room = assets.assets.iter().find(|asset| asset.is_base() && asset.name == "ROOM").unwrap();
+            for index in [2, 4, 6, 7, 26, 33, 35] {
+                let geometry = &room.model.geometries[index];
+                let stride = geometry.stride as usize;
+                let corrected =
+                    crate::baked_shadows::corrected_room_vertices(index, &geometry.vertex_bytes, geometry.mask, stride);
+                assert!(corrected.is_some(), "{} keeps its painted shadow", geometry.name);
+            }
+        });
+    }
 }

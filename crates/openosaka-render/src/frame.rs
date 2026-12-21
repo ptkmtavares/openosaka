@@ -254,7 +254,7 @@ impl GpuContext {
                     self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing after build".into()))?;
                 primary.prepare_frame(&self.device, &self.queue, assets, scene)?;
                 if let Some(shadow) = &mut primary.shadow {
-                    shadow.prepare(&self.device, &self.queue, assets, scene)?;
+                    shadow.prepare(&self.device, &self.queue, assets, scene, share, presenter.offscreen)?;
                 }
                 let slots = uniforms_for(&mut group.uniforms, &self.device, primary, true)?;
                 slots.prepare(&self.device, primary, scene, extent)?;
@@ -368,11 +368,12 @@ impl GpuContext {
         if !reuse {
             let (_, primary) =
                 self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing before encoding".into()))?;
-            if let Some(shadow) = &mut primary.shadow {
-                shadow.encode(&self.queue, &mut encoder);
-            }
             let primary_uniforms =
                 group.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
+            if let Some(shadow) = &mut primary.shadow {
+                let counts = shadow.moving_vertices().map(|vertices| vertices.len() as u32);
+                shadow.encode(&self.queue, &mut encoder, primary_uniforms.moving_casters(counts));
+            }
             let encoded: Result<(), RenderError>;
             {
                 // Multisampled: the scene is drawn into the multisampled targets, which are never stored, and resolved

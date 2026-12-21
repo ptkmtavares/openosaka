@@ -6,7 +6,7 @@ use std::{
 use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
 use super::lighting::FrameCost;
-use crate::{GpuContext, Presenter, RenderError, constants::MAX_LIGHTS, shadow::lighting_geometry};
+use crate::{GpuContext, Presenter, RenderError, constants::MAX_LIGHTS, shadow::casters};
 
 static COLOUR_REVISION: AtomicU64 = AtomicU64::new(0);
 /// Redraws of the legacy frame per capture; the first one may still create pipelines or upload textures.
@@ -71,7 +71,7 @@ pub(super) fn compose(
     colours.lights.make_mut().push(lit);
     colours.lights.make_mut()[0].rgba[..3].fill(0.0);
     for draw in colours.draws.make_mut() {
-        if draw.light_index == 0 && !lighting_geometry::eligible(assets, draw)? {
+        if draw.light_index == 0 && !casters::eligible(assets, draw)? {
             draw.light_index = excluded_light;
         }
     }

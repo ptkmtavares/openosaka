@@ -7,7 +7,7 @@ fn shadow_depth(direction: vec3f) -> f32 {
 }
 
 fn direct_visibility(p: vec3f, n: vec3f) -> f32 {
-    let ray = p - lab.light.xyz;
+    let ray = p - frame.light.xyz;
     let distance = length(ray);
     if distance < 0.02 { return 1.0; }
     let direction = ray / distance;
@@ -15,7 +15,7 @@ fn direct_visibility(p: vec3f, n: vec3f) -> f32 {
     let helper = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(direction.y) > 0.9);
     let tangent = normalize(cross(helper, direction));
     let bitangent = cross(direction, tangent);
-    let search = min(0.18, lab.light.w / distance);
+    let search = min(0.18, frame.light.w / distance);
     var blockers = 0.0;
     var sum = 0.0;
     for (var i = 0u; i < 9u; i++) {
@@ -28,7 +28,7 @@ fn direct_visibility(p: vec3f, n: vec3f) -> f32 {
         }
     }
     let blocker = select(distance, sum / max(blockers, 1.0), blockers > 0.0);
-    let penumbra = min(0.18, lab.light.w * max(distance - blocker, 0.0) / max(blocker * distance, 0.001));
+    let penumbra = min(0.18, frame.light.w * max(distance - blocker, 0.0) / max(blocker * distance, 0.001));
     var visible = 0.0;
     for (var i = 0u; i < 16u; i++) {
         let angle = f32(i) * 2.39996323;
