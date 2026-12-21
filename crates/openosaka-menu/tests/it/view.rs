@@ -166,6 +166,40 @@ fn a_pointer_in_window_pixels_presses_what_is_under_it_at_any_scale() {
     }
 }
 #[test]
+fn recorded_text_gives_each_row_its_baseline_and_costs_nothing_when_off() {
+    let mut menu = Menu::new();
+    let rect = area(640.0, 480.0);
+    let now = Instant::now();
+    menu.open(fixture(100, MenuTheme::Light));
+    lists(&mut menu);
+    menu.goto(Page::Saves);
+    frame(&mut menu, rect, now, RawInput::default());
+    frame(&mut menu, rect, now + Duration::from_secs(1), RawInput::default());
+    assert!(menu.texts().is_empty(), "nothing is kept unless asked for");
+
+    menu.record_text(true);
+    frame(&mut menu, rect, now + Duration::from_secs(2), RawInput::default());
+    let texts = menu.texts();
+    assert!(!texts.is_empty());
+    for run in texts {
+        assert!(
+            run.top <= run.baseline && run.baseline <= run.top + run.height,
+            "the baseline of {:?} lies inside its row: {run:?}",
+            run.text
+        );
+    }
+    // The group header's title and its note stand on one line, whatever their sizes.
+    let find = |needle: &str| texts.iter().find(|run| run.text.to_lowercase().contains(needle));
+    let title = find("this game").expect("the group title is drawn");
+    let note = find("belong to the save").expect("the group note is drawn");
+    assert!((title.baseline - note.baseline).abs() < 0.5, "{title:?} and {note:?} share a baseline");
+    assert!(title.font_height != note.font_height, "the two are set in different sizes, so their tops differ");
+
+    menu.record_text(false);
+    frame(&mut menu, rect, now + Duration::from_secs(3), RawInput::default());
+    assert!(menu.texts().is_empty());
+}
+#[test]
 fn a_toast_takes_the_pointer_only_where_its_pill_is() {
     let mut menu = Menu::new();
     let rect = area(640.0, 480.0);

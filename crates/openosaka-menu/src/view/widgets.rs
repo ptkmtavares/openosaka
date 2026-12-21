@@ -708,7 +708,7 @@ pub(crate) fn group_header_with(
 
 /// The distance from the top of a laid out text to the line its first row's letters stand on; the height of the text
 /// when it has no letters.
-fn baseline(galley: &egui::Galley) -> f32 {
+pub(crate) fn baseline(galley: &egui::Galley) -> f32 {
     galley
         .rows
         .first()

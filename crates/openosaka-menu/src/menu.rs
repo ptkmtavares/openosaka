@@ -124,6 +124,8 @@ pub struct Menu {
     run_epoch: Option<Instant>,
     /// The control that asked the host for a file, so the bubble that follows the answer points at it.
     picker_source: Option<egui::Id>,
+    /// The text of the last frame, kept only while a debug tool asked for it.
+    texts: Option<Vec<TextRun>>,
 }
 impl Default for Menu {
     fn default() -> Self {
@@ -148,6 +150,7 @@ impl Menu {
             capture: Capture::default(),
             run_epoch: None,
             picker_source: None,
+            texts: None,
         }
     }
     /// Opens a new session from a snapshot at the pause boundary.
@@ -535,6 +538,10 @@ impl Menu {
             }
         };
         let pixels_per_point = output.pixels_per_point;
+        if let Some(texts) = &mut self.texts {
+            texts.clear();
+            collect_text(output.shapes.iter().map(|clipped| &clipped.shape), texts);
+        }
         let primitives = ui.context.tessellate(output.shapes, pixels_per_point);
         if close {
             self.close();
@@ -555,6 +562,47 @@ impl Area {
     /// of the two ratios.
     pub fn scale(&self) -> f32 {
         (self.height / DESIGN_SIZE[1]).min(self.width / DESIGN_SIZE[0]).max(MIN_SCALE)
+    }
+}
+
+/// One row of text the last frame drew, in menu points.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextRun {
+    /// The characters of the row.
+    pub text: String,
+    /// Left edge of the first character.
+    pub left: f32,
+    /// Top of the row's box.
+    pub top: f32,
+    /// Height of the row's box.
+    pub height: f32,
+    /// The line the letters stand on: where a descender hangs below and a capital stops.
+    pub baseline: f32,
+    /// The font's height, which is what the text size setting scales.
+    pub font_height: f32,
+}
+
+/// Appends the rows of every text shape in `shapes`, looking inside shape groups.
+fn collect_text<'a>(shapes: impl Iterator<Item = &'a egui::Shape>, into: &mut Vec<TextRun>) {
+    for shape in shapes {
+        match shape {
+            egui::Shape::Vec(inner) => collect_text(inner.iter(), into),
+            egui::Shape::Text(text) => {
+                for placed in &text.galley.rows {
+                    let Some(first) = placed.row.glyphs.first() else { continue };
+                    into.push(TextRun {
+                        text: placed.row.glyphs.iter().map(|glyph| glyph.chr).collect(),
+                        left: text.pos.x + placed.pos.x + first.pos.x,
+                        top: text.pos.y + placed.pos.y,
+                        height: placed.row.size.y,
+                        // A glyph's position is its baseline, relative to the row.
+                        baseline: text.pos.y + placed.pos.y + first.pos.y,
+                        font_height: first.font_height,
+                    });
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -600,6 +648,17 @@ fn rect_of(rect: egui::Rect) -> [f32; 4] {
 }
 
 impl Menu {
+    /// Starts or stops keeping the text rows of every frame; [`Menu::texts`] holds the last frame's. Off by default,
+    /// when a frame costs nothing extra.
+    pub fn record_text(&mut self, on: bool) {
+        self.texts = on.then(Vec::new);
+    }
+
+    /// The rows of text the last frame drew, in menu points; empty unless [`Menu::record_text`] is on.
+    pub fn texts(&self) -> &[TextRun] {
+        self.texts.as_deref().unwrap_or_default()
+    }
+
     /// Every widget the last frame laid out, the topmost layer first; empty when the menu has not drawn.
     pub fn widgets(&self) -> Vec<WidgetInfo> {
         let Some(ui) = &self.ui else { return Vec::new() };

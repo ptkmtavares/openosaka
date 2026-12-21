@@ -632,8 +632,15 @@ pub(super) fn section(ui: &mut Ui, style: &Style, title: &str, aside: Option<&st
     let aside = aside
         .map(|text| style.galley(ui, text, &tokens::CAPTION, style.palette.ink3, f32::INFINITY))
         .filter(|aside| title_width + aside.size().x + 30.0 <= width);
-    let line = aside.as_ref().map_or(g.size().y, |aside| g.size().y.max(aside.size().y));
-    let height = SECTION_PAD_TOP + line + SECTION_PAD_BOTTOM + tokens::STROKE_THIN;
+    // The title and the note stand on one baseline whatever their sizes, as in a group header.
+    let title_base = widgets::baseline(&g);
+    let aside_base = aside.as_ref().map(|aside| widgets::baseline(aside));
+    let above = aside_base.map_or(title_base, |base| base.max(title_base));
+    let below = aside
+        .as_ref()
+        .zip(aside_base)
+        .map_or(g.size().y - title_base, |(aside, base)| (g.size().y - title_base).max(aside.size().y - base));
+    let height = SECTION_PAD_TOP + above + below + SECTION_PAD_BOTTOM + tokens::STROKE_THIN;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - tokens::STROKE_THIN), rect.right_bottom());
     for (band, colour) in [(rect, style.palette.card), (rule, style.palette.line)] {
@@ -644,13 +651,10 @@ pub(super) fn section(ui: &mut Ui, style: &Style, title: &str, aside: Option<&st
             }
         }
     }
-    ui.painter().galley(pos2(rect.left() + 10.0, rect.top() + SECTION_PAD_TOP), g, style.palette.ink3);
-    if let Some(aside) = aside {
-        ui.painter().galley(
-            pos2(rect.right() - 10.0 - aside.size().x, rect.top() + SECTION_PAD_TOP),
-            aside,
-            style.palette.ink3,
-        );
+    let line = rect.top() + SECTION_PAD_TOP + above;
+    ui.painter().galley(pos2(rect.left() + 10.0, line - title_base), g, style.palette.ink3);
+    if let (Some(aside), Some(base)) = (aside, aside_base) {
+        ui.painter().galley(pos2(rect.right() - 10.0 - aside.size().x, line - base), aside, style.palette.ink3);
     }
     rect
 }
