@@ -235,9 +235,11 @@ playing.
 `openosaka mod list` shows, for each mod, what its rule files add (`+`), change (`~`) and remove (`-`), and lists as a
 conflict a rule that two mods change or remove. The last mod in the load order runs on what the other left.
 
-A rule function that fails while the game runs, for example one that reads a gate another mod removed, does not stop the
-game. The game starts again without the mod whose rule file the error names, prints `mod <id> ignored: its rules failed
-while playing: ...` and keeps the other mods. A failure that names no mod's file is a failure of the built-in rules and
+A rule function that fails while the game runs does not stop the game: one that reads a gate another mod removed, returns
+the wrong type, calls `error`, never ends, or names a sound or an object the game does not have, and a script that queues
+a number that is not finite or is past 16777216. The game starts again without the mod whose rule file the error names,
+prints `mod <id> ignored: its rules failed while playing: ...` and keeps the other mods. A failure that names no mod's
+file is a failure of the built-in rules and
 ends the run with the error. The build refuses what the built-in rules read: a gate they use cannot be removed (change its
 `chance`), and neither can the items, choices and scripts they name. Check what else reads a rule before you remove it:
 the mod that removes it is not the one that fails.

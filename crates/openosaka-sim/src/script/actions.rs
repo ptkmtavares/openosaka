@@ -11,15 +11,17 @@ use super::ambient::Ambient;
 use super::fields::{Scalar, overwrite, populate};
 use super::word::{Word, text_at};
 use crate::Rng;
+use crate::action::FACE_COMMAND;
 use crate::action::{
     Actor, Blend, Command, ExpansionError, MAX_PARAMS, Name, Params, ParamsError, Token, coordinate_target,
     walk_commands,
 };
+use crate::actor::valid_face;
 use crate::layer::Layer;
 use mlua::state::RawLua;
 use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
-use openosaka_rules::ScriptError;
 use openosaka_rules::declared::{Rules, ScriptDef};
+use openosaka_rules::{ScriptError, location};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_int};
 use std::rc::Rc;
@@ -31,6 +33,8 @@ struct ActionState<'a> {
     actor: &'a Actor<'a>,
     rng: RefCell<&'a mut Rng>,
     out: RefCell<&'a mut Vec<Command>>,
+    /// Whether a mod wrote the script ([`ScriptDef::from_mod`]).
+    from_mod: bool,
     /// The action object a script asked for that the actor has no origin for.
     missing: RefCell<Option<String>>,
 }
@@ -39,9 +43,23 @@ impl ActionState<'_> {
     /// Queues a command: the name the rules declare is shared with every other command of that name, or an owned one for a
     /// word no rule declares (the controller refuses it unless the registry knows it). Nothing is added to the declared
     /// set, so the shared names are bounded by the files of the rules, not by what scripts ask for.
-    fn queue(&self, name: &str, params: Params) {
+    fn queue(&self, name: &str, params: Params) -> mlua::Result<()> {
+        if self.from_mod {
+            check_params(name, params)?;
+        }
         let name = Name::shared(self.rules.command(name).map_or_else(|| Arc::from(name), Arc::clone));
         self.out.borrow_mut().push(Command { name, params });
+        Ok(())
+    }
+
+    /// Queues the walk group to `(x, z)`.
+    fn walk(&self, x: f32, z: f32, blend: &str) -> mlua::Result<()> {
+        let blend = blend_of(blend)?;
+        if self.from_mod {
+            check_params("walk", Params::floats(&[x, z]))?;
+        }
+        walk_commands(&mut self.out.borrow_mut(), x, z, self.actor.sleeping, blend);
+        Ok(())
     }
 
     fn check_command(&self, name: &str) -> mlua::Result<()> {
@@ -67,10 +85,24 @@ impl ActionState<'_> {
     /// Queues the walk group to the stored origin of `object`.
     fn walk_to(&self, object: &str, blend: &str) -> mlua::Result<()> {
         let [x, _, z] = self.origin(object)?;
-        let blend = blend_of(blend)?;
-        walk_commands(&mut self.out.borrow_mut(), x, z, self.actor.sleeping, blend);
-        Ok(())
+        self.walk(x, z, blend)
     }
+}
+
+/// Refuses parameters the controller would fail on when it reaches the command: a number that is not finite or is past
+/// the largest whole number a binary32 counts exactly (the `wait` action's own limit), and `face` steps that are not a
+/// face cue.
+fn check_params(name: &str, params: Params) -> mlua::Result<()> {
+    const MAX_NUMBER: f32 = 16_777_216.0;
+    let bad = params.iter().any(|token| {
+        token.routine_float().is_some_and(|value| !value.is_finite())
+            || (token.as_text() != Some("infinit")
+                && (!token.number().is_finite() || token.number().abs() > MAX_NUMBER))
+    });
+    if bad || (name == FACE_COMMAND && !valid_face(params)) {
+        return Err(mlua::Error::runtime(format!("`{name}` has a parameter the game cannot run: {params:?}")));
+    }
+    Ok(())
 }
 
 /// The parameters of `a.emit` after its name: every argument that follows, as the tokens of a [`Params`].
@@ -174,16 +206,14 @@ impl ActionApi {
             "emit",
             function(lua, &ambient, |state, (name, params): (Word, ParamList)| {
                 state.check_command(&name)?;
-                state.queue(&name, params.0);
-                Ok(())
+                state.queue(&name, params.0)
             })?,
         )?;
         a.set(
             "cue",
             function(lua, &ambient, |state, name: Word| {
                 state.check_command(&name)?;
-                state.queue(&name, Params::NONE);
-                Ok(())
+                state.queue(&name, Params::NONE)
             })?,
         )?;
         a.set(
@@ -198,11 +228,7 @@ impl ActionApi {
         )?;
         a.set(
             "walk",
-            function(lua, &ambient, |state, (x, z, blend): (f64, f64, Word)| {
-                let blend = blend_of(&blend)?;
-                walk_commands(&mut state.out.borrow_mut(), x as f32, z as f32, state.actor.sleeping, blend);
-                Ok(())
-            })?,
+            function(lua, &ambient, |state, (x, z, blend): (f64, f64, Word)| state.walk(x as f32, z as f32, &blend))?,
         )?;
         a.set(
             "walk_drawn",
@@ -221,8 +247,7 @@ impl ActionApi {
             "at_origin",
             function(lua, &ambient, |state, (command, object): (Word, Word)| {
                 let [x, _, z] = state.origin(&object)?;
-                state.queue(&command, Params::floats(&[x, z]));
-                Ok(())
+                state.queue(&command, Params::floats(&[x, z]))
             })?,
         )?;
         a.set(
@@ -239,8 +264,7 @@ impl ActionApi {
                     return Err(mlua::Error::runtime("a rolled step needs a nonzero modulus"));
                 }
                 let value = i32::from(state.rng.borrow_mut().next_u15() % modulus) + offset;
-                state.queue(&command, Params::floats(&[value as f32]));
-                Ok(())
+                state.queue(&command, Params::floats(&[value as f32]))
             })?,
         )?;
         Ok(Self { table: a, ambient })
@@ -285,16 +309,26 @@ impl ActionCall<'_> {
         let preparing = |error| ExpansionError::Script(ScriptError::lua("preparing the actor", error));
         let api = api(vm.lua(), actor).map_err(preparing)?;
         api.fill(vm.lua(), actor).map_err(preparing)?;
-        let state =
-            ActionState { rules, actor, rng: RefCell::new(rng), out: RefCell::new(out), missing: RefCell::new(None) };
+        let state = ActionState {
+            rules,
+            actor,
+            rng: RefCell::new(rng),
+            out: RefCell::new(out),
+            from_mod: script.from_mod,
+            missing: RefCell::new(None),
+        };
         let result = {
             let _installed = api.ambient.install(&state);
             vm.begin_call();
             script.run.call::<()>(api.table.clone())
         };
+        let what = || format!("script `{}`", script.name);
         match (state.missing.take(), result) {
-            (Some(object), _) => Err(ExpansionError::MissingActionOrigin(object)),
-            (None, Err(error)) => Err(ExpansionError::Script(ScriptError::lua(&*script.name, error))),
+            (Some(object), _) => Err(ExpansionError::MissingActionOrigin {
+                object,
+                script: format!("{}: {}", location(&script.run), what()),
+            }),
+            (None, Err(error)) => Err(ExpansionError::Script(ScriptError::lua(what(), error).at(&script.run))),
             (None, Ok(())) => Ok(()),
         }
     }

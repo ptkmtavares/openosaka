@@ -116,7 +116,7 @@ fn unknown_keys_are_empty_and_missing_origins_are_errors() {
     assert!(expand_script("not-a-source-script", &actor, &mut rng).unwrap().is_empty());
     assert_eq!(rng.state(), 42);
     assert!(
-        matches!(expand_script("roll", &actor, &mut rng), Err(ExpansionError::MissingActionOrigin(name)) if name == "roll00")
+        matches!(expand_script("roll", &actor, &mut rng), Err(ExpansionError::MissingActionOrigin { object, .. }) if object == "roll00")
     );
     assert_eq!(rng.state(), 42);
 }

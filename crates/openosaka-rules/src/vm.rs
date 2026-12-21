@@ -55,6 +55,16 @@ impl ScriptError {
         Self::Invalid(what.into())
     }
 
+    /// The failure of a call to `function`, placed at its [`location`]. A failure that names a mod's file is what gets
+    /// that mod left out of the game.
+    pub fn at(self, function: &Function) -> Self {
+        let location = location(function);
+        match self {
+            Self::Lua { context, message } => Self::Lua { context: format!("{location}: {context}"), message },
+            Self::Invalid(what) => Self::Invalid(format!("{location}: {what}")),
+        }
+    }
+
     /// A declaration refused, with the file that declared the prototype it is about.
     pub(crate) fn declared_in(self, origin: &str) -> Self {
         match self {
@@ -74,6 +84,17 @@ impl fmt::Display for ScriptError {
 }
 
 impl std::error::Error for ScriptError {}
+
+/// Where `function` is written: `<file>:<line>`, the file as the loader named it (`<mod>/<file>.luau` for a mod's).
+pub fn location(function: &Function) -> String {
+    let info = function.info();
+    format!("{}:{}", info.source.unwrap_or_default(), info.line_defined.unwrap_or_default())
+}
+
+/// Whether a mod's file defines `function`: the game's own files are not in a mod's folder.
+pub(crate) fn from_mod(function: &Function) -> bool {
+    function.info().source.is_some_and(|source| source.contains('/'))
+}
 
 /// The interrupts a call has left; the interrupt callback of the VM spends them.
 #[derive(Default)]

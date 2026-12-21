@@ -21,6 +21,14 @@ data:extend { { type = "choice_record", name = "fallback_broken", stage = "fallb
   weight = 1, when = function(f) return gates.nobody_declared_this < 1 end } }
 "#;
 
+/// A script that walks to an object the actor does not have, picked nearly every time she has nothing to do.
+const FAILING_SCRIPT: &str = r#"
+data:extend {
+  { type = "script", name = "broken:lost", run = function(a) a.walk_to("nowhere", "both") end },
+  { type = "choice_record", name = "fallback_lost", stage = "fallback_awake", key = "broken:lost", weight = 30000 },
+}
+"#;
+
 const PASSES: u32 = 1800;
 
 /// What a run of `store` leaves behind: the random stream and the pose of the actor.
@@ -103,24 +111,26 @@ fn spec<'a>(store: &'a ContentStore, pointer: &'a CameraPointer) -> WorldSpec<'a
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn a_mod_rule_that_fails_while_playing_is_left_out_and_the_world_starts_again() {
-    let scratch = openosaka_testkit::Scratch::new("mod-rules-recovery");
     let content = openosaka_testkit::content();
-    let mods = scratch.join("mods");
-    for (id, rules) in [("washer", ONLY_WASH), ("broken", FAILING_RECORD)] {
-        modpack::add(&content, &mods, &super::rules_mod(&scratch, id, "pick", rules)).expect("install");
-    }
-    let store = ContentStore::open_with_mods(&content, &mods).unwrap();
-    assert_eq!(store.mods().len(), 2, "{:?}", store.warnings());
+    for (case, failing) in [("record", FAILING_RECORD), ("script", FAILING_SCRIPT)] {
+        let scratch = openosaka_testkit::Scratch::new(&format!("mod-rules-recovery-{case}"));
+        let mods = scratch.join("mods");
+        for (id, rules) in [("washer", ONLY_WASH), ("broken", failing)] {
+            modpack::add(&content, &mods, &super::rules_mod(&scratch, id, "pick", rules)).expect("install");
+        }
+        let store = ContentStore::open_with_mods(&content, &mods).unwrap();
+        assert_eq!(store.mods().len(), 2, "{case}: {:?}", store.warnings());
 
-    let pointer = CameraPointer::default();
-    let mut attempts = Vec::new();
-    let updates = with_world_recovering::<_, WorldError>(spec(&store, &pointer), |input| {
-        attempts.push(input.content.mods().iter().map(|info| info.id.clone()).collect::<Vec<_>>());
-        let mut world = input.build()?;
-        headless(&mut world, u64::from(PASSES))?;
-        Ok(world.sim.updates())
-    })
-    .expect("the world runs once the failing mod is left out");
-    assert_eq!(updates, u64::from(PASSES));
-    assert_eq!(attempts, [vec!["washer".to_owned(), "broken".to_owned()], vec!["washer".to_owned()]]);
+        let pointer = CameraPointer::default();
+        let mut attempts = Vec::new();
+        let updates = with_world_recovering::<_, WorldError>(spec(&store, &pointer), |input| {
+            attempts.push(input.content.mods().iter().map(|info| info.id.clone()).collect::<Vec<_>>());
+            let mut world = input.build()?;
+            headless(&mut world, u64::from(PASSES))?;
+            Ok(world.sim.updates())
+        })
+        .expect("the world runs once the failing mod is left out");
+        assert_eq!(updates, u64::from(PASSES), "{case}");
+        assert_eq!(attempts, [vec!["washer".to_owned(), "broken".to_owned()], vec!["washer".to_owned()]], "{case}");
+    }
 }

@@ -79,6 +79,11 @@ impl FaceCue {
     }
 }
 
+/// Whether `params` are a `face` cue that can start.
+pub(crate) fn valid_face(params: Params) -> bool {
+    FaceCue { params, elapsed: 0.0 }.valid()
+}
+
 impl<'a> ActorState<'a> {
     /// Starts the `face` cue `params`. The cues that run together show the face of the one that started last and has a
     /// face at this moment.

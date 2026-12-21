@@ -4,7 +4,7 @@
 use super::{Declared, check_name};
 use crate::read::{self, only_fields};
 use crate::registry;
-use crate::vm::ScriptError;
+use crate::vm::{ScriptError, from_mod};
 use mlua::{Function, Table};
 use std::sync::Arc;
 
@@ -61,6 +61,9 @@ pub struct ScriptDef {
     pub run: Function,
     /// What selecting the script does to the actor.
     pub effect: Selection,
+    /// Whether a mod's file defines `run`: what it queues is checked, because a command the game cannot run would fail
+    /// later, where no file is named.
+    pub from_mod: bool,
 }
 
 impl Declared {
@@ -82,7 +85,8 @@ impl Declared {
                 ScriptError::invalid(format!("{what}: the effect `{effect}` is not one the actor has"))
             })?,
         };
-        self.scripts.push(ScriptDef { name: Arc::from(name), run, effect });
+        let from_mod = from_mod(&run);
+        self.scripts.push(ScriptDef { name: Arc::from(name), run, effect, from_mod });
         Ok(())
     }
 

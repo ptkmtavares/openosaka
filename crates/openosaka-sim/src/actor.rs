@@ -16,6 +16,8 @@ use openosaka_core::math::Mat4;
 
 mod face;
 mod routine;
+
+pub(crate) use face::valid_face;
 mod wait;
 
 pub use wait::WaitAction;

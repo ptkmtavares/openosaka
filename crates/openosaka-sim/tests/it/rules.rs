@@ -1,6 +1,7 @@
 //! The run stage of the Luau rules, with rules written for the test: what a call may spend and change, and what a pick or
 //! a script does with the facts and the actor. What the data stage refuses is tested in `openosaka-rules`.
 use openosaka_rules::ScriptError;
+use openosaka_rules::stage::SourceFile;
 use openosaka_sim::Rng;
 use openosaka_sim::action::{Actor, Command, ExpansionError, expand_script};
 use openosaka_sim::choice::{Facts, pick};
@@ -118,6 +119,45 @@ fn run_script(body: &str) -> Result<Vec<Command>, ExpansionError> {
         load(&format!("data:extend {{ {{ type = \"script\", name = \"probe\", run = function(a) {body} end }} }}"))
             .expect("the rules load");
     expand_script("probe", &actor(&rules), &mut Rng::new(1))
+}
+
+/// The rules with a mod whose script `tuner:run` runs `script` and whose choice `probe` asks `when` and `weight`, and
+/// what running both reports.
+fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
+    let source = probe(&format!("{when} end, weight = function(f) {weight}")).replace("weight = 1,\n", "");
+    let source = format!(
+        "{source}\ndata:extend {{ {{ type = \"script\", name = \"tuner:run\", run = function(a) {script} end }} }}"
+    );
+    let files = [
+        SourceFile::builtin("required.luau", REQUIRED),
+        SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source: &source },
+    ];
+    let rules = Rules::load_files(&files).expect("the rules load");
+    let ran = expand_script("tuner:run", &actor(&rules), &mut Rng::new(1)).err().map(|error| error.to_string());
+    ran.into_iter().chain(picked(&rules).err().map(|error| error.to_string())).collect()
+}
+
+/// The game leaves a mod out when an error names one of its files, so every way a mod's function can fail must.
+#[test]
+fn a_failing_rule_of_a_mod_names_its_file() {
+    const CASES: &[(&str, &str, &str, &str, &str)] = &[
+        ("when answers nil", "", "return nil", "return 1", "not a boolean"),
+        ("weight answers a word", "", "return true", "return \"much\"", "number"),
+        ("when never ends", "", "while true do end", "return 1", "budget"),
+        ("when reads a missing gate", "", "return gates.nope > 0", "return 1", "no gate `nope`"),
+        ("script raises without a position", "error(\"boom\", 0)", "return false", "return 1", "boom"),
+        ("unknown sound", "a.sound(\"tuner:nope\")", "return false", "return 1", "manual audio event"),
+        ("unknown object", "a.walk_to(\"nope\", \"both\")", "return false", "return 1", "action origin for `nope`"),
+        ("unusable wait", "a.emit(\"wait\", 1e30)", "return false", "return 1", "cannot run"),
+        ("unusable face", "a.emit(\"face\", -1, 1, 100)", "return false", "return 1", "cannot run"),
+        ("walk to nowhere", "a.walk(0 / 0, 0, \"both\")", "return false", "return 1", "cannot run"),
+    ];
+    for (case, script, when, weight, named) in CASES {
+        let errors = failures_of(script, when, weight);
+        let [error] = errors.as_slice() else { panic!("{case}: {errors:?}") };
+        assert!(error.starts_with("rules: tuner/a.luau:"), "{case}: {error}");
+        assert!(error.contains(named), "{case}: {error}");
+    }
 }
 
 #[test]

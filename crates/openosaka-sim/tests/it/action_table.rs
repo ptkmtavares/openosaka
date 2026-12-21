@@ -277,7 +277,7 @@ impl Fnv {
                     self.bytes(&[1]);
                 }
             }
-            Err(ExpansionError::MissingActionOrigin(name)) => {
+            Err(ExpansionError::MissingActionOrigin { object: name, .. }) => {
                 self.bytes(&[2]);
                 self.bytes(name.as_bytes());
             }
@@ -315,7 +315,7 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
                             assert!(!commands.is_empty(), "{key} expands to nothing");
                             break;
                         }
-                        Err(ExpansionError::MissingActionOrigin(name)) => {
+                        Err(ExpansionError::MissingActionOrigin { object: name, .. }) => {
                             let name = *ORIGIN_NAMES
                                 .iter()
                                 .find(|&&known| known == name)

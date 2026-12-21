@@ -44,9 +44,11 @@ pub struct Facts<'a> {
 
 /// Calls a function of the rules that must answer a boolean.
 fn holds(rules: &Rules, what: &str, function: &Function, call: &PickCall<'_, '_>) -> Result<bool, ScriptError> {
-    match rules.vm().call::<Value>(what, function, call.table().clone())? {
+    match rules.vm().call::<Value>(what, function, call.table().clone()).map_err(|e| e.at(function))? {
         Value::Boolean(answer) => Ok(answer),
-        other => Err(ScriptError::invalid(format!("{what} returned a {}, not a boolean", other.type_name()))),
+        other => {
+            Err(ScriptError::invalid(format!("{what} returned a {}, not a boolean", other.type_name())).at(function))
+        }
     }
 }
 
@@ -55,7 +57,8 @@ fn weight_of(rules: &Rules, record: &RecordDef, call: &PickCall<'_, '_>) -> Resu
         WeightDef::Fixed(weight) => Ok(*weight),
         // `as` truncates toward zero and takes NaN to 0, as the original's integer conversion of the product does.
         WeightDef::Computed(function) => {
-            Ok(rules.vm().call::<f64>("a record's weight", function, call.table().clone())? as i32)
+            let weight = rules.vm().call::<f64>("a record's weight", function, call.table().clone());
+            Ok(weight.map_err(|e| e.at(function))? as i32)
         }
     }
 }

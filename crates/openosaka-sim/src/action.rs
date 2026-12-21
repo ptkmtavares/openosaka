@@ -58,7 +58,12 @@ pub struct ActionOrigin<'a> {
 #[derive(Debug, Clone)]
 pub enum ExpansionError {
     /// The named source action object is absent from the registry: a target arm (`0044c840`) needs it.
-    MissingActionOrigin(String),
+    MissingActionOrigin {
+        /// The action object the script asked for.
+        object: String,
+        /// Where the script is written and its name.
+        script: String,
+    },
     /// The script failed: an error, its budget or the memory limit of the VM.
     Script(ScriptError),
 }
@@ -66,7 +71,9 @@ pub enum ExpansionError {
 impl std::fmt::Display for ExpansionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::MissingActionOrigin(name) => write!(f, "missing stored action origin for `{name}`"),
+            Self::MissingActionOrigin { object, script } => {
+                write!(f, "rules: {script}: missing stored action origin for `{object}`")
+            }
             Self::Script(error) => error.fmt(f),
         }
     }
@@ -75,7 +82,7 @@ impl std::fmt::Display for ExpansionError {
 impl std::error::Error for ExpansionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::MissingActionOrigin(_) => None,
+            Self::MissingActionOrigin { .. } => None,
             Self::Script(error) => Some(error),
         }
     }
