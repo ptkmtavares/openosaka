@@ -140,7 +140,7 @@ A build reads a glTF file by these rules and refuses a file that breaks them.
 | Colours | `COLOR_0` is only used by `room` materials |
 | Images | embedded, `data:` or beside the model. They must be PNG or KTX2 and become `textures/<name>` of the mod, converted as in [Textures and UI](Textures-and-UI.md). The name is the image name, else the file name, else the texture name (a `.png` or `.ktx2` ending dropped, anything outside `[A-Za-z0-9_-]` replaced by `_`). Two images that resolve to the same name are refused |
 | Transparency | `alphaMode` is ignored: the game blends when the material's alpha (`baseColorFactor[3]`) is not 1 |
-| Ignored | `doubleSided`, samplers, `KHR_texture_transform`, morph targets, the model's own animations, cameras and lights |
+| Ignored | `doubleSided` (both sides of a face are always drawn), emission, samplers, `KHR_texture_transform`, morph targets, the model's own animations, cameras and lights |
 | Refused | a required `KHR_draco_mesh_compression`, `EXT_meshopt_compression` or `KHR_mesh_quantization` (listed in `extensionsRequired`) |
 
 ## Limits
@@ -162,11 +162,11 @@ primitives may point at the same bytes. More limits are in [Limits and Safety](L
 
 ## Axes
 
-glTF axes and handedness are not converted: positions and normals enter the game as written. Whether a model
-authored in a right-handed, Y-up tool needs a mirror to look like a base model is **UNKNOWN**; check the result in the game.
-The [Blender Guide](Blender-Guide.md) lists the export settings to start from.
+glTF axes and handedness are not converted: positions and normals enter the game as written, with +y up. A rigid model
+exported from Blender needs no mirror. The [Blender Guide](Blender-Guide.md#axes) maps Blender's axes to the game's and
+lists the export settings.
 
 ## What `mod build` does not prove
 
-`mod build` proves names, indices and limits. It does not prove that hair or cloth behave well, or that a model exported
-from a real Blender session looks right. See [Troubleshooting](Troubleshooting.md).
+`mod build` proves names, indices and limits. It does not prove that a model looks right or that hair and cloth behave
+well. See [Troubleshooting](Troubleshooting.md).

@@ -58,7 +58,9 @@ data:extend {
 
 The script queues a stand for 1500 milliseconds. The choice record makes that script eligible in the awake fallback at or after 18:00, unless it was the latest script selected. It still competes with the other eligible records. Keep an eligible fallback for times when the condition fails.
 
-To use your own clip here, [register it as an action](Rules.md#actions-faces-and-audio-events) in the same mod and substitute its qualified action name in `a.emit`. To replace every call routed through an existing script rather than add a competing option, consult the `replace` prototype and its layer fields in the [Rules reference](Rules-Reference.md).
+To use your own clip here, [register it as an action](Rules.md#actions-faces-and-audio-events) in the same mod and substitute its qualified action name in `a.emit`.
+
+To swap an existing script rather than add a competing option, declare a [`replace`](Rules-Reference.md#replace) in the group `second_supplier`. It applies only to the script the timed choice (`supplier_awake` or `supplier_asleep`) picked, not to the same script picked by the `fallback` choice. For one `from`, the first replacement in declaration order whose `when` holds wins, so the built-in replacements of `eat` and `sleep` come before yours. To change what a script does wherever it is picked, `data:modify` its `run`.
 
 ## Prove the mod applied
 

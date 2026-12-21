@@ -7,9 +7,8 @@ OpenOsaka reads standard glTF 2.0, an open 3D file format that Blender exports (
 property is an extra named value you attach to a material, object or bone in Blender. The `openosaka` custom property
 carries what glTF cannot say.
 
-> **Not yet tested.** The mod reader has been tested with glTF files that imitate what Blender writes, not with a real
-> Blender export taken all the way to the game. Treat this guide as the intended workflow and check the result in the game.
-> Whether a model exported from Blender needs a mirror to look like a base model is **unknown** (see "Axes" below).
+> **What has been tried.** A static, rigid model exported from Blender 5.3.1 was taken all the way to the game. Skinned
+> garments and actor animations from a real Blender export are untested: capture them in the game before you share them.
 
 ## Export settings
 
@@ -31,17 +30,59 @@ Settings that matter (names are those of recent Blender versions and may differ 
 | Animation | off for a model, on for an animation file |
 | Armature / skinning | export the armature and skin; at most four influences per vertex (the exporter's default) |
 
+The exporter's defaults leave **Custom Properties** and **Apply Modifiers** off. The build still passes, without your
+`openosaka` properties and with the unmodified meshes.
+
+### From a script
+
+Call the exporter with these arguments for a model:
+
+```python
+bpy.ops.export_scene.gltf(
+    filepath="my-mod/models/MYMODEL.glb",
+    export_format="GLB",
+    export_yup=True,          # +Y Up
+    export_apply=True,        # apply modifiers
+    export_extras=True,       # keep custom properties such as openosaka
+    export_animations=False,
+)
+```
+
+A custom property set from a script is a string that holds JSON:
+
+```python
+material["openosaka"] = json.dumps({"shader": "static"})
+```
+
+Run a script in the background with `--python-exit-code 1`. Without it, Blender exits successfully when the script
+fails, and you may build the file of an earlier run.
+
+```bash
+blender -b --factory-startup --python-exit-code 1 --python export.py
+```
+
+## What the game ignores
+
+- Emission. A surface is drawn from its base colour and texture, so a black material with a green emission is black.
+- Backface culling. Both sides of a face are drawn, whatever **Backface Culling** says in the material.
+
+[Models](Models.md) lists the rest of what the reader ignores.
+
 The game reads one skin per model and at most 28 distinct joints per primitive. A mesh that uses more bones must be split into
 parts (separate objects with their own materials). See [Models](Models.md) for all the rules and limits.
 
 ## Axes
 
-The axes and handedness of glTF are not converted. The working assumption is +Y up and a model that faces -Z after
-export. Whether the game needs a mirror for a Blender (right-handed, Z-up) model to look like a base one is **unknown**.
-Export a small test model first (a garment is a good one), put it in a mod and look at it.
+The game reads glTF coordinates as written, and a rigid model needs no mirror. With **+Y Up** on:
+
+| In Blender | In the game |
+|---|---|
+| +X | +x. From the starting camera, down and to the right |
+| +Y | -z. From the starting camera, up and to the right |
+| +Z | +y, which is up |
 
 The base models use their own units: for example the capsules of the base body have radii of about 4 to 11 units. Nothing is
-rescaled, so build a replacement at the scale of the model it replaces.
+rescaled: one Blender unit is one unit of the game, so build a replacement at the scale of the model it replaces.
 
 ## The `openosaka` custom property
 
@@ -126,7 +167,7 @@ If an `OSAKA` model carries any `physics` blocks, it replaces the built-in capsu
    ```
 
    The errors name the file, the node or the material.
-3. Start the game and look at the model. The build proves names and limits; only the game shows whether the orientation,
+3. Start the game and look at the model. The build proves names and limits; only the game shows whether the placement,
    scale and the motion of the cloth and hair are right (see [Troubleshooting](Troubleshooting.md)).
 
 After editing the model, convert it again:

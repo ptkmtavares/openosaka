@@ -97,13 +97,12 @@ mods agree on the skeleton, or reorder them.
 ## The mod loads but looks wrong
 
 `mod build` checks names, indices and limits. It does not prove that hair or cloth physics behaves well, or that a
-model exported from Blender faces the right way:
+model sits and faces the way you meant:
 
 - Hair or cloth moves strangely, stretches or clips. The meshes were accepted but the physics profile
   does not suit them. Adjust the `physics` of the model ([Secondary-Physics](Secondary-Physics.md)) or the mesh itself.
-- The model is mirrored or rotated. Axes and handedness of a glTF file are not converted. Export with +Y up and -Z
-  forward ([Blender-Guide](Blender-Guide.md)) and check the result in the game. Whether an exported Blender model needs a
-  mirror is not yet known.
+- The model is rotated or in the wrong place. Axes and handedness of a glTF file are not converted. Export with +Y up
+  and compare your axes with [the Blender Guide](Blender-Guide.md#axes).
 - A garment does not follow the body. Garments are bound to `OSAKA` by bone name: check that the bones of the
   garment have the same names as the ones of `OSAKA` ([Models](Models.md)).
 

@@ -185,12 +185,17 @@ data:extend {
 Six more types are open: `cue`, `sound_cue`, `sound_element`, `palette`, `time_fade` and `world`.
 
 ```lua
-data:modify { type = "world", name = "world", start_seconds = 21600, start_ratio = 60 }  -- start at 06:00
+data:modify { type = "world", name = "world", start_seconds = 21600, start_ratio = 60 }  -- 06:00, half speed
 data:modify { type = "cue", name = "shop_open", key = "chime" }                          -- another jingle
 data:modify { type = "palette", name = "night", vectors = {
   { 0.4, 0.4, 0.6, 1 }, { 0.2, 0.2, 0.3, 1 }, { 0.5, 0.5, 0.5, 1 }, { 0.4, 0.4, 0.4, 1 } } }
 ```
 
+- `start_ratio` is the game seconds that pass per real second while the game runs. `start_seconds` is not where every run
+  starts. In modern pacing with a save, the clock starts at your local time on the first visit, then continues from the
+  last close plus the real time you were away ([Osaka's routine between visits](../play/Saves.md#osakas-routine-between-visits)).
+  After you add or change a mod, it starts at local time again. `start_seconds` applies with `game.pacing = "original"`,
+  with a seed (`--seed` or `game.seed`), without persistence and in `openosaka debug` runs. `--world-seconds` replaces it.
 - `world`, `cue` and the lighting come in fixed numbers: one `world`, one `cue` for each of `shop_open`, `shop_pay` and
   `doorbell`, five `palette` in the order dawn, noon, evening, night and the night of a sleeping actor, and six
   `time_fade`. Change them with `data:modify`; a file that leaves another count is refused.
