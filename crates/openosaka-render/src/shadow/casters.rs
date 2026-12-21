@@ -6,7 +6,10 @@ use std::{
 use openosaka_content::vertex_layout;
 use openosaka_scene::scene::{PreparedDraw, PreparedScene, QueuePass, SceneAssets, ShaderFamily, VertexSource};
 
-use super::source::{BoneColumns, CasterSource};
+use super::{
+    ambient::REACH,
+    source::{BoneColumns, CasterSource},
+};
 use crate::RenderError;
 
 const MAX_TRIANGLE_VERTICES: usize = 12_000_000;
@@ -71,7 +74,7 @@ pub(crate) struct Triangles {
     /// Rigid geometry that lies on the floor: it casts no shadow, but the occlusion volume counts it.
     pub(crate) decals: Vec<[f32; 4]>,
     /// Rigid geometry that moved within [`SETTLE_FRAMES`], where it last rested: the occlusion volume counts it there
-    /// while it moves, so the occlusion around a piece an action animates stays.
+    /// while it moves within [`REACH`] of it, so the occlusion around a piece an action animates stays.
     pub(crate) resting: Vec<[f32; 4]>,
     /// Skinned and cloth geometry: drawn into the views of the light every frame.
     pub(crate) moving: Vec<[f32; 4]>,
@@ -177,6 +180,14 @@ impl Receiver {
     pub(crate) fn word(self, actor: bool) -> u32 {
         self.kind() | (u32::from(actor) << Self::KIND_BITS)
     }
+}
+
+/// Whether the occlusion volume counts a moved piece at `rest`: it does while the piece is within [`REACH`] of it.
+/// A piece that travels farther, as the segway does with Osaka on it, would leave a dark patch where it last stood
+/// until it stopped somewhere else, so it leaves the volume, which counts it again where it settles.
+fn holds_occlusion(world: &[f32; 16], rest: &[u32; 16]) -> bool {
+    let distance_squared: f32 = (12..15).map(|axis| (world[axis] - f32::from_bits(rest[axis])).powi(2)).sum();
+    distance_squared < REACH * REACH
 }
 
 pub(crate) struct TriangleCache {
@@ -294,7 +305,9 @@ impl TriangleCache {
             self.receivers.push(receiver);
             self.actors.push(actor);
             self.rests.push(rest);
-            if receiver == Receiver::Rigid || (receiver == Receiver::Moved && !actor) {
+            if receiver == Receiver::Rigid
+                || (receiver == Receiver::Moved && !actor && holds_occlusion(&draw.world, &rest))
+            {
                 let hash = caster_hash(draw, &rest);
                 ambient_key = ambient_key.wrapping_add(hash);
                 if receiver == Receiver::Rigid {
@@ -384,7 +397,7 @@ impl TriangleCache {
             positions.clear();
             positions.try_reserve(count).map_err(|_| error(draw, "vertex allocation failed"))?;
             // A moved piece the occlusion volume counts where it last rested.
-            let at_rest = receiver == Receiver::Moved && !actor && rest_changed;
+            let at_rest = receiver == Receiver::Moved && !actor && rest_changed && holds_occlusion(&draw.world, rest);
             let rest_positions = &mut self.rest_positions;
             rest_positions.clear();
             if at_rest {
@@ -645,6 +658,19 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_piece_keeps_its_rest_in_the_occlusion_volume_only_within_reach() {
+        let mut world = [0.0; 16];
+        let rest = at(0.0);
+        for (x, held) in [(0.0, true), (REACH - 1.0, true), (REACH + 1.0, false), (-3.0 * REACH, false)] {
+            world[12] = x;
+            assert_eq!(holds_occlusion(&world, &rest), held, "{x} units from its rest");
+        }
+        world[12] = 0.0;
+        world[14] = REACH + 1.0;
+        assert!(!holds_occlusion(&world, &rest), "the distance counts every axis");
+    }
+
+    #[test]
     fn the_receiver_word_carries_the_kind_and_the_actor_flag_apart() {
         for receiver in [Receiver::None, Receiver::Rigid, Receiver::Deforming, Receiver::Moved] {
             for actor in [false, true] {
@@ -716,6 +742,12 @@ mod tests {
                 cache.update(assets, scene).unwrap();
             }
             assert_ne!(cache.ambient_key(), key, "where the desk settles, the volume counts it");
+            assert!(cache.triangles.resting.is_empty());
+            // Carried far from where it rested, it leaves the volume until it settles again.
+            let settled = cache.ambient_key();
+            scene.draws.make_mut()[desk].world[12] += 2.0 * REACH;
+            cache.update(assets, scene).unwrap();
+            assert_ne!(cache.ambient_key(), settled, "a piece that left its rest darkens nothing there");
             assert!(cache.triangles.resting.is_empty());
         });
     }

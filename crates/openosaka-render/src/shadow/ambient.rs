@@ -24,6 +24,10 @@ const VOXEL: f32 = 8.0;
 const RADIUS: usize = 3;
 /// Voxels of empty margin around the room, so the rays of a voxel near a surface stay inside the grid.
 const MARGIN: usize = 2 * RADIUS;
+/// How far a moved piece may be from where it rests and still have its occlusion on the right place: the distance a ray
+/// reaches. Source: [`RADIUS`] voxels of [`VOXEL`] units, the distance within which a surface darkens the ambient
+/// light, so a piece farther than this from its rest darkens nothing near where it is.
+pub(crate) const REACH: f32 = RADIUS as f32 * VOXEL;
 /// Samples per voxel edge along a triangle, so no voxel it crosses is missed. Source: tuned; the bake tests mark a floor
 /// and a box with it and find no gap in either.
 const SAMPLES_PER_VOXEL: f32 = 2.0;
