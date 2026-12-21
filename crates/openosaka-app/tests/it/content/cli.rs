@@ -238,8 +238,7 @@ fn debug_bench_times_the_frames_drawn_with_an_overlay_open() -> TestResult {
     Ok(())
 }
 
-/// `--render` draws each frame (the presenter's blend, with the menu panel over it) on an offscreen renderer and times
-/// the draw call alone, after the first draw has built the GPU copy of the scene.
+/// `--render` times each draw call and its separate completion wait after the first draw builds the GPU scene.
 #[cfg(feature = "window")]
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter (a software one will do)"]
@@ -248,7 +247,7 @@ fn debug_bench_draws_each_frame_on_the_offscreen_renderer() -> TestResult {
     for extra in [&["--render"][..], &["--render", "--overlay", "menu"][..]] {
         let report = bench_report(&scratch, "20", extra)?;
         // `--render` implies `--blend` and `--frame`, and every frame is drawn once.
-        for key in ["render_us", "render_allocs", "blend_us", "frame_us"] {
+        for key in ["render_us", "render_wait_us", "render_allocs", "blend_us", "frame_us"] {
             assert_eq!(
                 report[key]["count"].as_u64().or(report[key]["timed"].as_u64()),
                 Some(20),

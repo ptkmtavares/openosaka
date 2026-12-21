@@ -138,6 +138,10 @@ struct Measured {
     frame: Meter,
     blend: Meter,
     render: Meter,
+    /// Time spent after submit waiting for the frame and its readback. Kept out of CPU render time and allocations.
+    render_wait: Samples,
+    /// The first draw and wait of each newly created renderer, including its resource initialization.
+    render_first: Samples,
     physics: Value,
     /// The adapter of the offscreen renderer (`--render`).
     adapter: Option<Adapter>,
@@ -220,6 +224,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 frame: Meter::new(count),
                 blend: Meter::new(count),
                 render: Meter::new(count),
+                render_wait: Samples::default(),
+                render_first: Samples::default(),
                 physics: Value::Null,
                 adapter: None,
                 memory: phases,
@@ -230,6 +236,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 let first = (measured.step.timings.all.len(), measured.frame.timings.all.len());
                 let first_blend = measured.blend.timings.all.len();
                 let first_render = measured.render.timings.all.len();
+                let first_wait = measured.render_wait.all.len();
+                let first_start = measured.render_first.all.len();
                 Session::with(&store, &config, |session| {
                     if first_repeat && let Some(phases) = measured.memory.as_mut() {
                         phases.mark("world built", None);
@@ -293,8 +301,10 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                                     None => (None, None),
                                 };
                                 if !renderer.is_warm() {
+                                    let began = Instant::now();
                                     renderer.draw(session.assets(), drawn, overlay, None)?;
                                     renderer.settle()?;
+                                    measured.render_first.record(began.elapsed());
                                 }
                                 // The first frame of the menu builds its context, atlas and pipeline: timed apart.
                                 if !menu_drawn && let Some(frame) = interface.as_deref_mut() {
@@ -312,7 +322,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                                 measured
                                     .render
                                     .measure(|| renderer.draw(session.assets(), drawn, overlay, interface))?;
+                                let began = Instant::now();
                                 renderer.settle()?;
+                                measured.render_wait.record(began.elapsed());
                             }
                             black_box(drawn);
                         }
@@ -345,6 +357,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 measured.frame.timings.end_repeat(first.1);
                 measured.blend.timings.end_repeat(first_blend);
                 measured.render.timings.end_repeat(first_render);
+                measured.render_wait.end_repeat(first_wait);
+                measured.render_first.end_repeat(first_start);
             }
             Ok(measured)
         })?
@@ -355,6 +369,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         frame: mut frame_meter,
         blend: mut blend_meter,
         render: mut render_meter,
+        mut render_wait,
+        mut render_first,
         physics,
         adapter,
         memory: phases,
@@ -378,6 +394,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "frame_us": if frame { frame_meter.timings.summary() } else { Value::Null },
         "blend_us": if blend { blend_meter.timings.summary() } else { Value::Null },
         "render_us": if render { render_meter.timings.summary() } else { Value::Null },
+        "render_wait_us": if render { render_wait.summary() } else { Value::Null },
+        "render_first_us": if render && !render_first.all.is_empty() { render_first.summary() } else { Value::Null },
         "overlay": args.overlay.map(|overlay| json!({
             "kind": format!("{overlay:?}").to_lowercase(),
             "offer": (overlay == Overlay::Shop).then_some(offer.as_str()),
@@ -458,6 +476,10 @@ fn print_summary(report: &Value, power: Option<&Report>, memory: &[String]) {
     if !report["render_us"].is_null() {
         line("render", &report["render_us"]);
         allocations("render", &report["render_allocs"]);
+        line("render wait and readback", &report["render_wait_us"]);
+        if !report["render_first_us"].is_null() {
+            line("first render and readback", &report["render_first_us"]);
+        }
     }
     match report["peak_rss_kib"].as_u64() {
         Some(kib) => println!("peak memory: {} MiB", kib / 1024),
