@@ -390,7 +390,7 @@ impl Menu {
             value("interface.menu_dim").and_then(toml::Value::as_integer).unwrap_or(35).clamp(0, 60) as f32 / 100.0;
         let style =
             Style { palette: if dark { &tokens::DARK } else { &tokens::LIGHT }, text, reduced_motion: reduced, now };
-        let scale = (area.height / 480.0).min(area.width / 640.0).max(0.001);
+        let scale = area.scale();
         let logical = egui::Rect::from_min_size(
             pos2(area.x / scale, area.y / scale),
             vec2(area.width / scale, area.height / scale),
@@ -540,6 +540,132 @@ impl Menu {
             self.close();
         }
         (Frame { primitives, textures: output.textures_delta, pixels_per_point, repaint }, output.platform_output)
+    }
+}
+
+/// The smallest scale a menu is laid out at, so an empty area never divides by zero. Source: the same bound the menu
+/// draws with.
+const MIN_SCALE: f32 = 0.001;
+
+/// The size the menu is designed for, in points: a panel laid out for 640 by 480 grows with the window by one scale.
+const DESIGN_SIZE: [f32; 2] = [640.0, 480.0];
+
+impl Area {
+    /// Physical pixels per point of the menu's layout: the window's pixels divided by the design size, by the smaller
+    /// of the two ratios.
+    pub fn scale(&self) -> f32 {
+        (self.height / DESIGN_SIZE[1]).min(self.width / DESIGN_SIZE[0]).max(MIN_SCALE)
+    }
+}
+
+/// A widget the last frame laid out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WidgetInfo {
+    /// The layer the widget is in, by its draw order, from the back: `Background`, `Middle`, `Foreground`, `Tooltip`,
+    /// `Debug`. A layer above another takes the pointer from it where they overlap.
+    pub order: String,
+    /// The widget's rectangle in points: left, top, right, bottom.
+    pub rect: [f32; 4],
+    /// The part of the rectangle that takes the pointer, after clipping.
+    pub interact_rect: [f32; 4],
+    /// Whether a press on it is a click of its own.
+    pub click: bool,
+    /// Whether a press on it starts a drag.
+    pub drag: bool,
+}
+
+/// What lies under a point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitTest {
+    /// The order of the layer that is topmost at the point; `None` where the menu has no layer.
+    pub top_layer: Option<String>,
+    /// The widgets whose interactive rectangle holds the point, topmost layer first. Only those that sense a click or a
+    /// drag take a press.
+    pub widgets: Vec<WidgetInfo>,
+}
+
+/// What the pointer does in [`Menu::run_pointer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerEvent {
+    /// The pointer moves to the position.
+    Move,
+    /// The primary button goes down at the position.
+    Press,
+    /// The primary button comes up at the position.
+    Release,
+}
+
+fn rect_of(rect: egui::Rect) -> [f32; 4] {
+    [rect.min.x, rect.min.y, rect.max.x, rect.max.y]
+}
+
+impl Menu {
+    /// Every widget the last frame laid out, the topmost layer first; empty when the menu has not drawn.
+    pub fn widgets(&self) -> Vec<WidgetInfo> {
+        let Some(ui) = &self.ui else { return Vec::new() };
+        let context = &ui.context;
+        // The layers of the areas, from the back to the front.
+        let stacked: Vec<egui::LayerId> = context.memory(|memory| memory.layer_ids().collect());
+        context.viewport(|viewport| {
+            let widgets = &viewport.prev_pass.widgets;
+            let mut layers = stacked.clone();
+            for layer in viewport.prev_pass.layers.keys() {
+                if !layers.contains(layer) {
+                    layers.push(*layer);
+                }
+            }
+            // By order first, and among the layers of one order as the areas stack; reversed below to put the top first.
+            layers.sort_by_key(|layer| (layer.order, stacked.iter().position(|known| known == layer)));
+            layers
+                .iter()
+                .rev()
+                .flat_map(|layer| {
+                    widgets.get_layer(*layer).map(|widget| WidgetInfo {
+                        order: format!("{:?}", widget.layer_id.order),
+                        rect: rect_of(widget.rect),
+                        interact_rect: rect_of(widget.interact_rect),
+                        click: widget.sense.senses_click(),
+                        drag: widget.sense.senses_drag(),
+                    })
+                })
+                .collect()
+        })
+    }
+
+    /// Draws one frame with the pointer at `at`, in the physical pixels of `area` (the pixels of a captured frame), doing
+    /// `event`. A press moves the pointer first, as a real pointer does.
+    pub fn run_pointer(&mut self, event: PointerEvent, at: [f32; 2], area: Area, now: Instant) -> Frame {
+        let scale = area.scale();
+        let pos = egui::pos2(at[0] / scale, at[1] / scale);
+        let mut events = vec![egui::Event::PointerMoved(pos)];
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        match event {
+            PointerEvent::Move => {}
+            PointerEvent::Press => events.push(button(true)),
+            PointerEvent::Release => events.push(button(false)),
+        }
+        self.run(egui::RawInput { events, ..Default::default() }, area, now)
+    }
+
+    /// What lies under `point` (in points, see [`Area::scale`]) in the last frame.
+    pub fn hit_test(&self, point: [f32; 2]) -> HitTest {
+        let at = egui::pos2(point[0], point[1]);
+        let top_layer =
+            self.ui.as_ref().and_then(|ui| ui.context.layer_id_at(at)).map(|layer| format!("{:?}", layer.order));
+        let widgets = self
+            .widgets()
+            .into_iter()
+            .filter(|widget| {
+                let [left, top, right, bottom] = widget.interact_rect;
+                (left..=right).contains(&at.x) && (top..=bottom).contains(&at.y)
+            })
+            .collect();
+        HitTest { top_layer, widgets }
     }
 }
 

@@ -15,4 +15,4 @@ mod panel_keys;
 mod tokens;
 mod view;
 
-pub use menu::{Area, Frame, Menu, Page, Repaint};
+pub use menu::{Area, Frame, HitTest, Menu, Page, PointerEvent, Repaint, WidgetInfo};

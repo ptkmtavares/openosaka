@@ -2,7 +2,7 @@
 use egui::{Event, Key, Modifiers, PointerButton, RawInput, pos2};
 use openosaka_config::{Binding, MenuTheme, SaveName, Settings};
 use openosaka_menu::{
-    Area, Menu, Page, Repaint,
+    Area, Menu, Page, PointerEvent, Repaint,
     host::{
         Build, CatalogueItem, ItemClass, ModRow, ModStatus, ModsView, Platform, Reply, Request, SaveCondition, SaveRow,
         SavesRequest, Snapshot,
@@ -139,6 +139,55 @@ fn idle_after_open_and_resume_after_release() {
     menu.open(fixture(100, MenuTheme::Light));
     frame(&mut menu, rect, now + Duration::from_secs(11), RawInput::default());
     assert!(frame(&mut menu, rect, now + Duration::from_secs(12), RawInput::default()).0 > 0);
+}
+#[test]
+fn a_pointer_in_window_pixels_presses_what_is_under_it_at_any_scale() {
+    // The Saves tab sits at (219, 48) points; a window twice the design size shows it at twice the pixels.
+    for scale in [1.0, 2.0] {
+        let mut menu = Menu::new();
+        let rect = area(640.0 * scale, 480.0 * scale);
+        let now = Instant::now();
+        menu.open(fixture(100, MenuTheme::Light));
+        frame(&mut menu, rect, now, RawInput::default());
+        frame(&mut menu, rect, now + Duration::from_secs(1), RawInput::default());
+        let at = [219.0 * scale, 48.0 * scale];
+        for (step, event) in [PointerEvent::Move, PointerEvent::Press, PointerEvent::Release].into_iter().enumerate() {
+            let mut frame = menu.run_pointer(
+                event,
+                at,
+                rect,
+                now + Duration::from_secs(2) + Duration::from_millis(step as u64 * 16),
+            );
+            frame.textures.clear();
+        }
+        frame(&mut menu, rect, now + Duration::from_secs(3), RawInput::default());
+        let lists = menu.take_requests().filter(|r| matches!(r, Request::Saves(SavesRequest::List))).count();
+        assert_eq!(lists, 1, "a click at {at:?} on a window at scale {scale} opens the saves");
+    }
+}
+#[test]
+fn a_toast_takes_the_pointer_only_where_its_pill_is() {
+    let mut menu = Menu::new();
+    let rect = area(640.0, 480.0);
+    let now = Instant::now();
+    menu.open(fixture(100, MenuTheme::Light));
+    frame(&mut menu, rect, now, RawInput::default());
+    menu.reply(Reply::Notice("Moved".into()));
+    for step in 1..=8 {
+        frame(&mut menu, rect, now + Duration::from_millis(step * 100), RawInput::default());
+    }
+    let toast: Vec<_> = menu.widgets().into_iter().filter(|widget| widget.order == "Tooltip").collect();
+    // The pill is the narrowest thing the toast layer holds; the layer's own rectangle is at least as wide.
+    let width = |widget: &&openosaka_menu::WidgetInfo| widget.interact_rect[2] - widget.interact_rect[0];
+    let pill = toast.iter().min_by(|a, b| width(a).total_cmp(&width(b))).expect("a toast is up");
+    let [left, top, right, bottom] = pill.interact_rect;
+    let row = (top + bottom) / 2.0;
+    assert_eq!(menu.hit_test([(left + right) / 2.0, row]).top_layer.as_deref(), Some("Tooltip"), "on the pill");
+    // A control under the column the toasts are laid out in, beside the pill, is not covered by the toast.
+    for beside in [left - 6.0, right + 6.0] {
+        let hit = menu.hit_test([beside, row]);
+        assert_ne!(hit.top_layer.as_deref(), Some("Tooltip"), "the toast covers {beside}, beside its pill");
+    }
 }
 #[test]
 fn selecting_saves_requests_its_list_once() {
