@@ -54,17 +54,10 @@ pub(super) static KEYS: &[Key] = &[
         |s| s.graphics.mipmaps
     ),
     bool_key!(
-        "graphics.contact_shadows",
-        Scope::Shared,
-        "false",
-        "Draw an experimental contact shadow under the base room's TV stand.",
-        |s| s.graphics.contact_shadows
-    ),
-    bool_key!(
         "graphics.room_shadows",
         Scope::Shared,
         "false",
-        "Draw soft shadows and contact occlusion from room geometry. Needs Vulkan with geometry shader support or Direct3D 12. Warns and stays off when unsupported.",
+        "Draw soft shadows from room geometry and Osaka in place of the painted ones. Needs Vulkan or Direct3D 12. Warns and stays off when unsupported.",
         |s| s.graphics.room_shadows
     ),
     enum_key!(

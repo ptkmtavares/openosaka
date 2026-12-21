@@ -9,8 +9,8 @@ use crate::{
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     pipelines::{
-        TRIANGLE_LIST, create_clamp_sampler, create_contact_shadow_pipeline, create_scene_pipelines, draw_layout,
-        frame_bind_layout, scene_bind_layout, vertex_stride,
+        TRIANGLE_LIST, create_clamp_sampler, create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout,
+        vertex_stride,
     },
     shadow::{ShadowPass, legacy_shadow, shadow_bind_layout},
     transcode::{Prepared, for_each_ordered, prepare_texture},
@@ -50,41 +50,6 @@ pub(crate) struct GeometryBuffers {
     pub(crate) index: IndexBuffer,
 }
 
-/// A contact quad in the stock stand's local frame. The floor's transform mirrors Z.
-pub(crate) struct ContactShadow {
-    asset: usize,
-    floor: usize,
-    stand: usize,
-    pub(crate) pipeline: wgpu::RenderPipeline,
-}
-
-impl ContactShadow {
-    pub(crate) fn has_receiver(&self, draws: &[PreparedDraw<'_, '_>]) -> bool {
-        draws.iter().any(|draw| draw.asset_index == self.asset && draw.geometry_index == self.floor && draw.depth_write)
-    }
-
-    pub(crate) fn casts(&self, draw: &PreparedDraw<'_, '_>) -> bool {
-        draw.asset_index == self.asset && draw.geometry_index == self.stand && draw.depth_write
-    }
-}
-
-fn tv_stand_contact(assets: &SceneAssets, pipeline: impl FnOnce() -> wgpu::RenderPipeline) -> Option<ContactShadow> {
-    let (asset, room) = assets.assets.iter().enumerate().find(|(_, asset)| asset.name == "ROOM" && asset.is_base())?;
-    let geometry = |mesh, material| {
-        room.model
-            .meshes
-            .iter()
-            .find(|candidate| candidate.name == mesh)?
-            .submeshes
-            .iter()
-            .find(|submesh| submesh.material == material)
-            .map(|submesh| submesh.geometry_index)
-    };
-    let floor = geometry("roomShape", "room_m2")?;
-    let stand = geometry("TvStandShape", "TvStand_m3")?;
-    Some(ContactShadow { asset, floor, stand, pipeline: pipeline() })
-}
-
 /// Everything a scene draws from that does not depend on the surface: pipelines, textures, geometry buffers.
 /// Shared by every presenter of one [`crate::GpuContext`]; per-presenter state lives in `UniformSlots`.
 pub(crate) struct SceneResources {
@@ -94,7 +59,6 @@ pub(crate) struct SceneResources {
     pub(crate) pipelines: Vec<wgpu::RenderPipeline>,
     /// The same pipelines for the multisampled scene pass; `None` with one sample per pixel, where `pipelines` serve it.
     multisampled_pipelines: Option<Vec<wgpu::RenderPipeline>>,
-    pub(crate) contact_shadow: Option<ContactShadow>,
     depth_format: wgpu::TextureFormat,
     mip_bias: i32,
     pixel_lighting: bool,
@@ -225,13 +189,6 @@ impl SceneResources {
         .into_iter();
         let pipelines = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
         let multisampled_pipelines = sets.next();
-        let contact_shadow = if quality.contact_shadows && !quality.room_shadows {
-            tv_stand_contact(assets, || {
-                create_contact_shadow_pipeline(device, depth_format, &scene_layout, &frame_layout, samples)
-            })
-        } else {
-            None
-        };
         // CONFIRMED in the original's effective pipeline: every texture is bound with mip count 1, so it samples
         // level 0 only. `mipmaps=off` keeps exactly that: one uploaded level, `lod_max_clamp` 0 and no
         // anisotropy. `mipmaps=on` is opt-in: scene textures upload the content's whole
@@ -303,7 +260,6 @@ impl SceneResources {
             id: NEXT_RESOURCES_ID.fetch_add(1, Ordering::Relaxed),
             pipelines,
             multisampled_pipelines,
-            contact_shadow,
             depth_format,
             mip_bias,
             pixel_lighting: quality.pixel_lighting,

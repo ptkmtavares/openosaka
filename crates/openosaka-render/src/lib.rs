@@ -81,8 +81,6 @@ pub struct SceneQuality {
     /// Scene textures upload the content's whole mip chain and are sampled trilinearly; UI and mask textures stay
     /// level 0. `false`: every texture is level 0 only, the original's one-level footprint.
     pub mipmaps: bool,
-    /// Draw the experimental shadow under the base room's TV stand.
-    pub contact_shadows: bool,
     /// Evaluate the source's lamp lighting for every pixel instead of every vertex. No setting selects it yet: only
     /// the debug lighting comparison does.
     pub pixel_lighting: bool,
@@ -106,7 +104,6 @@ impl SceneQuality {
     /// The original's quality: level 0 only, the pixels the content decodes to and one sample per pixel.
     pub const LEVEL_ZERO: Self = Self {
         mipmaps: false,
-        contact_shadows: false,
         pixel_lighting: false,
         room_shadows: false,
         anisotropy: 1,
@@ -119,7 +116,6 @@ impl SceneQuality {
     pub fn from_settings(settings: &Settings) -> Self {
         Self {
             mipmaps: settings.graphics.mipmaps,
-            contact_shadows: settings.graphics.contact_shadows,
             pixel_lighting: false,
             room_shadows: settings.graphics.room_shadows,
             anisotropy: settings.graphics.anisotropy,
@@ -383,7 +379,6 @@ mod tests {
         use openosaka_config::{Antialiasing, PostAa, Settings, TextureCompression, UpscaleFilter};
         let mut settings = Settings::default();
         settings.graphics.mipmaps = true;
-        settings.graphics.contact_shadows = true;
         settings.graphics.room_shadows = true;
         settings.graphics.anisotropy = 8;
         settings.graphics.mipmap_bias_milli = -250;
@@ -403,7 +398,6 @@ mod tests {
             SceneQuality::from_settings(&settings),
             SceneQuality {
                 mipmaps: true,
-                contact_shadows: true,
                 pixel_lighting: false,
                 room_shadows: true,
                 anisotropy: 8,

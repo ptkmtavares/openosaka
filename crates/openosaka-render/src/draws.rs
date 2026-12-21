@@ -45,7 +45,6 @@ pub(crate) fn encode_draws<'a>(
     }
     let first = range.start;
     let draws = scene.draws.get(range.clone()).ok_or_else(|| outside(&range, scene.draws.len()))?;
-    let contact = resources.contact_shadow.as_ref().filter(|shadow| shadow.has_receiver(draws));
     // The palette window is bound with the first draw and again whenever it moves.
     let mut bound_window = None;
     for (index, draw) in draws.iter().enumerate().map(|(offset, draw)| (first + offset, draw)) {
@@ -75,10 +74,6 @@ pub(crate) fn encode_draws<'a>(
         encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
         encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
-        if let Some(shadow) = contact.filter(|shadow| shadow.casts(draw)) {
-            encoder.set_pipeline(&shadow.pipeline);
-            encoder.draw(0..4, 0..1);
-        }
     }
     Ok(())
 }

@@ -279,47 +279,6 @@ pub(crate) fn create_scene_pipelines(
     pipelines
 }
 
-pub(crate) fn create_contact_shadow_pipeline(
-    device: &wgpu::Device,
-    depth_format: wgpu::TextureFormat,
-    scene_layout: &wgpu::BindGroupLayout,
-    frame_layout: &wgpu::BindGroupLayout,
-    samples: u32,
-) -> wgpu::RenderPipeline {
-    let (layout, shader) = scene_program(device, scene_layout, frame_layout, None, 0);
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("TV stand contact shadow"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_tv_stand_shadow"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
-        },
-        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_tv_stand_shadow"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
 /// How the presentation pass reads its source target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PresentKind {

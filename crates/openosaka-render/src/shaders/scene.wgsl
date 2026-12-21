@@ -326,37 +326,3 @@ struct FlatInput {
                                   input.color, input.global_multiplier != 0u);
     return __SAMPLE_SOURCE__ * diffuse;
 }
-
-struct StandShadowOutput {
-    @builtin(position) position: vec4<f32>,
-    @location(0) floor_xz: vec2<f32>,
-    @location(1) @interpolate(flat) opacity: f32,
-}
-
-// The two supports span |x|=47..60 and z=-200..-150 on the base ROOM's floor. Source: imported TvStandShape / TvStand_m3.
-const STAND_CENTER_Z: f32 = -175.0;
-const SUPPORT_CENTER_X: f32 = 53.5;
-const SUPPORT_HALF_SIZE: vec2<f32> = vec2<f32>(6.5, 25.0);
-const CONTACT_FALLOFF: f32 = 15.0;
-// Lift just above the receiving surface so both draws do not compete for the same depth.
-const CONTACT_LIFT: f32 = 0.1;
-
-@vertex fn vs_tv_stand_shadow(@builtin(vertex_index) index: u32) -> StandShadowOutput {
-    let corner = vec2<f32>(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0;
-    let extent = SUPPORT_HALF_SIZE + vec2<f32>(SUPPORT_CENTER_X, 0.0) + CONTACT_FALLOFF;
-    let floor_xz = vec2<f32>(0.0, STAND_CENTER_Z) + corner * extent;
-    let light = frame.lights[draw.indices.y].rgba;
-    var output: StandShadowOutput;
-    output.position = raster_position(transform_position(vec4<f32>(floor_xz.x, CONTACT_LIFT, floor_xz.y, 1.0)));
-    output.floor_xz = floor_xz;
-    // The warm channels distinguish the two night palettes without reading the actor or lamp state.
-    output.opacity = 0.18 + 0.26 * saturate(max(light.r, light.g));
-    return output;
-}
-
-@fragment fn fs_tv_stand_shadow(input: StandShadowOutput) -> @location(0) vec4<f32> {
-    let support = vec2<f32>(abs(input.floor_xz.x) - SUPPORT_CENTER_X, input.floor_xz.y - STAND_CENTER_Z);
-    let distance = length(max(abs(support) - SUPPORT_HALF_SIZE, vec2<f32>(0.0)));
-    let coverage = 1.0 - smoothstep(0.0, CONTACT_FALLOFF, distance);
-    return vec4<f32>(0.0, 0.0, 0.0, coverage * input.opacity);
-}

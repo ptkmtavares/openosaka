@@ -223,7 +223,7 @@ impl LightingLab {
         if scene.overlay.is_some() || scene.interface_start().is_some() {
             return Err(RenderError("close the in-game interface before comparing world lighting".into()));
         }
-        if context.samples() != 1 || context.quality.contact_shadows || context.quality.room_shadows {
+        if context.samples() != 1 || context.quality.room_shadows {
             return Err(RenderError("lighting comparison requires antialiasing and room shadows off".into()));
         }
         let [width, height] = [size.0, size.1];
