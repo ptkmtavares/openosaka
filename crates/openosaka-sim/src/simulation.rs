@@ -249,6 +249,8 @@ pub struct Items<'a> {
     pub(crate) scene_gates: Vec<bool>,
     /// Unrecognized printable-ASCII item records preserved across save round-trips for mods.
     pub unknown_saved: Vec<(String, u32)>,
+    /// Owned or bought records of unknown keys that the save has no room for, so the next write leaves them out.
+    pub dropped_saved: usize,
 }
 
 impl<'a> Items<'a> {
@@ -922,6 +924,10 @@ impl<'a> Simulation<'a> {
             items: self.items.known_saved_items(),
             unknown: self.items.unknown_saved.clone(),
         })
+    }
+    /// How many owned or bought items of mods that are off the next save leaves out, for lack of room.
+    pub fn dropped_saved(&self) -> usize {
+        self.items.dropped_saved
     }
     /// Current item records (known receivers plus preserved unknown mod items) in canonical key order.
     pub fn saved_items(&self) -> Vec<SavedItem<'_>> {

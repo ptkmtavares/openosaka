@@ -198,6 +198,13 @@ impl<'s> WorldInput<'s> {
         } else {
             self.journal
         };
+        if keep && sim.dropped_saved() > 0 {
+            crate::warning!(
+                "saves",
+                "the save has no room for {} item(s) of mods that are off; the next write drops them",
+                sim.dropped_saved()
+            );
+        }
         self.console.say(format_args!("seed {} clothing {}", self.start.seed, sim.clothing()));
         let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
         let room_gate = sim.actor().room_flag.map(f32::to_bits);

@@ -33,6 +33,7 @@ use crate::stage::{DataStage, Operation, SourceFile, Touch};
 use crate::vm::{ScriptError, Vm};
 use mlua::Table;
 use openosaka_content::mods::SoundEventSelector;
+use openosaka_content::native_save;
 
 /// The events the simulation raises a cue for.
 const REQUIRED_CUES: [&str; 3] = ["shop_open", "shop_pay", "doorbell"];
@@ -191,6 +192,13 @@ impl TableDefs {
     pub(crate) fn check_complete(&self) -> Result<(), ScriptError> {
         faces::check_faces(&self.faces)?;
         let invalid = |message: String| Err(ScriptError::invalid(message));
+        if self.items.len() > native_save::MAX_ITEMS {
+            return invalid(format!(
+                "{} items are declared, and the save holds at most {}",
+                self.items.len(),
+                native_save::MAX_ITEMS
+            ));
+        }
         for (name, class) in REQUIRED_ITEMS {
             match self.items.iter().find(|item| item.name == name) {
                 None => return invalid(format!("the item `{name}` is missing, and the game reads it by name")),

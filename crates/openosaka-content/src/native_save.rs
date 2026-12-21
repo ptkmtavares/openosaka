@@ -13,7 +13,7 @@ pub const HEADER: usize = 20;
 /// Maximum number of saved items in one native save.
 pub const MAX_ITEMS: usize = 255;
 /// Largest key representable by the record's one-byte length.
-const MAX_KEY: usize = 255;
+pub const MAX_KEY: usize = 255;
 /// Four camera words, balance and item count.
 const FIXED_PAYLOAD: usize = 24;
 /// A record needs a length byte, a nonempty key and a status word.
@@ -186,13 +186,22 @@ fn check_words(words: &[u32; 4], offset: usize) -> Result<(), NativeSaveError> {
     Ok(())
 }
 
-/// Exact registry-key bytes: 1..=255 printable ASCII. NUL/control bytes are rejected so a
+fn is_printable(key: &[u8]) -> bool {
+    key.iter().all(|byte| (b' '..=b'~').contains(byte))
+}
+
+/// Whether a record can hold `key`: 1 to [`MAX_KEY`] printable ASCII bytes.
+pub fn is_item_key(key: &[u8]) -> bool {
+    !key.is_empty() && key.len() <= MAX_KEY && is_printable(key)
+}
+
+/// Exact registry-key bytes ([`is_item_key`]). NUL/control bytes are rejected so a
 /// native key can never be confused with a legacy C-string prefix.
 fn check_key(key: &[u8], offset: usize) -> Result<(), NativeSaveError> {
     if key.is_empty() || key.len() > MAX_KEY {
         return Err(invalid(offset, FaultKind::InvalidLength, "item key length"));
     }
-    if !key.iter().all(|byte| (b' '..=b'~').contains(byte)) {
+    if !is_printable(key) {
         return Err(invalid(offset, FaultKind::InvalidPayload, "non-printable-ASCII item key"));
     }
     Ok(())

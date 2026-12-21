@@ -22,6 +22,32 @@ fn refusal(mods: &[ModRules]) -> ModRulesError {
     Ruleset::with_mods(mods).expect_err("the mods break the rules")
 }
 
+/// A mod whose items the save could not hold is refused when the rules load, naming the rule.
+#[test]
+fn items_the_save_cannot_hold_are_refused() {
+    let item =
+        |name: &str| format!("data:extend {{ {{ type = \"item\", name = \"{name}\", class = \"room\", price = 1 }} }}");
+    let long = "x".repeat(256);
+    for name in ["\u{304a}\u{5b88}\u{308a}", "tab\\there", &long] {
+        let error = refusal(&[mod_rules("charm", &[("items", &item(name))])]);
+        assert_eq!(error.mod_id(), Some("charm"), "{name}");
+        assert!(error.to_string().contains("printable ASCII"), "{name}: {error}");
+    }
+    Ruleset::with_mods(&[mod_rules("charm", &[("items", &item(&"x".repeat(255)))])]).expect("255 bytes fit");
+
+    let base = Ruleset::builtin().tables().items.len();
+    let many = |count: usize| {
+        let items: String = (0..count)
+            .map(|index| format!("{{ type = \"item\", name = \"c{index}\", class = \"room\", price = 1 }},"))
+            .collect();
+        mod_rules("charm", &[("items", &format!("data:extend {{ {items} }}"))])
+    };
+    Ruleset::with_mods(&[many(255 - base)]).expect("255 items fit");
+    let error = refusal(&[many(256 - base)]);
+    assert_eq!(error.mod_id(), Some("charm"));
+    assert!(error.to_string().contains("at most 255"), "{error}");
+}
+
 fn registry_mod(id: &str, source: &str) -> ModRules {
     mod_rules(id, &[("registries", source)])
 }

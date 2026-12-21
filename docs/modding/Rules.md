@@ -127,6 +127,8 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
 - An accessory item needs an `accessory` of its name and a clothing item a `garment` of its name. A `room` item stands
   alone: the actor can own it and a rule can ask `f.active("myCoupon")`. [Models, cards and images](#models-cards-and-images)
   give it a model and a card.
+- The name of an item is 1 to 255 printable ASCII characters, and the game and its mods declare at most 255 items
+  together: the save stores them that way. `openosaka mod build` refuses a mod that breaks either limit.
 - The game keeps items in key order, so `after` and `before` do nothing for them. The wardrobe and the accessories keep
   their declaration order, and the wardrobe holds at most 32 garments.
 - The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must
@@ -141,7 +143,9 @@ which include the models a mod adds or replaces, for a wardrobe texture in the c
 model it replaces, and the models and textures among its own files.
 
 A save keeps what the game cannot place: a mod's item that is owned stays in the save while the mod is off, and comes back
-when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned.
+when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned. A save
+has 255 places. When the items of the mods that are on leave too few for those of the mods that are off, the game prints a
+warning and drops the ones that do not fit.
 
 ## Models, cards and images
 

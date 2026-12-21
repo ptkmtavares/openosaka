@@ -8,6 +8,7 @@ use crate::read::{
 use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
+use openosaka_content::native_save;
 
 /// The role of an item as the actor sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +172,12 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
         }
     };
     let price = required_whole(prototype, "price", u32::MAX, what)?;
+    if !native_save::is_item_key(name.as_bytes()) {
+        return Err(ScriptError::invalid(format!(
+            "{what}: the name of an item is 1 to {} printable ASCII characters, as the save stores it",
+            native_save::MAX_KEY
+        )));
+    }
     if defs.items.iter().any(|item| item.name == name) {
         return Err(declared_twice(what));
     }

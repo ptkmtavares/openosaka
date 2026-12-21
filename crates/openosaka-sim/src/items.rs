@@ -4,6 +4,7 @@
 use crate::simulation::Items;
 use crate::supplier::RegistryCandidate;
 use crate::tables::Tables;
+use openosaka_content::native_save::{MAX_ITEMS, is_item_key};
 use openosaka_content::save::{ItemKey, SavedItem};
 
 /// Receiver behavior grouped by the item role exposed to the actor.
@@ -19,15 +20,14 @@ pub enum ItemKind {
     Ending,
 }
 
-/// Native save keys are nonempty printable ASCII and fit the one-byte length field.
-fn valid_save_key(bytes: &[u8]) -> bool {
-    !bytes.is_empty() && bytes.len() <= 255 && bytes.iter().all(|b| (0x20..0x7f).contains(b))
-}
-
 /// Constructs receiver state first, then applies present save records as `00422bd0` does:
 /// `vt+14(status == 1)` and `vt+1c(status != 0)`. Missing keys do not call either setter.
 /// The actor constructor owns door, chair, tv, clothDefault, clothPink and nenekoCap; every
 /// `004e550c` element starts with its scene gate at 1.0.
+///
+/// Records of keys no receiver has (items of mods that are off) are preserved as far as a save of
+/// [`MAX_ITEMS`] records has room beside the receivers, so writing one never fails on them: owned or bought records come
+/// first, then records that hold nothing. [`Items::dropped_saved`] counts the owned or bought ones left out.
 pub fn from_save<'r>(tables: &Tables<'r>, items: &[SavedItem<'_>]) -> Items<'r> {
     let receivers = tables.receivers();
     let mut scene_gates = receivers.iter().map(|&(_, class, _)| class == ItemKind::RoomItem).collect::<Vec<_>>();
@@ -59,7 +59,7 @@ pub fn from_save<'r>(tables: &Tables<'r>, items: &[SavedItem<'_>]) -> Items<'r> 
                 scene_gates[index] = owned;
             }
         } else if let ItemKey::Ansi(bytes) = item.key
-            && valid_save_key(bytes)
+            && is_item_key(bytes)
             && item.status <= 2
             && let Ok(key) = std::str::from_utf8(bytes)
         {
@@ -70,9 +70,15 @@ pub fn from_save<'r>(tables: &Tables<'r>, items: &[SavedItem<'_>]) -> Items<'r> 
             }
         }
     }
+    let room = MAX_ITEMS.saturating_sub(receivers.len());
+    let mut dropped_saved = 0;
+    if unknown_saved.len() > room {
+        unknown_saved.sort_by(|a, b| (a.1 == 0, &a.0).cmp(&(b.1 == 0, &b.0)));
+        dropped_saved = unknown_saved.drain(room..).filter(|&(_, status)| status != 0).count();
+    }
     unknown_saved.sort_by(|a, b| a.0.cmp(&b.0));
     let worn = vec![false; receivers.len()];
-    Items { candidates, worn, scene_gates, unknown_saved }
+    Items { candidates, worn, scene_gates, unknown_saved, dropped_saved }
 }
 
 /// Why a saved item list is not a valid native one.
@@ -128,7 +134,7 @@ pub fn validate_native(tables: &Tables<'_>, items: &[SavedItem<'_>]) -> Result<(
     let mut unknown_seen: Vec<&[u8]> = Vec::new();
     for item in items {
         let ItemKey::Ansi(name) = item.key else { return Err(ItemsError::NotAnsi) };
-        if !valid_save_key(name) {
+        if !is_item_key(name) {
             return Err(ItemsError::InvalidKey { key: String::from_utf8_lossy(name).into_owned() });
         }
         if let Some(index) = receivers.iter().position(|&(key, _, _)| key.as_bytes() == name) {
@@ -160,7 +166,7 @@ pub fn validate_native(tables: &Tables<'_>, items: &[SavedItem<'_>]) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use super::{ItemKind, Tables};
+    use super::{ItemKind, MAX_ITEMS, Tables};
     use crate::simulation::Items;
     use openosaka_content::save::{ItemKey, SavedItem};
     use openosaka_rules::Ruleset;
@@ -206,6 +212,29 @@ mod tests {
         assert!(!later_wins.active("houchou"));
         let unknown = from_save(&[SavedItem { key: ItemKey::Ansi(b"nope\0houchou"), status: 1 }]);
         assert!(!unknown.active("houchou"));
+    }
+
+    /// However many records removed mods left, the next save still encodes, and owned ones outlast empty ones.
+    #[test]
+    fn preserved_records_never_outgrow_the_save() {
+        let receivers = Tables::of(Ruleset::builtin()).receivers().len();
+        let room = MAX_ITEMS - receivers;
+        let names: Vec<String> = (0..MAX_ITEMS).map(|index| format!("gone{index:03}")).collect();
+        for (owned, dropped) in [(0, 0), (1, 0), (room + 2, 2)] {
+            let input: Vec<SavedItem<'_>> = names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| SavedItem {
+                    key: ItemKey::Ansi(name.as_bytes()),
+                    status: u32::from(index >= MAX_ITEMS - owned),
+                })
+                .collect();
+            let items = from_save(&input);
+            assert_eq!(items.saved_items().len(), MAX_ITEMS, "{owned} owned");
+            assert_eq!(items.dropped_saved, dropped, "{owned} owned");
+            let kept = items.unknown_saved.iter().filter(|(_, status)| *status != 0).count();
+            assert_eq!(kept, owned.min(room), "{owned} owned");
+        }
     }
 
     #[test]
