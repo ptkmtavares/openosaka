@@ -140,8 +140,29 @@ pub struct AlternativeDef {
     pub pairs: Vec<PairDef>,
 }
 
-/// Most `changeAcce` buckets an accessory can name: caps, ears, glasses, tails and belt, sets.
-const MAX_BUCKET: u32 = 4;
+/// A set of accessories `changeAcce` draws for and wears together. Source: `0044cb50`.
+#[derive(Debug, Clone, Copy)]
+pub struct AccessorySet {
+    /// The accessory the set is drawn for.
+    pub head: &'static str,
+    /// The accessories worn with it, which must all be active.
+    pub partners: &'static [&'static str],
+    /// The buckets the set leaves out of the following draws.
+    pub disabled_buckets: &'static [usize],
+}
+
+/// The sets, which the accessories of [`SET_BUCKET`] belong to. Source: `0044cb50`.
+pub const ACCESSORY_SETS: [AccessorySet; 2] = [
+    AccessorySet { head: "haibane", partners: &["haibaneRing"], disabled_buckets: &[0] },
+    AccessorySet {
+        head: "etonaOsage",
+        partners: &["etonaWing", "etonaKubiwa", "etonaBraceletR", "etonaBraceletL"],
+        disabled_buckets: &[0, 1, 3],
+    },
+];
+
+/// The `changeAcce` bucket of the sets, and the last one: 0 to 3 hold the accessories drawn one by one.
+pub const SET_BUCKET: usize = 4;
 /// Most garments the wardrobe holds: the selection keeps one bit per garment in a `u32`.
 pub const MAX_GARMENTS: usize = 32;
 
@@ -193,7 +214,14 @@ pub(super) fn declare_accessory(
 ) -> Result<(), ScriptError> {
     only_fields(prototype, &registry::accepted("accessory"), what)?;
     let node = required_text(prototype, "node", what)?;
-    let bucket = required_whole(prototype, "bucket", MAX_BUCKET, what)? as usize;
+    let bucket = required_whole(prototype, "bucket", SET_BUCKET as u32, what)? as usize;
+    // `changeAcce` wears the accessories of this bucket as parts of a set only.
+    if bucket == SET_BUCKET && !ACCESSORY_SETS.iter().any(|set| set.head == name || set.partners.contains(&name)) {
+        return Err(ScriptError::invalid(format!(
+            "{what}: `bucket` {SET_BUCKET} holds the sets the game wears and no set has `{name}`, so it would never be \
+             worn; use a bucket from 0 to 3"
+        )));
+    }
     if defs.accessories.iter().any(|accessory| accessory.name == name) {
         return Err(declared_twice(what));
     }

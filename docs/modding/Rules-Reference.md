@@ -19,7 +19,7 @@ A named probability. A draw is compared with its bound, and a function reads it 
 
 ### `choice`
 
-A weighted pick made of stages. The game reads the choices `fallback`, `supplier_asleep` and `supplier_awake`, which must exist.
+A weighted pick made of stages. The game reads the choices `fallback`, `supplier_asleep` and `supplier_awake`, which must exist. It reads no other, so a mod that declares one is refused.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
@@ -53,7 +53,7 @@ A script that takes the place of another while a condition holds. The replacemen
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `group` | string | yes | The set the replacement belongs to, a lowercase identifier of at most 48 bytes. The game applies the group `second_supplier`. |
+| `group` | `"second_supplier"` | yes | The set the replacement belongs to: the game applies `second_supplier`, to the timed script it chose. |
 | `from` | the name of a `script` | yes | The script that is replaced. |
 | `to` | the name of a `script` | yes | The script that takes its place. |
 | `when` | `(f: Facts) -> boolean` | no | The replacement applies only while this returns true. |
@@ -89,7 +89,7 @@ How an accessory item looks on the actor. Every item of the class `accessory` ha
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `node` | name of a scene node | yes | The scene node shown while the accessory is worn. |
-| `bucket` | whole number | yes | The group the accessory changes within, from 0 to 4: 0 caps, 1 ears, 2 glasses, 3 tails and belts, 4 sets. |
+| `bucket` | whole number | yes | The group the accessory changes within: 0 caps, 1 ears, 2 glasses, 3 tails and belts. 4 is the two sets the game wears together (`haibane` and `etonaOsage` with their pieces), which no other accessory can join. |
 
 ### `garment`
 

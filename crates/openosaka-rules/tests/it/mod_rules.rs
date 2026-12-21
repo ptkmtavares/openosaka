@@ -138,6 +138,35 @@ fn a_misspelled_key_of_a_fact_is_refused_when_the_rules_load() {
     Ruleset::with_mods(&[removes, asks]).expect("known keys load");
 }
 
+/// A declaration the game would never consume is refused, naming the mod's file and the field.
+#[test]
+fn a_declaration_nothing_consumes_is_refused() {
+    for (source, named) in [
+        (
+            r#"data:extend { { type = "item", name = "cape", class = "accessory", price = 1 },
+                             { type = "accessory", name = "cape", node = "cap_Mugiwara", bucket = 4 } }"#,
+            "`bucket` 4",
+        ),
+        (r#"data:modify { type = "accessory", name = "greenCap", bucket = 4 }"#, "`bucket` 4"),
+        (
+            r#"data:extend { { type = "choice", name = "idle", source = "x" },
+                             { type = "choice_stage", name = "idle_only", choice = "idle" },
+                             { type = "choice_record", name = "idle_stand", stage = "idle_only", key = "stand", weight = 1 } }"#,
+            "nothing picks from it",
+        ),
+        (
+            r#"data:extend { { type = "replace", name = "r", group = "first_supplier", from = "eat", to = "change" } }"#,
+            "`group` is `first_supplier`",
+        ),
+    ] {
+        let error = refusal(&[mod_rules("idle", &[("rules", source)])]);
+        assert_eq!(error.mod_id(), Some("idle"), "{source}: {error}");
+        let message = error.to_string();
+        assert!(message.contains(named), "{source}: {message}");
+        assert!(message.contains("in idle/rules.luau"), "{source}: {message}");
+    }
+}
+
 #[test]
 fn a_mod_changes_adds_and_removes_gates() {
     let ruleset = Ruleset::with_mods(&[mod_rules(

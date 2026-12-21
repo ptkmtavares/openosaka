@@ -18,8 +18,8 @@ pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
 pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName};
 pub use faces::FaceDef;
 pub use items::{
-    AccessoryDef, ActionDef, ActionKindDef, AlternativeDef, CallbackName, GarmentDef, ItemClass, ItemDef, MAX_GARMENTS,
-    PairDef,
+    ACCESSORY_SETS, AccessoryDef, AccessorySet, ActionDef, ActionKindDef, AlternativeDef, CallbackName, GarmentDef,
+    ItemClass, ItemDef, MAX_GARMENTS, PairDef, SET_BUCKET,
 };
 pub use overlay::{
     ButtonDef, DialogDef, LightOwnerDef, MenuButtonDef, MenuDialogDef, MenuLayoutDef, MenuSettingDef, OverlayDefs,
@@ -321,7 +321,7 @@ pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Tou
     for prototype in prototypes.iter().filter(|p| family_of(&p.kind) == Some(Family::Tables)) {
         let what = format!("{} `{}`", prototype.kind, prototype.name);
         declare(&mut defs, &prototype.kind, &prototype.table, &prototype.name, &what)
-            .map_err(|e| e.declared_in(&prototype.origin))?;
+            .map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
     }
     let removed: Vec<&str> = prototypes
         .touches()

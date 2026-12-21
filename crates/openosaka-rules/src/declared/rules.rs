@@ -4,7 +4,7 @@ use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
 use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
-use crate::stage::{DataStage, Operation, SourceFile};
+use crate::stage::{DataStage, Operation, SourceFile, Touch};
 use crate::vm::{ScriptError, Vm};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -138,15 +138,31 @@ impl Rules {
         }
     }
 
+    /// Refuses a choice a mod declared that the game never picks from.
+    pub(crate) fn check_choices_are_read(&self, touches: &[Touch]) -> Result<(), ScriptError> {
+        let unread = touches.iter().find(|touch| {
+            touch.operation == Operation::Add
+                && touch.kind == "choice"
+                && self.choice(&touch.name).is_some()
+                && !REQUIRED_CHOICES.contains(&touch.name.as_str())
+        });
+        match unread {
+            Some(touch) => Err(ScriptError::invalid(format!(
+                "choice `{}`: nothing picks from it; the game picks from `{FALLBACK}`, `{SUPPLIER_ASLEEP}` and \
+                 `{SUPPLIER_AWAKE}` (declared in {})",
+                touch.name, touch.file
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// Refuses removal of an action referenced by a retained command or by the built-in command producers.
     pub(crate) fn check_removed_actions(
         &self,
         tables: &crate::tables::TableDefs,
-        touches: &[crate::stage::Touch],
+        touches: &[Touch],
     ) -> Result<(), ScriptError> {
-        for touch in
-            touches.iter().filter(|touch| touch.kind == "action" && touch.operation == crate::stage::Operation::Remove)
-        {
+        for touch in touches.iter().filter(|touch| touch.kind == "action" && touch.operation == Operation::Remove) {
             let name = touch.name.as_str();
             if !tables.actions.iter().any(|action| action.name == name)
                 && (self.command(name).is_some()
@@ -211,7 +227,7 @@ impl Rules {
 
     /// The replacements applied to the timed script chosen; none when the rules state none.
     pub fn second_supplier(&self) -> &[ReplaceDef] {
-        self.declared.replaces(SECOND_SUPPLIER)
+        self.declared.replaces()
     }
 
     /// The bound the first supplier's first draw is compared with while a command is queued.

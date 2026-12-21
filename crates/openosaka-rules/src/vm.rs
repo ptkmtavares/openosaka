@@ -65,10 +65,11 @@ impl ScriptError {
         }
     }
 
-    /// A declaration refused, with the file that declared the prototype it is about.
-    pub(crate) fn declared_in(self, origin: &str) -> Self {
+    /// A declaration refused, with where the prototype it is about was written
+    /// ([`Prototypes::whereabouts`](crate::stage::Prototypes)).
+    pub(crate) fn located(self, whereabouts: &str) -> Self {
         match self {
-            Self::Invalid(what) => Self::Invalid(format!("{what} (declared in {origin})")),
+            Self::Invalid(what) => Self::Invalid(format!("{what} ({whereabouts})")),
             lua => lua,
         }
     }

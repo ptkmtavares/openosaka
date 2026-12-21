@@ -101,6 +101,17 @@ impl Prototypes {
     pub fn touches(&self) -> &[Touch] {
         &self.touches
     }
+
+    /// Where an error about `prototype` points: the mod file that last changed it, else the file that declared it.
+    pub(crate) fn whereabouts(&self, prototype: &Prototype) -> String {
+        let changed = self.touches.iter().rev().find(|touch| {
+            touch.operation == Operation::Modify && touch.kind == prototype.kind && touch.name == prototype.name
+        });
+        match changed {
+            Some(touch) => format!("changed in {}", touch.file),
+            None => format!("declared in {}", prototype.origin),
+        }
+    }
 }
 
 /// The store: entries in slots that stay put, and the order they are read in.

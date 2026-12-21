@@ -1,6 +1,7 @@
 //! Callback effects on the actor, items and clothing.
 
 use super::{ActorState, Brain, Items, Params, Rng, Tables, Token, change_clothing};
+use openosaka_rules::tables::{ACCESSORY_SETS, SET_BUCKET};
 
 /// `japanet` (`0044dda0`): actor byte `+14d` = 1.
 pub fn japanet(brain: &mut Brain) {
@@ -77,36 +78,32 @@ pub fn change_acce(tables: &Tables<'_>, items: &mut Items<'_>, params: &Params, 
     }
     // The buckets are read off the candidates (`worn` is the only state the wearing changes, so the members of a bucket
     // are the same before and after it) instead of being kept: how many each holds, then the members themselves.
-    let mut counts = [0_usize; 5];
+    let mut counts = [0_usize; SET_BUCKET + 1];
     for candidate in items.candidates.iter().filter(|candidate| candidate.is_accessory && candidate.owned) {
         #[expect(clippy::expect_used, reason = "every 004e5440 receiver has a +38 bucket")]
         let bucket = tables.accessory_bucket(candidate.key).expect("every 004e5440 receiver has a +38 bucket");
         counts[bucket] += 1;
     }
     let total = counts.iter().sum::<usize>() as f32;
-    let mut enabled = [true; 4];
-    let set_chance = counts[4] as f32 / total;
+    let mut enabled = [true; SET_BUCKET];
+    let set_chance = counts[SET_BUCKET] as f32 / total;
     for position in 0..items.candidates.len() {
         let candidate = items.candidates[position];
-        if !(candidate.is_accessory && candidate.owned) || tables.accessory_bucket(candidate.key) != Some(4) {
+        if !(candidate.is_accessory && candidate.owned) || tables.accessory_bucket(candidate.key) != Some(SET_BUCKET) {
             continue;
         }
         let key = candidate.key;
-        let (partners, disabled): (&[&str], &[usize]) = match key {
-            "haibane" => (&["haibaneRing"], &[0]),
-            "etonaOsage" => (&["etonaWing", "etonaKubiwa", "etonaBraceletR", "etonaBraceletL"], &[0, 1, 3]),
-            _ => continue,
-        };
+        let Some(set) = ACCESSORY_SETS.iter().find(|set| set.head == key) else { continue };
         if !(crate::original::normalized(rng.next_u15()) < set_chance)
-            || !partners.iter().all(|partner| items.active(partner))
+            || !set.partners.iter().all(|partner| items.active(partner))
         {
             continue;
         }
         items.set_worn(key, true);
-        partners.iter().for_each(|partner| items.set_worn(partner, true));
-        disabled.iter().for_each(|&bucket| enabled[bucket] = false);
+        set.partners.iter().for_each(|partner| items.set_worn(partner, true));
+        set.disabled_buckets.iter().for_each(|&bucket| enabled[bucket] = false);
     }
-    for (bucket, &count) in counts[..4].iter().enumerate() {
+    for (bucket, &count) in counts[..SET_BUCKET].iter().enumerate() {
         let chance = count as f32 / total * 1.5;
         if enabled[bucket] && count != 0 && crate::original::normalized(rng.next_u15()) < chance {
             let pick = usize::from(rng.next_u15()) % count;

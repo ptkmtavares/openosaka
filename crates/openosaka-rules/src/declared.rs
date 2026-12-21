@@ -49,8 +49,8 @@ pub const MAX_NAME: usize = 48;
 pub(crate) struct Declared {
     gates: BTreeMap<String, GateDef>,
     choices: BTreeMap<String, ChoiceDef>,
-    /// The replacements of each group, in declaration order.
-    replaces: BTreeMap<String, Vec<ReplaceDef>>,
+    /// The replacements of the timed script chosen ([`SECOND_SUPPLIER`]), in declaration order.
+    replaces: Vec<ReplaceDef>,
     scripts: Vec<ScriptDef>,
     /// The command names scripts may queue, each shared by every command queued under it.
     commands: HashSet<Arc<str>>,
@@ -75,7 +75,7 @@ impl Declared {
             let what = format!("{} `{}`", prototype.kind, prototype.name);
             declared
                 .declare(gates, &prototype.kind, &prototype.table, &prototype.name, &what)
-                .map_err(|e| e.declared_in(&prototype.origin))?;
+                .map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
         }
         declared.assemble_choices()?;
         gate::freeze_table(vm)?;
@@ -96,12 +96,10 @@ impl Declared {
                 }
             }
         }
-        for (name, replaces) in &self.replaces {
-            for replace in replaces {
-                for key in [&replace.from, &replace.to] {
-                    if !has_script(key) {
-                        return unknown(key, &format!("the replacement `{name}`"));
-                    }
+        for replace in &self.replaces {
+            for key in [&replace.from, &replace.to] {
+                if !has_script(key) {
+                    return unknown(key, &format!("the replacement of `{}`", replace.from));
                 }
             }
         }

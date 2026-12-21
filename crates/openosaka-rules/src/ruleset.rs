@@ -129,6 +129,7 @@ fn assemble(mods: &[ModRules]) -> Result<(Ruleset, Rules), ScriptError> {
     // A mod that breaks the functions' references is refused before a world runs them.
     let rules = ruleset.rules()?;
     rules.check_gates_read_by_the_game()?;
+    rules.check_choices_are_read(&ruleset.touches)?;
     rules.check_removed_actions(&ruleset.tables, &ruleset.touches)?;
     for binding in &ruleset.tables.marker_scripts {
         if rules.script_key(&binding.script).is_none() {

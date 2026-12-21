@@ -131,7 +131,7 @@ pub(crate) const KINDS: &[Kind] = &[
         family: Family::Rules,
         moddable: true,
         summary: "A weighted pick made of stages. The game reads the choices `fallback`, `supplier_asleep` and \
-                  `supplier_awake`, which must exist.",
+                  `supplier_awake`, which must exist. It reads no other, so a mod that declares one is refused.",
         fields: &[field("source", Shape::Text, true, "Where the pick comes from, in words.")],
     },
     Kind {
@@ -184,10 +184,9 @@ pub(crate) const KINDS: &[Kind] = &[
         fields: &[
             field(
                 "group",
-                Shape::Text,
+                Shape::OneOf(&["second_supplier"]),
                 true,
-                "The set the replacement belongs to, a lowercase identifier of at most 48 bytes. The game applies the \
-                 group `second_supplier`.",
+                "The set the replacement belongs to: the game applies `second_supplier`, to the timed script it chose.",
             ),
             field("from", Shape::Name("script"), true, "The script that is replaced."),
             field("to", Shape::Name("script"), true, "The script that takes its place."),
@@ -253,7 +252,9 @@ pub(crate) const KINDS: &[Kind] = &[
                 "bucket",
                 Shape::Whole,
                 true,
-                "The group the accessory changes within, from 0 to 4: 0 caps, 1 ears, 2 glasses, 3 tails and belts, 4 sets.",
+                "The group the accessory changes within: 0 caps, 1 ears, 2 glasses, 3 tails and belts. 4 is the two \
+                 sets the game wears together (`haibane` and `etonaOsage` with their pieces), which no other accessory \
+                 can join.",
             ),
         ],
     },
