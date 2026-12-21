@@ -50,6 +50,7 @@ mod shadow;
 mod smaa;
 mod splash;
 mod stage;
+mod timing;
 mod transcode;
 mod ui;
 mod uploads;
@@ -86,6 +87,12 @@ pub struct SceneQuality {
     pub pixel_lighting: bool,
     /// Draw soft shadows from room geometry on the shared scene target.
     pub room_shadows: bool,
+    /// Build the room shadow maps so that `GpuContext::read_shadow_map` can copy them out. Only the debug tools set it;
+    /// it adds a copy usage to three textures and changes nothing else.
+    pub inspect_shadows: bool,
+    /// Time the passes of every frame on the GPU (`GpuContext::last_pass_times`) when the adapter has timestamp queries.
+    /// Only the debug tools set it: it asks the device for those features and makes each frame wait for the GPU.
+    pub time_passes: bool,
     /// The anisotropic filtering level of the scene sampler, 1 (off) to 16; it applies only with `mipmaps`, because
     /// anisotropy follows the mip chain.
     pub anisotropy: u8,
@@ -106,6 +113,8 @@ impl SceneQuality {
         mipmaps: false,
         pixel_lighting: false,
         room_shadows: false,
+        inspect_shadows: false,
+        time_passes: false,
         anisotropy: 1,
         mip_bias_milli: 0,
         compression: TextureCompression::Off,
@@ -118,6 +127,8 @@ impl SceneQuality {
             mipmaps: settings.graphics.mipmaps,
             pixel_lighting: false,
             room_shadows: settings.graphics.room_shadows,
+            inspect_shadows: false,
+            time_passes: false,
             anisotropy: settings.graphics.anisotropy,
             mip_bias_milli: settings.graphics.mipmap_bias_milli,
             compression: settings.graphics.texture_compression,
@@ -400,6 +411,8 @@ mod tests {
                 mipmaps: true,
                 pixel_lighting: false,
                 room_shadows: true,
+                inspect_shadows: false,
+                time_passes: false,
                 anisotropy: 8,
                 mip_bias_milli: -250,
                 compression: TextureCompression::Off,

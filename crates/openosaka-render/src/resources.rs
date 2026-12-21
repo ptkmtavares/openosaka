@@ -161,7 +161,7 @@ impl SceneResources {
         let scene_layout = scene_bind_layout(device);
         let frame_layout = frame_bind_layout(device);
         let shadow_layout = quality.room_shadows.then(|| shadow_bind_layout(device));
-        let shadow = quality.room_shadows.then(|| ShadowPass::new(device, assets));
+        let shadow = quality.room_shadows.then(|| ShadowPass::new(device, assets, quality.inspect_shadows));
         let mip_bias = if quality.mipmaps { quality.mip_bias_milli } else { 0 };
         // The scene pass draws at `samples` per pixel, the interface's pass over the stage at one.
         let sample_counts: &[u32] = if samples > 1 { &[1, samples] } else { &[1] };

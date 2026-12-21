@@ -245,6 +245,9 @@ pub struct GpuContext {
     upload_chunk_bytes: u64,
     /// The interface renderer of the in-game menu, built by the first paint and dropped by [`GpuContext::release_ui`].
     pub(crate) ui: Option<crate::ui::UiPass>,
+    /// Times the passes of every frame; present only when `SceneQuality::time_passes` asked for it and the adapter
+    /// has timestamp queries.
+    pub(crate) pass_timer: Option<crate::timing::PassTimer>,
 }
 
 /// How a software rasterizer (a CPU adapter: lavapipe, llvmpipe, WARP) takes part in one [`Step`].
@@ -666,7 +669,10 @@ impl GpuContext {
             )
         });
         let bc = wants_bc(quality.compression, AdapterKind::from(adapter_info.device_type), adapter.features());
+        let timestamps = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timed = quality.time_passes && adapter.features().contains(timestamps);
         let mut required_features = wgpu::Features::empty();
+        required_features.set(timestamps, timed);
         required_features.set(wgpu::Features::TEXTURE_COMPRESSION_BC, bc);
         required_features.set(format_features, adapter_specific);
         let limits = wgpu::Limits::downlevel_webgl2_defaults();
@@ -702,6 +708,7 @@ impl GpuContext {
         let present_sampler = create_clamp_sampler(&device);
         let smaa = SmaaLibrary::new(&device, &queue, &present_layout, &present_sampler);
         let belt = wgpu::util::StagingBelt::new(device.clone(), BELT_CHUNK_BYTES);
+        let pass_timer = timed.then(|| crate::timing::PassTimer::new(&device, queue.get_timestamp_period()));
         Ok(Self {
             instance,
             adapter,
@@ -724,6 +731,7 @@ impl GpuContext {
             belt,
             upload_chunk_bytes: BELT_CHUNK_BYTES,
             ui: None,
+            pass_timer,
             adapter_kind: AdapterKind::from(adapter_info.device_type),
             adapter_warning: None,
             samples,
@@ -818,6 +826,12 @@ impl GpuContext {
     pub fn memory(&self) -> Option<GpuMemory> {
         let report = self.device.generate_allocator_report()?;
         Some(GpuMemory { allocated_bytes: report.total_allocated_bytes, reserved_bytes: report.total_reserved_bytes })
+    }
+
+    /// How long the GPU spent on each part of the last frame that drew the scene, when the context was made with
+    /// `SceneQuality::time_passes` on an adapter with timestamp queries; `None` otherwise.
+    pub fn last_pass_times(&self) -> Option<crate::timing::PassTimes> {
+        self.pass_timer.as_ref().and_then(crate::timing::PassTimer::last)
     }
 
     /// What the primary scene's textures occupy on the GPU; `None` before the first draw built them.

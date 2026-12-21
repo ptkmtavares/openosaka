@@ -4,6 +4,7 @@ mod ambient;
 pub(crate) mod casters;
 mod crop;
 pub(crate) mod frame;
+pub(crate) mod inspect;
 pub(crate) mod maps;
 pub(crate) mod mesh;
 mod source;
@@ -104,6 +105,8 @@ pub(crate) struct ShadowPass {
     triangles: TriangleCache,
     maps: SceneMaps,
     ambient: AmbientVolume,
+    /// Whether the maps can be read back (`SceneQuality::inspect_shadows`).
+    inspectable: bool,
     views: CasterViews,
     frame: FrameBytes,
     generation: u64,
@@ -118,12 +121,13 @@ pub(crate) struct ShadowPass {
 }
 
 impl ShadowPass {
-    pub(crate) fn new(device: &wgpu::Device, assets: &SceneAssets) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, assets: &SceneAssets, inspectable: bool) -> Self {
         Self {
             mesh: RigidMesh::new(device),
             triangles: TriangleCache::new(assets),
-            maps: SceneMaps::new(device),
-            ambient: AmbientVolume::new(device),
+            maps: SceneMaps::new(device, inspectable),
+            ambient: AmbientVolume::new(device, inspectable),
+            inspectable,
             views: CasterViews::new(),
             frame: FrameBytes::new(),
             generation: 0,

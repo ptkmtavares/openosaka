@@ -28,6 +28,7 @@ use crate::{
     resources::SceneResources,
     smaa::SmaaTargets,
     stage::present_pass,
+    timing::Mark,
     ui::{UiPaint, UiTarget, target_format},
     uploads::Uploads,
 };
@@ -370,9 +371,15 @@ impl GpuContext {
                 self.primary.as_mut().ok_or_else(|| RenderError("primary resources missing before encoding".into()))?;
             let primary_uniforms =
                 group.uniforms.as_ref().ok_or_else(|| RenderError("uniform slots missing before encoding".into()))?;
+            if let Some(timer) = &self.pass_timer {
+                timer.mark(&mut encoder, Mark::Start);
+            }
             if let Some(shadow) = &mut primary.shadow {
                 let counts = shadow.moving_vertices().map(|vertices| vertices.len() as u32);
                 shadow.encode(&self.queue, &mut encoder, primary_uniforms.moving_casters(counts));
+            }
+            if let Some(timer) = &self.pass_timer {
+                timer.mark(&mut encoder, Mark::Shadows);
             }
             let encoded: Result<(), RenderError>;
             {
@@ -450,6 +457,9 @@ impl GpuContext {
                 })();
             }
             encoded?;
+            if let Some(timer) = &self.pass_timer {
+                timer.mark(&mut encoder, Mark::Scene);
+            }
         }
         // SMAA reads the scene target as it is after the scene pass, also when another output drew it (`reuse`); an
         // output already made from the frame the target holds is left as it is.
@@ -534,6 +544,11 @@ impl GpuContext {
         } else if let Some(surface_view) = &surface_view {
             present_pass(&mut encoder, surface_view, &surface_pipeline, &targets.present_group, rect);
         }
+        // A frame that reused the scene target has no marks of the scene passes, so it is not timed.
+        let timer = self.pass_timer.as_ref().filter(|_| !reuse);
+        if let Some(timer) = timer {
+            timer.mark(&mut encoder, Mark::Present);
+        }
         let mut ui_commands = Vec::new();
         if let Some(paint) = ui {
             let (target, size) = match (&surface_view, presenter.stage.as_ref()) {
@@ -545,9 +560,17 @@ impl GpuContext {
             let target = UiTarget { view: target, size, brightness_percent: presenter.ui_brightness_percent };
             ui_commands = pass.encode(&self.device, &self.queue, &mut encoder, target, paint);
         }
+        if let Some(timer) = timer {
+            timer.mark(&mut encoder, Mark::Interface);
+            timer.resolve(&mut encoder);
+        }
         self.belt.finish();
         self.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
         self.belt.recall();
+        if !reuse && let Some(timer) = self.pass_timer.as_mut() {
+            // A failed read leaves no times: the frame itself was drawn.
+            drop(timer.read(&self.device));
+        }
         let submit_error = self.take_uncaptured_error();
         if !reuse {
             group.generation += 1;

@@ -8,6 +8,9 @@ use super::{
 
 const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = super::DEPTH_MAP_FORMAT;
 
+/// Bytes a texel of the depth maps takes: [`super::DEPTH_MAP_FORMAT`] is 16 bits.
+pub(crate) const DEPTH_BYTES: u64 = 2;
+
 /// The projection and depth pipeline of the cube faces of the rigid atlas.
 struct Radial {
     pipeline: wgpu::RenderPipeline,
@@ -114,10 +117,20 @@ pub(crate) struct SceneMaps {
     views_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     cached_rigid: Option<(u64, [u32; 3])>,
+    /// How many times the rigid atlas was drawn.
+    rigid_draws: u64,
 }
 
 impl SceneMaps {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    /// With `inspectable` the depth maps can be copied out (`COPY_SRC`), which the debug tools read them with.
+    pub(crate) fn new(device: &wgpu::Device, inspectable: bool) -> Self {
+        let usage = if inspectable {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING
+        };
         let depth_map = |label, width, height| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -127,7 +140,7 @@ impl SceneMaps {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: SCENE_DEPTH_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage,
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
@@ -203,7 +216,13 @@ impl SceneMaps {
                 ..Default::default()
             }),
             cached_rigid: None,
+            rigid_draws: 0,
         }
+    }
+
+    /// How many times the rigid atlas was drawn.
+    pub(crate) fn rigid_draws(&self) -> u64 {
+        self.rigid_draws
     }
 
     /// The depth atlas of the rigid casters.
@@ -244,6 +263,7 @@ impl SceneMaps {
             self.radial.set_faces(queue, light, crops);
             self.draw_rigid(encoder, mesh, crops);
             self.cached_rigid = Some(key);
+            self.rigid_draws += 1;
             tracing::debug!(target: "openosaka::graphics", event = "graphics.room_shadow_map",
                 rigid_vertices = mesh.vertices, light = ?light, "Room shadow map refreshed");
         }

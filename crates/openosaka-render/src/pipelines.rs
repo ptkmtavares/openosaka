@@ -172,7 +172,11 @@ fn scene_program(
         )
     };
     let source = match shadow_layout {
-        Some(_) => inject(&format!("{}\n{}", include_str!("shaders/scene.wgsl"), SCENE_SHADOWS_SHADER)),
+        Some(_) => crate::debug::tune::apply(&inject(&format!(
+            "{}\n{}",
+            include_str!("shaders/scene.wgsl"),
+            SCENE_SHADOWS_SHADER
+        ))),
         None => include_str!("shaders/scene.wgsl").to_owned(),
     };
     let source = source

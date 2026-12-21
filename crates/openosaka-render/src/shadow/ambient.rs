@@ -14,7 +14,12 @@ use std::{
 /// Voxels along each axis of the volume's texture: a room of up to a thousand units and a few hundred high at the
 /// smallest voxel edge. Source: after the margin of [`MARGIN`] voxels on each side, 128 by 48 by 128 voxels of 8 units
 /// leave 928 by 288 by 928 units for the room; the texture is 0.75 MiB.
-const VOLUME: [usize; 3] = [128, 48, 128];
+pub(crate) const VOLUME: [usize; 3] = [128, 48, 128];
+
+/// Bytes the occlusion volume takes: one byte a voxel ([`super::OCCLUSION_FORMAT`]).
+pub(crate) fn volume_bytes() -> u64 {
+    VOLUME.iter().map(|side| *side as u64).product()
+}
 /// The smallest voxel edge, in room units. Larger rooms get larger voxels so they still fit the volume. Source: tuned
 /// on the built-in room: at 8 units a chair's leg, about as thick as a voxel, still marks the voxels it stands in.
 const VOXEL: f32 = 8.0;
@@ -272,7 +277,11 @@ pub(crate) struct AmbientVolume {
 }
 
 impl AmbientVolume {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    /// With `inspectable` the volume can be copied out (`COPY_SRC`), which the debug tools read it with.
+    pub(crate) fn new(device: &wgpu::Device, inspectable: bool) -> Self {
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | if inspectable { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("room ambient occlusion"),
             size: wgpu::Extent3d {
@@ -284,7 +293,7 @@ impl AmbientVolume {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
             format: super::OCCLUSION_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage,
             view_formats: &[],
         });
         Self {
@@ -303,6 +312,11 @@ impl AmbientVolume {
             key: None,
             placement: Placement { origin: [0.0; 3], scale: [0.0; 3] },
         }
+    }
+
+    /// The volume's texture.
+    pub(crate) fn texture(&self) -> &wgpu::Texture {
+        &self.texture
     }
 
     /// Uploads a bake the worker finished. Tells whether the volume changed, which changes where it sits.
@@ -489,7 +503,7 @@ mod tests {
     #[test]
     fn a_changed_room_is_picked_up_from_the_background_bake() {
         let (context, _presenter) = crate::tests::headless((64, 48));
-        let mut volume = AmbientVolume::new(&context.device);
+        let mut volume = AmbientVolume::new(&context.device, false);
         let small = room();
         let mut large = small.clone();
         large.extend(rectangle([-100.0, 0.0, -100.0], [0.0, 0.0, 0.0], 1));
@@ -510,7 +524,7 @@ mod tests {
     #[test]
     fn a_synchronous_update_has_the_new_room_when_it_returns() {
         let (context, _presenter) = crate::tests::headless((64, 48));
-        let mut volume = AmbientVolume::new(&context.device);
+        let mut volume = AmbientVolume::new(&context.device, false);
         let small = room();
         let mut large = small.clone();
         large.extend(rectangle([-100.0, 0.0, -100.0], [0.0, 0.0, 0.0], 1));
