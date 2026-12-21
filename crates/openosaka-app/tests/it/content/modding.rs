@@ -14,7 +14,7 @@ use openosaka_runtime::session::{Session, SessionConfig, WorldState};
 use serde_json::Value;
 
 /// A source folder `<scratch>/source/<id>` with a `mod.toml` and the rule file `rules/<file>.luau`.
-fn rules_mod(scratch: &Path, id: &str, file: &str, rules: &str) -> PathBuf {
+pub(super) fn rules_mod(scratch: &Path, id: &str, file: &str, rules: &str) -> PathBuf {
     let source = scratch.join("source").join(id);
     fs::create_dir_all(source.join("rules")).unwrap();
     fs::write(source.join("mod.toml"), format!("api = 5\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\n"))

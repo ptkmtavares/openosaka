@@ -13,17 +13,19 @@ use std::{
 
 use openosaka_config::{Persistence, SaveName, Settings, VisualOptions};
 use openosaka_content::ContentStore;
+use openosaka_rules::Ruleset;
 use openosaka_runtime::{
     BuildInfo, DAY_SECONDS,
     journal::settings_map,
     session::{Profile, Session, SessionConfig, SessionError},
 };
+use openosaka_sim::Tables;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::{
     bundle::Bundle,
-    params::{CanvasName, Commands, MenuCall, ShadowMapName},
+    params::{CanvasName, Commands, Listing, MenuCall, ShadowMapName},
     replay::{self, Cursor, Stop},
     view,
 };
@@ -113,8 +115,8 @@ pub(super) enum Request {
     ShadowMap(ShadowMapName),
     /// One call to the live menu the menu tools drive.
     Menu(MenuCall),
-    /// A fixed answer that needs no world (the `list_*` tools); it is answered with or without a running world.
-    Static(Value),
+    /// A `list_*` tool: the running world's names, or the built-in rules' while none runs.
+    List(Listing),
 }
 
 /// What a request answers with.
@@ -195,7 +197,10 @@ fn wait_for_start(setup: &Setup, jobs: &Receiver<Job>) -> Option<(StartRequest, 
             Request::Start(start) => return Some((start, job.reply)),
             Request::ConfigGet => drop(job.reply.send(Ok(Output::Json(config(setup, None))))),
             Request::Tune(values) => drop(job.reply.send(capture::tune(values.as_deref()).map(Output::Json))),
-            Request::Static(value) => drop(job.reply.send(Ok(Output::Json(value)))),
+            Request::List(listing) => {
+                let names = listing.answer(&Tables::of(Ruleset::builtin()));
+                drop(job.reply.send(Ok(Output::Json(names))));
+            }
             Request::Stop => {
                 drop(job.reply.send(Ok(Output::Json(json!({ "stopped": false, "reason": "no world is running" })))))
             }
@@ -346,10 +351,10 @@ fn prepare(setup: &Setup, start: &StartRequest) -> Result<Prepared, String> {
     Ok((store, config, temp))
 }
 
-fn handle(
+fn handle<'s>(
     setup: &Setup,
-    session: &mut Session<'_>,
-    capture: &mut capture::Capture,
+    session: &mut Session<'s>,
+    capture: &mut capture::Capture<'s>,
     replay: &mut Option<Cursor>,
     request: Request,
 ) -> Result<Output, Failure> {
@@ -414,7 +419,7 @@ fn handle(
             Ok(Output::Image { png, info })
         }
         Request::Menu(call) => capture.menu(session, call).map_err(Failure::Refused),
-        Request::Static(value) => ok(value),
+        Request::List(listing) => ok(listing.answer(session.tables())),
         Request::ReplayTo(target) => {
             // The worker runs the comparison, so the span has to be entered here for its events to carry it.
             let _span = tracing::info_span!(target: "openosaka::replay", "replay").entered();
@@ -457,7 +462,7 @@ mod capture {
 
     use super::Setup;
 
-    pub(super) struct Capture;
+    pub(super) struct Capture<'s>(std::marker::PhantomData<&'s ()>);
 
     /// Nothing can be tuned without a renderer: an empty set is accepted, a value is refused.
     pub(super) fn tune(values: Option<&[(String, f32)]>) -> Result<serde_json::Value, String> {
@@ -468,9 +473,9 @@ mod capture {
         }
     }
 
-    impl Capture {
+    impl<'s> Capture<'s> {
         pub(super) fn new(_: &Setup) -> Self {
-            Self
+            Self(std::marker::PhantomData)
         }
 
         pub(super) fn retune(&mut self, values: Option<&[(String, f32)]>) -> Result<serde_json::Value, String> {

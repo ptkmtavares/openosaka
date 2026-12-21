@@ -8,7 +8,6 @@ use openosaka_render::{
     GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint,
     debug::{HYBRID_COLUMNS, LightingComparison, ShadowMap},
 };
-use openosaka_rules::Ruleset;
 use openosaka_runtime::saves::Saves;
 use openosaka_runtime::session::Session;
 use openosaka_sim::Tables;
@@ -33,17 +32,18 @@ const POINTER_FRAMES: u32 = 6;
 const FRAME_MS: u64 = 25;
 
 /// A menu opened headlessly, kept between tool calls.
-struct LiveMenu {
+struct LiveMenu<'s> {
     menu: Menu,
     area: Area,
-    tables: Tables<'static>,
+    /// The tables of the running world: the menu names the items of the mods it applied.
+    tables: &'s Tables<'s>,
     start: Instant,
     ticks: u64,
     /// The last frame, which still holds the texture changes no image has taken yet.
     drawn: Option<openosaka_menu::Frame>,
 }
 
-impl Drop for LiveMenu {
+impl Drop for LiveMenu<'_> {
     /// The menu tools that never draw an image leave the texture changes of the last frame unapplied, which egui
     /// reports as a panic when they are dropped.
     fn drop(&mut self) {
@@ -114,13 +114,13 @@ pub(super) fn tune(values: Option<&[(String, f32)]>) -> Result<serde_json::Value
     Ok(serde_json::json!({ "tunables": tunables, "takes_effect": "at the next frame_capture" }))
 }
 
-pub(super) struct Capture {
+pub(super) struct Capture<'s> {
     gpu: Option<Gpu>,
     settings: Settings,
-    menu: Option<LiveMenu>,
+    menu: Option<LiveMenu<'s>>,
 }
 
-impl Capture {
+impl<'s> Capture<'s> {
     pub(super) fn new(setup: &Setup) -> Self {
         Self { gpu: None, settings: setup.resolved.clone(), menu: None }
     }
@@ -302,7 +302,7 @@ impl Capture {
     /// from the settings' directories, read only.
     pub(super) fn menu_png(
         &mut self,
-        session: &mut Session<'_>,
+        session: &mut Session<'s>,
         page: MenuPage,
     ) -> Result<(Vec<u8>, (u32, u32)), String> {
         self.open_menu(session, page)?;
@@ -310,12 +310,12 @@ impl Capture {
     }
 
     /// Opens a menu on `page` at the canvas size and draws it until it settles; it stays open for the menu tools.
-    fn open_menu(&mut self, session: &mut Session<'_>, page: MenuPage) -> Result<(), String> {
-        let tables = Tables::of(Ruleset::builtin());
+    fn open_menu(&mut self, session: &mut Session<'s>, page: MenuPage) -> Result<(), String> {
+        let tables = session.tables();
         let state = session.state();
         let snapshot = menu_data::debug_snapshot(
             &self.settings,
-            &tables,
+            tables,
             state.money,
             state.completion_percent,
             state.clock.seconds,
@@ -388,7 +388,7 @@ impl Capture {
             let requests: Vec<Request> = live.menu.take_requests().collect();
             for request in requests {
                 asked.push(format!("{request:?}"));
-                let saves = Saves::at(&saves_dir, &live.tables);
+                let saves = Saves::at(&saves_dir, live.tables);
                 let replies = match request {
                     Request::Saves(SavesRequest::List) => menu_data::saves_replies(&saves),
                     Request::Saves(SavesRequest::Owned(name)) => vec![menu_data::owned_reply(&saves, name)],
@@ -419,7 +419,7 @@ impl Capture {
     }
 
     /// One call of the menu tools.
-    pub(super) fn menu(&mut self, session: &mut Session<'_>, call: MenuCall) -> Result<Output, String> {
+    pub(super) fn menu(&mut self, session: &mut Session<'s>, call: MenuCall) -> Result<Output, String> {
         let requests = |asked: Vec<String>| Output::Json(serde_json::json!({ "requests": asked }));
         Ok(match call {
             MenuCall::Open(page) => {

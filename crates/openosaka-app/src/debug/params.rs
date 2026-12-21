@@ -5,7 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use openosaka_rules::Ruleset;
 use openosaka_runtime::{
     MenuCommand,
     session::{self, Canvas, Command, Needs, Setting, Timing, WorldState},
@@ -13,6 +12,7 @@ use openosaka_runtime::{
 use openosaka_sim::Tables;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::{
     bundle::Bundle,
@@ -351,19 +351,39 @@ pub(super) fn just(command: Command) -> Request {
     commands(move |_| vec![command])
 }
 
-/// `list_actions`: every registry action. The lists work on the tables of the built-in rules.
+/// What a `list_*` tool lists.
+#[derive(Clone, Copy)]
+pub(super) enum Listing {
+    Actions,
+    Animations,
+    Items,
+}
+
+impl Listing {
+    /// The tool's answer from the names of `tables`.
+    pub(super) fn answer(self, tables: &Tables<'_>) -> Value {
+        match self {
+            Self::Actions => view::actions(&session::actions(tables), false),
+            Self::Animations => view::actions(&session::actions(tables), true),
+            Self::Items => view::items(&session::items(tables)),
+        }
+    }
+}
+
+/// `list_actions`: every registry action. The lists name what the running world knows, mods included, and the built-in
+/// rules' names while none runs.
 pub(super) fn list_actions() -> Request {
-    Request::Static(view::actions(&session::actions(&Tables::of(Ruleset::builtin())), false))
+    Request::List(Listing::Actions)
 }
 
-/// `list_animations`: the clip and wrapper actions, on the built-in rules like [`list_actions`].
+/// `list_animations`: the clip and wrapper actions, from the same rules as [`list_actions`].
 pub(super) fn list_animations() -> Request {
-    Request::Static(view::actions(&session::actions(&Tables::of(Ruleset::builtin())), true))
+    Request::List(Listing::Animations)
 }
 
-/// `list_items`: every receiver, on the built-in rules like [`list_actions`].
+/// `list_items`: every receiver, from the same rules as [`list_actions`].
 pub(super) fn list_items() -> Request {
-    Request::Static(view::items(&session::items(&Tables::of(Ruleset::builtin()))))
+    Request::List(Listing::Items)
 }
 
 impl WorldStart {

@@ -156,7 +156,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Every action the actor can be forced to run (force_action), with its kind (clip, wrapper, walk, wait, fade, callback) and animation group."
+        description = "Every action the actor can be forced to run (force_action), with its kind (clip, wrapper, walk, wait, fade, callback) and animation group. Names what the running world knows, mods included; the built-in names before world_start, as list_animations and list_items do."
     )]
     async fn list_actions(&self) -> Result<CallToolResult, ErrorData> {
         self.call(params::list_actions()).await

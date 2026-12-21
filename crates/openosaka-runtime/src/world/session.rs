@@ -13,6 +13,7 @@
 //!   session.state()            -> WorldState, a typed snapshot of everything a command can change
 //!   session.command(cmd)       -> Result<(), CommandError>; takes effect at the next tick
 //!   session.drain_events()     -> the events since the last drain, in order, as an iterator over the log
+//!   session.tables()           -> the tables of the rules the world runs on, mods included
 //!   actions(&tables), items(&tables) -> the names a command accepts
 //! ```
 //!
@@ -446,6 +447,11 @@ impl<'s> Session<'s> {
     /// be inside of. A witness for tests and the debug server; the simulation is not touched.
     pub fn body_skin(&mut self) -> BodyMesh {
         self.world.scene.body_skin().unwrap_or_default()
+    }
+
+    /// The tables of the rules the world runs on: the built-in rules and those of the mods it applied.
+    pub fn tables(&self) -> &'s Tables<'s> {
+        self.world.tables
     }
 
     /// The world as it is now.

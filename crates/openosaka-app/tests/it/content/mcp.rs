@@ -68,6 +68,63 @@ fn a_world_starts_steps_takes_a_forced_action_and_reports_it() {
     server.finish();
 }
 
+/// The menu and the `list_*` tools name what the running world knows, a mod's items and actions included.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+#[cfg(feature = "mods")]
+#[cfg(feature = "window")]
+fn the_menu_and_the_lists_know_a_mods_items_and_actions() {
+    use crate::support::mcp::{Scratch, Server};
+
+    let scratch = Scratch::new("mod-names");
+    let content = openosaka_testkit::content();
+    let mods = scratch.settings().with_file_name("mods");
+    let saves = scratch.settings().with_file_name("saves");
+    let source = super::modding::rules_mod(
+        &scratch.settings().with_file_name("build"),
+        "newcomer",
+        "names",
+        r#"data:extend {
+  { type = "item", name = "zzCap", class = "accessory", price = 100 },
+  { type = "accessory", name = "zzCap", node = "cap_Mugiwara", bucket = 0 },
+  { type = "action", name = "newcomer:bow", kind = "clip", group = "osakaBox00", zero_root = true },
+}"#,
+    );
+    openosaka_import::modpack::add(&content, &mods, &source).expect("install the mod");
+    // Another save plays, so the shelf of `default` is read from its file and not from the running world.
+    let settings = format!("[paths]\nmods = {mods:?}\nsaves = {saves:?}\n\n[game]\nsave = \"another\"\n");
+    std::fs::write(scratch.settings(), settings).unwrap();
+    let mut server = Server::start(&scratch.settings(), Some(&content));
+    server.initialize();
+    let listed = |server: &mut Server, tool: &str, field: &str, name: &str| {
+        let rows = server.json(tool, json!({}));
+        rows.as_array().expect("rows").iter().any(|row| row[field] == name)
+    };
+    assert!(!listed(&mut server, "list_items", "key", "zzCap"), "without a world the names are the built-in ones");
+
+    // A session that owns the mod's item publishes the save the shelf reads.
+    server.json("world_start", json!({ "seed": 7, "profile": saves }));
+    assert!(listed(&mut server, "list_items", "key", "zzCap"));
+    assert!(listed(&mut server, "list_actions", "name", "newcomer:bow"));
+    assert!(listed(&mut server, "list_animations", "name", "newcomer:bow"));
+    server.json("item_grant", json!({ "key": "zzCap" }));
+    server.json("world_step", json!({ "passes": 5 }));
+    server.json("world_stop", json!({}));
+
+    server.json("world_start", json!({ "seed": 7 }));
+    server.json("menu_open", json!({ "page": "shelf:default" }));
+    let dump = server.json("menu_dump", json!({}));
+    let shows = |needle: &str| {
+        dump["texts"]
+            .as_array()
+            .expect("texts")
+            .iter()
+            .any(|run| run["text"].as_str().is_some_and(|text| text.contains(needle)))
+    };
+    assert!(shows("¥100") && !shows("waits for its mod"), "the item has its price: {dump}");
+    server.finish();
+}
+
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn automatic_camera_option_round_trips_through_mcp() {
