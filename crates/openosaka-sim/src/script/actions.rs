@@ -8,7 +8,7 @@
 //! installs its state in the [`Ambient`] slot the functions read, so a call allocates nothing once the VM has run one.
 
 use super::ambient::Ambient;
-use super::fields::{Scalar, overwrite, populate};
+use super::fields::{Scalar, overwrite, populate, refuse_unknown_members};
 use super::word::{Word, text_at};
 use crate::Rng;
 use crate::action::FACE_COMMAND;
@@ -281,6 +281,7 @@ impl ActionApi {
                 state.queue(&command, Params::floats(&[value as f32]))
             })?,
         )?;
+        refuse_unknown_members(lua, &a, "a")?;
         Ok(Self { table: a, ambient })
     }
 

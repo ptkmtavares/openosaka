@@ -4,7 +4,7 @@ use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
 use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
-use crate::stage::{DataStage, SourceFile};
+use crate::stage::{DataStage, Operation, SourceFile};
 use crate::vm::{ScriptError, Vm};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -48,6 +48,10 @@ pub struct Rules {
     vm: Vm,
     declared: Declared,
     script_index: HashMap<Arc<str>, usize>,
+    /// The scripts a mod removed: a history can be asked about them, and never holds them.
+    removed_scripts: HashSet<String>,
+    /// The items declared, and the ones a mod removed, which nobody owns.
+    items: HashSet<String>,
     actions: HashMap<String, Layer>,
     manual_audio_events: HashSet<String>,
     supplier_guard: f64,
@@ -83,8 +87,18 @@ impl Rules {
         declared.check_keys(|key| key.is_empty() || script_index.contains_key(key))?;
         let mut actions = HashMap::new();
         let mut manual_audio_events = HashSet::new();
+        let mut items = HashSet::new();
+        let mut removed_scripts = HashSet::new();
+        for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
+            match touch.kind.as_str() {
+                "item" => drop(items.insert(touch.name.clone())),
+                "script" => drop(removed_scripts.insert(touch.name.clone())),
+                _ => {}
+            }
+        }
         for prototype in prototypes.iter() {
             match prototype.kind.as_str() {
+                "item" => drop(items.insert(prototype.name.clone())),
                 "action" => {
                     let layer = read::text(&prototype.table, "layer", &prototype.name)?
                         .as_deref()
@@ -101,7 +115,17 @@ impl Rules {
                 _ => {}
             }
         }
-        Ok(Self { vm, declared, script_index, supplier_guard, actions, manual_audio_events })
+        Ok(Self { vm, declared, script_index, removed_scripts, items, supplier_guard, actions, manual_audio_events })
+    }
+
+    /// Whether `key` names an item: one the rules declare, or one a mod removed.
+    pub fn names_item(&self, key: &str) -> bool {
+        self.items.contains(key)
+    }
+
+    /// Whether `key` names a script: one the rules declare, or one a mod removed.
+    pub fn names_script(&self, key: &str) -> bool {
+        self.script_index.contains_key(key) || self.removed_scripts.contains(key)
     }
 
     /// Fails when a gate that the functions of the built-in rules read is missing.

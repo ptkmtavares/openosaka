@@ -102,6 +102,10 @@ A function of a stage, a record or a weight receives the facts `f`: the hour, th
 the session, and functions that read the history and draw numbers. A `script`'s `run` function receives the actor `a`,
 which queues commands and draws from the game's random stream. [Rules reference](Rules-Reference.md) lists every member.
 
+Reading a member that `f` or `a` does not have is an error, and so is a key that names nothing: `f.active` takes the name
+of an item, and `f.latest_is`, `f.repetition` and `f.repeated` the name of a script. A key written as a string in the call
+is checked when the rules load; a key the function computes, when it runs.
+
 The built-in rules are written with the same calls: the Luau files under `crates/openosaka-rules/rules/` of the source tree
 (`gates`, `choices`, `scripts_original`, `scripts_openosaka`, `commands`) are examples for the commands a script queues and
 for the shape of a choice.

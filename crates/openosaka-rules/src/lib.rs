@@ -11,6 +11,7 @@ mod assets;
 pub mod declared;
 mod dump;
 pub mod layer;
+mod literals;
 pub mod read;
 pub mod reference;
 mod registry;

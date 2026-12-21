@@ -8,13 +8,14 @@
 //! installs its state in the [`Ambient`] slot the functions read, so a pick allocates nothing once the VM has run one.
 
 use super::ambient::Ambient;
-use super::fields::{Scalar, overwrite, populate};
+use super::fields::{Scalar, overwrite, populate, refuse_unknown_members};
 use super::word::{INLINE_BYTES, Word};
 use crate::Rng;
 use crate::choice::Facts;
 use crate::supplier::pick_candidate;
 use mlua::{AppDataRef, FromLuaMulti, Function, IntoLuaMulti, Lua, Table};
-use openosaka_rules::{ScriptError, Vm};
+use openosaka_rules::ScriptError;
+use openosaka_rules::declared::Rules;
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::rc::Rc;
@@ -34,6 +35,7 @@ type DrawMemo = RefCell<Vec<Stream>>;
 
 /// The state of a pick the functions of `f` read: the facts, the generator and what the pick has drawn so far.
 struct PickState<'a> {
+    rules: &'a Rules,
     facts: &'a Facts<'a>,
     rng: RefCell<&'a mut Rng>,
     shop: Cell<Option<Option<bool>>>,
@@ -41,6 +43,22 @@ struct PickState<'a> {
 }
 
 impl PickState<'_> {
+    /// `key` when it names an item; `method` is the function of `f` that was given it.
+    fn item<'k>(&self, method: &str, key: &'k str) -> mlua::Result<&'k str> {
+        if self.rules.names_item(key) {
+            return Ok(key);
+        }
+        Err(mlua::Error::runtime(format!("`f.{method}(\"{key}\")` names no item")))
+    }
+
+    /// `key` when it names a script, which a history counts; `method` is the function of `f` that was given it.
+    fn script<'k>(&self, method: &str, key: &'k str) -> mlua::Result<&'k str> {
+        if self.rules.names_script(key) {
+            return Ok(key);
+        }
+        Err(mlua::Error::runtime(format!("`f.{method}(\"{key}\")` names no script")))
+    }
+
     /// The draw of `stream` in this pick: taken the first time it is asked for, then reused.
     fn draw(&self, stream: &str) -> mlua::Result<f64> {
         let mut draws = self.draws.borrow_mut();
@@ -136,25 +154,34 @@ impl FactsApi {
         let ambient = Rc::new(Ambient::new("`f` can be used only during the pick it was given for"));
         let table = lua.create_table_with_capacity(0, 20)?;
         populate(&table, &scalars(facts))?;
-        table.set("active", function(lua, &ambient, |state, key: Word| Ok((state.facts.active)(&key)))?)?;
+        table.set(
+            "active",
+            function(lua, &ambient, |state, key: Word| Ok((state.facts.active)(state.item("active", &key)?)))?,
+        )?;
         table.set(
             "repetition",
-            function(lua, &ambient, |state, key: Word| Ok(f64::from(state.facts.history.repetition(&key))))?,
+            function(lua, &ambient, |state, key: Word| {
+                Ok(f64::from(state.facts.history.repetition(state.script("repetition", &key)?)))
+            })?,
         )?;
         // `trunc(repetition * factor)` with the f32 product (`004abc70`).
         table.set(
             "repeated",
             function(lua, &ambient, |state, (key, factor): (Word, f64)| {
-                Ok((state.facts.history.repetition(&key) * factor as f32).trunc() as i32)
+                let key = state.script("repeated", &key)?;
+                Ok((state.facts.history.repetition(key) * factor as f32).trunc() as i32)
             })?,
         )?;
         table.set("shop_offer", function(lua, &ambient, |state, (): ()| Ok(state.shop_offer()))?)?;
         // Whether the key of the latest action is `key`; false when there is none.
         table.set(
             "latest_is",
-            function(lua, &ambient, |state, key: Word| Ok(state.facts.history.latest() == Some(key.as_str())))?,
+            function(lua, &ambient, |state, key: Word| {
+                Ok(state.facts.history.latest() == Some(state.script("latest_is", &key)?))
+            })?,
         )?;
         table.set("draw", function(lua, &ambient, |state, stream: Word| state.draw(&stream))?)?;
+        refuse_unknown_members(lua, &table, "f")?;
         Ok(Self { table, ambient, draws: RefCell::new(Vec::with_capacity(MAX_DRAW_STREAMS)) })
     }
 
@@ -194,18 +221,19 @@ impl PickCall<'_, '_> {
 
 /// Runs `body` with the facts of the moment as a table `f` the functions of the rules can read.
 pub(crate) fn with_facts<R>(
-    vm: &Vm,
+    rules: &Rules,
     facts: &Facts<'_>,
     rng: &mut Rng,
     body: impl FnOnce(&PickCall<'_, '_>) -> Result<R, ScriptError>,
 ) -> Result<R, ScriptError> {
+    let vm = rules.vm();
     let preparing = |error| ScriptError::lua("preparing the facts", error);
     let api = api(vm.lua(), facts).map_err(preparing)?;
     api.fill(vm.lua(), facts).map_err(preparing)?;
     for stream in api.draws.borrow_mut().iter_mut() {
         stream.drawn = None;
     }
-    let state = PickState { facts, rng: RefCell::new(rng), shop: Cell::new(None), draws: &api.draws };
+    let state = PickState { rules, facts, rng: RefCell::new(rng), shop: Cell::new(None), draws: &api.draws };
     let _installed = api.ambient.install(&state);
     body(&PickCall { state: &state, table: &api.table })
 }

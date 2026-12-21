@@ -153,6 +153,18 @@ fn a_failing_rule_of_a_mod_names_its_file() {
         ("weight answers a word", "", "return true", "return \"much\"", "number"),
         ("when never ends", "", "while true do end", "return 1", "budget"),
         ("when reads a missing gate", "", "return gates.nope > 0", "return 1", "no gate `nope`"),
+        ("a misspelled fact", "", "return not f.sleping", "return 1", "`f` has no member `sleping`"),
+        ("a misspelled item", "", "local k = \"kotastu\" return f.active(k)", "return 1", "kotastu\")` names no item"),
+        (
+            "a misspelled latest",
+            "",
+            "return f.latest_is(\"dnace\")",
+            "return 1",
+            "latest_is(\"dnace\")` names no script",
+        ),
+        ("a misspelled repetition", "", "return true", "return f.repetition(\"dnace\")", "names no script"),
+        ("a misspelled repeated", "", "return true", "return f.repeated(\"dnace\", 9)", "names no script"),
+        ("a misspelled actor member", "a.emti(\"stand\")", "return false", "return 1", "`a` has no member `emti`"),
         ("script raises without a position", "error(\"boom\", 0)", "return false", "return 1", "boom"),
         ("unknown sound", "a.sound(\"tuner:nope\")", "return false", "return 1", "manual audio event"),
         ("unknown object", "a.walk_to(\"nope\", \"both\")", "return false", "return 1", "action origin for `nope`"),
@@ -178,7 +190,7 @@ fn a_script_is_bounded_and_its_arguments_are_checked() {
     for (body, named) in [
         ("while true do end", "budget"),
         ("a.rolled(\"x\", 0, 1)", "nonzero modulus"),
-        ("a.nope()", "nil value"),
+        ("a.nope()", "no member `nope`"),
         ("a.draw = nil", "readonly"),
         ("local t = {} for i = 1, 1500000 do t[i] = { i, i, i, i, i, i, i, i } end", "memory"),
     ] {

@@ -36,7 +36,7 @@ pub const FACTS: &[Member] = &[
         "The pick is made while catching up offline: the original makes some draws only for a live session.",
     ),
     member("chiyo_mimi_worn", "boolean", "The accessory `chiyoMimi` is worn."),
-    member("active", "(key: string) -> boolean", "Whether the registry entry `key` is active, for example `kotatsu`."),
+    member("active", "(key: string) -> boolean", "Whether the item `key` is owned, for example `kotatsu`."),
     member(
         "repetition",
         "(key: string) -> number",

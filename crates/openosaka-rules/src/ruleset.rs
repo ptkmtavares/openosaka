@@ -7,6 +7,7 @@
 //! ones, so a session with mods owns its own ruleset.
 
 use crate::declared::Rules;
+use crate::literals::fact_keys;
 use crate::stage::{SourceFile, Touch};
 use crate::tables::{self, TableDefs};
 use crate::vm::ScriptError;
@@ -103,12 +104,12 @@ static BUILTIN: LazyLock<Ruleset> = LazyLock::new(builtin);
 
 #[expect(clippy::expect_used, reason = "the embedded files are checked by every run that reads them")]
 fn builtin() -> Ruleset {
-    assemble(&[]).expect("the built-in rules load")
+    assemble(&[]).expect("the built-in rules load").0
 }
 
 /// The ruleset the built-in files and the files of `mods` declare, in that order, checked as a whole: the tables, and
-/// the rules that carry functions.
-fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
+/// the rules that carry functions, which come with it.
+fn assemble(mods: &[ModRules]) -> Result<(Ruleset, Rules), ScriptError> {
     let mut files: Vec<OwnedFile> = BUILTIN_FILES
         .iter()
         .map(|&(name, source)| OwnedFile { owner: None, name: Cow::Borrowed(name), source: Cow::Borrowed(source) })
@@ -137,7 +138,31 @@ fn assemble(mods: &[ModRules]) -> Result<Ruleset, ScriptError> {
             )));
         }
     }
-    Ok(ruleset)
+    Ok((ruleset, rules))
+}
+
+/// Fails on a key a mod's file writes in a call on the facts that names nothing, with the mod of the file. It is checked
+/// against the rules of every mod, so it runs once they all load.
+fn check_fact_keys(rules: &Rules, mods: &[ModRules]) -> Result<(), ModRulesError> {
+    for owner in mods {
+        for file in &owner.files {
+            for call in fact_keys(&file.source) {
+                let (known, what) = if call.method == "active" {
+                    (rules.names_item(call.key), "item")
+                } else {
+                    (rules.names_script(call.key), "script")
+                };
+                if !known {
+                    let error = ScriptError::invalid(format!(
+                        "{}:{}: `f.{}(\"{}\")` names no {what}",
+                        file.name, call.line, call.method, call.key
+                    ));
+                    return Err(ModRulesError::Mod { id: owner.id.clone(), error });
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn sources(files: &[OwnedFile]) -> Vec<SourceFile<'_>> {
@@ -158,7 +183,7 @@ impl Ruleset {
     /// before it, so a caller can leave that mod out and try again.
     pub fn with_mods(mods: &[ModRules]) -> Result<Self, ModRulesError> {
         let error = match assemble(mods) {
-            Ok(ruleset) => return Ok(ruleset),
+            Ok((ruleset, rules)) => return check_fact_keys(&rules, mods).map(|()| ruleset),
             Err(error) => error,
         };
         for (at, rules) in mods.iter().enumerate() {

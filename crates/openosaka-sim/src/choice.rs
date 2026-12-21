@@ -74,7 +74,7 @@ pub fn pick<'r>(
     facts: &Facts<'_>,
     rng: &mut Rng,
 ) -> Result<&'r str, ScriptError> {
-    with_facts(rules.vm(), facts, rng, |call| {
+    with_facts(rules, facts, rng, |call| {
         let mut chosen = None;
         for stage in &choice.stages {
             let holds = match &stage.when {
@@ -125,7 +125,7 @@ pub fn replace<'r>(
     facts: &Facts<'_>,
     rng: &mut Rng,
 ) -> Result<&'r str, ScriptError> {
-    with_facts(rules.vm(), facts, rng, |call| {
+    with_facts(rules, facts, rng, |call| {
         for replacement in list.iter().filter(|replace| replace.from == key) {
             let holds = match &replacement.when {
                 Some(when) => holds(rules, "a replacement's `when`", when, call)?,

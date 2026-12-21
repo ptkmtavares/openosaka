@@ -112,6 +112,32 @@ fn api4_registries_refuse_ambiguous_or_required_edits() {
     }
 }
 
+/// A key written out in a call on the facts is checked when the rules load, though the function has not run.
+#[test]
+fn a_misspelled_key_of_a_fact_is_refused_when_the_rules_load() {
+    let choice = |when: &str| {
+        format!(
+            "data:modify {{ type = \"choice_record\", name = \"fallback_chair\",\n  when = function(f) return {when} end }}"
+        )
+    };
+    for (call, what) in [
+        ("f.active(\"kotastu\")", "item"),
+        ("f.latest_is(\"dnace\")", "script"),
+        ("f.repetition \"dnace\" > 0", "script"),
+        ("f.repeated(\"dnace\", 2) > 0", "script"),
+    ] {
+        let error = refusal(&[mod_rules("typo", &[("choices", &choice(call))])]);
+        assert_eq!(error.mod_id(), Some("typo"), "{call}");
+        let message = error.to_string();
+        assert!(message.contains("typo/choices.luau:2: `f."), "{call}: {message}");
+        assert!(message.contains(&format!("names no {what}")), "{call}: {message}");
+    }
+    // An item a mod removed is still a name, and nobody owns it.
+    let removes = mod_rules("less", &[("items", "data:remove { type = \"item\", name = \"furin\" }")]);
+    let asks = mod_rules("asks", &[("choices", &choice("f.active(\"furin\") or f.latest_is(\"dance\")"))]);
+    Ruleset::with_mods(&[removes, asks]).expect("known keys load");
+}
+
 #[test]
 fn a_mod_changes_adds_and_removes_gates() {
     let ruleset = Ruleset::with_mods(&[mod_rules(

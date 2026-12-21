@@ -5,7 +5,7 @@
 //! a boolean is overwritten in place by `lua_rawsetfield`, which creates nothing and cannot fail, so [`populate`] gives
 //! the table its fields once and [`overwrite`] refreshes them for every call.
 
-use mlua::{IntoLua, Lua, Table, ffi};
+use mlua::{IntoLua, Lua, Table, Value, ffi};
 use std::ffi::{CStr, c_int};
 
 /// The value of a field: the kinds that take no memory in the VM to store.
@@ -23,6 +23,21 @@ impl Scalar {
             Self::Boolean(_) => ffi::LUA_TBOOLEAN,
         }
     }
+}
+
+/// Makes reading a member `table` does not hold an error that names it, as reading a gate nobody declared is one: a
+/// misspelled fact would otherwise be `nil`, which a condition takes as false.
+pub(super) fn refuse_unknown_members(lua: &Lua, table: &Table, name: &'static str) -> mlua::Result<()> {
+    let unknown = lua.create_function(move |_, (_, member): (Value, Value)| -> mlua::Result<()> {
+        let member = match &member {
+            Value::String(member) => member.to_string_lossy(),
+            other => other.type_name().to_owned(),
+        };
+        Err(mlua::Error::runtime(format!("`{name}` has no member `{member}`")))
+    })?;
+    let metatable = lua.create_table()?;
+    metatable.set("__index", unknown)?;
+    table.set_metatable(Some(metatable))
 }
 
 /// Gives `table` every one of `fields`, so that [`overwrite`] has a place for each.

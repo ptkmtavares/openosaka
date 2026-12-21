@@ -324,7 +324,7 @@ A condition, a weight and a stage receive the facts `f`.
 | `offers_suppressed` | `boolean` | A shop offer was shown since the actor last woke up. |
 | `offline` | `boolean` | The pick is made while catching up offline: the original makes some draws only for a live session. |
 | `chiyo_mimi_worn` | `boolean` | The accessory `chiyoMimi` is worn. |
-| `active` | `(key: string) -> boolean` | Whether the registry entry `key` is active, for example `kotatsu`. |
+| `active` | `(key: string) -> boolean` | Whether the item `key` is owned, for example `kotatsu`. |
 | `repetition` | `(key: string) -> number` | `1` for a script that has not run since the actor last woke up, `0` for the latest one, and `0.1`, `0.05` or `0.02` for one that ran once, twice or more. |
 | `repeated` | `(key: string, factor: number) -> number` | `repetition(key)` times `factor`, truncated. |
 | `latest_is` | `(key: string) -> boolean` | Whether the latest script was `key`. |
