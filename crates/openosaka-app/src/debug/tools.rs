@@ -125,7 +125,8 @@ fn arguments<T: DeserializeOwned>(tool: &str, args: Value) -> Result<T, String> 
 }
 
 /// `debug tools`: prints every tool with its parameters, as the MCP server lists them. Human output is the name and
-/// the first sentence of the description; `json` prints name, description and input schema of each.
+/// the first sentence of the description, then one line per parameter ([`parameters`]); `json` prints name,
+/// description and input schema of each.
 pub(crate) fn list(json: bool) -> Result<(), Box<dyn Error>> {
     let mut tools = mcp::tools();
     tools.sort_by(|a, b| a.name.cmp(&b.name));
@@ -146,9 +147,60 @@ pub(crate) fn list(json: bool) -> Result<(), Box<dyn Error>> {
         for tool in &tools {
             let description = tool.description.as_deref().unwrap_or("");
             println!("{:width$}  {}", tool.name, first_sentence(description));
+            for line in parameters(&tool.input_schema) {
+                println!("    {line}");
+            }
         }
     }
     Ok(())
+}
+
+/// One line per parameter of an input schema: its name, what it takes and whether it is required.
+fn parameters(schema: &Map<String, Value>) -> Vec<String> {
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else { return Vec::new() };
+    let required = schema.get("required").and_then(Value::as_array);
+    let definitions = schema.get("$defs");
+    properties
+        .iter()
+        .map(|(name, property)| {
+            let needed = required.is_some_and(|names| names.iter().any(|entry| entry == name.as_str()));
+            let needed = if needed { "required" } else { "optional" };
+            format!("{name}: {}, {needed}", kind(property, definitions))
+        })
+        .collect()
+}
+
+/// What a property takes, from the schema shapes the parameter structs make: a type, the values of an enum joined by
+/// `|`, `array of` or `map of` an inner kind. A `null` alternative only says the parameter may be left out.
+fn kind(property: &Value, definitions: Option<&Value>) -> String {
+    let null = Value::from("null");
+    if let Some(name) = property["$ref"].as_str().and_then(|path| path.rsplit('/').next())
+        && let Some(definition) = definitions.and_then(|definitions| definitions.get(name))
+    {
+        return kind(definition, definitions);
+    }
+    if let Some(choice) = property["anyOf"].as_array().and_then(|any| any.iter().find(|one| one["type"] != null)) {
+        return kind(choice, definitions);
+    }
+    let values: Vec<&str> = match (property["oneOf"].as_array(), property["enum"].as_array()) {
+        (Some(one), _) => one.iter().filter_map(|one| one["const"].as_str()).collect(),
+        (None, Some(values)) => values.iter().filter_map(Value::as_str).collect(),
+        (None, None) => Vec::new(),
+    };
+    if !values.is_empty() {
+        return values.join("|");
+    }
+    let name = match &property["type"] {
+        Value::Array(types) => types.iter().find(|one| **one != null).and_then(Value::as_str),
+        other => other.as_str(),
+    };
+    match name {
+        Some("array") => format!("array of {}", kind(&property["items"], definitions)),
+        Some("object") if property["additionalProperties"].is_object() => {
+            format!("map of {}", kind(&property["additionalProperties"], definitions))
+        }
+        other => other.unwrap_or("any").to_owned(),
+    }
 }
 
 /// The text up to and including the first sentence end (a full stop followed by a space), or all of it.
@@ -176,6 +228,28 @@ mod tests {
                 assert!(!message.starts_with(UNKNOWN_TOOL), "{}: {message}", tool.name);
             }
         }
+    }
+
+    #[test]
+    fn the_listing_shows_each_parameter_with_its_type_and_values() {
+        let tools = mcp::tools();
+        let listed = |name: &str| {
+            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+            super::parameters(&tool.input_schema)
+        };
+        for (tool, line) in [
+            ("world_start", "seed: integer, required"),
+            ("world_start", "profile: string, optional"),
+            ("world_start", "canvas: small|medium|big, optional"),
+            ("force_action", "timing: now|next, optional"),
+            ("force_action", "params: array of string, optional"),
+            ("set_time", "clock_seconds: number, optional"),
+            ("shadow_map", "map: rigid|moving|occlusion, required"),
+            ("render_tune", "values: map of number, optional"),
+        ] {
+            assert!(listed(tool).iter().any(|entry| entry == line), "{tool}: {line}: {:?}", listed(tool));
+        }
+        assert!(listed("world_state").is_empty());
     }
 
     #[test]
