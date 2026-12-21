@@ -46,6 +46,17 @@ pub(super) static ENTRIES: &[Entry] = &[
         confirm: None,
     },
     Entry {
+        key: "graphics.room_shadows",
+        group: Group::Graphics,
+        label: "Room shadows",
+        about: "Soft shadows from the room, Osaka and her items, with a little darkening in corners. Needs Vulkan or Direct3D 12; stays off elsewhere.",
+        options: &[],
+        basics: false,
+        needs: None,
+        avail: None,
+        confirm: None,
+    },
+    Entry {
         key: "graphics.texture_compression",
         group: Group::Graphics,
         label: "Texture compression",
