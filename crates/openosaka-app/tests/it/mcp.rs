@@ -75,6 +75,11 @@ fn the_server_handshakes_lists_its_tools_and_keeps_stdout_to_the_protocol() {
     assert!(refused && content[0]["text"].as_str().is_some_and(|text| text.contains("content")), "{content:?}");
     let config = server.json("config_get", json!({}));
     assert!(config["content_error"].is_string(), "{config}");
+    // A misspelled field is refused by name, whether the tool has parameters or none.
+    for tool in ["set_time", "world_state"] {
+        let answer = server.answer(tool, json!({ "seconds": 1 })).to_string();
+        assert!(answer.contains("unknown field `seconds`"), "{tool}: {answer}");
+    }
     server.finish();
 }
 

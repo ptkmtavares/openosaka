@@ -130,7 +130,7 @@ impl Server {
     }
 
     #[tool(description = "Ends the running world, publishing its profile when it has one.")]
-    async fn world_stop(&self) -> Result<CallToolResult, ErrorData> {
+    async fn world_stop(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Stop).await
     }
 
@@ -144,40 +144,40 @@ impl Server {
     #[tool(
         description = "The world as it is now: action and queue, clock, money, needs, items, shop offer, ending, options, and the physics summary (per-garment reach, presented-body deviation, contact counters)."
     )]
-    async fn world_state(&self) -> Result<CallToolResult, ErrorData> {
+    async fn world_state(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::State).await
     }
 
     #[tool(
         description = "Everything that happened since the last drain (actions started, shop, items, money, ending, sound events), each with the update it happened at. world_step already returns the events of its ticks, so this only has what a step did not hand back."
     )]
-    async fn events_drain(&self) -> Result<CallToolResult, ErrorData> {
+    async fn events_drain(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Drain).await
     }
 
     #[tool(
         description = "Every action the actor can be forced to run (force_action), with its kind (clip, wrapper, walk, wait, fade, callback) and animation group. Names what the running world knows, mods included; the built-in names before world_start, as list_animations and list_items do."
     )]
-    async fn list_actions(&self) -> Result<CallToolResult, ErrorData> {
+    async fn list_actions(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(params::list_actions()).await
     }
 
     #[tool(
         description = "The animation clips play_animation accepts (clip and wrapper actions) with their animation group."
     )]
-    async fn list_animations(&self) -> Result<CallToolResult, ErrorData> {
+    async fn list_animations(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(params::list_animations()).await
     }
 
     #[tool(description = "Every item (receiver) with its price, whether it is wearable and whether it is the ending.")]
-    async fn list_items(&self) -> Result<CallToolResult, ErrorData> {
+    async fn list_items(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(params::list_items()).await
     }
 
     #[tool(
         description = "The server's content and mods directories, the settings file, the effective settings (every key), the build, and the running world's runtime options."
     )]
-    async fn config_get(&self) -> Result<CallToolResult, ErrorData> {
+    async fn config_get(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::ConfigGet).await
     }
 
@@ -253,14 +253,14 @@ impl Server {
     }
 
     #[tool(description = "Lets the waiting shop offer run out unbought.")]
-    async fn shop_expire(&self) -> Result<CallToolResult, ErrorData> {
+    async fn shop_expire(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(params::just(Command::ExpireOffer)).await
     }
 
     #[tool(
         description = "Buys the open shop offer (a click at its centre); refused when none is waiting or the money is short."
     )]
-    async fn shop_buy(&self) -> Result<CallToolResult, ErrorData> {
+    async fn shop_buy(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(params::just(Command::BuyOffer)).await
     }
 
@@ -270,14 +270,14 @@ impl Server {
     }
 
     #[tool(description = "Starts the ending scene as the `ending` action does.")]
-    async fn trigger_ending(&self) -> Result<CallToolResult, ErrorData> {
+    async fn trigger_ending(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(params::just(Command::TriggerEnding)).await
     }
 
     #[tool(
         description = "A PNG of the world as it is now, rendered offscreen at the canvas size (800x600 by default). Nothing advances. Needs a GPU adapter (a software one is used when there is no other) and a build with the `window` feature."
     )]
-    async fn frame_capture(&self) -> Result<CallToolResult, ErrorData> {
+    async fn frame_capture(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Capture).await
     }
 
@@ -291,7 +291,7 @@ impl Server {
     #[tool(
         description = "How the room shadows are laid out in the frame as it is now (it draws one): the light, the vertices each map draws, how many times the rigid atlas was drawn, each cube face's tile, its crop and the texels it spends per unit of angle, and the bytes of every map. Needs graphics.room_shadows on."
     )]
-    async fn shadow_stats(&self) -> Result<CallToolResult, ErrorData> {
+    async fn shadow_stats(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::ShadowStats).await
     }
 
@@ -339,24 +339,24 @@ impl Server {
     #[tool(
         description = "Every widget the open menu's last frame laid out, topmost layer first, with its layer, rectangle, interactive rectangle and whether it senses a click or a drag (rectangles in menu points; `scale` converts pixels to points)."
     )]
-    async fn menu_widgets(&self) -> Result<CallToolResult, ErrorData> {
+    async fn menu_widgets(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Menu(MenuCall::Widgets)).await
     }
 
     #[tool(
         description = "The layout of the open menu's last frame as numbers: every row of text with its characters, left edge, top, height, baseline and font height, and every widget as in menu_widgets (all in menu points; `scale` converts pixels to points). Use it to check that texts stand on one baseline or inside their controls."
     )]
-    async fn menu_dump(&self) -> Result<CallToolResult, ErrorData> {
+    async fn menu_dump(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Menu(MenuCall::Dump)).await
     }
 
     #[tool(description = "A PNG of the open menu as it is now, over the world, at the canvas size.")]
-    async fn menu_frame(&self) -> Result<CallToolResult, ErrorData> {
+    async fn menu_frame(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Menu(MenuCall::Frame)).await
     }
 
     #[tool(description = "Closes the open menu.")]
-    async fn menu_close(&self) -> Result<CallToolResult, ErrorData> {
+    async fn menu_close(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Menu(MenuCall::Close)).await
     }
 }

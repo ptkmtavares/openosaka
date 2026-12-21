@@ -91,6 +91,27 @@ impl Server {
         (result["isError"] == true, content)
     }
 
+    /// The whole answer, result or protocol error, to a tool call that may be refused either way.
+    pub(crate) fn answer(&mut self, name: &str, arguments: Value) -> Value {
+        self.id += 1;
+        let id = self.id;
+        self.send(&json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": name, "arguments": arguments },
+        }));
+        loop {
+            let line = self
+                .lines
+                .recv_timeout(Duration::from_secs(120))
+                .unwrap_or_else(|error| panic!("no answer to {name}: {error}"));
+            let message: Value = serde_json::from_str(&line)
+                .unwrap_or_else(|error| panic!("stdout line is not JSON ({error}): {line:?}"));
+            if message["id"] == id {
+                return message;
+            }
+        }
+    }
+
     /// A tool call that must succeed and answer one JSON text block.
     pub(crate) fn json(&mut self, name: &str, arguments: Value) -> Value {
         let (is_error, content) = self.tool(name, arguments);

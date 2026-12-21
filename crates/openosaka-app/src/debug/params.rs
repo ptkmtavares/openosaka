@@ -70,7 +70,13 @@ impl From<When> for Timing {
     }
 }
 
+/// The arguments of a tool without parameters: an empty object, so that a stray field is refused like any other.
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NoParams {}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct WorldStart {
     /// Game RNG seed; the same seed and the same calls reproduce the same world.
     pub seed: u32,
@@ -84,6 +90,7 @@ pub(super) struct WorldStart {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct WorldReplay {
     /// A recorded session folder, or the zip `openosaka report` made of one.
     pub bundle: String,
@@ -92,12 +99,14 @@ pub(super) struct WorldReplay {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct WorldStep {
     /// Ticks to advance; one tick is one engine update at speed 1 (see `set_simulation`). At most 1000000.
     pub passes: u32,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ForceAction {
     /// Registry action name (see `list_actions`).
     pub action: String,
@@ -108,6 +117,7 @@ pub(super) struct ForceAction {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct PlayAnimation {
     /// Animation clip name (see `list_animations`).
     pub clip: String,
@@ -118,6 +128,7 @@ pub(super) struct PlayAnimation {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct WalkTo {
     /// Room position.
     pub x: f32,
@@ -128,12 +139,14 @@ pub(super) struct WalkTo {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SetAutonomy {
     /// `false`: the actor stops choosing its own actions; only forced ones run and it idles in between.
     pub enabled: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SetActor {
     /// First need word (the supplier's `+50` float; the source does not name its meaning).
     pub need_50: Option<f32>,
@@ -148,6 +161,7 @@ pub(super) struct SetActor {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SetTime {
     /// Seconds of the game day, 0..86400; the lighting follows at once.
     pub clock_seconds: Option<f32>,
@@ -156,6 +170,7 @@ pub(super) struct SetTime {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SetSimulation {
     /// Engine updates per tick, above 0 and at most 64 (fractions allowed).
     pub speed: Option<f32>,
@@ -164,6 +179,7 @@ pub(super) struct SetSimulation {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ItemKey {
     /// Receiver key (see `list_items`).
     pub key: String,
@@ -287,6 +303,7 @@ pub(super) struct ShadowMapParams {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ShopClick {
     /// Canvas pixel.
     pub x: i32,

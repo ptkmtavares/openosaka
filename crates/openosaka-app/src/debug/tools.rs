@@ -24,14 +24,18 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
     Ok(match tool {
         "world_start" => arguments::<params::WorldStart>(tool, args)?.into_request(),
         "world_replay" => arguments::<params::WorldReplay>(tool, args)?.into_request()?,
-        "world_stop" => no_arguments(tool, &args).map(|()| Request::Stop)?,
+        "world_stop" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::Stop)?,
         "world_step" => arguments::<params::WorldStep>(tool, args)?.into_request(),
-        "world_state" => no_arguments(tool, &args).map(|()| Request::State)?,
-        "events_drain" => no_arguments(tool, &args).map(|()| Request::Drain)?,
-        "list_actions" => no_arguments(tool, &args).map(|()| params::list_actions())?,
-        "list_animations" => no_arguments(tool, &args).map(|()| params::list_animations())?,
-        "list_items" => no_arguments(tool, &args).map(|()| params::list_items())?,
-        "config_get" => no_arguments(tool, &args).map(|()| Request::ConfigGet)?,
+        "world_state" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::State)?,
+        "events_drain" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::Drain)?,
+        "list_actions" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::list_actions())?
+        }
+        "list_animations" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::list_animations())?
+        }
+        "list_items" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::list_items())?,
+        "config_get" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::ConfigGet)?,
         "config_set" => arguments::<params::ConfigSet>(tool, args)?.into_request(),
         "force_action" => arguments::<params::ForceAction>(tool, args)?.into_request(),
         "play_animation" => arguments::<params::PlayAnimation>(tool, args)?.into_request(),
@@ -43,13 +47,19 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
         "item_grant" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::GrantItem),
         "item_revoke" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::RevokeItem),
         "shop_offer" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::ForceOffer),
-        "shop_expire" => no_arguments(tool, &args).map(|()| params::just(Command::ExpireOffer))?,
-        "shop_buy" => no_arguments(tool, &args).map(|()| params::just(Command::BuyOffer))?,
+        "shop_expire" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::just(Command::ExpireOffer))?
+        }
+        "shop_buy" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::just(Command::BuyOffer))?
+        }
         "shop_click" => arguments::<params::ShopClick>(tool, args)?.into_request(),
-        "trigger_ending" => no_arguments(tool, &args).map(|()| params::just(Command::TriggerEnding))?,
-        "frame_capture" => no_arguments(tool, &args).map(|()| Request::Capture)?,
+        "trigger_ending" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::just(Command::TriggerEnding))?
+        }
+        "frame_capture" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::Capture)?,
         "render_tune" => arguments::<params::RenderTune>(tool, args)?.into_request(),
-        "shadow_stats" => no_arguments(tool, &args).map(|()| Request::ShadowStats)?,
+        "shadow_stats" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::ShadowStats)?,
         "shadow_map" => Request::ShadowMap(arguments::<params::ShadowMapParams>(tool, args)?.map),
         "menu_open" => arguments::<params::MenuOpen>(tool, args)?.into_request()?,
         "menu_pointer" => {
@@ -65,10 +75,18 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
             let p = arguments::<params::MenuPoint>(tool, args)?;
             Request::Menu(MenuCall::HitTest([p.x, p.y]))
         }
-        "menu_widgets" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Widgets))?,
-        "menu_dump" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Dump))?,
-        "menu_frame" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Frame))?,
-        "menu_close" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Close))?,
+        "menu_widgets" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::Menu(MenuCall::Widgets))?
+        }
+        "menu_dump" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::Menu(MenuCall::Dump))?
+        }
+        "menu_frame" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::Menu(MenuCall::Frame))?
+        }
+        "menu_close" => {
+            arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::Menu(MenuCall::Close))?
+        }
         _ => return Err(unknown_tool(tool)),
     })
 }
@@ -104,14 +122,6 @@ fn unknown_tool(tool: &str) -> String {
 /// The arguments of `tool` as its parameter struct.
 fn arguments<T: DeserializeOwned>(tool: &str, args: Value) -> Result<T, String> {
     serde_json::from_value(args).map_err(|error| format!("tool `{tool}`: invalid arguments: {error}"))
-}
-
-/// A tool without parameters accepts no arguments at all, so a misspelled call does not pass silently.
-fn no_arguments(tool: &str, args: &Value) -> Result<(), String> {
-    match args.as_object() {
-        Some(object) if object.is_empty() => Ok(()),
-        _ => Err(format!("tool `{tool}` takes no arguments")),
-    }
 }
 
 /// `debug tools`: prints every tool with its parameters, as the MCP server lists them. Human output is the name and
@@ -181,5 +191,14 @@ mod tests {
         assert!(request("world_step", Value::Null).is_err());
         assert!(request("set_time", Value::Null).is_ok());
         assert!(request("world_state", json!({ "passes": 3 })).is_err());
+    }
+
+    /// A misspelled field would be a call that answers and does nothing, so every tool names it.
+    #[test]
+    fn every_tool_refuses_a_field_it_does_not_have() {
+        for tool in mcp::tools() {
+            let message = request(&tool.name, json!({ "seconds": 1 })).err().unwrap_or_default();
+            assert!(message.contains("unknown field `seconds`"), "{}: {message}", tool.name);
+        }
     }
 }
