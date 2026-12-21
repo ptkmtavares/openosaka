@@ -123,16 +123,24 @@ impl BuiltInShadowQuad {
     }
 }
 
+/// Whether `draw` is blended over what is behind it, as the layer of the room's window that fades out is.
+fn blended(draw: &PreparedDraw<'_, '_>) -> bool {
+    !draw.depth_write || draw.pass != QueuePass::Primary || draw.material_rgba[3] < 1.0
+}
+
+/// Whether `draw` is opaque geometry the main light shades: it casts and receives room shadows.
 pub(crate) fn eligible(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> Result<bool, RenderError> {
+    Ok(!blended(draw) && lit_geometry(assets, draw)?)
+}
+
+/// Whether `draw`, blended or not, is a surface of the room that the main light shades.
+fn lit_geometry(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> Result<bool, RenderError> {
     if draw.generated
-        || !draw.depth_write
-        || draw.pass != QueuePass::Primary
         || draw.light_index != 0
         || matches!(
             draw.shader_family,
             ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat
         )
-        || draw.material_rgba[3] < 1.0
     {
         return Ok(false);
     }
@@ -157,6 +165,9 @@ pub(crate) enum Receiver {
     Rigid,
     /// Skinned and cloth geometry.
     Deforming,
+    /// A layer that fades out over the opaque one under it, which the room's window does between times of the day: it
+    /// receives as [`Receiver::Rigid`] does, or its shadows would fade with it, and casts nothing.
+    Faded,
     /// Rigid geometry that moved within [`SETTLE_FRAMES`].
     Moved,
 }
@@ -169,7 +180,7 @@ impl Receiver {
     pub(crate) const fn kind(self) -> u32 {
         match self {
             Self::None => 0,
-            Self::Rigid => 1,
+            Self::Rigid | Self::Faded => 1,
             Self::Deforming => 2,
             Self::Moved => 3,
         }
@@ -288,8 +299,16 @@ impl TriangleCache {
         for draw in scene.draws.iter() {
             let actor = is_actor(assets, draw);
             let mut rest = draw.world.map(f32::to_bits);
-            let receiver = if self.replaces_shadow(draw) || !eligible(assets, draw)? {
+            let receiver = if self.replaces_shadow(draw) {
                 Receiver::None
+            } else if !eligible(assets, draw)? {
+                // A surface this room drew opaque and now blends away is the layer of the window between two times of
+                // the day; a draw that was never opaque is glass or a glow, which takes no shadow.
+                if blended(draw) && lit_geometry(assets, draw)? && self.tracks.contains_key(&identity(draw)) {
+                    Receiver::Faded
+                } else {
+                    Receiver::None
+                }
             } else if matches!(
                 draw.shader_family,
                 ShaderFamily::Skin2 | ShaderFamily::Skin3 | ShaderFamily::Skin4 | ShaderFamily::Dynamic
@@ -336,7 +355,7 @@ impl TriangleCache {
         for (((draw, &receiver), &actor), rest) in
             scene.draws.iter().zip(&self.receivers).zip(&self.actors).zip(&self.rests)
         {
-            if receiver == Receiver::None || (receiver == Receiver::Rigid && !rigid_changed) {
+            if matches!(receiver, Receiver::None | Receiver::Faded) || (receiver == Receiver::Rigid && !rigid_changed) {
                 continue;
             }
             let asset = assets.assets.get(draw.asset_index).ok_or_else(|| error(draw, "missing asset"))?;
@@ -453,7 +472,7 @@ impl TriangleCache {
             // A piece that lies on the floor casts no shadow.
             let decal = receiver == Receiver::Rigid && positions.iter().all(|p| p[1] <= FLOOR_DECAL_TOP);
             let target = match receiver {
-                Receiver::None => continue,
+                Receiver::None | Receiver::Faded => continue,
                 Receiver::Deforming => &mut self.triangles.moving,
                 Receiver::Moved => &mut self.triangles.moved,
                 Receiver::Rigid if decal => &mut self.triangles.decals,
@@ -672,7 +691,7 @@ mod tests {
 
     #[test]
     fn the_receiver_word_carries_the_kind_and_the_actor_flag_apart() {
-        for receiver in [Receiver::None, Receiver::Rigid, Receiver::Deforming, Receiver::Moved] {
+        for receiver in [Receiver::None, Receiver::Rigid, Receiver::Faded, Receiver::Deforming, Receiver::Moved] {
             for actor in [false, true] {
                 let word = receiver.word(actor);
                 assert_eq!(word & ((1 << Receiver::KIND_BITS) - 1), receiver.kind());
@@ -702,6 +721,41 @@ mod tests {
             }
             assert_eq!(rigid, 0, "parts of her model in the rigid set");
             assert!(still > 0, "the scene has rigid parts of her model that stand still");
+        });
+    }
+
+    /// The room's window fades out over the opaque layer under it between two times of the day. The fading layer is
+    /// drawn blended, and without receiving shadows it would cover the sill's shadows with its own alpha.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_layer_fading_out_keeps_receiving_and_casts_nothing_while_glass_never_receives() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            let desk = scene.draws.iter().position(|draw| draw.mesh.name == "deskShape2003").unwrap();
+            let mut cache = TriangleCache::new(assets);
+            for _ in 0..=SETTLE_FRAMES {
+                cache.update(assets, scene).unwrap();
+            }
+            assert_eq!(cache.receivers[desk], Receiver::Rigid);
+            let rigid = cache.triangles.rigid.len();
+            let fade = |scene: &mut PreparedScene<'_, '_>, alpha: f32| {
+                let draw = &mut scene.draws.make_mut()[desk];
+                draw.material_rgba[3] = alpha;
+                draw.depth_write = alpha == 1.0;
+                draw.pass = if alpha == 1.0 { QueuePass::Primary } else { QueuePass::Secondary };
+            };
+            fade(scene, 0.4);
+            cache.update(assets, scene).unwrap();
+            assert_eq!(cache.receivers[desk], Receiver::Faded);
+            assert_eq!(Receiver::Faded.kind(), Receiver::Rigid.kind(), "the shader treats it as a rigid receiver");
+            assert!(cache.triangles.rigid.len() < rigid, "a fading layer casts nothing");
+            fade(scene, 1.0);
+            cache.update(assets, scene).unwrap();
+            assert_eq!(cache.receivers[desk], Receiver::Rigid);
+            // A draw that was never opaque is glass or a glow.
+            let mut fresh = TriangleCache::new(assets);
+            fade(scene, 0.4);
+            fresh.update(assets, scene).unwrap();
+            assert_eq!(fresh.receivers[desk], Receiver::None);
         });
     }
 
