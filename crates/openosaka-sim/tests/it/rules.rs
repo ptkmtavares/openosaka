@@ -130,6 +130,10 @@ fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
     );
     let files = [
         SourceFile::builtin("required.luau", REQUIRED),
+        SourceFile::builtin(
+            "commands.luau",
+            r#"data:extend { { type = "command", name = "wait" }, { type = "command", name = "face" } }"#,
+        ),
         SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source: &source },
     ];
     let rules = Rules::load_files(&files).expect("the rules load");
@@ -151,6 +155,10 @@ fn a_failing_rule_of_a_mod_names_its_file() {
         ("unusable wait", "a.emit(\"wait\", 1e30)", "return false", "return 1", "cannot run"),
         ("unusable face", "a.emit(\"face\", -1, 1, 100)", "return false", "return 1", "cannot run"),
         ("walk to nowhere", "a.walk(0 / 0, 0, \"both\")", "return false", "return 1", "cannot run"),
+        ("emit of no command", "a.emit(\"stnad\", \"2000t\")", "return false", "return 1", "`stnad`"),
+        ("cue of no command", "a.cue(\"fcae\")", "return false", "return 1", "`fcae`"),
+        ("origin of no command", "a.at_origin(\"trun\", \"nope\")", "return false", "return 1", "`trun`"),
+        ("roll of no command", "a.rolled(\"wiat\", 5, 1)", "return false", "return 1", "`wiat`"),
     ];
     for (case, script, when, weight, named) in CASES {
         let errors = failures_of(script, when, weight);

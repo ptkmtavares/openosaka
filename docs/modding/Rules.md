@@ -218,6 +218,9 @@ Rule files run in a sandbox. They see `math` (without `random`), `assert`, `erro
 access to files, the clock or the network. All chance comes from `f.draw`, `a.draw`, `a.rand` and `a.rolled`, so the same
 seed and the same rules give the same world. A rule function must not keep state in a variable of its file.
 
+The name a mod's script gives `a.emit`, `a.cue`, `a.at_origin` or `a.rolled` is an action of the game or of a mod, or a
+declared `command`. Any other name is an error of the script.
+
 A file must be Luau text. Compiled bytecode is refused. A rule file is at most 256 KiB and a mod has at most 32 of them.
 A call that loops without end is stopped by a budget of instructions and the file is reported as an error.
 

@@ -62,9 +62,15 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Refuses a qualified name that is no action and, in a mod's script, any name that is neither an action nor a
+    /// declared command: the controller drops it without a word.
     fn check_command(&self, name: &str) -> mlua::Result<()> {
-        if name.contains(':') && !self.rules.has_mod_action(name, self.actor.layers) {
-            return Err(mlua::Error::runtime(format!("unavailable action `{name}`")));
+        let qualified = name.contains(':');
+        if (qualified || self.from_mod)
+            && !self.rules.has_action(name, self.actor.layers)
+            && (qualified || self.rules.command(name).is_none())
+        {
+            return Err(mlua::Error::runtime(format!("unavailable action or command `{name}`")));
         }
         Ok(())
     }
@@ -246,6 +252,7 @@ impl ActionApi {
         a.set(
             "at_origin",
             function(lua, &ambient, |state, (command, object): (Word, Word)| {
+                state.check_command(&command)?;
                 let [x, _, z] = state.origin(&object)?;
                 state.queue(&command, Params::floats(&[x, z]))
             })?,
@@ -263,6 +270,7 @@ impl ActionApi {
                 if modulus == 0 {
                     return Err(mlua::Error::runtime("a rolled step needs a nonzero modulus"));
                 }
+                state.check_command(&command)?;
                 let value = i32::from(state.rng.borrow_mut().next_u15() % modulus) + offset;
                 state.queue(&command, Params::floats(&[value as f32]))
             })?,

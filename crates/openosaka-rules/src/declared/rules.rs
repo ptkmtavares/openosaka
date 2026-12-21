@@ -48,7 +48,7 @@ pub struct Rules {
     vm: Vm,
     declared: Declared,
     script_index: HashMap<Arc<str>, usize>,
-    mod_actions: HashMap<String, Layer>,
+    actions: HashMap<String, Layer>,
     manual_audio_events: HashSet<String>,
     supplier_guard: f64,
 }
@@ -81,26 +81,27 @@ impl Rules {
         let script_index: HashMap<Arc<str>, usize> =
             declared.scripts().iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
         declared.check_keys(|key| key.is_empty() || script_index.contains_key(key))?;
-        let mut mod_actions = HashMap::new();
+        let mut actions = HashMap::new();
         let mut manual_audio_events = HashSet::new();
-        for prototype in prototypes.iter().filter(|prototype| prototype.name.contains(':')) {
+        for prototype in prototypes.iter() {
             match prototype.kind.as_str() {
                 "action" => {
                     let layer = read::text(&prototype.table, "layer", &prototype.name)?
                         .as_deref()
                         .and_then(Layer::from_name)
                         .unwrap_or(Layer::Original);
-                    mod_actions.insert(prototype.name.clone(), layer);
+                    actions.insert(prototype.name.clone(), layer);
                 }
                 "audio_event"
-                    if read::text(&prototype.table, "trigger", &prototype.name)?.as_deref() == Some("manual") =>
+                    if prototype.name.contains(':')
+                        && read::text(&prototype.table, "trigger", &prototype.name)?.as_deref() == Some("manual") =>
                 {
                     manual_audio_events.insert(prototype.name.clone());
                 }
                 _ => {}
             }
         }
-        Ok(Self { vm, declared, script_index, supplier_guard, mod_actions, manual_audio_events })
+        Ok(Self { vm, declared, script_index, supplier_guard, actions, manual_audio_events })
     }
 
     /// Fails when a gate that the functions of the built-in rules read is missing.
@@ -134,9 +135,9 @@ impl Rules {
         Ok(())
     }
 
-    /// Whether a qualified clip action exists in the layers the script can play.
-    pub fn has_mod_action(&self, name: &str, layers: Layers) -> bool {
-        self.mod_actions.get(name).is_some_and(|&layer| layers.includes(layer))
+    /// Whether an action of this name is registered in the layers the script can play.
+    pub fn has_action(&self, name: &str, layers: Layers) -> bool {
+        self.actions.get(name).is_some_and(|&layer| layers.includes(layer))
     }
 
     /// Whether the named presentation event accepts an explicit script emission.
