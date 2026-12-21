@@ -117,29 +117,64 @@ fn check_params(name: &str, params: Params, clip_period: Option<f32>) -> mlua::R
     Ok(())
 }
 
-/// The parameters of `a.emit` after its name: every argument that follows, as the tokens of a [`Params`].
-struct ParamList(Params);
+/// One argument of `a.emit` after its name. A text stays a word until the command says what it is: a `face` takes the
+/// names of faces, which are longer than a token.
+enum Argument {
+    Number(f32),
+    Text(Word),
+}
 
-impl ParamList {
-    /// The parameters whose `count` tokens `token` reads by position.
-    fn collect(count: usize, mut token: impl FnMut(usize) -> mlua::Result<Token>) -> mlua::Result<Self> {
-        let mut tokens = [Token::text(""); MAX_PARAMS];
+/// The arguments of `a.emit` after its name, at most [`MAX_PARAMS`].
+struct Arguments {
+    list: [Argument; MAX_PARAMS],
+    count: usize,
+}
+
+impl Arguments {
+    /// The arguments whose `count` values `argument` reads by position.
+    fn collect(count: usize, mut argument: impl FnMut(usize) -> mlua::Result<Argument>) -> mlua::Result<Self> {
+        let mut list = [const { Argument::Number(0.0) }; MAX_PARAMS];
         for index in 0..count {
-            let token = token(index)?;
-            if let Some(slot) = tokens.get_mut(index) {
-                *slot = token;
+            let argument = argument(index)?;
+            if let Some(slot) = list.get_mut(index) {
+                *slot = argument;
             }
         }
         if count > MAX_PARAMS {
             return Err(mlua::Error::runtime(ParamsError::TooMany { count }.to_string()));
         }
-        Params::from_tokens(&tokens[..count]).map(Self).map_err(|e| mlua::Error::runtime(e.to_string()))
+        Ok(Self { list, count })
+    }
+
+    /// The parameters of the command `command`: a `face` names its faces where its parameters hold face numbers, after
+    /// the delay and then every other place.
+    fn params(&self, command: &str, rules: &Rules) -> mlua::Result<Params> {
+        let mut tokens = [Token::text(""); MAX_PARAMS];
+        for (index, (token, argument)) in tokens.iter_mut().zip(&self.list[..self.count]).enumerate() {
+            *token = match argument {
+                Argument::Number(number) => Token::float(*number),
+                Argument::Text(text) if command == FACE_COMMAND && index % 2 == 1 => face_token(text, rules)?,
+                Argument::Text(text) => Token::copy_of(text).map_err(|e| mlua::Error::runtime(e.to_string()))?,
+            };
+        }
+        Params::from_tokens(&tokens[..self.count]).map_err(|e| mlua::Error::runtime(e.to_string()))
     }
 }
 
-impl FromLuaMulti for ParamList {
+/// The face number of `text`: the slot of the face of that name, or the number it writes.
+fn face_token(text: &str, rules: &Rules) -> mlua::Result<Token> {
+    if let Some(slot) = rules.face_slot(text) {
+        return Ok(Token::float(slot as f32));
+    }
+    match Token::copy_of(text) {
+        Ok(token) if text.parse::<f32>().is_ok() => Ok(token),
+        _ => Err(mlua::Error::runtime(format!("`{FACE_COMMAND}` names no face `{text}`"))),
+    }
+}
+
+impl FromLuaMulti for Arguments {
     fn from_lua_multi(values: MultiValue, _: &Lua) -> mlua::Result<Self> {
-        Self::collect(values.len(), |index| token_of(&values[index]))
+        Self::collect(values.len(), |index| argument_of(&values[index]))
     }
 
     /// Reads the values straight off the stack: a `MultiValue` or a `Variadic` would allocate for every call, and so
@@ -149,23 +184,20 @@ impl FromLuaMulti for ParamList {
             let idx = index as c_int - nvals;
             // SAFETY: `from_stack_multi` is called with the `nvals` values on top of the stack, so index
             // `-nvals + index` for `index < nvals` is one of them, as the provided implementation reads them.
-            match unsafe { text_at(lua, idx) } {
-                Some(text) => Token::copy_of(text).map_err(|e| mlua::Error::runtime(e.to_string())),
+            match unsafe { text_at(lua, idx) }.and_then(Word::from_text) {
+                Some(word) => Ok(Argument::Text(word)),
                 // SAFETY: the same index.
-                None => token_of(&unsafe { Value::from_stack(idx, lua) }?),
+                None => argument_of(&unsafe { Value::from_stack(idx, lua) }?),
             }
         })
     }
 }
 
-fn token_of(value: &Value) -> mlua::Result<Token> {
+fn argument_of(value: &Value) -> mlua::Result<Argument> {
     Ok(match value {
-        Value::Integer(number) => Token::float(*number as f32),
-        Value::Number(number) => Token::float(*number as f32),
-        Value::String(text) => {
-            let text = text.to_str()?;
-            Token::copy_of(&text).map_err(|e| mlua::Error::runtime(e.to_string()))?
-        }
+        Value::Integer(number) => Argument::Number(*number as f32),
+        Value::Number(number) => Argument::Number(*number as f32),
+        Value::String(text) => Argument::Text(Word::Owned(text.to_str()?.to_owned())),
         other => {
             return Err(mlua::Error::runtime(format!(
                 "a parameter is a {}, not a number or a string",
@@ -216,9 +248,9 @@ impl ActionApi {
         )?;
         a.set(
             "emit",
-            function(lua, &ambient, |state, (name, params): (Word, ParamList)| {
+            function(lua, &ambient, |state, (name, arguments): (Word, Arguments)| {
                 state.check_command(&name)?;
-                state.queue(&name, params.0)
+                state.queue(&name, arguments.params(&name, state.rules)?)
             })?,
         )?;
         a.set(

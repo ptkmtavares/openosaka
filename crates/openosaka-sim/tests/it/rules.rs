@@ -185,6 +185,35 @@ fn a_failing_rule_of_a_mod_names_its_file() {
     }
 }
 
+#[test]
+fn a_face_command_takes_the_names_of_faces() {
+    const GAME: &str = r#"
+data:extend {
+  { type = "command", name = "face" },
+  { type = "face", name = "face_2", slot = 2, texture = "OSAKA_FACE_2" },
+}
+"#;
+    let run = |call: &str| {
+        let source = format!(
+            r#"data:extend {{ {{ type = "face", name = "tuner:a-long-name-of-a-face-past-a-token", texture = "A" }},
+                             {{ type = "script", name = "tuner:run", run = function(a) {call} end }} }}"#
+        );
+        let files = [
+            SourceFile::builtin("required.luau", REQUIRED),
+            SourceFile::builtin("game.luau", GAME),
+            SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source: &source },
+        ];
+        let rules = Rules::load_files(&files).expect("the rules load");
+        expand_script("tuner:run", &actor(&rules), &mut Rng::new(1))
+    };
+    let queued = run(r#"a.emit("face", 0, "tuner:a-long-name-of-a-face-past-a-token", 100, "face_2", 50, "4", 10)"#)
+        .expect("the script runs");
+    let numbers: Vec<f32> = queued[0].params.iter().map(|token| token.number()).collect();
+    assert_eq!(numbers, [0.0, 13.0, 100.0, 2.0, 50.0, 4.0, 10.0]);
+    let error = run(r#"a.emit("face", 0, "tuner:nobody", 100)"#).expect_err("no such face").to_string();
+    assert!(error.contains("names no face `tuner:nobody`"), "{error}");
+}
+
 /// The files of a mod share globals of their own over the game's: what a mod writes changes neither the game's rules
 /// nor another mod's.
 #[test]

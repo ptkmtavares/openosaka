@@ -214,7 +214,7 @@ impl Ruleset {
         let removed_faces: Vec<_> = touches
             .iter()
             .filter_map(|touch| touch.removed_face_slot.map(|slot| (touch, slot)))
-            .filter(|(_, slot)| !tables.faces.iter().any(|face| face.slot == *slot))
+            .filter(|(_, slot)| !tables.faces.iter().any(|face| face.fixed && face.slot == *slot))
             .collect();
         let mut checked_removals = HashSet::new();
         for action in &tables.actions {
@@ -256,11 +256,14 @@ impl Ruleset {
                     }
                     if let Some(change) = changed.filter(|_| action.name.contains(':'))
                         && let Some(slot) = (first.max(13)..=last.min(256))
-                            .find(|slot| !tables.faces.iter().any(|face| face.slot == *slot))
+                            .find(|slot| !tables.faces.iter().any(|face| face.fixed && face.slot == *slot))
                     {
                         missing.push(MissingAsset {
                             owner: change.owner.clone(),
-                            what: format!("action `{}` names unregistered face slot {slot}", action.name),
+                            what: format!(
+                                "action `{}` selects face slot {slot}, which no face states as its `slot`",
+                                action.name
+                            ),
                         });
                     }
                 }

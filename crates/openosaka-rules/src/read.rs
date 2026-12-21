@@ -92,13 +92,18 @@ pub(crate) fn required_number(table: &Table, field: &str, what: &str) -> Result<
     number(table, field, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
-/// A whole number from 0 to `max`.
-pub(crate) fn required_whole(table: &Table, field: &str, max: u32, what: &str) -> Result<u32, ScriptError> {
-    let number = required_number(table, field, what)?;
+/// A whole number from 0 to `max`, or `None` when the field is absent.
+pub(crate) fn whole(table: &Table, field: &str, max: u32, what: &str) -> Result<Option<u32>, ScriptError> {
+    let Some(number) = number(table, field, what)? else { return Ok(None) };
     if number.fract() != 0.0 || number < 0.0 || number > f64::from(max) {
         return Err(invalid(what, format_args!("`{field}` is {number}, a whole number from 0 to {max} is expected")));
     }
-    Ok(number as u32)
+    Ok(Some(number as u32))
+}
+
+/// A whole number from 0 to `max`.
+pub(crate) fn required_whole(table: &Table, field: &str, max: u32, what: &str) -> Result<u32, ScriptError> {
+    whole(table, field, max, what)?.ok_or_else(|| invalid(what, format_args!("`{field}` is missing")))
 }
 
 /// A function field, or `None` when it is absent.

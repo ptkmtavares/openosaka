@@ -196,8 +196,8 @@ A replacement model for something that carries cue nodes must keep those node na
 
 The face selector is a texture track on `osaka_face` (`target_type` 3, component 14). Values 1 through 12 select
 `textures/OSAKA_FACE_1` through `textures/OSAKA_FACE_12` unless a rule changes the image.
-[Face rules](Rules.md#actions-faces-and-audio-events) can register additional selector slots. An unregistered value
-is clamped to 1 through 12. Only scalar tracks can write this selector.
+[Face rules](Rules.md#actions-faces-and-audio-events) can register additional selector slots; a face that a track
+selects states its `slot`. An unregistered value is clamped to 1 through 12. Only scalar tracks can write this selector.
 
 ## What is not checked
 

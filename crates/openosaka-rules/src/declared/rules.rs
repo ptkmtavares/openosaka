@@ -52,6 +52,8 @@ pub struct Rules {
     removed_scripts: HashSet<String>,
     /// The items declared, and the ones a mod removed, which nobody owns.
     items: HashSet<String>,
+    /// The slot of each face by its name.
+    faces: HashMap<String, u32>,
     actions: HashMap<String, Layer>,
     manual_audio_events: HashSet<String>,
     supplier_guard: f64,
@@ -115,7 +117,23 @@ impl Rules {
                 _ => {}
             }
         }
-        Ok(Self { vm, declared, script_index, removed_scripts, items, supplier_guard, actions, manual_audio_events })
+        let faces = crate::tables::faces_of(&prototypes)?.into_iter().map(|face| (face.name, face.slot)).collect();
+        Ok(Self {
+            vm,
+            declared,
+            script_index,
+            removed_scripts,
+            items,
+            faces,
+            supplier_guard,
+            actions,
+            manual_audio_events,
+        })
+    }
+
+    /// The selector value of the face `name`, as a `face` command shows it.
+    pub fn face_slot(&self, name: &str) -> Option<u32> {
+        self.faces.get(name).copied()
     }
 
     /// Whether `key` names an item: one the rules declare, or one a mod removed.

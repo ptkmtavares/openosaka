@@ -270,11 +270,11 @@ An actor action. A mod adds a clip under its own name or edits the clip group of
 
 ### `face`
 
-An expression texture at a stable selector value. The twelve built-in slots stay available.
+An expression texture, which a script shows by name with the `face` command. The twelve built-in slots stay available.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `slot` | whole number | yes | The selector value; new expressions use 13 through 255. |
+| `slot` | whole number | no | The selector value, 13 through 255 for a new expression. Without it the face takes the first free one from 13 in load order, which can move when the mods change. A clip track selects by number, so a face a clip selects states its slot. |
 | `texture` | catalog name of an image | yes | The image in the textures catalog. |
 
 ### `animation_marker`

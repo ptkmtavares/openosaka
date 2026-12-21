@@ -29,7 +29,7 @@ pub use shop::{EndingTuning, ShopTuning};
 pub use world::{FADES, FadeDef, PALETTES, PaletteDef, WorldDef};
 
 use crate::registry::{Family, family_of};
-use crate::stage::{DataStage, Operation, SourceFile, Touch};
+use crate::stage::{DataStage, Operation, Prototypes, SourceFile, Touch};
 use crate::vm::{ScriptError, Vm};
 use mlua::Table;
 use openosaka_content::mods::SoundEventSelector;
@@ -264,6 +264,17 @@ impl TableDefs {
     }
 }
 
+/// The faces `prototypes` declare, with the slots they are shown by.
+pub(crate) fn faces_of(prototypes: &Prototypes) -> Result<Vec<FaceDef>, ScriptError> {
+    let mut defs = TableDefs::default();
+    for prototype in prototypes.iter().filter(|prototype| prototype.kind == "face") {
+        let what = format!("face `{}`", prototype.name);
+        faces::declare_face(&mut defs, &prototype.table, &prototype.name, &what)?;
+    }
+    faces::assign_slots(&mut defs.faces)?;
+    Ok(defs.faces)
+}
+
 /// Declares one prototype of the tables.
 fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
     match kind {
@@ -323,6 +334,7 @@ pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Tou
         declare(&mut defs, &prototype.kind, &prototype.table, &prototype.name, &what)
             .map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
     }
+    faces::assign_slots(&mut defs.faces)?;
     let removed: Vec<&str> = prototypes
         .touches()
         .iter()

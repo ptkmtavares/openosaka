@@ -168,6 +168,25 @@ fn a_declaration_nothing_consumes_is_refused() {
 }
 
 #[test]
+fn faces_without_a_slot_take_the_free_ones_in_load_order() {
+    let face = |name: &str, slot: &str| {
+        format!("data:extend {{ {{ type = \"face\", name = \"{name}\", {slot} texture = \"SMILE\" }} }}")
+    };
+    let mods = [
+        mod_rules("one", &[("faces", &face("one:smile", ""))]),
+        mod_rules("two", &[("faces", &face("two:frown", ""))]),
+        mod_rules("pinned", &[("faces", &face("pinned:wink", "slot = 13,"))]),
+    ];
+    let ruleset = Ruleset::with_mods(&mods).expect("the faces coexist");
+    let rules = ruleset.rules().expect("the rules load");
+    let slot = |name: &str| ruleset.tables().faces.iter().find(|face| face.name == name).map(|face| face.slot);
+    for (name, expected) in [("one:smile", 14), ("two:frown", 15), ("pinned:wink", 13)] {
+        assert_eq!(slot(name), Some(expected), "{name}");
+        assert_eq!(rules.face_slot(name), Some(expected), "{name}");
+    }
+}
+
+#[test]
 fn a_mod_changes_adds_and_removes_gates() {
     let ruleset = Ruleset::with_mods(&[mod_rules(
         "tuner",

@@ -35,7 +35,8 @@ impl Word {
         }
     }
 
-    fn from_text(text: &str) -> Option<Self> {
+    /// `text` kept inline when it fits.
+    pub(super) fn from_text(text: &str) -> Option<Self> {
         let mut bytes = [0; INLINE_BYTES];
         bytes.get_mut(..text.len())?.copy_from_slice(text.as_bytes());
         // The length is at most `INLINE_BYTES`, which fits a `u8`.

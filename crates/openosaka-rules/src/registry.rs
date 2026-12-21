@@ -554,9 +554,17 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "face",
         family: Family::Tables,
         moddable: true,
-        summary: "An expression texture at a stable selector value. The twelve built-in slots stay available.",
+        summary: "An expression texture, which a script shows by name with the `face` command. The twelve built-in slots \
+                  stay available.",
         fields: &[
-            field("slot", Shape::Whole, true, "The selector value; new expressions use 13 through 255."),
+            field(
+                "slot",
+                Shape::Whole,
+                false,
+                "The selector value, 13 through 255 for a new expression. Without it the face takes the first free one \
+                 from 13 in load order, which can move when the mods change. A clip track selects by number, so a face \
+                 a clip selects states its slot.",
+            ),
             field("texture", Shape::CatalogTexture, true, "The image in the textures catalog."),
         ],
     },

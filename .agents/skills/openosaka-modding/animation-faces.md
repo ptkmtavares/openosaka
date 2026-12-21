@@ -12,6 +12,6 @@ Read [`Animations.md`](../../../docs/modding/Animations.md) and [Actions, faces 
 - Bind a script to an [animation marker](../../../docs/modding/Animations.md#animation-markers) in `rules/`. Keep marker
   declarations separate from their bindings and from the GLB. Drive the clip through the crossing and the next cycle;
   check that the script's effects occur at the intended point.
-- For an existing expression, replace its image or edit its `face` texture. For a new expression, bind a free supported slot and drive it with the face selector or a supported command. Keep the required stock slots and ensure nothing selects a removed slot.
+- For an existing expression, replace its image or edit its `face` texture. For a new expression, declare a `face` and show it by name with the `face` command; state its `slot` only when a clip track selects it by number. Keep the required stock slots and ensure nothing selects a removed slot.
 
 Check a forced activation and the autonomous path. For visibly complex motion, inspect a continuous capture and consecutive frames around transitions. Check the rendered rig and silhouette as well as numeric poses: a joint angle alone does not prove hand orientation, contact or absence of clipping.

@@ -82,9 +82,10 @@ remove it by that name. A clip or sound uses its exact resource name without its
 ```lua
 data:extend {
   { type = "action", name = "dance:dance", kind = "clip", group = "dance--gesture", zero_root = false },
-  { type = "face", name = "dance:smile", slot = 13, texture = "DANCE_SMILE" },
+  { type = "face", name = "dance:smile", texture = "DANCE_SMILE" },
   { type = "audio_event", name = "dance:beat", sound = "dance--beat", trigger = "manual" },
   { type = "script", name = "dance_gesture", run = function(a)
+    a.emit("face", 0, "dance:smile", 1500)
     a.sound("dance:beat")
     a.cue("dance:dance")
   end },
@@ -96,9 +97,12 @@ data:extend {
 - An `action` uses a clip from `anims/`. Set `zero_root = false` to start at the actor's position or `true`
   for a clip authored at an absolute room position. Edit an existing action's `group` instead of replacing its
   clip file. An action a built-in command still uses cannot be removed.
-- A `face` binds an image under `textures/` to a selector value. In a face cue or animation track, use its
-  `slot` value. Use distinct slots from 13 through 255. Removing a face does not renumber the others; the stock slots
-  1 through 12 must stay, but their images can change.
+- A `face` binds an image under `textures/` to a selector value. A script shows it with the `face` command, whose
+  parameters are a delay in milliseconds and then pairs of a face, by name or number, and a duration in milliseconds:
+  `a.emit("face", 0, "dance:smile", 1500)`. It starts with the next action in the queue.
+- `slot` is optional. Without it the face takes the first free value from 13, in load order, so it can change when the
+  mods do. An animation track selects a face by number: give such a face a `slot` from 13 through 255 that no other face
+  has. The stock slots 1 through 12 must stay, but their images can change.
 - An `audio_event` uses an effect from `sounds/` of at most ten seconds. Use `trigger = "manual"` and queue it with
   `a.sound(name)`, or bind it to a selector listed in [Sounds](Sounds.md#event-sounds). A manual event plays when
   its command is reached, without taking the place of an actor action.
