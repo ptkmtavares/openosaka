@@ -687,21 +687,33 @@ pub(crate) fn group_header_with(
         [rect.left_bottom() - vec2(0.0, 0.75), rect.right_bottom() - vec2(0.0, 0.75)],
         Stroke::new(tokens::STROKE_THIN, p.line),
     );
-    let bottom = rect.bottom() - 3.0 - tokens::STROKE_THIN;
+    // The texts are in different fonts and sizes, so each sits where its own baseline meets the title's.
+    let top = rect.bottom() - 3.0 - tokens::STROKE_THIN - title.size().y;
+    let baseline = top + baseline(&title);
     let mut x = rect.left() + 10.0;
-    ui.painter().galley(pos2(x, bottom - title.size().y), title.clone(), p.ink);
+    ui.painter().galley(pos2(x, top), title.clone(), p.ink);
     x += title.size().x + 6.0;
     if let Some(japanese) = japanese {
         let g = style.galley(ui, japanese, &tokens::GROUP_JP, p.rose, f32::INFINITY);
-        ui.painter().galley(pos2(x, bottom - g.size().y), g.clone(), p.rose);
+        ui.painter().galley(pos2(x, baseline - self::baseline(&g)), g.clone(), p.rose);
         x += g.size().x + 6.0;
     }
     if let Some(note) = note {
         let room = (rect.right() - 10.0 - x).max(0.0);
         let g = style.ellipsis(ui, note, &tokens::COUNT, p.ink3, room);
-        ui.painter().galley(pos2(rect.right() - 10.0 - g.size().x, bottom - g.size().y), g, p.ink3);
+        ui.painter().galley(pos2(rect.right() - 10.0 - g.size().x, baseline - self::baseline(&g)), g, p.ink3);
     }
     response
+}
+
+/// The distance from the top of a laid out text to the line its first row's letters stand on; the height of the text
+/// when it has no letters.
+fn baseline(galley: &egui::Galley) -> f32 {
+    galley
+        .rows
+        .first()
+        .and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
+        .unwrap_or_else(|| galley.size().y)
 }
 
 /// Scrolls a previously drawn row into view without forcing a particular alignment.
@@ -736,6 +748,36 @@ pub(crate) fn code_line(ui: &mut Ui, style: &Style, parts: &[CodePart<'_>]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The top of the text shape that reads exactly `label`, plus its baseline.
+    fn text_baseline(shape: &egui::epaint::Shape, label: &str) -> Option<f32> {
+        match shape {
+            egui::epaint::Shape::Text(t) if t.galley.text() == label => Some(t.pos.y + baseline(&t.galley)),
+            egui::epaint::Shape::Vec(items) => items.iter().find_map(|s| text_baseline(s, label)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_group_header_stands_its_japanese_name_and_note_on_the_titles_baseline() {
+        let context = egui::Context::default();
+        context.set_fonts(crate::fonts::definitions());
+        let style = Style { palette: &tokens::LIGHT, text: 1.0, reduced_motion: true, now: std::time::Instant::now() };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 100.0))),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            group_header_with(ui, &style, "Interface", Some("表示"), Some("12 settings"));
+        });
+        output.textures_delta.clear();
+        let on = |label: &str| {
+            output.shapes.iter().find_map(|clipped| text_baseline(&clipped.shape, label)).expect("the text is painted")
+        };
+        let title = on("Interface");
+        assert!((on("表示") - title).abs() < 0.1, "the Japanese name stands {} off the title", on("表示") - title);
+        assert!((on("12 settings") - title).abs() < 0.1, "the note stands off the title");
+    }
+
     #[test]
     fn controls_paint_at_text_scales_and_themes() {
         for palette in [&tokens::LIGHT, &tokens::DARK] {
