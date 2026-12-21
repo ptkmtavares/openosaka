@@ -38,6 +38,8 @@ pub(crate) enum DebugCommand {
     Capture(CaptureArgs),
     /// Compare two files or two folders of captures and traces
     Compare(CompareArgs),
+    /// Check that the original layer still plays what a recorded baseline played (the standard equivalence guard)
+    Guard(GuardArgs),
     /// Measure the speed of the simulation
     Bench(BenchArgs),
     /// Measure the energy, wakeups and memory of a running or spawned window or wallpaper
@@ -78,12 +80,15 @@ pub(crate) struct ToolsArgs {
 pub(crate) struct RunArgs {
     /// The scenario: JSON lines `{"tool": NAME, "args": {..}, "save": PATH, "repeat": N}`
     pub scenario: PathBuf,
-    /// Directory for the results and saved files (default `openosaka-run-<unix time>`)
+    /// Directory for the results and saved files (default: a new directory under the system temp directory, printed
+    /// when the run ends)
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
     /// Go on after a failed call
     #[arg(long)]
     pub keep_going: bool,
+    #[command(flatten)]
+    pub tune: TuneArgs,
 }
 
 /// `openosaka debug replay`.
@@ -103,12 +108,14 @@ pub(crate) struct ReplayArgs {
     /// Write the state every K updates to trace.jsonl
     #[arg(long, value_name = "K", value_parser = clap::value_parser!(u64).range(1..))]
     pub trace_every: Option<u64>,
-    /// Directory for the results (default `openosaka-replay-<id>`)
+    /// Directory for the results (default: a new directory under the system temp directory, named in the summary)
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
     /// Print JSON
     #[arg(long)]
     pub json: bool,
+    #[command(flatten)]
+    pub tune: TuneArgs,
 }
 
 /// The canvas size of a debug world.
@@ -132,6 +139,16 @@ pub(crate) struct WorldOptions {
     /// The canvas size of the world
     #[arg(long, value_enum, default_value_t)]
     pub canvas: Canvas,
+}
+
+/// `--tune`, for the commands that draw frames.
+#[derive(Args, Clone, Debug, Default)]
+pub(crate) struct TuneArgs {
+    /// Change a shader constant of the offscreen renderer for this run, e.g. `--tune RIGID_SPREAD=2`; repeatable.
+    /// `debug capture` also takes it in a variant as `tune.NAME=VALUE`. The `render_tune` tool lists the constants with
+    /// their defaults and ranges; the window never sees a tuning
+    #[arg(long = "tune", value_name = "NAME=VALUE", value_parser = parse_key_value)]
+    pub tune: Vec<(String, String)>,
 }
 
 /// `KEY=VALUE`, split at the first `=`.
@@ -257,6 +274,8 @@ pub(crate) struct CaptureArgs {
     pub scenario: Option<PathBuf>,
     #[command(flatten)]
     pub world: WorldOptions,
+    #[command(flatten)]
+    pub tune: TuneArgs,
 }
 
 /// A page of the OpenOsaka menu `debug capture --menu` draws: `settings`, `saves`, `mods`, `shelf`, or a page with
@@ -324,9 +343,30 @@ pub(crate) struct CompareArgs {
     /// Directory for difference images
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
+    /// Compare only this rectangle of each PNG pair; a bounding box in the report stays in whole-image coordinates
+    #[arg(long, value_name = "X,Y,W,H", value_parser = parse_crop)]
+    pub crop: Option<Crop>,
+    /// Also write `<name>.strip.png` to --out: the compared part of A, of B and their difference side by side, enlarged
+    /// by --zoom
+    #[arg(long, requires = "out")]
+    pub strip: bool,
+    /// How many times the strip enlarges each pixel (nearest neighbour)
+    #[arg(long, value_name = "N", default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=16))]
+    pub zoom: u32,
     /// Print JSON
     #[arg(long)]
     pub json: bool,
+}
+
+/// `openosaka debug guard`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct GuardArgs {
+    /// The folder of the baseline: the traces of seeds 1, 7 and 42 and their frames, from the build to protect
+    #[arg(long, value_name = "DIR")]
+    pub baseline: PathBuf,
+    /// Write the baseline from this build instead of checking against it; refused when the folder already holds files
+    #[arg(long)]
+    pub record: bool,
 }
 
 /// An overlay `debug bench` keeps open while it times frames.
@@ -374,6 +414,24 @@ pub(crate) struct BenchArgs {
     /// from the wait for GPU completion and readback. Also time the first draw and wait together.
     #[arg(long)]
     pub render: bool,
+    /// Time the passes of every frame on the GPU with timestamp queries (shadow maps, scene, presentation, interface).
+    /// The draw then waits for the GPU, so `render` and `render wait` include that wait; compare them only with runs
+    /// that also use this flag. An adapter without timestamp queries is reported and the run goes on without them
+    #[arg(long, requires = "render")]
+    pub gpu_passes: bool,
+    /// Compare two builds of the binary instead: run `A debug bench` and `B debug bench` by turns (the builds swap
+    /// places every round) with this command's options and report each timing's median over the rounds, its range, and
+    /// whether the two builds' ranges are apart. The report prints microseconds per update (or per frame)
+    #[arg(
+        long,
+        num_args = 2,
+        value_names = ["A", "B"],
+        conflicts_with_all = ["power", "memory", "overlay", "offer", "release_cycles"]
+    )]
+    pub compare: Option<Vec<PathBuf>>,
+    /// With --compare: how many rounds to run, each a full bench of both builds
+    #[arg(long, value_name = "N", default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..=1000), requires = "compare")]
+    pub rounds: u32,
     /// Do not count allocations (they are counted per update, and per frame with --frame, unless this is given)
     #[arg(long)]
     pub no_allocations: bool,
@@ -395,6 +453,8 @@ pub(crate) struct BenchArgs {
     pub json: bool,
     #[command(flatten)]
     pub world: WorldOptions,
+    #[command(flatten)]
+    pub tune: TuneArgs,
 }
 
 /// The shortest and longest `debug power --interval`, in seconds. A sample reads `/proc` and sysfs and drains

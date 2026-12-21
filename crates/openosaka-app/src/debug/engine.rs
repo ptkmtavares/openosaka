@@ -23,7 +23,7 @@ use tokio::sync::oneshot;
 
 use super::{
     bundle::Bundle,
-    params::{CanvasName, Commands},
+    params::{CanvasName, Commands, MenuCall, ShadowMapName},
     replay::{self, Cursor, Stop},
     view,
 };
@@ -103,6 +103,16 @@ pub(super) enum Request {
     CaptureLighting,
     /// Like `Capture`, with the OpenOsaka menu open on this page over the frame.
     CaptureMenu(crate::debug_args::MenuPage),
+    /// Replaces the shader constants the offscreen renderer is tuned with (empty: every default) and drops the
+    /// renderer, so the next frame builds its pipelines with them; `None` only lists them. Answered with or without a
+    /// running world.
+    Tune(Option<Vec<(String, f32)>>),
+    /// The layout and sizes of the room shadows after drawing the current frame.
+    ShadowStats,
+    /// One room shadow map as a grey PNG, after drawing the current frame.
+    ShadowMap(ShadowMapName),
+    /// One call to the live menu the menu tools drive.
+    Menu(MenuCall),
     /// A fixed answer that needs no world (the `list_*` tools); it is answered with or without a running world.
     Static(Value),
 }
@@ -184,6 +194,7 @@ fn wait_for_start(setup: &Setup, jobs: &Receiver<Job>) -> Option<(StartRequest, 
         match job.request {
             Request::Start(start) => return Some((start, job.reply)),
             Request::ConfigGet => drop(job.reply.send(Ok(Output::Json(config(setup, None))))),
+            Request::Tune(values) => drop(job.reply.send(capture::tune(values.as_deref()).map(Output::Json))),
             Request::Static(value) => drop(job.reply.send(Ok(Output::Json(value)))),
             Request::Stop => {
                 drop(job.reply.send(Ok(Output::Json(json!({ "stopped": false, "reason": "no world is running" })))))
@@ -396,6 +407,13 @@ fn handle(
                 png,
             })
         }
+        Request::Tune(values) => capture.retune(values.as_deref()).map(Output::Json).map_err(Failure::Refused),
+        Request::ShadowStats => capture.shadow_stats(session).map(Output::Json).map_err(Failure::Refused),
+        Request::ShadowMap(map) => {
+            let (png, info) = capture.shadow_map(session, map).map_err(Failure::Refused)?;
+            Ok(Output::Image { png, info })
+        }
+        Request::Menu(call) => capture.menu(session, call).map_err(Failure::Refused),
         Request::Static(value) => ok(value),
         Request::ReplayTo(target) => {
             // The worker runs the comparison, so the span has to be entered here for its events to carry it.
@@ -431,271 +449,7 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
 
 /// Offscreen frame rendering, which needs the window feature's renderer.
 #[cfg(feature = "window")]
-mod capture {
-    use std::time::{Duration, Instant};
-
-    use openosaka_config::Settings;
-    use openosaka_menu::host::{ModsRequest, PresetsRequest, Request, SavesRequest};
-    use openosaka_menu::{Area, Menu, Page};
-    use openosaka_render::{
-        GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint,
-        debug::{HYBRID_COLUMNS, LightingComparison},
-    };
-    use openosaka_rules::Ruleset;
-    use openosaka_runtime::saves::Saves;
-    use openosaka_runtime::session::Session;
-    use openosaka_sim::Tables;
-
-    use crate::debug_args::MenuPage;
-    use crate::menu_data;
-
-    use super::Setup;
-
-    /// The presenter is declared first so it drops before its context.
-    struct Gpu {
-        presenter: Presenter,
-        context: GpuContext,
-        size: (u32, u32),
-        lighting: Option<LightingComparison>,
-    }
-
-    pub(super) struct Capture {
-        gpu: Option<Gpu>,
-        settings: Settings,
-    }
-
-    impl Capture {
-        pub(super) fn new(setup: &Setup) -> Self {
-            Self { gpu: None, settings: setup.resolved.clone() }
-        }
-
-        /// The renderer of `size`, built on first use.
-        fn gpu(&mut self, size: (u32, u32)) -> Result<&mut Gpu, String> {
-            let gpu = match &mut self.gpu {
-                Some(gpu) => gpu,
-                slot => {
-                    let (context, mut presenter) = GpuContext::headless(
-                        size,
-                        self.settings.graphics.backend,
-                        GpuProfile::Interactive,
-                        &self.settings.graphics.gpu,
-                        SceneQuality::from_settings(&self.settings),
-                    )
-                    .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
-                    for warning in context.warnings() {
-                        openosaka_runtime::warning!("tools", "{warning}");
-                    }
-                    presenter
-                        .set_render_options(RenderOptions::from_settings(&self.settings))
-                        .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
-                    if let Some(warning) = presenter.take_scale_warning() {
-                        openosaka_runtime::warning!("tools", "{warning}");
-                    }
-                    slot.insert(Gpu { presenter, context, size, lighting: None })
-                }
-            };
-            if gpu.size != size {
-                gpu.presenter
-                    .resize(size.0, size.1)
-                    .map_err(|error| format!("resizing the offscreen target: {error}"))?;
-                gpu.presenter.set_canvas(size).map_err(|error| format!("changing the offscreen canvas: {error}"))?;
-                if let Some(warning) = gpu.presenter.take_scale_warning() {
-                    openosaka_runtime::warning!("tools", "{warning}");
-                }
-                gpu.size = size;
-            }
-            Ok(gpu)
-        }
-
-        /// The current state as a PNG at the canvas size; nothing advances.
-        pub(super) fn png(&mut self, session: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
-            self.draw(session, None)
-        }
-
-        pub(super) fn lighting(&mut self, session: &mut Session<'_>) -> Result<(Vec<u8>, serde_json::Value), String> {
-            let size = session.canvas_size();
-            let frame = session.frame().map_err(|error| error.to_string())?;
-            let gpu = self.gpu(size)?;
-            let comparison = match gpu.lighting.as_mut() {
-                Some(comparison) => comparison,
-                None => gpu.lighting.insert(LightingComparison::new(&gpu.context).map_err(|error| error.to_string())?),
-            };
-            let shot = comparison
-                .capture(&mut gpu.context, size, session.assets(), &frame.scene)
-                .map_err(|error| error.to_string())?;
-            let width = (4 + HYBRID_COLUMNS.len() as u32) * size.0;
-            let mut png = Vec::new();
-            crate::png::encode(&mut png, (width, size.1), &shot.rgba).map_err(|error| error.to_string())?;
-            let errors = shot.errors.map(|error| {
-                serde_json::json!({
-                    "direct_mae": error.direct_mae, "ambient_mae": error.ambient_mae, "pixels": error.pixels,
-                })
-            });
-            let gpu_ms = shot.gpu_ms.map(|[positions, raster, world, hybrid, bake, reference]| {
-                serde_json::json!({
-                    "positions": positions, "raster": raster, "world": world, "hybrid": hybrid,
-                    "hybrid_bake": bake, "reference": reference,
-                })
-            });
-            let state = session.state();
-            Ok((
-                png,
-                serde_json::json!({
-                    "width": width, "height": size.1,
-                    "columns": ["legacy", "raster", "world", "hybrid", "hybrid", "dense_world"],
-                    "hybrid_columns": HYBRID_COLUMNS,
-                    "legacy_wait_ms": { "frame": shot.legacy.frame_ms, "empty_submission": shot.legacy.empty_ms },
-                    "pixel_lit_wait_ms": {
-                        "frame": shot.pixel_lit.frame_ms, "empty_submission": shot.pixel_lit.empty_ms,
-                    },
-                    "adapter": gpu.context.device_name(), "backend": format!("{:?}", gpu.context.backend()),
-                    "triangles": { "rigid": shot.triangles[0], "deforming": shot.triangles[1] },
-                    "light": shot.light,
-                    "cpu_ms": {
-                        "geometry": shot.geometry_ms, "hierarchy": shot.hierarchy_ms, "spheres": shot.spheres_ms,
-                    },
-                    "gpu_ms": gpu_ms,
-                    "mask_error": { "raster": errors[0], "world": errors[1], "hybrid": errors[2] },
-                    "hybrid": {
-                        "baked": shot.hybrid_baked, "nodes": shot.hybrid_nodes, "spheres": shot.hybrid_spheres,
-                    },
-                    "raster_cache_rebuilt": shot.raster_cache_rebuilt,
-                    "presentation": "neutral", "receiver_scope": "opaque world geometry",
-                    "gpu_timing_scope": "passes only; excludes CPU preparation, uploads and readback",
-                    "representation_bytes": {
-                        "raster": shot.representation_bytes[0], "world": shot.representation_bytes[1],
-                        "hybrid_nodes": shot.representation_bytes[2],
-                    },
-                    "clock_seconds": state.clock.seconds, "sleeping": state.sleeping,
-                }),
-            ))
-        }
-
-        /// The current state as a PNG with the OpenOsaka menu open on `page` over it. The saves, mods and presets come
-        /// from the settings' directories, read only.
-        pub(super) fn menu_png(
-            &mut self,
-            session: &mut Session<'_>,
-            page: MenuPage,
-        ) -> Result<(Vec<u8>, (u32, u32)), String> {
-            let tables = Tables::of(Ruleset::builtin());
-            let state = session.state();
-            let snapshot = menu_data::debug_snapshot(
-                &self.settings,
-                &tables,
-                state.money,
-                state.completion_percent,
-                state.clock.seconds,
-                state.items.iter().copied(),
-            );
-            let mut menu = Menu::new();
-            menu.open(snapshot);
-            let page = match page {
-                MenuPage::Settings => Page::Settings,
-                MenuPage::Setting(key) => Page::Setting(
-                    openosaka_config::keys::keys()
-                        .find(|candidate| candidate.name == key)
-                        .map(|key| key.name)
-                        .ok_or_else(|| format!("no setting `{key}`"))?,
-                ),
-                MenuPage::Saves => Page::Saves,
-                MenuPage::Save(name) => Page::Save(openosaka_config::SaveName::new(&name).map_err(|e| e.to_string())?),
-                MenuPage::Mods => Page::Mods,
-                MenuPage::Mod(id) => Page::Mod(id),
-                MenuPage::Shelf => Page::Shelf,
-                MenuPage::ShelfOf(name) => {
-                    Page::ShelfOf(openosaka_config::SaveName::new(&name).map_err(|e| e.to_string())?)
-                }
-                MenuPage::Sheet => Page::Sheet,
-                MenuPage::Busy => Page::Busy,
-                MenuPage::Peek => Page::Peek,
-                MenuPage::Presets => Page::Presets,
-                MenuPage::Preset(name) => Page::Preset(name),
-                MenuPage::DeleteSaveDialog => {
-                    let name = if self.settings.game.save.as_str() == "example" { "example2" } else { "example" };
-                    Page::DeleteSaveDialog(openosaka_config::SaveName::new(name).map_err(|e| e.to_string())?)
-                }
-                MenuPage::NewSaveDialog => Page::NewSaveDialog,
-                MenuPage::Toast => Page::Toast,
-            };
-            menu.goto(page);
-            let size = session.canvas_size();
-            let area = Area { x: 0.0, y: 0.0, width: size.0 as f32, height: size.1 as f32 };
-            let saves_dir = self
-                .settings
-                .saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)
-                .map_err(|error| error.to_string())?;
-            let (content, mods) = (self.settings.content_path(), self.settings.mods_dir());
-            let presets = self.settings.presets_dir();
-            // Long enough for the slide, the badge and every fade to finish, with the replies drawn in between.
-            const FRAMES: u32 = 40;
-            const FRAME_MS: u64 = 25;
-            let start = Instant::now();
-            let mut drawn: Option<openosaka_menu::Frame> = None;
-            for step in 0..FRAMES {
-                let now = start + Duration::from_millis(u64::from(step) * FRAME_MS);
-                let mut frame = menu.run_idle(area, now);
-                if let Some(mut earlier) = drawn.take() {
-                    frame.absorb_textures(&mut earlier);
-                }
-                drawn = Some(frame);
-                let requests: Vec<Request> = menu.take_requests().collect();
-                for request in requests {
-                    let saves = Saves::at(&saves_dir, &tables);
-                    let replies = match request {
-                        Request::Saves(SavesRequest::List) => menu_data::saves_replies(&saves),
-                        Request::Saves(SavesRequest::Owned(name)) => vec![menu_data::owned_reply(&saves, name)],
-                        Request::Mods(ModsRequest::List) => menu_data::mods_replies(&content, &mods),
-                        Request::Presets(PresetsRequest::List) => menu_data::presets_replies(&presets),
-                        Request::Stickers(keys) => vec![menu_data::stickers_reply(&content, &mods, &keys)],
-                        Request::Gpus => vec![menu_data::gpus_reply(self.settings.graphics.backend)],
-                        Request::Screens => vec![openosaka_menu::host::Reply::Screens(Vec::new())],
-                        Request::SoundDevices => vec![menu_data::sound_devices_reply()],
-                        _ => Vec::new(),
-                    };
-                    for reply in replies {
-                        menu.reply(reply);
-                    }
-                }
-            }
-            let mut frame = drawn.ok_or("the menu drew nothing")?;
-            self.draw(session, Some(&mut frame))
-        }
-
-        fn draw(
-            &mut self,
-            session: &mut Session<'_>,
-            menu: Option<&mut openosaka_menu::Frame>,
-        ) -> Result<(Vec<u8>, (u32, u32)), String> {
-            let size = session.canvas_size();
-            let frame = session.frame().map_err(|error| error.to_string())?;
-            let gpu = self.gpu(size)?;
-            let drawn = match menu {
-                Some(menu) => {
-                    let mut paint = UiPaint {
-                        primitives: &menu.primitives,
-                        textures: &mut menu.textures,
-                        pixels_per_point: menu.pixels_per_point,
-                        reuse_scene: false,
-                    };
-                    gpu.context.draw_with_ui(&mut gpu.presenter, session.assets(), &frame.scene, None, &mut paint)
-                }
-                None => gpu.context.draw(&mut gpu.presenter, session.assets(), &frame.scene, None),
-            }
-            .map_err(|error| format!("drawing the frame: {error}"))?;
-            if !drawn.submitted {
-                return Err("the renderer drew nothing".into());
-            }
-            let rgba = gpu
-                .context
-                .readback_rgba(&mut gpu.presenter)
-                .map_err(|error| format!("reading back the frame: {error}"))?;
-            let mut png = Vec::new();
-            crate::png::encode(&mut png, size, &rgba).map_err(|error| format!("encoding the PNG: {error}"))?;
-            Ok((png, size))
-        }
-    }
-}
+mod capture;
 
 #[cfg(not(feature = "window"))]
 mod capture {
@@ -705,9 +459,22 @@ mod capture {
 
     pub(super) struct Capture;
 
+    /// Nothing can be tuned without a renderer: an empty set is accepted, a value is refused.
+    pub(super) fn tune(values: Option<&[(String, f32)]>) -> Result<serde_json::Value, String> {
+        if values.is_none_or(<[_]>::is_empty) {
+            Ok(serde_json::json!({ "tunables": [] }))
+        } else {
+            Err("render_tune is unavailable: this build has no `window` feature".into())
+        }
+    }
+
     impl Capture {
         pub(super) fn new(_: &Setup) -> Self {
             Self
+        }
+
+        pub(super) fn retune(&mut self, values: Option<&[(String, f32)]>) -> Result<serde_json::Value, String> {
+            tune(values)
         }
 
         pub(super) fn png(&mut self, _: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
@@ -716,6 +483,22 @@ mod capture {
 
         pub(super) fn lighting(&mut self, _: &mut Session<'_>) -> Result<(Vec<u8>, serde_json::Value), String> {
             Err("lighting comparison is unavailable: this build has no `window` feature".into())
+        }
+
+        pub(super) fn shadow_stats(&mut self, _: &mut Session<'_>) -> Result<serde_json::Value, String> {
+            Err("shadow_stats is unavailable: this build has no `window` feature".into())
+        }
+
+        pub(super) fn shadow_map(
+            &mut self,
+            _: &mut Session<'_>,
+            _: super::ShadowMapName,
+        ) -> Result<(Vec<u8>, serde_json::Value), String> {
+            Err("shadow_map is unavailable: this build has no `window` feature".into())
+        }
+
+        pub(super) fn menu(&mut self, _: &mut Session<'_>, _: super::MenuCall) -> Result<super::Output, String> {
+            Err("the menu tools are unavailable: this build has no `window` feature".into())
         }
 
         pub(super) fn menu_png(

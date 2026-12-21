@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::{
     client::Client,
     engine::Setup,
-    world::{Run, Start, load_scenario},
+    world::{Run, Start, TUNE_PREFIX, load_scenario},
 };
 use crate::{
     debug_args::{CaptureArgs, Crop, Variant},
@@ -60,7 +60,10 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
     for variant in &variants {
         let folder = args.out.join(&variant.name);
         fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-        let options: Vec<(String, String)> = args.world.options.iter().chain(&variant.options).cloned().collect();
+        // The run's `--tune`s come before the variant's own options, so a variant can override them.
+        let tuning = args.tune.tune.iter().map(|(name, value)| (format!("{TUNE_PREFIX}{name}"), value.clone()));
+        let options: Vec<(String, String)> =
+            args.world.options.iter().cloned().chain(tuning).chain(variant.options.iter().cloned()).collect();
         let mut run = Run::start(
             &client,
             &Start {

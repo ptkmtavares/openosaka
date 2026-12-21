@@ -132,7 +132,8 @@ Register it as a stdio server:
 ```
 
 Call `world_start` first; time advances only in `world_step`. `frame_capture` returns a PNG and needs the `window`
-feature. `openosaka debug mcp --help` lists every tool. The same tools run from a file of JSON lines with
+feature, as do `render_tune`, `shadow_stats`, `shadow_map` and the `menu_*` tools, which drive the real menu
+headlessly. `openosaka debug mcp --help` lists every tool. The same tools run from a file of JSON lines with
 `openosaka debug run SCENARIO`; the README screenshots were captured that way.
 
 ## CI and releases

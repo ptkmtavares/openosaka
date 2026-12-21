@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 
 use super::{
     engine::{self, Job, Jobs, Output, Request, Setup},
-    params,
+    params::{self, MenuCall, PointerKind},
 };
 
 const INSTRUCTIONS: &str = "Debug server for the Osaka simulation. Call world_start first. Time only advances in world_step; \
@@ -279,6 +279,78 @@ impl Server {
     )]
     async fn frame_capture(&self) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Capture).await
+    }
+
+    #[tool(
+        description = "Changes shader constants of the offscreen renderer without a rebuild: the room shadow shader's biases, filter width and terminator (call with no values to list them with their defaults and ranges). `values` replaces every earlier tuning, `{}` restores the defaults. It applies from the next frame_capture, in this world and the next ones; only the debug tools see it, never the window."
+    )]
+    async fn render_tune(&self, Parameters(p): Parameters<params::RenderTune>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "How the room shadows are laid out in the frame as it is now (it draws one): the light, the vertices each map draws, how many times the rigid atlas was drawn, each cube face's tile, its crop and the texels it spends per unit of angle, and the bytes of every map. Needs graphics.room_shadows on."
+    )]
+    async fn shadow_stats(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::ShadowStats).await
+    }
+
+    #[tool(
+        description = "One room shadow map as a grey PNG, after drawing the current frame: `rigid` (the depth atlas of the fixed geometry, white at the light, black far or undrawn), `moving` (the atlas of the moving casters' views) or `occlusion` (the ambient occlusion volume from above, white fully occluded). Needs graphics.room_shadows on."
+    )]
+    async fn shadow_map(
+        &self,
+        Parameters(p): Parameters<params::ShadowMapParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::ShadowMap(p.map)).await
+    }
+
+    #[tool(
+        description = "Opens the OpenOsaka menu on a page (default settings) and draws it headlessly at the canvas size until it settles, with the saves, mods and presets read from disk. The menu stays open for the other menu_* tools; they answer with the requests the menu made of the host. Needs a world and a build with the `window` feature."
+    )]
+    async fn menu_open(&self, Parameters(p): Parameters<params::MenuOpen>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request().map_err(|message| ErrorData::invalid_params(message, None))?).await
+    }
+
+    #[tool(
+        description = "One pointer event on the open menu at a canvas pixel (`move`, `press` or `release`), then a few frames. A press and a release are separate calls; menu_click does both."
+    )]
+    async fn menu_pointer(&self, Parameters(p): Parameters<params::MenuPointer>) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::Pointer(p.event.unwrap_or(PointerKind::Move), [p.x, p.y]))).await
+    }
+
+    #[tool(description = "A press and a release at a canvas pixel on the open menu, then frames until it settles.")]
+    async fn menu_click(&self, Parameters(p): Parameters<params::MenuPoint>) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::Click([p.x, p.y]))).await
+    }
+
+    #[tool(description = "Raises a toast with this sentence on the open menu, as the application does for a notice.")]
+    async fn menu_notice(&self, Parameters(p): Parameters<params::MenuNotice>) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::Notice(p.text))).await
+    }
+
+    #[tool(
+        description = "What lies under a canvas pixel of the open menu: the topmost layer (`Background`, `Middle`, `Foreground`, `Tooltip`) and every widget whose interactive rectangle holds it, topmost first, with whether it senses a click or a drag. Explains a press that does not reach a control. Rectangles are in menu points; `scale` converts pixels to points."
+    )]
+    async fn menu_hit_test(&self, Parameters(p): Parameters<params::MenuPoint>) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::HitTest([p.x, p.y]))).await
+    }
+
+    #[tool(
+        description = "Every widget the open menu's last frame laid out, topmost layer first, with its layer, rectangle, interactive rectangle and whether it senses a click or a drag (rectangles in menu points; `scale` converts pixels to points)."
+    )]
+    async fn menu_widgets(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::Widgets)).await
+    }
+
+    #[tool(description = "A PNG of the open menu as it is now, over the world, at the canvas size.")]
+    async fn menu_frame(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::Frame)).await
+    }
+
+    #[tool(description = "Closes the open menu.")]
+    async fn menu_close(&self) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::Menu(MenuCall::Close)).await
     }
 }
 

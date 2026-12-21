@@ -14,8 +14,7 @@ use std::{
     error::Error,
     fs::{self, File},
     io::{BufWriter, Write},
-    path::{Component, Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    path::{Component, Path},
 };
 
 use openosaka_config::cli::SettingsArgs;
@@ -25,7 +24,7 @@ use serde_json::{Value, json};
 use super::{
     client::Client,
     engine::{Output, Setup},
-    tools,
+    tools, world,
 };
 use crate::debug_args::RunArgs;
 
@@ -183,7 +182,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box
     let settings = settings_args.load(Some(openosaka_config::Mode::Window))?;
     let out = match args.out {
         Some(out) => out,
-        None => default_out()?,
+        None => world::fresh_out_dir("run")?,
     };
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let mut results = BufWriter::new(
@@ -191,6 +190,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: RunArgs) -> Result<(), Box
             .map_err(|error| format!("{}: {error}", out.join(RESULTS_FILE).display()))?,
     );
     let client = Client::start(Setup::new(&settings, settings_args.config.clone()))?;
+    world::tune_client(&client, &args.tune.tune)?;
     let failed = execute(&client, &steps, &out, args.keep_going, &mut results)?;
     drop(client);
     results.flush()?;
@@ -213,22 +213,6 @@ fn check_results_collision(steps: &[Step]) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Creates an unused `openosaka-run-<unix time>` directory in the current directory.
-fn default_out() -> Result<PathBuf, String> {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_secs();
-    for suffix in 0_u64.. {
-        let name =
-            if suffix == 0 { format!("openosaka-run-{seconds}") } else { format!("openosaka-run-{seconds}-{suffix}") };
-        let path = PathBuf::from(name);
-        match fs::create_dir(&path) {
-            Ok(()) => return Ok(path),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("{}: {error}", path.display())),
-        }
-    }
-    unreachable!("output directory suffixes exhausted")
 }
 
 #[cfg(test)]

@@ -91,6 +91,24 @@ impl Rgba {
         Some(Self { width, height, data })
     }
 
+    /// The image with every pixel repeated `factor` times along each axis (nearest neighbour); `None` when the result
+    /// would not fit the address space or `factor` is 0.
+    pub(crate) fn zoomed(&self, factor: u32) -> Option<Self> {
+        let (width, height) = (self.width.checked_mul(factor)?, self.height.checked_mul(factor)?);
+        if factor == 0 || (width as usize).checked_mul(height as usize)?.checked_mul(CHANNELS).is_none() {
+            return None;
+        }
+        let mut out = Self::filled(width, height, [0; 4]);
+        for (x, y, pixel) in self.pixels() {
+            for dy in 0..factor {
+                for dx in 0..factor {
+                    out.set_pixel(x * factor + dx, y * factor + dy, pixel);
+                }
+            }
+        }
+        Some(out)
+    }
+
     /// Copies `source` with its top-left corner at (`x`, `y`); what falls outside this image is dropped.
     pub(crate) fn paste(&mut self, source: &Self, x: u32, y: u32) {
         if x >= self.width || y >= self.height {

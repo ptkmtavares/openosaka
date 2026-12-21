@@ -1,6 +1,9 @@
 //! Tool parameters: the JSON schemas an agent sees, and their mapping to the world thread's [`Request`]s (one
 //! `into_request` per tool, called by the MCP server and by the scenario dispatcher alike).
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use openosaka_rules::Ruleset;
 use openosaka_runtime::{
@@ -164,6 +167,121 @@ pub(super) struct SetSimulation {
 pub(super) struct ItemKey {
     /// Receiver key (see `list_items`).
     pub key: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RenderTune {
+    /// Shader constant name to value, replacing every earlier tuning: `{}` restores every default. Left out, nothing
+    /// changes and the answer lists the tunables with their defaults, ranges and values. The constants are those of the
+    /// room shadow shader (`BIAS_FLOOR`, `FILTER_TEXELS`, `RIGID_SPREAD`, ...); a refused name lists them.
+    pub values: Option<BTreeMap<String, f32>>,
+}
+
+impl RenderTune {
+    /// The `render_tune` request.
+    pub(super) fn into_request(self) -> Request {
+        Request::Tune(self.values.map(|values| values.into_iter().collect()))
+    }
+}
+
+/// One call to the live menu the menu tools drive.
+#[cfg_attr(
+    not(feature = "window"),
+    expect(dead_code, reason = "only a build with the window feature has a menu to give the arguments to")
+)]
+pub(super) enum MenuCall {
+    /// Opens the menu on a page, replacing any open one.
+    Open(crate::debug_args::MenuPage),
+    /// One pointer event at a canvas pixel.
+    Pointer(PointerKind, [f32; 2]),
+    /// A press and a release at a canvas pixel.
+    Click([f32; 2]),
+    /// A sentence for the toast.
+    Notice(String),
+    /// What lies under a canvas pixel.
+    HitTest([f32; 2]),
+    /// Every widget the last frame laid out.
+    Widgets,
+    /// A PNG of the menu as it is, over the world.
+    Frame,
+    /// Closes the menu.
+    Close,
+}
+
+/// What the pointer does.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum PointerKind {
+    /// Moves to the pixel.
+    Move,
+    /// The primary button goes down at the pixel.
+    Press,
+    /// The primary button comes up at the pixel.
+    Release,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MenuOpen {
+    /// The page: `settings`, `presets`, `saves`, `mods`, `shelf`, `sheet`, `toast`, `busy`, `peek`,
+    /// `dialog:delete-save`, `dialog:new-save`, `setting:KEY`, `preset:NAME`, `save:NAME`, `shelf:NAME` or `mod:ID`.
+    /// Default `settings`.
+    pub page: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MenuPointer {
+    /// Canvas pixel, as in a frame_capture or menu_frame image.
+    pub x: f32,
+    /// Canvas pixel.
+    pub y: f32,
+    /// `move`, `press` or `release`. Default `move`.
+    pub event: Option<PointerKind>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MenuPoint {
+    /// Canvas pixel, as in a frame_capture or menu_frame image.
+    pub x: f32,
+    /// Canvas pixel.
+    pub y: f32,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MenuNotice {
+    /// The toast's sentence.
+    pub text: String,
+}
+
+impl MenuOpen {
+    /// The `menu_open` request.
+    pub(super) fn into_request(self) -> Result<Request, String> {
+        let page = self.page.as_deref().unwrap_or("settings").parse().map_err(|error| format!("page: {error}"))?;
+        Ok(Request::Menu(MenuCall::Open(page)))
+    }
+}
+
+/// A room shadow map.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum ShadowMapName {
+    /// The rigid atlas: the depth of the fixed geometry seen from the light, one tile per cube face.
+    Rigid,
+    /// The atlas of the moving casters' views.
+    Moving,
+    /// The occlusion volume seen from above.
+    Occlusion,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ShadowMapParams {
+    /// Which map.
+    pub map: ShadowMapName,
 }
 
 #[derive(Deserialize, JsonSchema)]

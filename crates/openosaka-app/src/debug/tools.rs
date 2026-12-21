@@ -8,7 +8,11 @@ use serde_json::{Map, Value, json};
 
 use openosaka_runtime::session::Command;
 
-use super::{engine::Request, mcp, params};
+use super::{
+    engine::Request,
+    mcp,
+    params::{self, MenuCall, PointerKind},
+};
 
 /// What an unknown tool name is answered with; the rest of the message lists the tools.
 const UNKNOWN_TOOL: &str = "unknown tool";
@@ -44,6 +48,26 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
         "shop_click" => arguments::<params::ShopClick>(tool, args)?.into_request(),
         "trigger_ending" => no_arguments(tool, &args).map(|()| params::just(Command::TriggerEnding))?,
         "frame_capture" => no_arguments(tool, &args).map(|()| Request::Capture)?,
+        "render_tune" => arguments::<params::RenderTune>(tool, args)?.into_request(),
+        "shadow_stats" => no_arguments(tool, &args).map(|()| Request::ShadowStats)?,
+        "shadow_map" => Request::ShadowMap(arguments::<params::ShadowMapParams>(tool, args)?.map),
+        "menu_open" => arguments::<params::MenuOpen>(tool, args)?.into_request()?,
+        "menu_pointer" => {
+            let p = arguments::<params::MenuPointer>(tool, args)?;
+            Request::Menu(MenuCall::Pointer(p.event.unwrap_or(PointerKind::Move), [p.x, p.y]))
+        }
+        "menu_click" => {
+            let p = arguments::<params::MenuPoint>(tool, args)?;
+            Request::Menu(MenuCall::Click([p.x, p.y]))
+        }
+        "menu_notice" => Request::Menu(MenuCall::Notice(arguments::<params::MenuNotice>(tool, args)?.text)),
+        "menu_hit_test" => {
+            let p = arguments::<params::MenuPoint>(tool, args)?;
+            Request::Menu(MenuCall::HitTest([p.x, p.y]))
+        }
+        "menu_widgets" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Widgets))?,
+        "menu_frame" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Frame))?,
+        "menu_close" => no_arguments(tool, &args).map(|()| Request::Menu(MenuCall::Close))?,
         _ => return Err(unknown_tool(tool)),
     })
 }

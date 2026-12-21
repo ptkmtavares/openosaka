@@ -6,15 +6,15 @@
 //! draw the frame is read back, which makes the GPU finish it, so one frame's work never waits behind the previous
 //! one's; the readback is outside the measurement.
 #[cfg(not(feature = "window"))]
-pub(super) use off::{Interface, Renderer, available};
+pub(super) use off::{Interface, Renderer, available, tune};
 #[cfg(feature = "window")]
-pub(super) use on::{Interface, Renderer, available};
+pub(super) use on::{Interface, Renderer, available, tune};
 
 #[cfg(feature = "window")]
 mod on {
     use std::hint::black_box;
 
-    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint};
+    use openosaka_render::{GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint, debug::PassTimes};
     use openosaka_runtime::session::SessionError;
     use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
@@ -28,6 +28,11 @@ mod on {
         requested
     }
 
+    /// Tunes the shader constants of the renderers made from now on; no values leave every default.
+    pub(in crate::debug::bench) fn tune(values: &[(String, f32)]) -> Result<(), String> {
+        openosaka_render::debug::tune::set(values).map_err(|error| format!("--tune: {error}"))
+    }
+
     /// An offscreen renderer of the canvas size.
     pub(in crate::debug::bench) struct Renderer {
         /// Declared first so it drops before its context.
@@ -38,8 +43,13 @@ mod on {
 
     impl Renderer {
         /// The renderer for a canvas of `size`, using the configured backend, scene quality and presentation options.
-        pub(in crate::debug::bench) fn new(size: (u32, u32), setup: &Setup) -> Result<Self, SessionError> {
-            let quality = SceneQuality::from_settings(&setup.resolved);
+        /// With `time_passes` the context times the passes of every frame on the GPU, when the adapter can.
+        pub(in crate::debug::bench) fn new(
+            size: (u32, u32),
+            setup: &Setup,
+            time_passes: bool,
+        ) -> Result<Self, SessionError> {
+            let quality = SceneQuality { time_passes, ..SceneQuality::from_settings(&setup.resolved) };
             let (context, mut presenter) = GpuContext::headless(
                 size,
                 setup.resolved.graphics.backend,
@@ -68,6 +78,11 @@ mod on {
         /// The adapter the offscreen context runs on.
         pub(in crate::debug::bench) fn adapter(&self) -> Adapter {
             Adapter::of(&self.context)
+        }
+
+        /// How long the GPU spent on each part of the last frame; `None` without `time_passes` or timestamp queries.
+        pub(in crate::debug::bench) fn pass_times(&self) -> Option<PassTimes> {
+            self.context.last_pass_times()
         }
 
         /// What the context's GPU allocator holds, `(allocated, reserved)`; `None` on a backend that does not report it.
@@ -135,6 +150,16 @@ mod off {
     /// There is no interface without a window.
     pub(in crate::debug::bench) type Interface = std::convert::Infallible;
 
+    /// Without a renderer there are no pass times.
+    #[derive(Clone, Copy)]
+    pub(in crate::debug::bench) struct PassTimes;
+
+    impl PassTimes {
+        pub(in crate::debug::bench) fn micros(&self) -> [f64; 5] {
+            [0.0; 5]
+        }
+    }
+
     /// Whether `--render` runs: never, and a request for it is warned about (`compiled_out`).
     pub(in crate::debug::bench) fn available(requested: bool) -> bool {
         if requested {
@@ -143,12 +168,21 @@ mod off {
         false
     }
 
+    /// Without a renderer there is nothing to tune: a `--tune` is refused.
+    pub(in crate::debug::bench) fn tune(values: &[(String, f32)]) -> Result<(), String> {
+        if values.is_empty() { Ok(()) } else { Err("--tune needs the `window` feature".into()) }
+    }
+
     /// There is no renderer in this build: `--render` is refused before a bench starts, so none is ever made.
     pub(in crate::debug::bench) enum Renderer {}
 
     impl Renderer {
-        pub(in crate::debug::bench) fn new(_: (u32, u32), _: &Setup) -> Result<Self, SessionError> {
+        pub(in crate::debug::bench) fn new(_: (u32, u32), _: &Setup, _: bool) -> Result<Self, SessionError> {
             Err(SessionError::new("this build has no `window` feature"))
+        }
+
+        pub(in crate::debug::bench) fn pass_times(&self) -> Option<PassTimes> {
+            match *self {}
         }
 
         pub(in crate::debug::bench) fn is_warm(&self) -> bool {

@@ -1,7 +1,11 @@
 //! A world of its own for the commands that drive one from the command line (`trace`, `capture`): the start sequence
 //! they share (`world_start`, the `--option`s, the `--scenario`) and the steps and frames that follow. Everything goes
 //! through the same requests as the MCP tools, so what these commands show is what an agent probing by hand would see.
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use serde_json::{Map, Value, json};
 
@@ -13,6 +17,31 @@ use super::{
     tools,
 };
 use crate::debug_args::Canvas;
+
+/// The directory under the system temp directory that holds the default output of the debug commands, so a run started
+/// from a checkout does not leave its frames in the checkout.
+const OUT_ROOT: &str = "openosaka-debug";
+
+/// Creates an empty directory `<temp>/openosaka-debug/<label>-<unix time>[-<n>]` for the output of a debug command that
+/// was not given `--out`. `label` names the command or the recording; characters that are not letters, digits, `-` or
+/// `_` become `-`, so it cannot climb out of the root.
+pub(super) fn fresh_out_dir(label: &str) -> Result<PathBuf, String> {
+    let label: String =
+        label.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') { c } else { '-' }).collect();
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_secs();
+    let root = std::env::temp_dir().join(OUT_ROOT);
+    fs::create_dir_all(&root).map_err(|error| format!("{}: {error}", root.display()))?;
+    for suffix in 0_u64.. {
+        let name = if suffix == 0 { format!("{label}-{seconds}") } else { format!("{label}-{seconds}-{suffix}") };
+        let path = root.join(name);
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        }
+    }
+    unreachable!("output directory suffixes exhausted")
+}
 
 /// The scenario tools that would start or end a world: the command owns its world, so a scenario must not.
 const WORLD_LIFECYCLE_TOOLS: [&str; 2] = ["world_start", "world_stop"];
@@ -69,13 +98,49 @@ pub(super) fn json_of(output: Output) -> Result<Value, String> {
     }
 }
 
+/// The key prefix that routes an option of [`Start::options`] to `render_tune` instead of `config_set`.
+pub(super) const TUNE_PREFIX: &str = "tune.";
+
+/// `NAME=VALUE` pairs as the values `render_tune` takes.
+pub(super) fn tune_values(pairs: &[(String, String)]) -> Result<Vec<(String, f32)>, String> {
+    pairs
+        .iter()
+        .map(|(name, value)| {
+            let number: f32 = value.parse().map_err(|_| format!("--tune {name}: `{value}` is not a number"))?;
+            Ok((name.clone(), number))
+        })
+        .collect()
+}
+
+/// `KEY=VALUE` pairs in the order they were given.
+type Pairs = Vec<(String, String)>;
+
+/// `options` split into the shader tunings (named `tune.NAME`, returned as `NAME=VALUE`) and the rest; each keeps its
+/// order.
+fn split_tuning(options: &[(String, String)]) -> (Pairs, Pairs) {
+    let (tuned, rest): (Vec<_>, Vec<_>) = options.iter().cloned().partition(|(key, _)| key.starts_with(TUNE_PREFIX));
+    let tuned = tuned.into_iter().map(|(key, value)| (key[TUNE_PREFIX.len()..].to_owned(), value)).collect();
+    (tuned, rest)
+}
+
+/// Tunes the renderer of `client`'s world thread with `--tune` pairs; no pairs send nothing, so a run without `--tune`
+/// keeps whatever tuning the thread has (none, for a command's own thread).
+pub(super) fn tune_client(client: &Client, pairs: &[(String, String)]) -> Result<(), String> {
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let values = tune_values(pairs)?;
+    json_of(client.call(Request::Tune(Some(values)))?).map(|_| ())
+}
+
 /// What a command starts its world with.
 pub(super) struct Start<'a> {
     /// The command, for the messages (`debug trace`).
     pub command: &'a str,
     pub seed: u32,
     pub canvas: Canvas,
-    /// `config_set` options applied right after the world starts.
+    /// `config_set` options applied right after the world starts; one named `tune.NAME` tunes the shader constant `NAME`
+    /// instead (see `render_tune`), and the tuning of a world that has none is the defaults.
     pub options: &'a [(String, String)],
     /// The scenario that runs after the options.
     pub scenario: &'a [Step],
@@ -98,8 +163,12 @@ impl<'c> Run<'c> {
     pub(super) fn start(client: &'c Client, start: &Start<'_>) -> Result<Self, String> {
         let world = json!({ "seed": start.seed, "canvas": canvas_text(start.canvas) });
         call_tool(client, "world_start", world)?;
-        if !start.options.is_empty() {
-            call_tool(client, "config_set", options_args(start.options))?;
+        let (tuned, options) = split_tuning(start.options);
+        let tuning: Map<String, Value> =
+            tune_values(&tuned)?.into_iter().map(|(name, value)| (name, json!(value))).collect();
+        call_tool(client, "render_tune", json!({ "values": tuning }))?;
+        if !options.is_empty() {
+            call_tool(client, "config_set", options_args(&options))?;
         }
         if !start.scenario.is_empty() {
             fs::create_dir_all(start.scenario_out)
@@ -180,7 +249,43 @@ fn call_tool(client: &Client, name: &str, args: Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::options_args;
+    use super::{fresh_out_dir, options_args, split_tuning, tune_values};
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+    }
+
+    #[test]
+    fn a_variant_option_named_tune_goes_to_the_renderer_and_the_rest_to_the_world() {
+        let options =
+            pairs(&[("hirahira", "true"), ("tune.RIGID_SPREAD", "2"), ("canvas", "big"), ("tune.BIAS_FLOOR", "0.1")]);
+        let (tuned, rest) = split_tuning(&options);
+        assert_eq!(tuned, pairs(&[("RIGID_SPREAD", "2"), ("BIAS_FLOOR", "0.1")]));
+        assert_eq!(rest, pairs(&[("hirahira", "true"), ("canvas", "big")]));
+    }
+
+    #[test]
+    fn a_tuning_that_is_not_a_number_is_refused_naming_its_constant() {
+        assert_eq!(tune_values(&pairs(&[("RIGID_SPREAD", "2.5")])).unwrap(), [("RIGID_SPREAD".to_owned(), 2.5)]);
+        let error = tune_values(&pairs(&[("RIGID_SPREAD", "wide")])).unwrap_err();
+        assert!(error.contains("RIGID_SPREAD") && error.contains("`wide`"), "{error}");
+    }
+
+    #[test]
+    fn a_default_output_directory_is_new_empty_and_under_the_temp_directory() {
+        let (first, second) = (fresh_out_dir("run").unwrap(), fresh_out_dir("run").unwrap());
+        assert_ne!(first, second, "two runs started in the same second must not share a directory");
+        for dir in [&first, &second] {
+            assert!(dir.starts_with(std::env::temp_dir()), "{} is not under the temp directory", dir.display());
+            assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
+        }
+        // A recording's name cannot leave the root.
+        let hostile = fresh_out_dir("../../etc/x y").unwrap();
+        assert_eq!(hostile.parent(), first.parent(), "{}", hostile.display());
+        for dir in [first, second, hostile] {
+            std::fs::remove_dir(dir).unwrap();
+        }
+    }
 
     #[test]
     fn options_are_json_when_they_can_be_and_text_otherwise() {

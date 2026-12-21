@@ -2,7 +2,8 @@
 //! owns the session, so the MCP server (`mcp`), scenarios (`scenario`) and the other commands share one vocabulary of
 //! tools (`params`, `tools`) and one JSON view of the state (`view`).
 //!
-//! - `engine`: the world thread: its requests, answers and offscreen frame capture.
+//! - `engine`: the world thread: its requests, answers and offscreen frame capture, and the headless menu the `menu_*`
+//!   tools drive.
 //! - `client`: the blocking handle on that thread for the commands that run on the main thread.
 //! - `params`: the tool parameters and their mapping to requests; `tools`: tool names to requests, `debug tools`.
 //! - `scenario`: `debug run`, the JSON-lines scenario files; `mcp`: the MCP server over stdio.
@@ -10,6 +11,8 @@
 //!   that feeds a recording back into a world.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` supplies shared world-driving
 //!   and argument helpers to the debug commands.
+//! - `guard`: `debug guard`, the standard equivalence guard of the original layer, built from `trace`, `capture` and
+//!   `compare`.
 //! - `allocation`: the binary's counting global allocator, which `bench` reads to report allocations per update and frame and
 //!   (`--memory`) the heap each phase of loading adds.
 //! - `audit`: `debug audit transitions|dress`, the two audits of `openosaka-runtime` as commands.
@@ -26,6 +29,7 @@ pub(crate) mod capture;
 mod client;
 pub(crate) mod compare;
 mod engine;
+pub(crate) mod guard;
 pub(crate) mod mcp;
 mod params;
 pub(crate) mod power;
@@ -45,10 +49,19 @@ pub(crate) const DEBUG_GUIDE: &str = "\
 openosaka debug: the developer tools. Find the situation, run the command.
 
   a user's report (a zip from `openosaka report` or a session folder): openosaka debug replay <zip> --capture-marks --out X
+    the frame the player saw at update U, with the player's graphics settings (--set graphics.room_shadows=true ...): openosaka debug replay <zip> --until U --capture-at U
   a visual glitch at an update: openosaka debug capture --seed N --at U1,U2 --variant NAME:KEY=VALUE --out DIR
   physics numbers over time: openosaka debug trace --seed N --updates U --with physics --out FILE
   before and after a change: run `debug capture` or `debug trace` on both builds, then openosaka debug compare A B
+    to see it: openosaka debug compare A B --crop X,Y,W,H --out DIR --strip --zoom 4 (A, B and their difference side by side)
+  the original layer unchanged (traces of seeds 1, 7, 42 and their frames, byte for byte, with the `original` preset):
+    openosaka debug guard --record --baseline DIR on the build to protect, then openosaka debug guard --baseline DIR
+  a shader constant's effect without a rebuild: add --tune NAME=VALUE to `debug capture|replay|run|bench` (the `render_tune` tool without values lists the constants with their ranges); capture variants take `tune.NAME=VALUE`
+  the room shadows: tools `shadow_stats` (layout, crops, bytes) and `shadow_map` (rigid, moving or occlusion as a PNG) in `debug run` or `debug mcp`, with --set graphics.room_shadows=true
+  a press that does not reach a control, or a menu state: tools `menu_open`, `menu_click`, `menu_pointer`, `menu_notice`, `menu_hit_test`, `menu_widgets` and `menu_frame` in `debug run` or `debug mcp`
   performance (time and allocations per update): openosaka debug bench --updates 30000 --json
+  where a frame's GPU time goes (shadow maps, scene, presentation, interface): openosaka debug bench --render --gpu-passes --json
+  whether one build is faster than another, in alternating rounds: openosaka debug bench --compare OLD NEW --rounds 5 --updates 3000 --render --frame
   energy, wakeups and memory of the headless run (--render adds the adapter): openosaka debug bench --power --json
   where the memory goes, phase by phase, and the time of a GPU rebuild: openosaka debug bench --render --memory --updates 100
   whether releasing the GPU again and again (the wallpaper's idle and battery pauses) makes the process grow: openosaka debug bench --render --memory --release-cycles 30 --updates 20

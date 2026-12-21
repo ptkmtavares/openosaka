@@ -732,6 +732,58 @@ mod tests {
     }
 
     #[test]
+    fn the_debug_options_for_comparing_guarding_and_tuning_parse_and_refuse_what_cannot_work() {
+        let debug = |args: &[&str]| parse_from(&[&["debug"], args].concat());
+        let command = |args: &[&str]| match debug(args).unwrap().command {
+            Some(Command::Debug { command: Some(command) }) => command,
+            other => panic!("not a debug command: {other:?}"),
+        };
+        let DebugCommand::Compare(compare) =
+            command(&["compare", "a", "b", "--crop", "1,2,3,4", "--out", "d", "--strip", "--zoom", "8"])
+        else {
+            panic!("compare")
+        };
+        assert_eq!(
+            (compare.crop, compare.strip, compare.zoom),
+            (Some(Crop { x: 1, y: 2, width: 3, height: 4 }), true, 8)
+        );
+        assert!(debug(&["compare", "a", "b", "--strip"]).is_err(), "a strip needs somewhere to go");
+        assert!(debug(&["compare", "a", "b", "--out", "d", "--zoom", "17"]).is_err(), "zoom stops at 16");
+        let DebugCommand::Guard(guard) = command(&["guard", "--record", "--baseline", "b"]) else { panic!("guard") };
+        assert_eq!((guard.record, guard.baseline), (true, PathBuf::from("b")));
+        assert!(debug(&["guard"]).is_err(), "the baseline is required");
+        let DebugCommand::Bench(bench) = command(&[
+            "bench",
+            "--compare",
+            "old",
+            "new",
+            "--rounds",
+            "3",
+            "--render",
+            "--gpu-passes",
+            "--tune",
+            "RIGID_SPREAD=2",
+        ]) else {
+            panic!("bench")
+        };
+        assert_eq!(bench.compare, Some(vec![PathBuf::from("old"), PathBuf::from("new")]));
+        assert_eq!(
+            (bench.rounds, bench.gpu_passes, bench.tune.tune),
+            (3, true, vec![("RIGID_SPREAD".into(), "2".into())])
+        );
+        assert!(debug(&["bench", "--compare", "only-one"]).is_err(), "two builds are needed");
+        assert!(debug(&["bench", "--compare", "a", "b", "--power"]).is_err(), "--power measures one process");
+        assert!(debug(&["bench", "--gpu-passes"]).is_err(), "passes are timed on the offscreen renderer");
+        assert!(debug(&["bench", "--rounds", "3"]).is_err(), "--rounds belongs to --compare");
+        let DebugCommand::Capture(capture) =
+            command(&["capture", "--seed", "1", "--at", "5", "--out", "c", "--tune", "A=1", "--tune", "B=2"])
+        else {
+            panic!("capture")
+        };
+        assert_eq!(capture.tune.tune.len(), 2);
+    }
+
+    #[test]
     fn debug_power_measures_a_pid_or_a_spawned_command() {
         let power = |args: &[&str]| match parse_from(&[&["debug", "power"], args].concat()) {
             Ok(Cli { command: Some(Command::Debug { command: Some(DebugCommand::Power(power)) }), .. }) => Ok(power),

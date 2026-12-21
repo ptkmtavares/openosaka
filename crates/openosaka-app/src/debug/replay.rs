@@ -356,7 +356,10 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
     let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     openosaka_runtime::diagnostics::configure(&settings);
     let bundle = Bundle::open(&args.bundle)?;
-    let out = args.out.clone().unwrap_or_else(|| PathBuf::from(format!("openosaka-replay-{}", bundle.name)));
+    let out = match &args.out {
+        Some(out) => out.clone(),
+        None => super::world::fresh_out_dir(&format!("replay-{}", bundle.name))?,
+    };
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
 
     // What the command needs of the bundle after it moves to the world thread.
@@ -397,6 +400,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
     let crash = bundle.crash.clone();
 
     let client = Client::start(Setup::new(&settings, settings_args.config.clone()))?;
+    super::world::tune_client(&client, &args.tune.tune)?;
     let started = json_of(client.call(Request::Start(StartRequest {
         seed: bundle.header.seed,
         profile: None,

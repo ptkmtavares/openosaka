@@ -61,7 +61,7 @@ Use one trailing `Source:` sentence in the item's `///` for a Ghidra address, fi
 
 Establish a baseline before editing. Use the current release binary and the same imported content, configuration/preset, inputs, seeds, target and build settings for both sides. Keep the baseline immutable. Record the actual command and provenance in the local evidence record.
 
-For a structural change, record and compare release traces/captures and benchmarks via the existing CLI. The following is the workspace's standard guard; run from each build with distinct output directories and pass `--content <dir>` with imported content:
+For a structural change, record and compare release traces/captures and benchmarks via the existing CLI. `openosaka debug guard --record --baseline DIR` on the baseline build and `openosaka debug guard --baseline DIR` on the changed one run the guard below (the `original` preset, seeds 1, 7 and 42, tolerance 0) and report a missing baseline as blocked. The following is the same guard spelled out; run from each build with distinct output directories and pass `--content <dir>` with imported content:
 
 ```sh
 for seed in 1 7 42; do

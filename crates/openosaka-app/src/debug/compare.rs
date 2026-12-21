@@ -21,6 +21,15 @@ const MAX_POINTERS: usize = 20;
 /// The colour of a differing pixel in a difference image.
 const DIFFERENCE_PIXEL: [u8; 4] = [255, 0, 0, 255];
 
+/// The colour of the gutters between the images of a strip: one no render uses by chance.
+const GUTTER_PIXEL: [u8; 4] = [255, 0, 255, 255];
+
+/// The width of a strip's gutters, in pixels of the enlarged strip.
+const GUTTER_WIDTH: u32 = 8;
+
+/// The longest side a strip may have, in pixels: a strip of three enlarged regions past it is refused, not written.
+const MAX_STRIP_SIDE: u32 = 16_384;
+
 /// `debug compare`.
 pub(crate) fn run(args: CompareArgs) -> Result<(), Box<dyn Error>> {
     // Two files are compared whatever their names: they pair under the name of the first.
@@ -153,6 +162,26 @@ fn png(relative: &Path, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> R
             "size_mismatch": { "a": [a.width(), a.height()], "b": [b.width(), b.height()] },
         })));
     }
+    let (origin, a, b) = match args.crop {
+        Some(crop) => {
+            let part = |image: &Rgba| {
+                image.crop(crop.x, crop.y, crop.width, crop.height).ok_or_else(|| {
+                    format!(
+                        "--crop {},{},{},{} leaves the {}x{} image {}",
+                        crop.x,
+                        crop.y,
+                        crop.width,
+                        crop.height,
+                        image.width(),
+                        image.height(),
+                        relative.display()
+                    )
+                })
+            };
+            ((crop.x, crop.y), part(&a)?, part(&b)?)
+        }
+        None => ((0, 0), a, b),
+    };
     let (mut differing, mut max_delta) = (0_u64, 0_u8);
     // The bounding box of the differing pixels: left, top, right, bottom (inclusive).
     let mut bounds: Option<(u32, u32, u32, u32)> = None;
@@ -174,30 +203,70 @@ fn png(relative: &Path, bytes_a: &[u8], bytes_b: &[u8], args: &CompareArgs) -> R
         "differing_pixels": differing,
         "max_delta": max_delta,
         "bbox": bounds.map(|(left, top, right, bottom)| json!({
-            "x": left, "y": top, "width": right - left + 1, "height": bottom - top + 1,
+            "x": origin.0 + left, "y": origin.1 + top, "width": right - left + 1, "height": bottom - top + 1,
         })),
     });
-    if let (Some(out), true) = (args.out.as_ref(), differing > 0) {
-        let mut difference = Rgba::filled(a.width(), a.height(), [0; 4]);
-        for (x, y, pixel_a) in a.pixels() {
-            let delta = pixel_a.into_iter().zip(b.pixel(x, y)).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
-            let [red, green, blue, _] = pixel_a;
-            difference.set_pixel(
-                x,
-                y,
-                if delta > args.tolerance { DIFFERENCE_PIXEL } else { [red / 2, green / 2, blue / 2, 255] },
-            );
+    if let Some(out) = args.out.as_ref() {
+        let difference = difference_image(&a, &b, args.tolerance);
+        if differing > 0 {
+            entry["diff_image"] = json!(save_beside(out, relative, "diff.png", &difference)?);
         }
-        let mut name = relative.as_os_str().to_os_string();
-        name.push(".diff.png");
-        let path = out.join(name);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+        if args.strip {
+            entry["strip_image"] =
+                json!(save_beside(out, relative, "strip.png", &strip(&a, &b, &difference, args.zoom)?)?);
         }
-        difference.save(&path)?;
-        entry["diff_image"] = json!(path.display().to_string());
     }
     Ok(Some(entry))
+}
+
+/// The difference of two images of one size: a differing pixel (a channel off by more than `tolerance`) in
+/// [`DIFFERENCE_PIXEL`], the rest as `a` darkened by half.
+fn difference_image(a: &Rgba, b: &Rgba, tolerance: u8) -> Rgba {
+    let mut difference = Rgba::filled(a.width(), a.height(), [0; 4]);
+    for (x, y, pixel_a) in a.pixels() {
+        let delta = pixel_a.into_iter().zip(b.pixel(x, y)).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+        let [red, green, blue, _] = pixel_a;
+        difference.set_pixel(
+            x,
+            y,
+            if delta > tolerance { DIFFERENCE_PIXEL } else { [red / 2, green / 2, blue / 2, 255] },
+        );
+    }
+    difference
+}
+
+/// `a`, `b` and `difference` side by side, each enlarged `zoom` times, with a [`GUTTER_PIXEL`] gutter between them.
+fn strip(a: &Rgba, b: &Rgba, difference: &Rgba, zoom: u32) -> Result<Rgba, String> {
+    let (region_width, region_height) = a.dimensions();
+    let too_big = || {
+        format!(
+            "a strip of three {region_width}x{region_height} regions at {zoom}x is over {MAX_STRIP_SIDE} pixels \
+             wide; use a smaller --crop or --zoom"
+        )
+    };
+    let side = |pixels: u32| pixels.checked_mul(zoom).filter(|side| *side <= MAX_STRIP_SIDE);
+    let (width, height) = (side(region_width).ok_or_else(too_big)?, side(region_height).ok_or_else(too_big)?);
+    let total = width.checked_mul(3).and_then(|total| total.checked_add(2 * GUTTER_WIDTH));
+    let total = total.filter(|total| *total <= MAX_STRIP_SIDE).ok_or_else(too_big)?;
+    let mut strip = Rgba::filled(total, height, GUTTER_PIXEL);
+    for (index, image) in [a, b, difference].into_iter().enumerate() {
+        let enlarged = image.zoomed(zoom).ok_or_else(too_big)?;
+        strip.paste(&enlarged, index as u32 * (width + GUTTER_WIDTH), 0);
+    }
+    Ok(strip)
+}
+
+/// Writes `image` to `<out>/<relative>.<suffix>`, creating the folders, and returns the path.
+fn save_beside(out: &Path, relative: &Path, suffix: &str, image: &Rgba) -> Result<String, String> {
+    let mut name = relative.as_os_str().to_os_string();
+    name.push(".");
+    name.push(suffix);
+    let path = out.join(name);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    image.save(&path)?;
+    Ok(path.display().to_string())
 }
 
 /// Compares two JSON-lines files: the first differing line, with the pointers that differ on it. `None` when the
@@ -283,7 +352,73 @@ fn push(found: &mut Vec<String>, pointer: String) {
 mod tests {
     use serde_json::json;
 
-    use super::{MAX_POINTERS, differences};
+    use super::{GUTTER_PIXEL, GUTTER_WIDTH, MAX_POINTERS, differences};
+    use crate::png::Rgba;
+
+    fn compare_args() -> crate::debug_args::CompareArgs {
+        crate::debug_args::CompareArgs {
+            a: "a".into(),
+            b: "b".into(),
+            tolerance: 4,
+            out: None,
+            crop: None,
+            strip: false,
+            zoom: 4,
+            json: true,
+        }
+    }
+
+    fn encoded(image: &Rgba) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let rgba: Vec<u8> = image.pixels().flat_map(|(_, _, pixel)| pixel).collect();
+        crate::png::encode(&mut bytes, image.dimensions(), &rgba).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn a_crop_compares_only_its_rectangle_and_reports_in_whole_image_coordinates() {
+        let a = Rgba::filled(8, 8, [10, 10, 10, 255]);
+        let mut b = a.clone();
+        b.set_pixel(0, 0, [200, 10, 10, 255]);
+        b.set_pixel(5, 6, [10, 200, 10, 255]);
+        let (a, b) = (encoded(&a), encoded(&b));
+        let mut args = compare_args();
+        args.crop = Some(crate::debug_args::Crop { x: 4, y: 4, width: 4, height: 4 });
+        let inside = super::png(std::path::Path::new("f.png"), &a, &b, &args).unwrap().unwrap();
+        assert_eq!(inside["differing_pixels"], 1, "only the pixel inside the crop counts");
+        assert_eq!(inside["bbox"], json!({"x": 5, "y": 6, "width": 1, "height": 1}));
+        args.crop = Some(crate::debug_args::Crop { x: 2, y: 2, width: 2, height: 2 });
+        let outside = super::png(std::path::Path::new("f.png"), &a, &b, &args).unwrap().unwrap();
+        assert_eq!(outside["identical"], true);
+        args.crop = Some(crate::debug_args::Crop { x: 6, y: 6, width: 4, height: 4 });
+        let error = super::png(std::path::Path::new("f.png"), &a, &b, &args).unwrap_err();
+        assert!(error.contains("leaves the 8x8 image f.png"), "{error}");
+    }
+
+    #[test]
+    fn a_strip_puts_both_images_and_their_difference_side_by_side_enlarged() {
+        let a = Rgba::filled(2, 1, [10, 20, 30, 255]);
+        let mut b = a.clone();
+        b.set_pixel(1, 0, [200, 20, 30, 255]);
+        let difference = super::difference_image(&a, &b, 0);
+        let strip = super::strip(&a, &b, &difference, 3).unwrap();
+        let panel = 2 * 3;
+        assert_eq!(strip.dimensions(), (3 * panel + 2 * GUTTER_WIDTH, 3));
+        assert_eq!(strip.pixel(0, 0), [10, 20, 30, 255], "A, enlarged");
+        assert_eq!(strip.pixel(panel, 0), GUTTER_PIXEL, "the gutter follows A");
+        let second = panel + GUTTER_WIDTH;
+        assert_eq!(strip.pixel(second + 5, 2), [200, 20, 30, 255], "B's second pixel fills the last 3x3 block");
+        let third = 2 * second;
+        assert_eq!(strip.pixel(third + 3, 1), super::DIFFERENCE_PIXEL, "the differing pixel is marked");
+        assert_eq!(strip.pixel(third, 1), [5, 10, 15, 255], "an equal pixel is A darkened by half");
+    }
+
+    #[test]
+    fn a_strip_too_large_to_write_is_refused_before_it_is_built() {
+        let image = Rgba::filled(2000, 1, [0, 0, 0, 255]);
+        let Err(error) = super::strip(&image, &image, &image, 16) else { panic!("a strip over the limit was built") };
+        assert!(error.contains("smaller --crop or --zoom"), "{error}");
+    }
 
     #[cfg(unix)]
     #[test]
@@ -314,8 +449,7 @@ mod tests {
         let mut b = Vec::new();
         crate::png::encode(&mut a, (2, 2), &[0; 16]).unwrap();
         crate::png::encode(&mut b, (2, 2), &[0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 5, 0]).unwrap();
-        let mut args =
-            crate::debug_args::CompareArgs { a: "a".into(), b: "b".into(), tolerance: 4, out: None, json: true };
+        let mut args = compare_args();
         let compare = |args: &_| super::png(std::path::Path::new("frame.png"), &a, &b, args).unwrap().unwrap();
         let one = compare(&args);
         assert_eq!(one["differing_pixels"], 1);

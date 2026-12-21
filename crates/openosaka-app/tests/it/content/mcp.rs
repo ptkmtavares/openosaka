@@ -203,3 +203,50 @@ fn every_shop_offer_renders() {
     }
     server.finish();
 }
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+#[cfg(feature = "window")]
+fn the_menu_tools_click_a_tab_and_say_which_layer_takes_a_press() {
+    let (_scratch, mut server) = started("menu-tools", 1, 10);
+    let (refused, blocks) = server.tool("menu_hit_test", json!({ "x": 10.0, "y": 10.0 }));
+    let text = blocks.iter().find_map(|block| block["text"].as_str()).unwrap_or_default();
+    assert!(refused && text.contains("menu_open"), "a menu tool without a menu says how to open one: {text}");
+
+    let open = server.json("menu_open", json!({ "page": "settings" }));
+    assert_eq!(open["canvas"], json!([800.0, 600.0]));
+    let scale = open["scale"].as_f64().expect("scale");
+    assert!((scale - 1.25).abs() < 1e-6, "the 800x600 canvas shows the 640x480 menu at 1.25: {open}");
+
+    // The Saves tab is at (219, 48) menu points.
+    let tab = [219.0 * scale, 48.0 * scale];
+    let under = server.json("menu_hit_test", json!({ "x": tab[0], "y": tab[1] }));
+    assert!(
+        under["widgets"].as_array().expect("widgets").iter().any(|widget| widget["click"] == true),
+        "something under the tab senses a click: {under}"
+    );
+    let clicked = server.json("menu_click", json!({ "x": tab[0], "y": tab[1] }));
+    let asked = clicked["requests"].as_array().expect("requests");
+    assert!(asked.iter().any(|request| request.as_str().is_some_and(|text| text.contains("Saves"))), "{clicked}");
+
+    // A toast covers its own pill and nothing around it.
+    server.json("menu_notice", json!({ "text": "Moved" }));
+    let widgets = server.json("menu_widgets", json!({}));
+    let pill = widgets["widgets"]
+        .as_array()
+        .expect("widgets")
+        .iter()
+        .filter(|widget| widget["layer"] == "Tooltip")
+        .map(|widget| {
+            widget["interact_rect"].as_array().expect("rect").iter().map(|n| n.as_f64().expect("n")).collect::<Vec<_>>()
+        })
+        .min_by(|a, b| (a[2] - a[0]).total_cmp(&(b[2] - b[0])))
+        .expect("the toast is in the top layer");
+    let row = scale * (pill[1] + pill[3]) / 2.0;
+    let centre = server.json("menu_hit_test", json!({ "x": scale * (pill[0] + pill[2]) / 2.0, "y": row }));
+    assert_eq!(centre["top_layer"], "Tooltip");
+    let beside = server.json("menu_hit_test", json!({ "x": scale * (pill[0] - 6.0), "y": row }));
+    assert_ne!(beside["top_layer"], "Tooltip", "a toast must not take presses beside its pill: {beside}");
+    assert_eq!(server.json("menu_close", json!({}))["was_open"], true);
+    server.finish();
+}

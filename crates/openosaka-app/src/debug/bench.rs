@@ -32,13 +32,15 @@ use super::{
     engine::{Setup, WORKER_STACK_BYTES},
     params::ConfigSet,
     view,
-    world::{canvas_name, options_args},
+    world::{canvas_name, options_args, tune_values},
 };
 use crate::debug_args::{BenchArgs, Overlay};
 
 mod blend;
+mod compare;
 mod memory;
 mod overlay;
+mod quiet;
 mod render;
 
 /// The receiver `--overlay shop` offers unless `--offer` names one: an item whose model has a skinned part, which the
@@ -142,6 +144,8 @@ struct Measured {
     render_wait: Samples,
     /// The first draw and wait of each newly created renderer, including its resource initialization.
     render_first: Samples,
+    /// The GPU time of each part of a frame (`--gpu-passes`): shadow maps, scene, presentation, interface, total.
+    gpu_passes: [Samples; 5],
     physics: Value,
     /// The adapter of the offscreen renderer (`--render`).
     adapter: Option<Adapter>,
@@ -173,6 +177,11 @@ fn distribution(values: &mut [u64]) -> Value {
 /// `debug bench`.
 pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), Box<dyn Error>> {
     let warmup = u32::try_from(args.warmup).map_err(|_| format!("--warmup {} is too large", args.warmup))?;
+    if let Some(paths) = &args.compare {
+        let builds = compare::builds(paths)?;
+        return compare::run(settings_args, &args, &compare::Plan { builds, rounds: args.rounds });
+    }
+    quiet::warn_if_busy();
     let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
     let setup = Setup::new(&settings, settings_args.config.clone());
     let options = options_args(&args.world.options);
@@ -190,9 +199,11 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
     let offer = args.offer.clone().unwrap_or_else(|| DEFAULT_OFFER.to_owned());
     let canvas = canvas_name(args.world.canvas).canvas();
 
+    render::tune(&tune_values(&args.tune.tune)?)?;
     let monitor = args.power.then(Monitor::this_process).transpose()?;
     let shop_offer = offer.clone();
     let release_cycles = args.release_cycles;
+    let gpu_passes = args.gpu_passes;
     let measured = thread::Builder::new()
         .name("openosaka-bench".into())
         .stack_size(WORKER_STACK_BYTES)
@@ -226,11 +237,13 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                 render: Meter::new(count),
                 render_wait: Samples::default(),
                 render_first: Samples::default(),
+                gpu_passes: Default::default(),
                 physics: Value::Null,
                 adapter: None,
                 memory: phases,
                 scene: Value::Null,
             };
+            let mut warned_no_timestamps = false;
             for repeat_index in 0..repeat {
                 let first_repeat = repeat_index == 0;
                 let first = (measured.step.timings.all.len(), measured.frame.timings.all.len());
@@ -270,7 +283,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                         .transpose()?;
                     let mut presenter = blend.then(|| blend::Blend::new(session.assets()));
                     let size = session.canvas_size();
-                    let make_renderer = || render::Renderer::new(size, &setup);
+                    let make_renderer = || render::Renderer::new(size, &setup, gpu_passes);
                     let mut renderer = match measured.memory.as_mut().filter(|_| render && first_repeat) {
                         Some(phases) => Some(memory::load_renderer(phases, session, &make_renderer, release_cycles)?),
                         None => render.then(&make_renderer).transpose()?,
@@ -325,6 +338,21 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                                 let began = Instant::now();
                                 renderer.settle()?;
                                 measured.render_wait.record(began.elapsed());
+                                match renderer.pass_times() {
+                                    Some(times) => {
+                                        for (samples, micros) in measured.gpu_passes.iter_mut().zip(times.micros()) {
+                                            samples.record(Duration::from_secs_f64(micros / 1_000_000.0));
+                                        }
+                                    }
+                                    None if gpu_passes && !warned_no_timestamps => {
+                                        warned_no_timestamps = true;
+                                        openosaka_runtime::warning!(
+                                            "tools",
+                                            "--gpu-passes: this adapter has no timestamp queries, so the passes are not timed"
+                                        );
+                                    }
+                                    None => {}
+                                }
                             }
                             black_box(drawn);
                         }
@@ -371,6 +399,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         render: mut render_meter,
         mut render_wait,
         mut render_first,
+        gpu_passes: mut gpu_pass_samples,
         physics,
         adapter,
         memory: phases,
@@ -390,12 +419,22 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
         "repeat": repeat,
         "canvas": format!("{:?}", args.world.canvas).to_lowercase(),
         "options": args.world.options.iter().map(|(key, value)| json!([key, value])).collect::<Vec<_>>(),
+        "tune": args.tune.tune.iter().map(|(key, value)| json!([key, value])).collect::<Vec<_>>(),
         "step_us": step.timings.summary(),
         "frame_us": if frame { frame_meter.timings.summary() } else { Value::Null },
         "blend_us": if blend { blend_meter.timings.summary() } else { Value::Null },
         "render_us": if render { render_meter.timings.summary() } else { Value::Null },
         "render_wait_us": if render { render_wait.summary() } else { Value::Null },
         "render_first_us": if render && !render_first.all.is_empty() { render_first.summary() } else { Value::Null },
+        "gpu_pass_us": if gpu_pass_samples[4].all.is_empty() {
+            Value::Null
+        } else {
+            let [shadow_maps, scene, present, interface, total] = &mut gpu_pass_samples;
+            json!({
+                "shadow_maps": shadow_maps.summary(), "scene": scene.summary(), "present": present.summary(),
+                "interface": interface.summary(), "total": total.summary(),
+            })
+        },
         "overlay": args.overlay.map(|overlay| json!({
             "kind": format!("{overlay:?}").to_lowercase(),
             "offer": (overlay == Overlay::Shop).then_some(offer.as_str()),
@@ -479,6 +518,17 @@ fn print_summary(report: &Value, power: Option<&Report>, memory: &[String]) {
         line("render wait and readback", &report["render_wait_us"]);
         if !report["render_first_us"].is_null() {
             line("first render and readback", &report["render_first_us"]);
+        }
+        if !report["gpu_pass_us"].is_null() {
+            for (label, key) in [
+                ("gpu shadow maps", "shadow_maps"),
+                ("gpu scene pass", "scene"),
+                ("gpu presentation", "present"),
+                ("gpu interface", "interface"),
+                ("gpu total", "total"),
+            ] {
+                line(label, &report["gpu_pass_us"][key]);
+            }
         }
     }
     match report["peak_rss_kib"].as_u64() {
