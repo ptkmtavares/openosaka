@@ -35,6 +35,12 @@ const MAX_SLOPE_BIAS: f32 = 0.12;
 // The texels the slope bias covers: the smooth filter reaches two texels each side of a receiver, so three leave one
 // over for the receiver's own texel.
 const FILTER_TEXELS: f32 = 3.0;
+// How far apart, in texels, the four smooth comparisons of a rigid shadow sit along each axis: their average widens the
+// kernel from a four by four texel footprint to seven by seven, which hides the steps of a long silhouette that runs
+// close to a texel row, as on the rail of a table, at the cost of a softer shadow edge. The slope bias grows by the
+// same texels. Source: tuned by eye on the debug capture of a report that showed the steps (update 365), where 1 and 2
+// left them visible and 3 removed them.
+const RIGID_SPREAD: f32 = 3.0;
 // Where the surface's turn from the light fades the direct light, as the cosine of the angle it faces the light at:
 // none lost above the second number, all lost below the first, the original's wrap-around of about 70 to 100 degrees
 // either side. Source: the original's light wraps around a body; the numbers are tuned on captures of Osaka's shadow
@@ -91,9 +97,13 @@ fn rigid_visibility(ray: vec3f, near: f32, n: vec3f, normal_span: f32) -> f32 {
     let size = min(crop.z * tile.z, crop.w * tile.w);
     let a = abs(n);
     let transverse = a.x + a.y + a.z - a[face_index >> 1u];
-    let biased = atlas_depth(sloped(transverse, face.z * near, normal_span, size, 1.0, FILTER_TEXELS));
-    let pixel = vec2f(edge.x, -edge.y) * 0.5 + vec2f(0.5);
-    return smooth_depth(rigid_depth, tile.xy, pixel * tile.zw, tile.zw, biased);
+    let biased = atlas_depth(sloped(transverse, face.z * near, normal_span, size, 1.0, FILTER_TEXELS + RIGID_SPREAD));
+    let at = (vec2f(edge.x, -edge.y) * 0.5 + vec2f(0.5)) * tile.zw;
+    let s = 0.5 * RIGID_SPREAD;
+    return 0.25 * (smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, -s), tile.zw, biased)
+        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, -s), tile.zw, biased)
+        + smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, s), tile.zw, biased)
+        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, s), tile.zw, biased));
 }
 
 // The same smooth comparison in the view of the moving casters. A receiver outside the view is beyond its casters.
