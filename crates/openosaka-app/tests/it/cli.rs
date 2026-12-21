@@ -562,8 +562,7 @@ fn zip_names(path: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 fn a_crash_saves_a_bug_report_with_the_journal_and_the_panic() -> TestResult {
     let scratch = Scratch::new("crash-test")?;
     let output = scratch.run(&["--preset", "original", "--set", "audio.volume=7", "debug", "crash-test"])?;
-    // A test build unwinds to 101; a release build (`panic = "abort"`) dies by SIGABRT after the hook ran.
-    assert!(matches!(output.status.code(), Some(101) | None), "{:?}\n{}", output.status, stderr(&output));
+    assert_eq!(output.status.code(), Some(101), "{:?}\n{}", output.status, stderr(&output));
     let text = stderr(&output);
     let (_, saved) = text.split_once("bug report saved to ").ok_or_else(|| format!("no report path in:\n{text}"))?;
     let zip = Path::new(saved.lines().next().ok_or("empty report path")?);

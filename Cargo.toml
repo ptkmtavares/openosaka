@@ -172,7 +172,8 @@ opt-level = 3
 strip = "symbols"
 # Link-time optimization removes dead code across crates
 lto = "fat"
-# Disable stack unwinding to save space
-panic = "abort"
 # Maximize optimization at the cost of a longer build
 codegen-units = 1
+# No `panic = "abort"`: the Luau VM raises errors as C++ exceptions, which cross Rust frames (the `data` functions, the
+# instruction budget), so under abort a mistake in a mod's rules kills the process instead of refusing the mod. Dev and
+# test builds always unwind, so only a release build shows it.
