@@ -1,6 +1,9 @@
+// The light's position, the face's number, and the rectangle of the face that the tile holds: its centre and then the
+// scale that takes it to the tile's edges, in `x / z` and `y / z` of the face.
 struct Face {
     light: vec4f,
     index: vec4f,
+    crop: vec4f,
 }
 @group(0) @binding(0) var<uniform> face: Face;
 
@@ -26,7 +29,7 @@ struct AtlasOut {
     let p = face_space(position.xyz - face.light.xyz);
     // The clip depth only clips against the near distance; the fragment writes the depth.
     var out: AtlasOut;
-    out.clip = vec4f(p.xy, ATLAS_NEAR, p.z);
+    out.clip = vec4f((p.xy - face.crop.xy * p.z) * face.crop.zw, ATLAS_NEAR, p.z);
     out.along = p.z;
     return out;
 }

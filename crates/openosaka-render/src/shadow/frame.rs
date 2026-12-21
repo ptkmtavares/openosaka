@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use super::{
     casters::Receiver,
-    maps::ATLAS_COLUMNS,
+    crop::{ATLAS_TILES, Crop, FACES},
     views::{MAX_VIEWS, View, view_tile},
 };
 
@@ -20,11 +20,15 @@ const ROW_EYE: usize = 1;
 const ROW_COUNTS: usize = 2;
 const ROW_AO_ORIGIN: usize = 3;
 const ROW_AO_SCALE: usize = 4;
-/// Rows of `ShadowFrame` before its views.
+/// Rows of `ShadowFrame` before its crops.
 const HEADER_ROWS: usize = HEADER.len();
-/// Bytes of the frame's `ShadowFrame`: the header rows, then four rows per view (the sphere the view frames, then rows
-/// from a world position to the view). The views' depth pass reads all of it.
-pub(crate) const SHADOW_FRAME_BYTES: u64 = ((HEADER_ROWS + 4 * MAX_VIEWS) * 16) as u64;
+/// The row of the first crop: one row per face of the rigid atlas, the crop's centre then its scale.
+const ROW_CROPS: usize = HEADER_ROWS;
+/// Rows of `ShadowFrame` before its views.
+const VIEW_ROWS: usize = ROW_CROPS + FACES;
+/// Bytes of the frame's `ShadowFrame`: the header rows, the crops, then four rows per view (the sphere the view
+/// frames, then rows from a world position to the view). The views' depth pass reads all of it.
+pub(crate) const SHADOW_FRAME_BYTES: u64 = ((VIEW_ROWS + 4 * MAX_VIEWS) * 16) as u64;
 
 /// The bytes of one frame's `ShadowFrame`, which the presenter groups copy into their frame buffers.
 pub(crate) struct FrameBytes {
@@ -79,10 +83,17 @@ impl FrameBytes {
         self.set_floats(ROW_AO_SCALE, [scale[0], scale[1], scale[2], 0.0]);
     }
 
+    /// Where the rigid casters fall in each face of the atlas.
+    pub(crate) fn set_crops(&mut self, crops: &[Crop; FACES]) {
+        for (face, crop) in crops.iter().enumerate() {
+            self.set_floats(ROW_CROPS + face, crop.row());
+        }
+    }
+
     /// The views, the unused ones empty.
     pub(crate) fn set_views(&mut self, views: &[View; MAX_VIEWS]) {
         for (index, view) in views.iter().enumerate() {
-            let first = HEADER_ROWS + 4 * index;
+            let first = VIEW_ROWS + 4 * index;
             self.set_floats(first, view.bounds);
             for (offset, rows) in view.rows.into_iter().enumerate() {
                 self.set_floats(first + 1 + offset, rows);
@@ -102,8 +113,16 @@ fn frame_declarations() -> String {
     for (name, ty) in HEADER {
         let _ = writeln!(text, "    {name}: {ty},");
     }
+    let _ = writeln!(text, "    crops: array<vec4f, {FACES}>,");
     let _ = writeln!(text, "    views: array<CasterView, {MAX_VIEWS}>,\n}}");
     text
+}
+
+/// The tiles of the rigid atlas as a WGSL private array, from [`ATLAS_TILES`]: each face's corner and size in texels.
+fn atlas_tiles() -> String {
+    let tiles: Vec<String> =
+        ATLAS_TILES.iter().map(|[x, y, width, height]| format!("vec4f({x}.0, {y}.0, {width}.0, {height}.0)")).collect();
+    format!("var<private> ATLAS_TILES: array<vec4f, {FACES}> = array<vec4f, {FACES}>({});", tiles.join(", "))
 }
 
 /// The tiles of the views as a WGSL private array, from [`view_tile`].
@@ -118,12 +137,12 @@ fn view_tiles() -> String {
 }
 
 /// Fills the placeholders of a shader that reads the shadow frame or the draw words: the frame's declarations, the
-/// tiles of the views, the columns of the rigid atlas and the numbers of the receiver kinds.
+/// tiles of the views and of the rigid atlas, and the numbers of the receiver kinds.
 pub(crate) fn inject(source: &str) -> String {
     source
         .replace("__SHADOW_FRAME__", &frame_declarations())
         .replace("__VIEW_TILES__", &view_tiles())
-        .replace("__ATLAS_COLUMNS__", &ATLAS_COLUMNS.to_string())
+        .replace("__ATLAS_TILES__", &atlas_tiles())
         .replace("__KIND_MASK__", &((1u32 << Receiver::KIND_BITS) - 1).to_string())
         .replace("__ACTOR_SHIFT__", &Receiver::KIND_BITS.to_string())
         .replace("__DEFORMING_RECEIVER__", &Receiver::Deforming.kind().to_string())
@@ -147,8 +166,9 @@ mod tests {
         }
         let text = frame_declarations();
         let fields = text.lines().filter(|line| line.starts_with("    ") && line.contains("vec")).count();
-        // The header rows, then the four fields of `CasterView`, which the declaration lists once.
-        assert_eq!(fields, HEADER_ROWS + 4);
+        // The header rows, then the four fields of `CasterView`, which the declaration lists once, and the crops.
+        assert_eq!(fields, HEADER_ROWS + 4 + 1);
+        assert!(text.contains(&format!("crops: array<vec4f, {FACES}>")));
         assert!(text.contains(&format!("array<CasterView, {MAX_VIEWS}>")));
     }
 
@@ -177,7 +197,7 @@ mod tests {
             assert!(text.contains(&format!("vec3f({x}.0, {y}.0, {size}.0)")), "{text}");
         }
         assert!(
-            !inject("__SHADOW_FRAME__ __VIEW_TILES__ __ATLAS_COLUMNS__ __KIND_MASK__ __ACTOR_SHIFT__").contains("__")
+            !inject("__SHADOW_FRAME__ __VIEW_TILES__ __ATLAS_TILES__ __KIND_MASK__ __ACTOR_SHIFT__").contains("__")
         );
     }
 }

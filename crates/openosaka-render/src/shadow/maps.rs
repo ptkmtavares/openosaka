@@ -1,19 +1,22 @@
 use super::{
     ATLAS_SHADER, DEPTH_SHADER,
+    crop::{ATLAS_SIZE, ATLAS_TILES, Crop, FACES},
     frame::{SHADOW_FRAME_BYTES, inject},
     mesh::RigidMesh,
     views::{VIEW_ATLAS, ViewDraw, view_tile},
 };
 
-const FACE_COUNT: u32 = 6;
 const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = super::DEPTH_MAP_FORMAT;
 
 /// The projection and depth pipeline of the cube faces of the rigid atlas.
 struct Radial {
     pipeline: wgpu::RenderPipeline,
-    face_buffers: [wgpu::Buffer; 6],
-    face_groups: [wgpu::BindGroup; 6],
+    face_buffers: [wgpu::Buffer; FACES],
+    face_groups: [wgpu::BindGroup; FACES],
 }
+
+/// Bytes of a face's constants: the light's position, the face's number, and its crop (centre then scale).
+const FACE_BYTES: u64 = 48;
 
 impl Radial {
     fn new(device: &wgpu::Device) -> Self {
@@ -33,7 +36,7 @@ impl Radial {
         let face_buffers = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("raster face constants"),
-                size: 32,
+                size: FACE_BYTES,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
@@ -92,22 +95,14 @@ impl Radial {
         Self { pipeline: shadow_pipeline, face_buffers, face_groups }
     }
 
-    fn set_light(&self, queue: &wgpu::Queue, light: [f32; 3]) {
-        for (face, buffer) in self.face_buffers.iter().enumerate() {
-            let words = [[light[0], light[1], light[2], 0.0], [face as f32, 0.0, 0.0, 0.0]]
+    fn set_faces(&self, queue: &wgpu::Queue, light: [f32; 3], crops: &[Crop; FACES]) {
+        for (face, (buffer, crop)) in self.face_buffers.iter().zip(crops).enumerate() {
+            let words = [[light[0], light[1], light[2], 0.0], [face as f32, 0.0, 0.0, 0.0], crop.row()]
                 .map(|row| row.map(f32::to_ne_bytes));
             queue.write_buffer(buffer, 0, words.as_flattened().as_flattened());
         }
     }
 }
-
-/// Texels along a face of the rigid atlas, which keeps the steps small in shadows by the far walls. The atlas is
-/// 3072 texels wide, within the 4096 every Vulkan device supports (Direct3D 12 supports 16384), and is drawn only when
-/// the rigid geometry or the light changes.
-const ATLAS_FACE: u32 = 1024;
-/// Cube faces are packed three across in two rows.
-pub(crate) const ATLAS_COLUMNS: u32 = 3;
-const ATLAS_ROWS: u32 = FACE_COUNT / ATLAS_COLUMNS;
 
 /// Shadow maps for the scene: a radial atlas of the rigid geometry, kept until the geometry or the light changes, and
 /// one view per group of moving casters, drawn in one pass so the Osaka mesh need not sample its own shadow.
@@ -196,7 +191,7 @@ impl SceneMaps {
         });
         Self {
             radial: Radial::new(device),
-            rigid: depth_map("room shadow atlas", ATLAS_FACE * ATLAS_COLUMNS, ATLAS_FACE * ATLAS_ROWS),
+            rigid: depth_map("room shadow atlas", ATLAS_SIZE[0], ATLAS_SIZE[1]),
             moving: depth_map("room shadow caster views", VIEW_ATLAS, VIEW_ATLAS),
             views_pipeline,
             views_layout,
@@ -241,14 +236,13 @@ impl SceneMaps {
         encoder: &mut wgpu::CommandEncoder,
         mesh: &RigidMesh,
         light: [f32; 3],
+        crops: &[Crop; FACES],
         moving: Option<(MovingCasters<'_>, &[ViewDraw])>,
     ) {
         let key = (mesh.key, light.map(f32::to_bits));
         if self.cached_rigid != Some(key) {
-            if self.cached_rigid.is_none_or(|(_, before)| before != key.1) {
-                self.radial.set_light(queue, light);
-            }
-            self.draw_rigid(encoder, mesh);
+            self.radial.set_faces(queue, light, crops);
+            self.draw_rigid(encoder, mesh, crops);
             self.cached_rigid = Some(key);
             tracing::debug!(target: "openosaka::graphics", event = "graphics.room_shadow_map",
                 rigid_vertices = mesh.vertices, light = ?light, "Room shadow map refreshed");
@@ -258,19 +252,20 @@ impl SceneMaps {
         }
     }
 
-    fn draw_rigid(&self, encoder: &mut wgpu::CommandEncoder, mesh: &RigidMesh) {
+    fn draw_rigid(&self, encoder: &mut wgpu::CommandEncoder, mesh: &RigidMesh, crops: &[Crop; FACES]) {
         let mut pass = depth_pass(encoder, &self.rigid);
         if mesh.vertices == 0 {
             return;
         }
         pass.set_pipeline(&self.radial.pipeline);
         pass.set_vertex_buffer(0, mesh.buffer.slice(..));
-        for face in 0..FACE_COUNT {
-            let x = face % ATLAS_COLUMNS * ATLAS_FACE;
-            let y = face / ATLAS_COLUMNS * ATLAS_FACE;
-            pass.set_viewport(x as f32, y as f32, ATLAS_FACE as f32, ATLAS_FACE as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, ATLAS_FACE, ATLAS_FACE);
-            pass.set_bind_group(0, &self.radial.face_groups[face as usize], &[]);
+        for (face, ([x, y, width, height], crop)) in ATLAS_TILES.into_iter().zip(crops).enumerate() {
+            if crop.is_empty() {
+                continue;
+            }
+            pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, width, height);
+            pass.set_bind_group(0, &self.radial.face_groups[face], &[]);
             pass.draw(0..mesh.vertices, 0..1);
         }
     }

@@ -16,8 +16,8 @@ const KIND_MASK: u32 = __KIND_MASK__u;
 const ACTOR_SHIFT: u32 = __ACTOR_SHIFT__u;
 // The tiles of the moving casters' views in their atlas: the corner and the side, in texels.
 __VIEW_TILES__
-// The columns of faces in the rigid atlas.
-const ATLAS_COLUMNS: u32 = __ATLAS_COLUMNS__u;
+// The tile of each face in the rigid atlas: its corner and its size, in texels.
+__ATLAS_TILES__
 
 // The smallest bias, in room units, that lifts a receiver off its own shadow map texel, and the share of its distance
 // from the light that the bias grows by. Sixteen bits steps the depth by 0.031 units (`ATLAS_FAR / 65535`), which the
@@ -47,7 +47,7 @@ const TERMINATOR_TO: f32 = 0.35;
 // texel pitch even when the camera magnifies the map. Source: the bicubic PCF filter of the Open 3D Engine
 // (`BicubicPcfFilters.azsli`), after the bicubic filtering in fewer taps and the GPU Gems 2 third-order
 // texture filter.
-fn smooth_depth(map: texture_depth_2d, origin: vec2f, pixel: vec2f, size: f32, reference: f32) -> f32 {
+fn smooth_depth(map: texture_depth_2d, origin: vec2f, pixel: vec2f, size: vec2f, reference: f32) -> f32 {
     let scaled = pixel + vec2f(0.5);
     let base = floor(scaled);
     let fraction = scaled - base;
@@ -57,9 +57,9 @@ fn smooth_depth(map: texture_depth_2d, origin: vec2f, pixel: vec2f, size: f32, r
     let o1 = fraction / w1 + 1.0;
     let centre = base - vec2f(0.5);
     let inv = vec2f(1.0) / vec2f(textureDimensions(map));
-    // Keep the hardware's four comparisons of each tap inside this face, not a neighbour in the atlas.
+    // Keep the hardware's four comparisons of each tap inside this tile, not a neighbour in the atlas.
     let low = vec2f(0.5);
-    let high = vec2f(size - 0.5);
+    let high = size - vec2f(0.5);
     let a = textureSampleCompareLevel(map, depth_compare, (origin + clamp(centre + vec2f(o0.x, o0.y), low, high)) * inv, reference);
     let b = textureSampleCompareLevel(map, depth_compare, (origin + clamp(centre + vec2f(o1.x, o0.y), low, high)) * inv, reference);
     let c = textureSampleCompareLevel(map, depth_compare, (origin + clamp(centre + vec2f(o0.x, o1.y), low, high)) * inv, reference);
@@ -76,16 +76,24 @@ fn sloped(transverse: f32, depth: f32, normal_span: f32, size: f32, tan_half: f3
     return depth / (1.0 + slope);
 }
 
-// The smooth depth comparison for the shadows of fixed geometry.
+// The smooth depth comparison for the shadows of fixed geometry. A receiver outside the rectangle of its face that
+// holds casters has none between it and the light.
 fn rigid_visibility(ray: vec3f, near: f32, n: vec3f, normal_span: f32) -> f32 {
     let face = cube_projection(ray);
-    let size = f32(textureDimensions(rigid_depth).x / ATLAS_COLUMNS);
-    let a = abs(n);
-    let transverse = a.x + a.y + a.z - a[u32(face.w) >> 1u];
-    let biased = atlas_depth(sloped(transverse, face.z * near, normal_span, size, 1.0, FILTER_TEXELS));
     let face_index = u32(face.w);
-    let origin = vec2f(f32(face_index % ATLAS_COLUMNS), f32(face_index / ATLAS_COLUMNS)) * size;
-    return smooth_depth(rigid_depth, origin, face.xy * size, size, biased);
+    let crop = shadow_frame.crops[face_index];
+    let tile = ATLAS_TILES[face_index];
+    // The face's `x / z` and `y / z`, then the position in the tile from -1 to 1.
+    let across = vec2f(face.x * 2.0 - 1.0, 1.0 - face.y * 2.0);
+    let edge = (across - crop.xy) * crop.zw;
+    if crop.z == 0.0 || any(abs(edge) > vec2f(1.0)) { return 1.0; }
+    // The texel with the most of the face's angle, which sets the bias.
+    let size = min(crop.z * tile.z, crop.w * tile.w);
+    let a = abs(n);
+    let transverse = a.x + a.y + a.z - a[face_index >> 1u];
+    let biased = atlas_depth(sloped(transverse, face.z * near, normal_span, size, 1.0, FILTER_TEXELS));
+    let pixel = vec2f(edge.x, -edge.y) * 0.5 + vec2f(0.5);
+    return smooth_depth(rigid_depth, tile.xy, pixel * tile.zw, tile.zw, biased);
 }
 
 // The same smooth comparison in the view of the moving casters. A receiver outside the view is beyond its casters.
@@ -100,7 +108,7 @@ fn moving_visibility(index: u32, p: vec4f, near: f32, n: vec3f, normal_span: f32
     let tan_half = inverseSqrt(dot(caster.x.xyz, caster.x.xyz));
     let transverse = (abs(dot(n, caster.x.xyz)) + abs(dot(n, caster.y.xyz))) * tan_half;
     let biased = atlas_depth(sloped(transverse, depth * near, normal_span, size, tan_half, FILTER_TEXELS));
-    return smooth_depth(moving_depth, tile.xy, (view * 0.5 + 0.5) * size, size, biased);
+    return smooth_depth(moving_depth, tile.xy, (view * 0.5 + 0.5) * size, vec2f(size), biased);
 }
 
 // No map reads when the lamp-to-receiver segment clears the caster sphere, including the filter footprint.

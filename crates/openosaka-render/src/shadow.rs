@@ -2,6 +2,7 @@
 
 mod ambient;
 pub(crate) mod casters;
+mod crop;
 pub(crate) mod frame;
 pub(crate) mod maps;
 pub(crate) mod mesh;
@@ -13,6 +14,7 @@ use openosaka_scene::scene::{PreparedDraw, PreparedScene, SceneAssets, ShaderFam
 use self::{
     ambient::AmbientVolume,
     casters::{Receiver, TriangleCache, invert_affine},
+    crop::{Crop, FACES, face_crops},
     frame::{FrameBytes, SHADOW_FRAME_BYTES},
     maps::{MovingCasters, SceneMaps},
     mesh::RigidMesh,
@@ -107,6 +109,9 @@ pub(crate) struct ShadowPass {
     generation: u64,
     pending: bool,
     light: Option<[f32; 3]>,
+    /// Where the rigid casters fall in each face of the light's cube, for the rigid set and light they were made for.
+    crops: [Crop; FACES],
+    crops_for: Option<(u64, [u32; 3])>,
     /// Only shared draws promise that a revision identifies the geometry and light.
     shared_frame: Option<(u64, u64)>,
     moving_dirty: bool,
@@ -124,6 +129,8 @@ impl ShadowPass {
             generation: 0,
             pending: false,
             light: None,
+            crops: [Crop::EMPTY; FACES],
+            crops_for: None,
             shared_frame: None,
             moving_dirty: false,
         }
@@ -166,6 +173,11 @@ impl ShadowPass {
         let triangles = &self.triangles.triangles;
         let [x, y, z, _] = light.world_position;
         self.mesh.update(device, queue, &triangles.rigid, rigid_key)?;
+        let crops_for = (rigid_key, [x, y, z].map(f32::to_bits));
+        if self.crops_for != Some(crops_for) {
+            self.crops = face_crops([x, y, z], &triangles.rigid);
+            self.crops_for = Some(crops_for);
+        }
         self.ambient.update(
             queue,
             &[&triangles.rigid, &triangles.decals, &triangles.resting],
@@ -179,6 +191,7 @@ impl ShadowPass {
         self.frame.set_light([x, y, z], LIGHT_RADIUS);
         self.frame.set_eye([eye(0), eye(4), eye(8)]);
         self.frame.set_counts(!triangles.rigid.is_empty(), self.views.active());
+        self.frame.set_crops(&self.crops);
         self.frame.set_ambient(placement.origin, placement.scale);
         self.frame.set_views(self.views.slots());
         self.light = Some([x, y, z]);
@@ -196,7 +209,7 @@ impl ShadowPass {
     ) {
         if let Some(light) = self.light {
             let moving = moving.filter(|_| self.moving_dirty).map(|moving| (moving, self.views.draws()));
-            self.maps.encode(queue, encoder, &self.mesh, light, moving);
+            self.maps.encode(queue, encoder, &self.mesh, light, &self.crops, moving);
             self.moving_dirty = false;
         }
     }
