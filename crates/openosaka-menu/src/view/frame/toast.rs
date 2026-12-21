@@ -1,7 +1,7 @@
 //! The toasts: a column under the top edge of the panel, newest at the bottom, each with its own lifetime and entrance.
 use std::time::{Duration, Instant};
 
-use egui::{Align, Id, Layout, Order, Rect, UiBuilder, pos2, vec2};
+use egui::{Id, Order, Rect, pos2};
 
 use super::super::{
     events::{self, Part},
@@ -78,46 +78,38 @@ impl Toasts {
             return;
         }
         let mut dismissed = None;
-        egui::Area::new(Id::unique("menu-toasts"))
-            .order(Order::Tooltip)
-            .pivot(egui::Align2::CENTER_TOP)
-            .fixed_pos(pos2(panel.center().x, panel.top() + TOAST_TOP))
-            .fade_in(false)
-            .show(egui, |ui| {
-                ui.set_min_width(TOAST_COLUMN_W.min((panel.width() + 2.0 * tokens::PANEL_INSET_X) / 2.0));
-                ui.spacing_mut().item_spacing.y = TOAST_GAP;
-                for (index, toast) in self.items.iter().enumerate() {
-                    let progress = tweens.value(events::tween_id(toast.id, Part::ToastIn), style.now).unwrap_or(1.0);
-                    let tone = match toast.tone {
-                        model::Tone::Info => super::super::style::Tone::Info,
-                        model::Tone::Warn => super::super::style::Tone::Warn,
-                        model::Tone::Danger => super::super::style::Tone::Danger,
-                    };
-                    // The toast comes down into its place: it is drawn higher while it enters, and the column keeps
-                    // the room of its final place.
-                    let width = ui.available_width();
-                    let rise = tokens::TOAST_IN_FROM_Y * (1.0 - progress);
-                    let at = Rect::from_min_size(ui.cursor().min - vec2(0.0, rise), vec2(width, 400.0));
-                    let mut child = ui.new_child(
-                        UiBuilder::new().id_salt(toast.id).max_rect(at).layout(Layout::top_down(Align::Center)),
-                    );
-                    child.multiply_opacity(progress);
-                    let (_, button) = accessories::toast_tone(
-                        &mut child,
-                        style,
-                        &toast.text,
-                        toast.undo.as_ref().map(|_| "Undo"),
-                        tone,
-                    );
-                    ui.allocate_space(vec2(width, child.min_rect().height()));
-                    if button.is_some_and(|response| response.clicked()) {
-                        if let Some(action) = &toast.undo {
-                            actions.push(action.clone());
-                        }
-                        dismissed = Some(index);
-                    }
+        let column = TOAST_COLUMN_W.min((panel.width() + 2.0 * tokens::PANEL_INSET_X) / 2.0);
+        let mut top = panel.top() + TOAST_TOP;
+        // One area per toast, as wide as the toast: an area takes the clicks of its whole rectangle, so one area for
+        // the column would keep the controls beside and between the toasts from being pressed.
+        for (index, toast) in self.items.iter().enumerate() {
+            let progress = tweens.value(events::tween_id(toast.id, Part::ToastIn), style.now).unwrap_or(1.0);
+            let tone = match toast.tone {
+                model::Tone::Info => super::super::style::Tone::Info,
+                model::Tone::Warn => super::super::style::Tone::Warn,
+                model::Tone::Danger => super::super::style::Tone::Danger,
+            };
+            // The toast comes down into its place: it is drawn higher while it enters, and the column keeps the
+            // room of its final place.
+            let rise = tokens::TOAST_IN_FROM_Y * (1.0 - progress);
+            let shown = egui::Area::new(toast.id.with("area"))
+                .order(Order::Tooltip)
+                .pivot(egui::Align2::CENTER_TOP)
+                .fixed_pos(pos2(panel.center().x, top - rise))
+                .fade_in(false)
+                .show(egui, |ui| {
+                    ui.set_max_width(column);
+                    ui.multiply_opacity(progress);
+                    accessories::toast_tone(ui, style, &toast.text, toast.undo.as_ref().map(|_| "Undo"), tone).1
+                });
+            top += shown.response.rect.height() + TOAST_GAP;
+            if shown.inner.is_some_and(|response| response.clicked()) {
+                if let Some(action) = &toast.undo {
+                    actions.push(action.clone());
                 }
-            });
+                dismissed = Some(index);
+            }
+        }
         if let Some(index) = dismissed {
             self.items.remove(index);
         }
@@ -127,6 +119,46 @@ impl Toasts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One frame with the toasts over a control that lies on the column's centre line, to the left of the toast, and
+    /// whether that control was pressed.
+    fn pressed_beside_the_toast(events: Vec<egui::Event>, egui: &egui::Context, toasts: &mut Toasts) -> bool {
+        let now = Instant::now();
+        let style = Style { palette: &tokens::LIGHT, text: 1.0, reduced_motion: true, now };
+        let panel = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1000.0, 400.0));
+        let mut pressed = false;
+        let input = egui::RawInput { screen_rect: Some(panel), events, ..Default::default() };
+        let mut output = egui.run_ui(input, |ui| {
+            let under = Rect::from_min_size(pos2(250.0, 20.0), egui::vec2(50.0, 40.0));
+            pressed = ui.interact(under, Id::unique("control under the toasts"), egui::Sense::click()).clicked();
+            toasts.show(ui.ctx(), &style, panel, &mut Tweens::default(), &mut Vec::new());
+        });
+        output.textures_delta.clear();
+        pressed
+    }
+
+    #[test]
+    fn a_control_beside_a_toast_still_takes_the_press() {
+        let egui = egui::Context::default();
+        egui.set_fonts(crate::fonts::definitions());
+        let mut toasts = Toasts::default();
+        toasts.push("Moved".into(), None, model::Tone::Info, Instant::now());
+        // The toast is about 100 wide at the panel's centre, 500; the control sits at 250 to 300, inside the column
+        // the toasts are laid out in but outside the toast.
+        let at = pos2(275.0, 40.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // Frames before the press, so that the layers know where the widgets are.
+        for _ in 0..3 {
+            pressed_beside_the_toast(vec![egui::Event::PointerMoved(at)], &egui, &mut toasts);
+        }
+        pressed_beside_the_toast(vec![button(true)], &egui, &mut toasts);
+        assert!(pressed_beside_the_toast(vec![button(false)], &egui, &mut toasts), "the toast took the press");
+    }
 
     #[test]
     fn messages_stack_up_to_the_limit_and_leave_by_their_own_time() {
