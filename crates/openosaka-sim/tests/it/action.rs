@@ -61,6 +61,7 @@ fn load_action_origins() -> Vec<ActionOrigin<'static>> {
     .map(|(index, action_name)| ActionOrigin {
         action_name,
         stored_origin: [index as f32 * 10.0, 0.0, index as f32 * -5.0],
+        clip_period: None,
     })
     .collect()
 }

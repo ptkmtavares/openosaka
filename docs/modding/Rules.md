@@ -240,7 +240,8 @@ conflict a rule that two mods change or remove. The last mod in the load order r
 
 A rule function that fails while the game runs does not stop the game: one that reads a gate another mod removed, returns
 the wrong type, calls `error`, never ends, or names a sound or an object the game does not have, and a script that queues
-a number that is not finite or is past 16777216. The game starts again without the mod whose rule file the error names,
+a number that is not finite or is past 16777216, or that repeats a clip more often than the game can count its frames
+(a time in ticks ends in `t`, as in `"2000t"`). The game starts again without the mod whose rule file the error names,
 prints `mod <id> ignored: its rules failed while playing: ...` and keeps the other mods. A failure that names no mod's
 file is a failure of the built-in rules and
 ends the run with the error. The build refuses what the built-in rules read: a gate they use cannot be removed (change its

@@ -77,8 +77,10 @@ const MEASURED_RUNS: u64 = 400;
 
 #[test]
 fn a_script_allocates_nothing_once_the_vm_has_run_one() {
-    let origins: Vec<ActionOrigin<'static>> =
-        ORIGIN_NAMES.iter().map(|&action_name| ActionOrigin { action_name, stored_origin: [1.0, 2.0, 3.0] }).collect();
+    let origins: Vec<ActionOrigin<'static>> = ORIGIN_NAMES
+        .iter()
+        .map(|&action_name| ActionOrigin { action_name, stored_origin: [1.0, 2.0, 3.0], clip_period: None })
+        .collect();
     let rules = crate::support::rules();
     let mut out: Vec<Command> = Vec::with_capacity(64);
     for (layers, key) in LAYERS.into_iter().flat_map(|layers| KEYS.into_iter().map(move |key| (layers, key))) {

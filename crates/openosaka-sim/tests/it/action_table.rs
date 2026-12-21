@@ -161,7 +161,7 @@ impl State {
             // A duplicate carries other values: the first entry of a name wins.
             for _ in 0..copies {
                 let stored_origin = [stream.coordinate(), stream.coordinate(), stream.coordinate()];
-                origins.push(ActionOrigin { action_name: name, stored_origin });
+                origins.push(ActionOrigin { action_name: name, stored_origin, clip_period: None });
             }
         }
         // The lookup is by name, not by position.
@@ -322,7 +322,11 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
                                 .unwrap_or_else(|| panic!("{name} is not in ORIGIN_NAMES"));
                             assert!(first_origin(&origins, name).is_none(), "{name} reported though present");
                             found.insert(name);
-                            origins.push(ActionOrigin { action_name: name, stored_origin: [1.0, 2.0, 3.0] });
+                            origins.push(ActionOrigin {
+                                action_name: name,
+                                stored_origin: [1.0, 2.0, 3.0],
+                                clip_period: None,
+                            });
                         }
                         Err(ExpansionError::Script(error)) => panic!("{key}: {error}"),
                     }
@@ -337,8 +341,10 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
 /// Every key of the dispatch expands to commands when all its origins exist; every other key to nothing, without a draw.
 #[test]
 fn every_dispatch_key_expands_and_every_other_key_does_not() {
-    let origins: Vec<ActionOrigin<'static>> =
-        ORIGIN_NAMES.iter().map(|&action_name| ActionOrigin { action_name, stored_origin: [1.0, 2.0, 3.0] }).collect();
+    let origins: Vec<ActionOrigin<'static>> = ORIGIN_NAMES
+        .iter()
+        .map(|&action_name| ActionOrigin { action_name, stored_origin: [1.0, 2.0, 3.0], clip_period: None })
+        .collect();
     let actor = Actor {
         sleeping: false,
         in_nightwear: true,

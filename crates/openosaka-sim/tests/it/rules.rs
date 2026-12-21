@@ -3,7 +3,7 @@
 use openosaka_rules::ScriptError;
 use openosaka_rules::stage::SourceFile;
 use openosaka_sim::Rng;
-use openosaka_sim::action::{Actor, Command, ExpansionError, expand_script};
+use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
 use openosaka_sim::choice::{Facts, pick};
 use openosaka_sim::declared::Rules;
 use openosaka_sim::layer::Layers;
@@ -132,12 +132,16 @@ fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
         SourceFile::builtin("required.luau", REQUIRED),
         SourceFile::builtin(
             "commands.luau",
-            r#"data:extend { { type = "command", name = "wait" }, { type = "command", name = "face" } }"#,
+            r#"data:extend { { type = "command", name = "wait" }, { type = "command", name = "face" },
+                              { type = "command", name = "stand" } }"#,
         ),
         SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source: &source },
     ];
     let rules = Rules::load_files(&files).expect("the rules load");
-    let ran = expand_script("tuner:run", &actor(&rules), &mut Rng::new(1)).err().map(|error| error.to_string());
+    // `stand` is a clip of 200 frames.
+    let origins = [ActionOrigin { action_name: "stand", stored_origin: [0.0; 3], clip_period: Some(200.0) }];
+    let with_clip = Actor { action_origins: &origins, ..actor(&rules) };
+    let ran = expand_script("tuner:run", &with_clip, &mut Rng::new(1)).err().map(|error| error.to_string());
     ran.into_iter().chain(picked(&rules).err().map(|error| error.to_string())).collect()
 }
 
@@ -153,6 +157,7 @@ fn a_failing_rule_of_a_mod_names_its_file() {
         ("unknown sound", "a.sound(\"tuner:nope\")", "return false", "return 1", "manual audio event"),
         ("unknown object", "a.walk_to(\"nope\", \"both\")", "return false", "return 1", "action origin for `nope`"),
         ("unusable wait", "a.emit(\"wait\", 1e30)", "return false", "return 1", "cannot run"),
+        ("a tick count without its `t`", "a.emit(\"stand\", 16000000)", "return false", "return 1", "cannot run"),
         ("unusable face", "a.emit(\"face\", -1, 1, 100)", "return false", "return 1", "cannot run"),
         ("walk to nowhere", "a.walk(0 / 0, 0, \"both\")", "return false", "return 1", "cannot run"),
         ("emit of no command", "a.emit(\"stnad\", \"2000t\")", "return false", "return 1", "`stnad`"),

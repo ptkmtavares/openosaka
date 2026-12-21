@@ -165,7 +165,11 @@ pub fn build<'a>(
             pose.construct(&tracks)
         }
         .map_err(|source| RegistryError::InvalidPose { action: entry.action.to_owned(), source })?;
-        origins.push(ActionOrigin { action_name: entry.action, stored_origin: transform_position([0.0; 3], &stored) });
+        origins.push(ActionOrigin {
+            action_name: entry.action,
+            stored_origin: transform_position([0.0; 3], &stored),
+            clip_period: (!matches!(entry.kind, Kind::Walk { .. })).then(|| tracks.period()),
+        });
         let object: Box<dyn Action + 'a> = match entry.kind {
             Kind::Clip { zero_root } => Box::new(ClipAction::new(tracks, stored, zero_root)),
             Kind::Walk { rate } => Box::new(WalkAction::new(tracks, stored, rate)),

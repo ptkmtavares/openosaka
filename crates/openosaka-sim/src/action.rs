@@ -42,7 +42,8 @@ pub struct Command {
     pub params: Params,
 }
 
-/// Origin extracted from one registered action object's stored construction matrix (`+18`).
+/// What a script reads of a registered action object: the origin of its stored construction matrix (`+18`) and, for a
+/// clip, the period its timing is checked against.
 ///
 /// Target scripts resolve these by exact command name; callers must supply the current actor's
 /// source-derived object table, not a destination sampled from a previous script.
@@ -52,6 +53,8 @@ pub struct ActionOrigin<'a> {
     pub action_name: &'a str,
     /// XYZ origin of the mapped object's stored `+18` matrix via `00402cf0`.
     pub stored_origin: [f32; 3],
+    /// The period in frames of a clip or wrapper action, whose first parameter times it; `None` for a walk.
+    pub clip_period: Option<f32>,
 }
 
 /// Why a script could not be expanded.

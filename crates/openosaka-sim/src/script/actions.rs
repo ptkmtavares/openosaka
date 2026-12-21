@@ -17,6 +17,7 @@ use crate::action::{
     walk_commands,
 };
 use crate::actor::valid_face;
+use crate::controller::Clip;
 use crate::layer::Layer;
 use mlua::state::RawLua;
 use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
@@ -45,7 +46,9 @@ impl ActionState<'_> {
     /// set, so the shared names are bounded by the files of the rules, not by what scripts ask for.
     fn queue(&self, name: &str, params: Params) -> mlua::Result<()> {
         if self.from_mod {
-            check_params(name, params)?;
+            let clip_period =
+                self.actor.action_origins.iter().find(|entry| entry.action_name == name).and_then(|e| e.clip_period);
+            check_params(name, params, clip_period)?;
         }
         let name = Name::shared(self.rules.command(name).map_or_else(|| Arc::from(name), Arc::clone));
         self.out.borrow_mut().push(Command { name, params });
@@ -56,7 +59,7 @@ impl ActionState<'_> {
     fn walk(&self, x: f32, z: f32, blend: &str) -> mlua::Result<()> {
         let blend = blend_of(blend)?;
         if self.from_mod {
-            check_params("walk", Params::floats(&[x, z]))?;
+            check_params("walk", Params::floats(&[x, z]), None)?;
         }
         walk_commands(&mut self.out.borrow_mut(), x, z, self.actor.sleeping, blend);
         Ok(())
@@ -96,16 +99,19 @@ impl ActionState<'_> {
 }
 
 /// Refuses parameters the controller would fail on when it reaches the command: a number that is not finite or is past
-/// the largest whole number a binary32 counts exactly (the `wait` action's own limit), and `face` steps that are not a
-/// face cue.
-fn check_params(name: &str, params: Params) -> mlua::Result<()> {
+/// the largest whole number a binary32 counts exactly (the `wait` action's own limit), `face` steps that are not a face
+/// cue, and, for a clip of `clip_period` frames, a repeat count its frame bound cannot hold.
+fn check_params(name: &str, params: Params, clip_period: Option<f32>) -> mlua::Result<()> {
     const MAX_NUMBER: f32 = 16_777_216.0;
     let bad = params.iter().any(|token| {
         token.routine_float().is_some_and(|value| !value.is_finite())
             || (token.as_text() != Some("infinit")
                 && (!token.number().is_finite() || token.number().abs() > MAX_NUMBER))
     });
-    if bad || (name == FACE_COMMAND && !valid_face(params)) {
+    if bad
+        || (name == FACE_COMMAND && !valid_face(params))
+        || clip_period.is_some_and(|period| Clip::new(period).set_params(&params).is_err())
+    {
         return Err(mlua::Error::runtime(format!("`{name}` has a parameter the game cannot run: {params:?}")));
     }
     Ok(())
