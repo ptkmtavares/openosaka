@@ -248,17 +248,36 @@ pub fn compile_clip(content_dir: &Path, mods_dir: &Path, file: &Path, out: &Path
     }
     let text = std::fs::read_to_string(file).map_err(|e| shown(e, file))?;
     let source: Value = serde_json::from_str(&text).map_err(|e| reject(format!("{}: {e}", file.display())))?;
+    let compiled =
+        compile_bytes(content_dir, mods_dir, &source, group).map_err(|e| reject(format!("{}: {e}", file.display())))?;
+    std::fs::write(out, &compiled.bytes).map_err(|e| shown(e, out))?;
+    Ok(CompiledClip {
+        clip: group.to_owned(),
+        period: compiled.period,
+        tracks: compiled.tracks,
+        warnings: compiled.warnings,
+    })
+}
+
+/// A clip file compiled in memory.
+pub(super) struct Compiled {
+    pub(super) bytes: Vec<u8>,
+    period: f32,
+    tracks: usize,
+    warnings: Vec<String>,
+}
+
+/// The GLB of the clip file `source` under the clip name `group`, resolved against the content the game plays.
+pub(super) fn compile_bytes(content_dir: &Path, mods_dir: &Path, source: &Value, group: &str) -> Result<Compiled> {
     let (opened, resolution) = open(content_dir, mods_dir)?;
     let store = resolution.content(&opened);
     let tables = openosaka_sim::Tables::of(resolution.ruleset());
     let context = Context::new(store, &tables);
     let mut warnings = Vec::new();
-    let (period, tracks) =
-        read_source(&source, store, &context, &mut warnings).map_err(|e| reject(format!("{}: {e}", file.display())))?;
+    let (period, tracks) = read_source(source, store, &context, &mut warnings).map_err(reject)?;
     let bytes = exact_glb(group, period, GENERATOR, &tracks)?;
     decode_glb_anim(group, &bytes).map_err(|e| reject(e.to_string()))?;
-    std::fs::write(out, bytes).map_err(|e| shown(e, out))?;
-    Ok(CompiledClip { clip: group.to_owned(), period, tracks: tracks.len(), warnings })
+    Ok(Compiled { bytes, period, tracks: tracks.len(), warnings })
 }
 
 fn is_compiled(bytes: &[u8]) -> bool {

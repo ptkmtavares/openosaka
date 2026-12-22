@@ -5,7 +5,7 @@ use std::path::Path;
 use openosaka_content::ContentStore;
 use openosaka_import::modpack;
 use openosaka_runtime::session::{
-    Command, CommandError, FactValue, PickReport, Session, SessionConfig, Timing, Verdict,
+    Command, CommandError, EventKind, FactValue, PickReport, Session, SessionConfig, Timing, Verdict,
 };
 
 use super::rules_mod;
@@ -194,4 +194,26 @@ fn a_mods_script_runs_on_demand_with_its_effect() {
         Ok(())
     })
     .expect("session");
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_behavior_starter_plays_and_sounds_as_written() {
+    let scratch = openosaka_testkit::Scratch::new("mod-behavior-starter");
+    let content = openosaka_testkit::content();
+    let mods = scratch.join("mods");
+    let source = scratch.join("source");
+    modpack::init_behavior(&content, &mods, "napper", &source).expect("create the behaviour starter");
+    modpack::add(&content, &mods, &source).expect("the starter installs as written");
+    let store = ContentStore::open_with_mods(&content, &mods).expect("content with the starter");
+    let sounded = Session::with(&store, &SessionConfig::new(1), |session| {
+        let script = Command::ForceScript { script: "napper:doze".into(), timing: Timing::Now };
+        session.command(script).expect("the starter's script runs");
+        session.step(240)?;
+        Ok(session
+            .drain_events()
+            .any(|event| matches!(&event.kind, EventKind::ModSound { binding, .. } if *binding == "napper:blip")))
+    })
+    .expect("a world with the starter");
+    assert!(sounded, "the marker on her clip plays the blip");
 }

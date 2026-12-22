@@ -236,7 +236,8 @@ fn conversion_hint(dir: &str) -> &'static str {
     }
 }
 
-/// Documentation a modder keeps at the mod root: it stays in the source hash but is never converted or listed.
+/// Documentation a modder keeps at the mod root, and the clip files compiled into `anims/`: part of the source hash,
+/// never converted or listed.
 fn is_documentation(rel: &str) -> bool {
     if rel.contains('/') {
         return false;
@@ -245,6 +246,7 @@ fn is_documentation(rel: &str) -> bool {
     ["readme", "license", "credits"].iter().any(|prefix| lower.starts_with(prefix))
         || lower.ends_with(".md")
         || lower.ends_with(".txt")
+        || lower.ends_with(".clip.json")
 }
 
 fn accepted() -> String {

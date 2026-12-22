@@ -458,6 +458,10 @@ pub(crate) enum ModTemplate {
     SoundEvent,
     /// Change, add or delete game rules in Luau.
     Rules,
+    /// Add a thing for the room that the TV shop sells: rules, model, card and sticker.
+    Item,
+    /// Add a behaviour with its own clip, face change and sound. Reads the imported content.
+    Behavior,
 }
 
 /// `openosaka mod clip`.

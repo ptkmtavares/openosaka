@@ -5,12 +5,15 @@ remove it.
 
 The *mods directory* is the folder where `openosaka` keeps installed mods (see "Global options" below for where it is).
 Adding, updating, building, listing and inspecting targets need imported content (made once by `openosaka import`);
-creating a starter, changing order and removing mods do not.
+creating a starter, changing order and removing mods do not, except the `behavior` starter, which takes her standing pose
+from the content.
 
 ```sh
-openosaka mod init <id> <directory> [--template material|decor|sound-event|rules] # create a starter
+openosaka mod init <id> <directory> [--template <name>] # create a starter
 openosaka mod targets [prefix]      # list what a mod can name; --model NAME shows one model, `items` the items
 openosaka mod export <resource> <file> # write a texture, UI image or sound as PNG or WAV
+openosaka mod clip dump <clip> <file>  # write a clip as editable JSON
+openosaka mod clip compile <file> <out.glb> # turn the JSON into a clip for anims/
 openosaka mod add <folder|zip>    # copy the mod into the mods directory, convert it, validate it, list it
 openosaka mod build [id]          # convert again after editing the mod in the mods directory (every mod without an id)
 openosaka mod build --check <source> [--pack <zip>] # validate without installing; optionally pack a zip
@@ -24,6 +27,21 @@ openosaka mod remove <id>         # remove a mod, retaining its previous source 
 
 Every command prints the content and mods directories it uses on its first two lines. A failure prints one line starting
 with `openosaka:` and exits with status 1. Messages and reports are in English.
+
+## Starters
+
+`mod init` makes a project that builds and plays as written. `--template` picks which:
+
+| Template | What it makes |
+|---|---|
+| `material` (default) | A material patch that changes the colour of the shadow under her feet |
+| `item` | A thing for the room that the TV shop sells, with its rules, model, shop card and menu sticker |
+| `behavior` | A behaviour: she dozes off on her feet and wakes with a start, with a clip, a face change and a sound |
+| `decor` | An animated room decoration |
+| `sound-event` | A sound when an action starts |
+| `rules` | A rule file that changes one weight |
+
+The `item` and `behavior` projects carry a `README.md` that says how to see them and change them.
 
 ## Global options
 
@@ -176,8 +194,8 @@ The checks:
 
 Freshness is the BLAKE3 hash of each source file, not the modification time, so copying and restoring files works. A
 folder source must hold exactly the files that were built: adding or deleting a file makes it stale too. Editing a
-`README`, `LICENSE` or `.txt` file at the root also makes the mod stale, because those files are hashed even though they
-are never converted.
+`README`, `LICENSE`, `.txt` or `.clip.json` file at the root also makes the mod stale, because those files are hashed even
+though they are never converted.
 
 `mod list` and `mod build` print the same messages with a `warning:` prefix.
 

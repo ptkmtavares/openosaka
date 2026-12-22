@@ -11,7 +11,7 @@
 //! `decor/<slug>.toml`; rule files `rules/<name>.luau` run with the game's rules and the layers before the mod.
 //! [`dump_clip`] and [`compile_clip`] turn a clip into an editable JSON file and back.
 //! [`build`]'s dispatch table registers input formats. Documentation at the mod root (`README*`, `LICENSE*`,
-//! `CREDITS*`, `*.md`, `*.txt`) is ignored: part of the source hash, never converted or listed.
+//! `CREDITS*`, `*.md`, `*.txt`, `*.clip.json`) is ignored: part of the source hash, never converted or listed.
 
 mod anim_in;
 mod author;
@@ -28,6 +28,7 @@ mod profile;
 mod rules_in;
 mod sound_in;
 mod targets;
+mod templates;
 mod texture_in;
 mod transaction;
 mod wav_in;
@@ -45,6 +46,7 @@ pub use order::{RelativeOrder, move_mod, set_enabled};
 pub use profile::{apply_profile, export_profile};
 pub use sound_in::convert_sound;
 pub use targets::targets;
+pub use templates::{init_behavior, init_item};
 pub use texture_in::convert_texture;
 
 use crate::ImportError;

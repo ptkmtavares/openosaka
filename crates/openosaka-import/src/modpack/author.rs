@@ -14,83 +14,42 @@ use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
-/// Creates an original-free material-patch project in a new directory.
-pub fn init(id: &str, directory: &Path) -> Result<()> {
+/// The `mod.toml` of a new project, or why `id` is not a mod id.
+pub(super) fn manifest(id: &str) -> Result<(String, Vec<u8>)> {
     if !openosaka_content::is_valid_slug(id) {
         return Err(reject(format!("invalid mod ID: {id:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)")));
     }
-    fs::create_dir(directory)?;
-    let models = directory.join("models");
-    let manifest = directory.join(MANIFEST_FILE);
-    let patch = models.join("OSAKA.materials.toml");
-    let mut made_models = false;
-    let mut made_manifest = false;
-    let mut made_patch = false;
-    let result = (|| {
-        fs::create_dir(&models)?;
-        made_models = true;
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&manifest)?;
-        made_manifest = true;
-        write!(file, "api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n")?;
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&patch)?;
-        made_patch = true;
-        file.write_all(b"[[material]]\nname = \"maruKage_m0\"\nrgba = [0.2, 0.4, 0.6, 1.0]\n")?;
-        Ok(())
-    })();
-    if result.is_err() {
-        if made_patch {
-            let _ = fs::remove_file(&patch);
-        }
-        if made_manifest {
-            let _ = fs::remove_file(&manifest);
-        }
-        if made_models {
-            let _ = fs::remove_dir(&models);
-        }
-        let _ = fs::remove_dir(directory);
-    }
-    result
+    let text = format!("api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n");
+    Ok((MANIFEST_FILE.to_owned(), text.into_bytes()))
 }
-/// Creates an original-free animated room decoration project.
-pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
-    if !openosaka_content::is_valid_slug(id) {
-        return Err(reject(format!("invalid mod ID: {id:?}")));
-    }
-    let model = starter_model()?;
-    let still = starter_animation(false)?;
-    let bob = starter_animation(true)?;
+
+/// Creates `directory`, which must not exist, and writes `files` (paths inside it with `/`). On a failure what was made
+/// is removed again.
+pub(super) fn write_project(directory: &Path, files: &[(String, Vec<u8>)]) -> Result<()> {
     fs::create_dir(directory)?;
     let mut directories = Vec::new();
-    let mut files = Vec::new();
+    let mut written = Vec::new();
     let result = (|| {
-        let entries: Vec<(String, Vec<u8>)> = vec![
-            (MANIFEST_FILE.into(), format!("api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes()),
-            ("decor/marker.toml".into(), b"position = [0.0, 25.0, 0.0]\ncycle_ticks = 120\n\n[[animations]]\nclip = \"still\"\nweight = 3\n\n[[animations]]\nclip = \"bob\"\nweight = 1\n".to_vec()),
-            (format!("models/openosaka-mod/{id}/decor/marker.glb"), model),
-            (format!("anims/openosaka-mod/{id}/decor/marker/still.glb"), still),
-            (format!("anims/openosaka-mod/{id}/decor/marker/bob.glb"), bob),
-        ];
-        for (relative, bytes) in entries {
+        for (relative, bytes) in files {
             let path = directory.join(relative);
-            let parent = path.parent().ok_or_else(|| reject("starter path has no parent"))?;
             let mut missing = Vec::new();
-            let mut cursor = parent;
-            while cursor != directory && !cursor.exists() {
-                missing.push(cursor.to_path_buf());
-                cursor = cursor.parent().ok_or_else(|| reject("invalid starter directory"))?;
+            let mut cursor = path.parent();
+            while let Some(parent) = cursor.filter(|parent| *parent != directory && !parent.exists()) {
+                missing.push(parent.to_path_buf());
+                cursor = parent.parent();
             }
             for dir in missing.into_iter().rev() {
                 fs::create_dir(&dir)?;
                 directories.push(dir);
             }
             let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
-            files.push(path);
-            file.write_all(&bytes)?;
+            written.push(path);
+            file.write_all(bytes)?;
         }
         Ok(())
     })();
     if result.is_err() {
-        for path in files.iter().rev() {
+        for path in written.iter().rev() {
             let _ = fs::remove_file(path);
         }
         for path in directories.iter().rev() {
@@ -99,6 +58,40 @@ pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
         let _ = fs::remove_dir(directory);
     }
     result
+}
+
+/// A short tone that fades out, as a WAV.
+pub(super) fn blip(hertz: f32) -> Result<Vec<u8>> {
+    let count = 3840_u32;
+    let samples: Vec<i16> = (0..count)
+        .map(|index| {
+            let t = index as f32 / 48000.0;
+            let amplitude = (std::f32::consts::TAU * hertz * t).sin() * (1.0 - index as f32 / count as f32);
+            (amplitude * 2048.0) as i16
+        })
+        .collect();
+    wav_out::pcm16(1, 48_000, &samples)
+}
+
+/// Creates an original-free material-patch project in a new directory.
+pub fn init(id: &str, directory: &Path) -> Result<()> {
+    let patch = b"[[material]]\nname = \"maruKage_m0\"\nrgba = [0.2, 0.4, 0.6, 1.0]\n";
+    write_project(directory, &[manifest(id)?, ("models/OSAKA.materials.toml".into(), patch.to_vec())])
+}
+
+/// Creates an original-free animated room decoration project.
+pub fn init_decor(id: &str, directory: &Path) -> Result<()> {
+    let marker = b"position = [0.0, 25.0, 0.0]\ncycle_ticks = 120\n\n[[animations]]\nclip = \"still\"\nweight = 3\n\n[[animations]]\nclip = \"bob\"\nweight = 1\n";
+    write_project(
+        directory,
+        &[
+            manifest(id)?,
+            ("decor/marker.toml".into(), marker.to_vec()),
+            (format!("models/openosaka-mod/{id}/decor/marker.glb"), starter_model()?),
+            (format!("anims/openosaka-mod/{id}/decor/marker/still.glb"), starter_animation(false)?),
+            (format!("anims/openosaka-mod/{id}/decor/marker/bob.glb"), starter_animation(true)?),
+        ],
+    )
 }
 
 /// The starter rule file of `init_rules`: it halves the weight of one candidate of the fallback pick.
@@ -114,91 +107,23 @@ data:modify { type = \"choice_record\", name = \"fallback_dance\", weight = 25 }
 
 /// Creates an original-free rules project: a manifest and one rule file that changes a weight.
 pub fn init_rules(id: &str, directory: &Path) -> Result<()> {
-    if !openosaka_content::is_valid_slug(id) {
-        return Err(reject(format!("invalid mod ID: {id:?}")));
-    }
-    fs::create_dir(directory)?;
-    let rules = directory.join("rules");
-    let manifest = directory.join(MANIFEST_FILE);
-    let starter = rules.join("10-fewer-dances.luau");
-    let mut made = Vec::new();
-    let result = (|| {
-        fs::create_dir(&rules)?;
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&manifest)?;
-        made.push(manifest.clone());
-        write!(file, "api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n")?;
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&starter)?;
-        made.push(starter.clone());
-        file.write_all(STARTER_RULES.as_bytes())?;
-        Ok(())
-    })();
-    if result.is_err() {
-        for path in made.iter().rev() {
-            let _ = fs::remove_file(path);
-        }
-        let _ = fs::remove_dir(&rules);
-        let _ = fs::remove_dir(directory);
-    }
-    result
+    write_project(directory, &[manifest(id)?, ("rules/10-fewer-dances.luau".into(), STARTER_RULES.into())])
 }
 
 /// Creates an original-free action-start sound event project.
 pub fn init_sound_event(id: &str, directory: &Path) -> Result<()> {
-    if !openosaka_content::is_valid_slug(id) {
-        return Err(reject(format!("invalid mod ID: {id:?}")));
-    }
-    let count = 3840_u32;
-    let samples: Vec<i16> = (0..count)
-        .map(|index| {
-            let t = index as f32 / 48000.0;
-            let amplitude = (std::f32::consts::TAU * 660.0 * t).sin() * (1.0 - index as f32 / count as f32);
-            (amplitude * 2048.0) as i16
-        })
-        .collect();
-    let wav = wav_out::pcm16(1, 48_000, &samples)?;
-    fs::create_dir(directory)?;
-    let mut directories = Vec::new();
-    let mut files = Vec::new();
-    let result = (|| {
-        let entries = [
-            (
-                MANIFEST_FILE.to_owned(),
-                format!("api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n").into_bytes(),
-            ),
-            (
-                "rules/sound.luau".to_owned(),
-                format!("data:extend {{ {{ type = \"audio_event\", name = \"{id}:tap\", sound = \"openosaka-mod/{id}/tap\", trigger = \"action-start\", action = \"stand\" }} }}\n").into_bytes(),
-            ),
-            (format!("sounds/openosaka-mod/{id}/tap.wav"), wav),
-        ];
-        for (relative, bytes) in entries {
-            let path = directory.join(relative);
-            let mut missing = Vec::new();
-            let mut cursor = path.parent().ok_or_else(|| reject("starter path has no parent"))?;
-            while cursor != directory && !cursor.exists() {
-                missing.push(cursor.to_path_buf());
-                cursor = cursor.parent().ok_or_else(|| reject("invalid starter directory"))?;
-            }
-            for dir in missing.into_iter().rev() {
-                fs::create_dir(&dir)?;
-                directories.push(dir);
-            }
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
-            files.push(path);
-            file.write_all(&bytes)?;
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        for path in files.iter().rev() {
-            let _ = fs::remove_file(path);
-        }
-        for path in directories.iter().rev() {
-            let _ = fs::remove_dir(path);
-        }
-        let _ = fs::remove_dir(directory);
-    }
-    result
+    let manifest = manifest(id)?;
+    let rules = format!(
+        "data:extend {{ {{ type = \"audio_event\", name = \"{id}:tap\", sound = \"openosaka-mod/{id}/tap\", trigger = \"action-start\", action = \"stand\" }} }}\n"
+    );
+    write_project(
+        directory,
+        &[
+            manifest,
+            ("rules/sound.luau".into(), rules.into_bytes()),
+            (format!("sounds/openosaka-mod/{id}/tap.wav"), blip(660.0)?),
+        ],
+    )
 }
 
 fn starter_model() -> Result<Vec<u8>> {

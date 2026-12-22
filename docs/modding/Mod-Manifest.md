@@ -45,8 +45,9 @@ causes the dependent pack to be skipped. OpenOsaka does not download or reorder 
 
 ## Documentation files at the root
 
-Files at the root of the mod whose name starts with `README`, `LICENSE` or `CREDITS`, or ends with `.md` or `.txt`
-(any letter case), are not converted and not listed. They are still part of the source hash, so editing one makes the
+Files at the root of the mod whose name starts with `README`, `LICENSE` or `CREDITS`, or ends with `.md`, `.txt` or
+`.clip.json` (any letter case), are not converted and not listed. A `.clip.json` is the source of a clip that
+[`mod clip compile`](Animations.md#editing-a-clip-as-json) writes into `anims/`; `mod build` does not compile it. They are still part of the source hash, so editing one makes the
 mod "stale" until the next `openosaka mod build` ([Installing-Mods](Installing-Mods.md)).
 
 Any other file that is not in a recognised place is an error, and so is documentation in a subfolder

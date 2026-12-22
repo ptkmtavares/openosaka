@@ -211,10 +211,21 @@ fn run_inner(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Bo
                     modpack::init_rules(&id, &directory)?;
                     "rules"
                 }
+                ModTemplate::Item => {
+                    modpack::init_item(&id, &directory)?;
+                    "item"
+                }
+                ModTemplate::Behavior => {
+                    modpack::init_behavior(&content, &mods, &id, &directory)?;
+                    "behavior"
+                }
             };
             println!("Created {name} project in {}", directory.display());
             if matches!(template, ModTemplate::Material) {
                 println!("Next: openosaka mod targets --model OSAKA");
+            }
+            if matches!(template, ModTemplate::Item | ModTemplate::Behavior) {
+                println!("README.md in the project says how to see it and change it");
             }
             if matches!(template, ModTemplate::Rules) {
                 println!("Next: openosaka debug rules types > rules.d.luau, for a Luau language server");
