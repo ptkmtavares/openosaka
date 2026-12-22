@@ -242,6 +242,13 @@ impl Ruleset {
                 continue;
             }
             let changed = edited("action", &action.name);
+            // A mod states the slots of the faces its clips select: of its own actions, and of a game's action it
+            // points at another clip.
+            let selects = changed.filter(|_| action.name.contains(':')).or_else(|| {
+                touches.iter().rev().find(|touch| {
+                    touch.kind == "action" && touch.name == action.name && touch.fields.iter().any(|f| f == "group")
+                })
+            });
             let check_removals = !removed_faces.is_empty() && checked_removals.insert(action.group.as_str());
             let clip = assets.animation(&action.group);
             if let Some(change) = changed {
@@ -274,7 +281,7 @@ impl Ruleset {
                             }
                         }
                     }
-                    if let Some(change) = changed.filter(|_| action.name.contains(':'))
+                    if let Some(change) = selects
                         && let Some(slot) = (first.max(13)..=last.min(256))
                             .find(|slot| !tables.faces.iter().any(|face| face.fixed && face.slot == *slot))
                     {
@@ -535,6 +542,7 @@ impl Assets for ContentAssets<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_content::anim::{CurveSegment, ScalarTrack};
     use openosaka_content::{ModRules, RuleFile};
 
     /// A world whose only assets are the ones listed.
@@ -564,8 +572,20 @@ mod tests {
         fn has_clip_group(&self, group: &str) -> bool {
             self.groups.contains(&group)
         }
-        fn animation(&self, _group: &str) -> Option<ClipGroup> {
-            None
+        /// `faceClip` shows the face of slot 13; no other clip is read.
+        fn animation(&self, group: &str) -> Option<ClipGroup> {
+            (group == "faceClip").then(|| ClipGroup {
+                name: group.to_owned(),
+                period: 1.0,
+                tracks: vec![ScalarTrack {
+                    target: "osaka_face".to_owned(),
+                    target_kind: TargetKind::Texture,
+                    target_type: 0,
+                    component: 14,
+                    curve_name: String::new(),
+                    segments: vec![CurveSegment { duration: 1.0, delta: 0.0, base: 13.0 }],
+                }],
+            })
         }
 
         fn sound(&self, _member: &str) -> Option<Member> {
@@ -632,6 +652,21 @@ mod tests {
             groups: &["tsu_hanTV", "tsu_hanTVEnding", "noSuchClip"],
         };
         assert!(ruleset.missing_assets(&kept).is_empty());
+    }
+
+    #[test]
+    fn a_game_action_pointed_at_a_clip_states_the_faces_the_clip_selects() {
+        let ruleset = Ruleset::with_mods(&[mod_with(
+            "mimic",
+            r#"data:modify { type = "action", name = "stand", group = "faceClip" }"#,
+        )])
+        .expect("the rules load");
+        let assets = Listed { nodes: &[], textures: &[], models: &[], groups: &["faceClip"] };
+        let missing = ruleset.missing_assets(&assets);
+        assert!(
+            missing.iter().any(|m| m.owner == "mimic" && m.what.contains("`stand` selects face slot 13")),
+            "{missing:?}"
+        );
     }
 
     #[test]
