@@ -139,7 +139,7 @@ fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
         SourceFile::builtin(
             "commands.luau",
             r#"data:extend { { type = "command", name = "wait" }, { type = "command", name = "face" },
-                              { type = "command", name = "stand" } }"#,
+                              { type = "command", name = "stand" }, { type = "command", name = "blend" } }"#,
         ),
         SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source: &source },
     ];
@@ -177,6 +177,9 @@ fn a_failing_rule_of_a_mod_names_its_file() {
         ("unusable wait", "a.emit(\"wait\", 1e30)", "return false", "return 1", "cannot run"),
         ("a tick count without its `t`", "a.emit(\"stand\", 16000000)", "return false", "return 1", "cannot run"),
         ("unusable face", "a.emit(\"face\", -1, 1, 100)", "return false", "return 1", "cannot run"),
+        ("blend without a length", "a.cue(\"blend\")", "return false", "return 1", "cannot run"),
+        ("blend of no ticks", "a.emit(\"blend\", 0, 0)", "return false", "return 1", "cannot run"),
+        ("a message naming another mod", "error(\"see good/10.luau\")", "return false", "return 1", "see good"),
         ("walk to nowhere", "a.walk(0 / 0, 0, \"both\")", "return false", "return 1", "cannot run"),
         ("emit of no command", "a.emit(\"stnad\", \"2000t\")", "return false", "return 1", "`stnad`"),
         ("cue of no command", "a.cue(\"fcae\")", "return false", "return 1", "`fcae`"),
@@ -225,7 +228,7 @@ data:extend {
 #[test]
 fn a_mods_globals_are_its_own() {
     const GAME: &str = r#"
-function helper(a) a.cue("blend") end
+function helper(a) a.emit("blend", 0, 30) end
 data:extend {
   { type = "command", name = "blend" },
   { type = "script", name = "stock", run = function(a) helper(a) end },

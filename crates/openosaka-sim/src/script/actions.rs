@@ -100,7 +100,8 @@ impl ActionState<'_> {
 
 /// Refuses parameters the controller would fail on when it reaches the command: a number that is not finite or is past
 /// the largest whole number a binary32 counts exactly (the `wait` action's own limit), `face` steps that are not a face
-/// cue, and, for a clip of `clip_period` frames, a repeat count its frame bound cannot hold.
+/// cue, a `blend` without a length of at least one tick (the pose is divided by it), and, for a clip of `clip_period`
+/// frames, a repeat count its frame bound cannot hold.
 fn check_params(name: &str, params: Params, clip_period: Option<f32>) -> mlua::Result<()> {
     const MAX_NUMBER: f32 = 16_777_216.0;
     let bad = params.iter().any(|token| {
@@ -110,6 +111,7 @@ fn check_params(name: &str, params: Params, clip_period: Option<f32>) -> mlua::R
     });
     if bad
         || (name == FACE_COMMAND && !valid_face(params))
+        || (name == "blend" && params.get(1).map_or(0.0, Token::number) < 1.0)
         || clip_period.is_some_and(|period| Clip::new(period).set_params(&params).is_err())
     {
         return Err(mlua::Error::runtime(format!("`{name}` has a parameter the game cannot run: {params:?}")));

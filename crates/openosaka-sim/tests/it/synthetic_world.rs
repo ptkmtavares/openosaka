@@ -265,6 +265,29 @@ fn the_ending_starts_on_request() {
     assert_eq!(sim.ending().unwrap().phase(), Some(openosaka_sim::ending::Phase::Init));
 }
 
+/// The scene cannot present the shop and the ending together, and a mod's script can queue both at once.
+#[test]
+fn the_shop_and_the_ending_asked_for_together_are_shown_one_after_the_other() {
+    let world = World::new();
+    for order in [["japanet", "ending"], ["ending", "japanet"]] {
+        let mut sim = world.simulation(1);
+        sim.set_scripted_only(true);
+        for name in order {
+            assert!(sim.push_command(&Command { name: name.into(), params: Params::NONE }), "{name}");
+        }
+        let (mut shop, mut ending) = (false, false);
+        for update in 0..3000 {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+            let open = sim.shop().open;
+            assert!(!(open && sim.ending().is_some()), "{order:?}: both up at update {update}");
+            shop |= open;
+            ending |= sim.ending().is_some();
+        }
+        // The one asked for second is only late.
+        assert!(ending && (shop || order[0] == "ending"), "{order:?}: shop {shop}, ending {ending}");
+    }
+}
+
 #[test]
 fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
     let mut groups = synthetic::all_groups();

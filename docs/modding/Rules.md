@@ -259,7 +259,9 @@ seed and the same rules give the same world. A rule function must not keep state
 
 The name a mod's script gives `a.emit`, `a.cue`, `a.at_origin` or `a.rolled` is an action of the game or of a mod, or one
 of the game's own commands, such as `face` and `blend`. Any other name is an error of the script. The action
-`fadeColor` keeps the queue busy for its duration and draws nothing.
+`fadeColor` keeps the queue busy for its duration and draws nothing. `blend` takes its start and its length in ticks, as
+in `a.emit("blend", 0, 30)`, and the length is at least 1. The game never shows the TV shop and the ending together: when
+`japanet` or `ending` asks for one while the other is up, it waits for that one to close.
 
 A file must be Luau text. Compiled bytecode is refused. A rule file is at most 256 KiB and a mod has at most 32 of them.
 A call that loops without end is stopped by a budget of instructions and the file is reported as an error.

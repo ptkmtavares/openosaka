@@ -674,7 +674,7 @@ impl<'a> Simulation<'a> {
         let actor_dt = if shop_al { 0.0 } else { dt };
         if offline {
             self.brain.shop_shown = false;
-        } else if !shop_al && self.brain.shop_shown {
+        } else if !shop_al && self.ending.is_none() && self.brain.shop_shown {
             let candidate =
                 crate::supplier::pick_candidate(&self.items.candidates, self.brain.balance.get(), &mut self.rng);
             self.brain.shop_shown = false;
@@ -683,7 +683,9 @@ impl<'a> Simulation<'a> {
                 self.shop.open(candidate.key, candidate.price, candidate.is_ending, self.brain.balance.get());
             }
         }
-        let ending_requested = std::mem::take(&mut self.brain.ending_started);
+        // The shop and the ending are never shown together, which the scene cannot present: the one asked for second
+        // waits for the first to close. No script of the game asks for one while the other is up; a mod's can.
+        let ending_requested = !self.shop.is_open() && std::mem::take(&mut self.brain.ending_started);
 
         let items = &self.items;
         let active = |key: &str| items.active(key);
