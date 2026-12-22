@@ -751,4 +751,54 @@ mod tests {
         assert_eq!(slow.plan(10, 1, 0.0, 0, 1.0).span, 2, "six updates a frame still publish within a blend");
         assert_eq!(slow.plan(10, 3, 0.0, 0, 3.0).span, 3, "a batch is never shortened");
     }
+
+    /// A directed window nobody sees is as silent as any game: a cue raised while it is hidden is dropped.
+    #[cfg(feature = "audio")]
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_hidden_directed_window_is_silent() {
+        use std::{num::NonZeroU32, sync::mpsc};
+
+        use openosaka_audio::{Audio, VoicePolicy};
+        use openosaka_testkit::Scratch;
+
+        use crate::world::input::CameraPointer;
+        use crate::world::shared::MenuCommand;
+        use crate::world::tests::{content, real_spec};
+        use crate::world::with_world;
+
+        /// Raises one cue on its first call and reports how many voices play.
+        struct Cue(mpsc::Sender<usize>);
+
+        impl Director for Cue {
+            fn direct(&mut self, session: &mut Session<'_>) -> Result<Option<NonZeroU32>, DirectorError> {
+                let world = session.world_mut();
+                world.apply_menu(MenuCommand::Cue("kettei")).map_err(|error| DirectorError::new(error.to_string()))?;
+                let playing = world.audio.engine.as_ref().map_or(0, Audio::playing);
+                self.0.send(playing).map_err(|error| DirectorError::new(error.to_string()))?;
+                Ok(None)
+            }
+        }
+
+        let members = openosaka_audio::load_content_members(content()).expect("the content has its sound members");
+        let engine = Audio::open_virtual(100, VoicePolicy::ReplacePrimary, members).expect("a virtual engine opens");
+        let scratch = Scratch::new("audio-directed");
+        let pointer = CameraPointer::default();
+        with_world::<_, WorldError>(real_spec(&scratch, &pointer, false), |input| {
+            let (assets, mods) = (input.assets, input.mods());
+            let mut world = input.build()?;
+            world.audio.engine = Some(engine);
+            world.audio.mute_when_hidden = true;
+            let mut session = Session::adopt(world, assets, mods);
+            let shared = Shared::new(false);
+            shared.set_present_due_us(u64::MAX);
+            let (send, heard) = mpsc::channel();
+            // The first published frame ends the run.
+            let wake = |event| !matches!(event, Wake::Pass);
+            drive_directed(&mut session, Box::new(Cue(send)), &shared, &wake, Instant::now())?;
+            assert_eq!(heard.try_recv(), Ok(0), "the cue of a hidden window played");
+            Ok(())
+        })
+        .expect("the run completes");
+    }
 }
