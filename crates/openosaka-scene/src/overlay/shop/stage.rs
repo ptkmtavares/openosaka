@@ -119,7 +119,7 @@ pub(super) fn pose_locals_into(
     pose: &PoseState<'_>,
     asset: usize,
     model: &ModelAsset,
-    group: usize,
+    group: Option<usize>,
     out: &mut Vec<(Mat4, bool)>,
 ) -> Result<(), SceneError> {
     out.clear();
@@ -136,7 +136,7 @@ pub(super) fn pose_locals_into(
 
 /// HGM rest visibility of a node from the item group down: every transform on its path, up to and including the
 /// group, has a nonzero attribute. Ancestors above the group are the room's placement and do not hide the shop item.
-fn rest_visible(model: &ModelAsset, index: usize, group: usize) -> bool {
+fn rest_visible(model: &ModelAsset, index: usize, group: Option<usize>) -> bool {
     let mut cursor = Some(index);
     while let Some(current) = cursor {
         let node = &model.nodes[current];
@@ -145,7 +145,7 @@ fn rest_visible(model: &ModelAsset, index: usize, group: usize) -> bool {
         {
             return false;
         }
-        if current == group {
+        if Some(current) == group {
             break;
         }
         cursor = node.parent;
@@ -153,24 +153,26 @@ fn rest_visible(model: &ModelAsset, index: usize, group: usize) -> bool {
     true
 }
 
-/// Item draw pieces (`00426090`): every drawn mesh under the group node `group` as `(mesh, node name, chain)` in
-/// `pieces` (emptied first), the chain relative to the group and including the group's own TRS, plus the bounds centre
-/// `c` and half-extent `w` (`00463740`): the union of per-mesh boxes, each centre taken through its chain and each
-/// radius (the geometry bounds radius, HGM `prefix[0]`) scaled by the chain's largest column norm. `boxes` is the
-/// scratch of those boxes. `None` when no mesh is drawn.
+/// Item draw pieces (`00426090`): every drawn mesh under the group node `group`, or of the whole model when `group` is
+/// `None`, as `(mesh, node name, chain)` in `pieces` (emptied first), the chain relative to the group and including the
+/// group's own TRS, plus the bounds centre `c` and half-extent `w` (`00463740`): the union of per-mesh boxes, each
+/// centre taken through its chain and each radius (the geometry bounds radius, HGM `prefix[0]`) scaled by the chain's
+/// largest column norm. `boxes` is the scratch of those boxes. `None` when no mesh is drawn.
 pub(super) fn item_pieces_into<'s>(
     asset: &'s Asset,
-    group: usize,
+    group: Option<usize>,
     locals: &[(Mat4, bool)],
     pieces: &mut Vec<(usize, &'s str, Mat4)>,
     boxes: &mut Vec<([f32; 3], f32)>,
 ) -> Option<([f32; 3], f32)> {
     pieces.clear();
     boxes.clear();
-    if !locals[group].1 {
-        return None;
-    }
-    collect_item(asset, group, locals[group].0, locals, pieces, boxes);
+    let chain = match group {
+        Some(group) if !locals[group].1 => return None,
+        Some(group) => locals[group].0,
+        None => math::IDENTITY,
+    };
+    collect_item(asset, group, chain, locals, pieces, boxes);
     if boxes.is_empty() {
         return None;
     }
@@ -189,14 +191,14 @@ pub(super) fn item_pieces_into<'s>(
 
 fn collect_item<'s>(
     asset: &'s Asset,
-    parent: usize,
+    parent: Option<usize>,
     parent_chain: Mat4,
     locals: &[(Mat4, bool)],
     pieces: &mut Vec<(usize, &'s str, Mat4)>,
     boxes: &mut Vec<([f32; 3], f32)>,
 ) {
     let model = &asset.model;
-    for (index, node) in model.nodes.iter().enumerate().filter(|(_, node)| node.parent == Some(parent)) {
+    for (index, node) in model.nodes.iter().enumerate().filter(|(_, node)| node.parent == parent) {
         let (local, drawn) = locals[index];
         if !drawn {
             continue;
@@ -211,7 +213,7 @@ fn collect_item<'s>(
                 }
                 pieces.push((mesh, node.name.as_str(), chain));
             }
-            _ => collect_item(asset, index, chain, locals, pieces, boxes),
+            _ => collect_item(asset, Some(index), chain, locals, pieces, boxes),
         }
     }
 }

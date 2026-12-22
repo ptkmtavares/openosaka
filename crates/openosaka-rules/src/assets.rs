@@ -20,6 +20,10 @@ pub trait Assets {
     fn has_catalog_texture(&self, name: &str) -> bool;
     /// Whether the content holds this model.
     fn has_model(&self, name: &str) -> bool;
+    /// Whether a transform or a scene node of the model `model` has this name.
+    fn model_has_node(&self, model: &str, name: &str) -> bool;
+    /// The mod whose file or patch the model comes from, `None` for a model of the base content.
+    fn model_mod(&self, model: &str) -> Option<&str>;
     /// Whether the content holds this clip group.
     fn has_clip_group(&self, group: &str) -> bool;
     /// Reads a clip for checks that need its duration or selector tracks.
@@ -209,6 +213,22 @@ impl Ruleset {
                     reject(missing, &change.owner, format!("unknown decoration clip `{decor}/{clip}`"));
                 }
                 _ => {}
+            }
+        }
+        // The element is added to the model's instance under its name, so a node of that name keeps the world from
+        // building.
+        for item in &tables.catalog.item_models {
+            let declarer = edited("item_model", &item.name).map(|change| change.owner.as_str());
+            let Some(owner) = declarer.or_else(|| assets.model_mod(&item.model)) else { continue };
+            if assets.model_has_node(&item.model, &item.element) {
+                missing.push(MissingAsset {
+                    owner: owner.to_owned(),
+                    what: format!(
+                        "item_model `{}`: the element `{}` is the name of a node of model `{}`; give the element a name \
+                         that no node of the model has",
+                        item.name, item.element, item.model
+                    ),
+                });
             }
         }
         let removed_faces: Vec<_> = touches
@@ -475,6 +495,17 @@ impl Assets for ContentAssets<'_> {
         self.store.model_origin(&format!("models/{name}")).is_some()
     }
 
+    fn model_has_node(&self, model: &str, name: &str) -> bool {
+        self.store.load_model(model).is_ok_and(|model| scene_node_names(&model).any(|node| node == name))
+    }
+
+    fn model_mod(&self, model: &str) -> Option<&str> {
+        match self.store.model_origin(&format!("models/{model}"))? {
+            openosaka_content::Origin::Mod(id) => Some(id),
+            openosaka_content::Origin::Base => None,
+        }
+    }
+
     fn has_clip_group(&self, group: &str) -> bool {
         self.store.origin(&format!("anims/{group}")).is_some()
     }
@@ -523,6 +554,12 @@ mod tests {
         }
         fn has_model(&self, name: &str) -> bool {
             self.models.contains(&name)
+        }
+        fn model_has_node(&self, _model: &str, name: &str) -> bool {
+            self.nodes.contains(&name)
+        }
+        fn model_mod(&self, _model: &str) -> Option<&str> {
+            None
         }
         fn has_clip_group(&self, group: &str) -> bool {
             self.groups.contains(&group)
@@ -632,5 +669,8 @@ mod tests {
         let full =
             Listed { nodes: &[], textures: &["TV_ITEM_TOY", "END_TOY"], models: &["TOYMODEL"], groups: &["toyHandle"] };
         assert!(ruleset.missing_assets(&full).is_empty());
+        let taken = Listed { nodes: &["toy_root"], ..full };
+        let missing = ruleset.missing_assets(&taken);
+        assert!(missing.len() == 1 && missing[0].what.contains("element `toy_root`"), "{missing:?}");
     }
 }

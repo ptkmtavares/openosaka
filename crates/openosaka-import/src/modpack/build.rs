@@ -688,7 +688,7 @@ fn write_layer(
     }
     let models = validate_models(store, staging, &outputs)?;
     if let Some(ruleset) = &ruleset {
-        let assets = rules_in::Staged::new(store, ruleset, &models.nodes, &outputs, staging, &decorations);
+        let assets = rules_in::Staged::new(id, store, ruleset, &models.nodes, &outputs, staging, &decorations);
         for marker in &ruleset.tables().animation_markers {
             let logical = format!("anims/{}", marker.clip);
             if outputs.iter().any(|(name, _)| name.eq_ignore_ascii_case(&logical))

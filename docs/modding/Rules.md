@@ -196,9 +196,11 @@ data:extend {
 - An `item_model` gives a `room` item its model. The room draws it while the actor owns the item and the shop draws it
   while it offers the item. The model is a model of the content or one the mod brings (`models/MYCUSHION.glb`,
   [Models](Models.md)). The scene loads it with the models it already lists, so no list needs a new entry.
-- `element` is the scene element the model's root hangs under. Each item has its own, and `room_root` and
-  `renderPntLightTransRoom` are taken. A model belongs to one item and cannot be one the scene uses for the actor, the
-  room, the shop, the ending or a garment. A file that breaks these is refused.
+- The shop draws the node whose name ends in `Handling`, as the content's item models have one, and the whole model
+  when there is none. A node hidden at rest stays hidden, except above a `Handling` node.
+- `element` is the scene element the model's root hangs under. It cannot be the name of a node of the model. Each item
+  has its own, and `room_root` and `renderPntLightTransRoom` are taken. A model belongs to one item and cannot be one
+  the scene uses for the actor, the room, the shop, the ending or a garment. A file that breaks these is refused.
 - A `shop_card` is the image on the shop's plate. Its `texture` is the name of an image of the content, such as
   `TV_ITEM57_BLUECLOTH`, or of the mod (`textures/TV_ITEM_MYCUSHION.png`, [Textures-and-UI](Textures-and-UI.md)). The
   name is the item's, and it can belong to an item of any class.

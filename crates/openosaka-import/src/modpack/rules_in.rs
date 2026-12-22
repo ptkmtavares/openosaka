@@ -90,6 +90,8 @@ fn check_rule_order(opened: &ContentStore, candidate: &ModRules) -> Result<()> {
 /// The assets of the layer being built: what its own files produced, then what the earlier layers hold. The scene nodes
 /// come from the models the scene loads, with the models this mod replaces taken from its own build.
 pub(super) struct Staged<'a> {
+    /// The mod being built.
+    id: &'a str,
     store: &'a ContentStore,
     /// The models the scene loads.
     models: Vec<String>,
@@ -104,6 +106,7 @@ pub(super) struct Staged<'a> {
 
 impl<'a> Staged<'a> {
     pub(super) fn new(
+        id: &'a str,
         store: &'a ContentStore,
         ruleset: &Ruleset,
         provided: &'a HashMap<String, HashSet<String>>,
@@ -112,7 +115,16 @@ impl<'a> Staged<'a> {
         decorations: &'a BTreeMap<String, RoomDecoration>,
     ) -> Self {
         let outputs = outputs.iter().map(|(logical, _)| (logical.to_ascii_lowercase(), logical.as_str())).collect();
-        Self { store, models: ruleset.scene_models(), staging, decorations, provided, outputs, nodes: OnceCell::new() }
+        Self {
+            id,
+            store,
+            models: ruleset.scene_models(),
+            staging,
+            decorations,
+            provided,
+            outputs,
+            nodes: OnceCell::new(),
+        }
     }
 
     fn holds(&self, logical: &str) -> bool {
@@ -150,6 +162,23 @@ impl Assets for Staged<'_> {
 
     fn has_model(&self, name: &str) -> bool {
         self.holds(&format!("models/{name}"))
+    }
+
+    fn model_has_node(&self, model: &str, name: &str) -> bool {
+        match self.provided.get(&model.to_ascii_lowercase()) {
+            Some(provided) => provided.contains(name),
+            None => self.store.load_model(model).is_ok_and(|model| scene_node_names(&model).any(|node| node == name)),
+        }
+    }
+
+    fn model_mod(&self, model: &str) -> Option<&str> {
+        if self.provided.contains_key(&model.to_ascii_lowercase()) {
+            return Some(self.id);
+        }
+        match self.store.model_origin(&format!("models/{model}"))? {
+            openosaka_content::Origin::Mod(id) => Some(id),
+            openosaka_content::Origin::Base => None,
+        }
     }
 
     fn has_clip_group(&self, group: &str) -> bool {

@@ -233,10 +233,10 @@ impl<'source> AutonomousScene<'source> {
                         .iter()
                         .position(|node| node.name == group_name)
                         .ok_or_else(|| contract(format!("OSAKA has no {group_name} group")))?;
-                    pose_locals_into(&self.pose, osaka_asset, model, group, &mut work.locals)?;
+                    pose_locals_into(&self.pose, osaka_asset, model, Some(group), &mut work.locals)?;
                     let bounds = item_pieces_into(
                         &assets.assets[osaka_asset],
-                        group,
+                        Some(group),
                         &work.locals,
                         &mut work.pieces,
                         &mut work.boxes,
@@ -264,19 +264,19 @@ impl<'source> AutonomousScene<'source> {
                 CandidateDisplay::Item(name) => {
                     let asset = assets.require(name, "shop candidate")?;
                     let model = &assets.assets[asset].model;
-                    let handling = model
-                        .nodes
-                        .iter()
-                        .position(|node| node.name.ends_with("Handling"))
-                        .ok_or_else(|| contract(format!("item model {name} has no *Handling group")))?;
+                    // Every item of the content has a `*Handling` group; a mod's model without one is shown whole.
+                    let handling = model.nodes.iter().position(|node| node.name.ends_with("Handling"));
                     // Receiver constructor 0043767b sets +2a=1. Its vt+10 branch at 00426333 submits
                     // the second bank-4 group `bodyBlade::the`, not a forced bone/mesh visibility gate.
-                    let group = if name == "BODYBLADE" {
-                        let blade = model.nodes.iter().position(|node| node.name == "bodyBlade");
-                        blade.ok_or_else(|| contract("BODYBLADE has no receiver secondary group bodyBlade".into()))?
-                    } else {
-                        handling
-                    };
+                    let group =
+                        if name == "BODYBLADE" {
+                            let blade = model.nodes.iter().position(|node| node.name == "bodyBlade");
+                            Some(blade.ok_or_else(|| {
+                                contract("BODYBLADE has no receiver secondary group bodyBlade".into())
+                            })?)
+                        } else {
+                            handling
+                        };
                     pose_locals_into(&self.pose, asset, model, group, &mut work.locals)?;
                     let bounds =
                         item_pieces_into(&assets.assets[asset], group, &work.locals, &mut work.pieces, &mut work.boxes);
@@ -309,10 +309,16 @@ impl<'source> AutonomousScene<'source> {
                                         matches!(node.reference, NodeReference::Transform(transform) if transform == binding.transform))
                                         .ok_or_else(|| contract(format!("{name} skin bone {} has no scene node", binding.transform)))?;
                                     let mut bone_chain = work.locals[node].0;
-                                    while node != handling {
-                                        node = model.nodes[node].parent.ok_or_else(|| {
-                                            contract(format!("{name} skin bone is outside its Handling group"))
-                                        })?;
+                                    while Some(node) != handling {
+                                        let Some(parent) = model.nodes[node].parent else {
+                                            if handling.is_some() {
+                                                return Err(contract(format!(
+                                                    "{name} skin bone is outside its Handling group"
+                                                )));
+                                            }
+                                            break;
+                                        };
+                                        node = parent;
                                         bone_chain = math::multiply(&bone_chain, &work.locals[node].0);
                                     }
                                     let bone = self.pose.node_for_transform(binding.asset, binding.transform)?;
