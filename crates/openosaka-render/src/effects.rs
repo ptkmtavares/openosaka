@@ -436,7 +436,7 @@ mod tests {
     const MOD_COUNT_ROW: usize = 4 + 8 * 3;
 
     fn effect(name: &str, source: &str, material: bool) -> ModEffect {
-        ModEffect { name: name.into(), mod_id: "fest".into(), source: source.into(), material, screen: !material }
+        ModEffect { name: name.into(), mod_id: "neon".into(), source: source.into(), material, screen: !material }
     }
 
     fn asset(effect: Option<&str>) -> (Asset, MaterialDef) {
@@ -467,7 +467,7 @@ mod tests {
         };
         let asset = Asset {
             name: "panel".into(),
-            layer: Origin::Mod("fest".into()),
+            layer: Origin::Mod("neon".into()),
             model,
             resources: Vec::new(),
             material_bones: Vec::new(),
@@ -707,15 +707,15 @@ mod tests {
         let stage = stage();
         let device = &stage.context.device;
         let list = [
-            effect("fest--swap", "fn effect(in: Effect) -> vec4<f32> { return vec4<f32>(in.color.bgr, 1.0); }", true),
-            effect("fest--broken", "fn effect(in: Effect) -> vec4<f32> { return nothing; }", true),
+            effect("neon--swap", "fn effect(in: Effect) -> vec4<f32> { return vec4<f32>(in.color.bgr, 1.0); }", true),
+            effect("neon--broken", "fn effect(in: Effect) -> vec4<f32> { return nothing; }", true),
             effect(
-                "fest--flip",
+                "neon--flip",
                 "fn effect(in: Effect) -> vec4<f32> { return vec4<f32>(mix(room(in.uv).rgb, vec3<f32>(1.0), \
                  in.fade), 1.0); }",
                 false,
             ),
-            effect("fest--gone", "fn effect(in: Effect) -> vec4<f32> { discard; return in.color; }", true),
+            effect("neon--gone", "fn effect(in: Effect) -> vec4<f32> { discard; return in.color; }", true),
         ];
         let geometry = GeometryDef {
             name: "quad".into(),
@@ -798,22 +798,22 @@ mod tests {
             (pixel, effects)
         };
 
-        let (default, _) = drawn("fest--swap", false, false, 0);
+        let (default, _) = drawn("neon--swap", false, false, 0);
         assert_eq!(default, [51, 102, 204, 255], "the setting off draws the game's shading");
-        let (swapped, effects) = drawn("fest--swap", true, false, 0);
+        let (swapped, effects) = drawn("neon--swap", true, false, 0);
         assert_eq!(swapped, [204, 102, 51, 255], "the effect replaces the colour");
         assert_eq!(effects.warnings.len(), 1, "only the broken shader: {:?}", effects.warnings);
         let warning = &effects.warnings[0];
-        assert!(warning.starts_with("mod `fest`: shaders/fest--broken.wgsl does not compile"), "{warning}");
+        assert!(warning.starts_with("mod `neon`: shaders/neon--broken.wgsl does not compile"), "{warning}");
         assert!(warning.contains("nothing") && !warning.contains('\n'), "{warning}");
-        assert_eq!(drawn("fest--broken", true, false, 0).0, default, "a broken shader leaves the default");
+        assert_eq!(drawn("neon--broken", true, false, 0).0, default, "a broken shader leaves the default");
 
         // The lights of mods are in the colour the effect is given, and a pixel it discards gets none either.
-        let (swapped_lit, _) = drawn("fest--swap", true, true, 0);
+        let (swapped_lit, _) = drawn("neon--swap", true, true, 0);
         assert!(swapped_lit[2] > swapped[2] + 40, "the red light, swapped to blue: {swapped_lit:?} and {swapped:?}");
-        assert_eq!(drawn("fest--gone", true, true, 0).0, [0, 0, 0, 255], "nothing of a discarded pixel is lit");
+        assert_eq!(drawn("neon--gone", true, true, 0).0, [0, 0, 0, 255], "nothing of a discarded pixel is lit");
         // Light set 2 is the TV shop's.
-        assert_eq!(drawn("fest--swap", true, false, 2).0, default, "no effect in the TV shop");
+        assert_eq!(drawn("neon--swap", true, false, 2).0, default, "no effect in the TV shop");
 
         // The screen effect reads the picture, a plain colour here, and whitens it by the fade of one half.
         let picture = device.create_texture_with_data(
@@ -871,8 +871,8 @@ mod tests {
             frame_layout: &frame,
             shadow_layout: Some(&shadow),
         };
-        let list = [effect("fest--swap", "fn effect(in: Effect) -> vec4<f32> { return in.color; }", true)];
-        let (asset, _) = asset(Some("fest--swap"));
+        let list = [effect("neon--swap", "fn effect(in: Effect) -> vec4<f32> { return in.color; }", true)];
+        let (asset, _) = asset(Some("neon--swap"));
         let effects = Effects::new(device, &list, &[asset], &target, true);
         assert_eq!(effects.warnings, Vec::<String>::new());
         assert!(effects.has_materials());

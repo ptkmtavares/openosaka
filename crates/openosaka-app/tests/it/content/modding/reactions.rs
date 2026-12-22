@@ -88,14 +88,14 @@ fn a_dated_mod_acts_only_on_its_date() {
     let scratch = openosaka_testkit::Scratch::new("reaction-date");
     let store = with_mod(
         scratch.as_ref(),
-        "tanabata",
+        "calendar",
         r#"data:extend {
-  { type = "script", name = "tanabata:wish", run = function(a) a.emit("stand", "2000t") end },
-  { type = "reaction", name = "tanabata:hat", trigger = "item-worn", item = "greenCap", script = "tanabata:wish",
-    when = function(f) return f.month == 7 and f.day == 7 end },
+  { type = "script", name = "calendar:note", run = function(a) a.emit("stand", "2000t") end },
+  { type = "reaction", name = "calendar:hat", trigger = "item-worn", item = "greenCap", script = "calendar:note",
+    when = function(f) return f.month == 3 and f.day == 14 end },
 }"#,
     );
-    let wished = |date: &str, change: Option<&str>| {
+    let noted = |date: &str, change: Option<&str>| {
         let mut config = SessionConfig::new(7);
         config.date = date.parse().expect("a date");
         Session::with(&store, &config, |session| {
@@ -105,7 +105,7 @@ fn a_dated_mod_acts_only_on_its_date() {
             session.command(Command::WearItem("greenCap".into())).expect("wear");
             for _ in 0..300 {
                 session.step(10)?;
-                if session.state().script.as_deref() == Some("tanabata:wish") {
+                if session.state().script.as_deref() == Some("calendar:note") {
                     return Ok(true);
                 }
             }
@@ -114,7 +114,7 @@ fn a_dated_mod_acts_only_on_its_date() {
         })
         .expect("session")
     };
-    assert!(wished("2026-07-07", None));
-    assert!(!wished("2026-07-08", None));
-    assert!(wished("2026-07-06", Some("2026-07-07")), "a change of date counts from the next update");
+    assert!(noted("2026-03-14", None));
+    assert!(!noted("2026-03-15", None));
+    assert!(noted("2026-03-13", Some("2026-03-14")), "a change of date counts from the next update");
 }

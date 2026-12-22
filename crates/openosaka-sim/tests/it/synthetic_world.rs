@@ -109,24 +109,24 @@ fn every_decoration_condition_has_its_own_draw_streams() {
 #[test]
 fn the_rules_read_the_calendar_date_of_the_session() {
     let source = r#"data:extend {
-        { type = "decor_visibility", name = "tanabata:bamboo",
-          when = function(f) return f.month == 7 and f.day == 7 and f.weekday == 3 end },
+        { type = "decor_visibility", name = "season:banner",
+          when = function(f) return f.month == 3 and f.day == 14 and f.weekday == 7 end },
     }"#;
     let mods = [ModRules {
-        id: "tanabata".to_owned(),
-        files: vec![RuleFile { name: "tanabata/decor.luau".to_owned(), source: source.to_owned() }],
+        id: "season".to_owned(),
+        files: vec![RuleFile { name: "season/decor.luau".to_owned(), source: source.to_owned() }],
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
     let mut sim = world.simulation(1);
     let shown = |sim: &mut Simulation<'_>| {
         sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
-        sim.decor_shown("tanabata:bamboo")
+        sim.decor_shown("season:banner")
     };
     assert!(!shown(&mut sim));
-    sim.set_date("2026-07-07".parse().unwrap());
+    sim.set_date("2026-03-14".parse().unwrap());
     assert!(shown(&mut sim));
-    sim.set_date("2026-07-08".parse().unwrap());
+    sim.set_date("2026-03-15".parse().unwrap());
     assert!(!shown(&mut sim));
 }
 

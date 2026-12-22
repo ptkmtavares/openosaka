@@ -109,11 +109,11 @@ Decorations are visual only: they do not change inventory, collisions, actions o
 
 A decoration is always shown unless a rule gives it a condition. A `decor_visibility` rule, named after the
 decoration's id `<mod>:<slug>`, shows it only while its `when` returns true, and the sounds of a hidden decoration's
-cycle stay silent. This one shows fireworks between 19:00 and midnight, once she owns the fan:
+cycle stay silent. This one shows a moth between 19:00 and midnight, once she owns the fan:
 
 ```lua
 data:extend {
-  { type = "decor_visibility", name = "summer:fireworks", when = function(f)
+  { type = "decor_visibility", name = "night:moth", when = function(f)
       return f.hour >= 19 and f.active("fan")
     end },
 }

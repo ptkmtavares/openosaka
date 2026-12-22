@@ -428,9 +428,9 @@ mod tests {
 
     #[test]
     fn a_shader_belongs_to_the_mod_its_name_starts_with() {
-        assert!(is_shader_name("fest--flash", "fest"));
-        for name in ["fest-flash", "fest--", "fest--Flash", "other--flash", "festival--flash"] {
-            assert!(!is_shader_name(name, "fest"), "{name}");
+        assert!(is_shader_name("neon--flash", "neon"));
+        for name in ["neon-flash", "neon--", "neon--Flash", "other--flash", "neonsign--flash"] {
+            assert!(!is_shader_name(name, "neon"), "{name}");
         }
     }
 }

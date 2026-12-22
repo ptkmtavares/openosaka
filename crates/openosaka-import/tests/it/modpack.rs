@@ -571,7 +571,7 @@ fn build_warns_about_an_object_moved_by_a_track_while_she_is_posed() {
     writer.finish(Vec::new(), Vec::new()).expect("base");
 
     let mut model = crate::support::mod_models::prop();
-    for name in ["poi", "firework"] {
+    for name in ["cup", "cloud"] {
         let node = model.node(serde_json::json!({ "name": name }));
         model.roots.push(node);
     }
@@ -579,17 +579,17 @@ fn build_warns_about_an_object_moved_by_a_track_while_she_is_posed() {
     let stands = || trans("osakaRoot", &[0.0, 1.0], &[[0.0; 3], [0.0; 3]]);
     let poses = || rot("udeR1", &[0.0, 1.0], &turn);
     let moves = |node| trans(node, &[0.0, 1.0], &[[0.0, 40.0, 0.0], [5.0, 40.0, 0.0]]);
-    let far = trans("firework", &[0.0, 1.0], &[[0.0, 400.0, 900.0], [5.0, 400.0, 900.0]]);
-    let carried = doc(&[stands(), poses(), moves("poi")]).glb();
+    let far = trans("cloud", &[0.0, 1.0], &[[0.0, 400.0, 900.0], [5.0, 400.0, 900.0]]);
+    let carried = doc(&[stands(), poses(), moves("cup")]).glb();
     let distant = doc(&[stands(), poses(), far]).glb();
-    let turned = doc(&[stands(), poses(), rot("poi", &[0.0, 1.0], &turn)]).glb();
-    let alone = doc(&[moves("poi")]).glb();
+    let turned = doc(&[stands(), poses(), rot("cup", &[0.0, 1.0], &turn)]).glb();
+    let alone = doc(&[moves("cup")]).glb();
     let source = scratch.root.join("source");
     write_mod(
         &source,
         "source",
         &[
-            ("models/POI.glb", &model.glb()),
+            ("models/CUP.glb", &model.glb()),
             ("anims/source--carried.glb", &carried),
             ("anims/source--distant.glb", &distant),
             ("anims/source--turned.glb", &turned),
@@ -599,7 +599,7 @@ fn build_warns_about_an_object_moved_by_a_track_while_she_is_posed() {
     let report = modpack::check(&scratch.content(), &scratch.mods(), &source, None).expect("check");
     let drifting: Vec<&String> = report.warnings.iter().filter(|warning| warning.contains("drifts")).collect();
     assert_eq!(drifting.len(), 1, "{:?}", report.warnings);
-    assert!(drifting[0].contains("`anims/source--carried`") && drifting[0].contains("`poi`"), "{}", drifting[0]);
+    assert!(drifting[0].contains("`anims/source--carried`") && drifting[0].contains("`cup`"), "{}", drifting[0]);
 }
 
 #[test]

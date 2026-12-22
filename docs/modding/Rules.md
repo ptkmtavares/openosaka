@@ -238,14 +238,14 @@ day changes. A mod can use them to keep something for a day or a season:
 
 ```lua
 data:extend {
-  { type = "decor_visibility", name = "my-mod:bamboo",
-    when = function(f) return f.month == 7 and f.day == 7 end },
+  { type = "decor_visibility", name = "my-mod:cake",
+    when = function(f) return f.month == 5 and f.day == 1 end },
 }
 ```
 
 A rule has no other way to read the computer's clock. The session journal records the date and every change of it, so a
 replay sees the same days. A debug session and `play --scenario` use 2001-06-04, a Monday; set another one with the
-`date` of `world_start` (`"2026-07-07"`), or change it during the run with the `date` of `set_time`.
+`date` of `world_start` (`"2026-05-01"`), or change it during the run with the `date` of `set_time`.
 
 The built-in rules are written with the same calls: the Luau files under `crates/openosaka-rules/rules/` of the source tree
 (`gates`, `choices`, `scripts_original`, `scripts_openosaka`, `commands`) are examples for the commands a script queues and
@@ -542,7 +542,7 @@ A light is a node of a mod's model with `extras.openosaka.light` ([Model Extras]
 The model can be anything the room shows: a prop, a room item, a decoration, an accessory or a model you replace.
 
 ```json
-{ "name": "lanternLight",
+{ "name": "lampBulb",
   "extras": { "openosaka": { "light": { "color": [1.0, 0.3, 0.2], "radius": 150 } } } }
 ```
 
@@ -562,12 +562,12 @@ The model can be anything the room shows: a prop, a room item, a decoration, an 
 
 ```lua
 data:extend {
-  { type = "prop", name = "fest:lantern", model = "LANTERN", element = "lantern_root" },
-  { type = "script", name = "fest:night", run = function(a)
+  { type = "prop", name = "desk:lamp", model = "DESKLAMP", element = "deskLamp_root" },
+  { type = "script", name = "desk:night", run = function(a)
     a.roomlight(0.2, 0.2, 0.3, 4000)
-    a.show("fest:lantern")
+    a.show("desk:lamp")
     a.emit("stand", "4000t")
-    a.hide("fest:lantern")
+    a.hide("desk:lamp")
   end },
 }
 ```

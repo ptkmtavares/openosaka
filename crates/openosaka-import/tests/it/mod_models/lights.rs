@@ -5,7 +5,7 @@ use crate::support::mod_models::{Gl, Prim, convert_glb, ok};
 use crate::support::modpack::error;
 
 /// A quad with a light on its mesh node and a light on an empty node below it.
-fn lantern(mesh_light: serde_json::Value, bulb_light: serde_json::Value) -> Gl {
+fn lamp(mesh_light: serde_json::Value, bulb_light: serde_json::Value) -> Gl {
     let mut gl = Gl::new();
     let material = gl.material("wall");
     let mesh = gl.mesh("Paper", &[Prim::quad(material)]);
@@ -22,7 +22,7 @@ fn lantern(mesh_light: serde_json::Value, bulb_light: serde_json::Value) -> Gl {
 
 #[test]
 fn a_light_stays_with_its_node_and_a_meshed_node_gets_a_transform_for_it() {
-    let model = ok(&lantern(json!({ "color": [1, 0, 0], "radius": 30 }), json!({ "color": [0, 1, 0], "radius": 5.5 })));
+    let model = ok(&lamp(json!({ "color": [1, 0, 0], "radius": 30 }), json!({ "color": [0, 1, 0], "radius": 5.5 })));
     let lit: Vec<_> =
         model.lights.iter().map(|light| (model.nodes[light.node].name.as_str(), light.color, light.radius)).collect();
     assert_eq!(lit, [("Paper", [1.0, 0.0, 0.0], 30.0), ("Bulb", [0.0, 1.0, 0.0], 5.5)], "in node order");
@@ -40,7 +40,7 @@ fn a_bad_light_names_its_node() {
         (json!({ "color": [1, 0, 0], "radius": -1 }), "`radius`"),
         (json!({ "color": [1, 0, 0], "radius": 10, "intensity": 2 }), "`intensity`"),
     ] {
-        let message = error(convert_glb(&lantern(good.clone(), bad)));
+        let message = error(convert_glb(&lamp(good.clone(), bad)));
         assert!(message.contains("node `Bulb`") && message.contains(said), "{message}");
     }
 }

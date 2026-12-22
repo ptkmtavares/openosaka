@@ -3,8 +3,8 @@
 A mod can ship shaders, small programs the graphics card runs for every pixel, written in WGSL (the shading language
 of WebGPU). A shader acts in one of two places:
 
-- on the materials of the mod's own models: a paper lantern that flickers, a screen with scan lines;
-- over the whole picture of the room, while a script asks for it: a flash of fireworks, a heat haze.
+- on the materials of the mod's own models: a neon tube that flickers, a screen with scan lines;
+- over the whole picture of the room, while a script asks for it: a flash of lightning, a heat haze.
 
 The menu, the speech balloon, the TV shop and the interface are never touched. A shader changes only how things look,
 not what happens in the room.
@@ -63,22 +63,22 @@ scope. Split a long expression with `let`.
 A material of a model your mod provides names its shader in [`extras.openosaka`](Model-Extras.md):
 
 ```json
-{ "name": "lanternPaper",
-  "extras": { "openosaka": { "effect": "fest--glow" } } }
+{ "name": "neonTube",
+  "extras": { "openosaka": { "effect": "neon--glow" } } }
 ```
 
 The function replaces the colour the game would have drawn. Blending follows the material as before, so an opaque
 material ignores the alpha you return and a transparent one uses it. `discard` leaves what was behind.
 
-`texel(uv)` reads the material's own texture at any coordinate. This lantern breathes warm light and drifts its
+`texel(uv)` reads the material's own texture at any coordinate. This tube breathes pink light and drifts its
 texture:
 
 ```wgsl
 fn effect(in: Effect) -> vec4<f32> {
     let pulse = 0.5 + 0.5 * sin(in.time * 3.0);
     let drift = texel(in.uv + vec2<f32>(sin(in.time) * 0.02, 0.0));
-    let warm = vec3<f32>(1.0, 0.55, 0.25) * drift.rgb;
-    return vec4<f32>(mix(in.color.rgb, warm, 0.6 * pulse), in.color.a);
+    let tube = vec3<f32>(1.0, 0.3, 0.8) * drift.rgb;
+    return vec4<f32>(mix(in.color.rgb, tube, 0.6 * pulse), in.color.a);
 }
 ```
 
@@ -91,10 +91,10 @@ A `screen_effect` rule names a shader, and a script runs it:
 
 ```lua
 data:extend {
-  { type = "screen_effect", name = "fest:flash", shader = "fest--flash" },
-  { type = "script", name = "fest:show", run = function(a)
+  { type = "screen_effect", name = "neon:flash", shader = "neon--flash" },
+  { type = "script", name = "neon:storm", run = function(a)
     a.roomlight(0.15, 0.15, 0.3, 5000)
-    a.screen("fest:flash", 5000)
+    a.screen("neon:flash", 5000)
     a.emit("stand", "5000t")
   end },
 }
@@ -109,10 +109,9 @@ The function is run over every pixel of the room picture and its result replaces
 
 ```wgsl
 fn effect(in: Effect) -> vec4<f32> {
-    let burst = fract(in.time * 0.7);
-    let away = distance(in.uv, vec2<f32>(0.5, 0.3));
-    let glow = max(1.0 - away * 2.0, 0.0) * (1.0 - burst);
-    let lit = in.color.rgb + vec3<f32>(0.9, 0.4, 0.6) * glow;
+    let strike = pow(1.0 - fract(in.time * 0.7), 8.0);
+    let height = 1.0 - in.uv.y;
+    let lit = in.color.rgb + vec3<f32>(0.6, 0.7, 1.0) * strike * height;
     return vec4<f32>(mix(in.color.rgb, lit, in.fade), 1.0);
 }
 ```
@@ -129,14 +128,14 @@ A shader that uses neither `texel` nor `room` can serve both a material and a ru
 refuses:
 
 ```sh
-openosaka debug preview --script fest:show --out fest-preview
+openosaka debug preview --script neon:storm --out storm-preview
 ```
 
 A shader that does not compile, or that the card rejects, never stops the game. The log has one warning with the mod, the
 file and the compiler's message, and the game draws as if the shader were not there:
 
 ```text
-warning: mod `fest`: shaders/fest--flash.wgsl does not compile as a screen effect, so it is not drawn: ...
+warning: mod `neon`: shaders/neon--flash.wgsl does not compile as a screen effect, so it is not drawn: ...
 ```
 
 The line and column of the message are those of your file. `mod build` does not compile shaders, because what compiles
