@@ -75,6 +75,8 @@ pub struct CatalogDefs {
     pub item_models: Vec<ItemModelDef>,
     /// The mods' props, in declaration order.
     pub props: Vec<PropDef>,
+    /// `(name, texture)` of the mods' speech images, in declaration order.
+    pub speeches: Vec<PairedName>,
     /// Item models whose handle pose is held at its first frame, with the clip group.
     pub item_handles: Vec<PairedName>,
     /// Registry key to the card texture on the shop's name plate.
@@ -203,6 +205,15 @@ pub(super) fn declare_shop_card(
     what: &str,
 ) -> Result<(), ScriptError> {
     paired("shop_card", &mut defs.catalog.shop_cards, prototype, name, what, "texture")
+}
+
+pub(super) fn declare_speech(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    paired("speech", &mut defs.catalog.speeches, prototype, name, what, "texture")
 }
 
 pub(super) fn declare_clothing_sprite(

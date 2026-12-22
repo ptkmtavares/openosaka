@@ -56,6 +56,8 @@ pub struct Rules {
     accessories: HashSet<String>,
     /// The scene element of each prop declared, by the prop's name.
     props: HashMap<String, Arc<str>>,
+    /// The catalog texture of each speech declared, by the speech's name.
+    speeches: HashMap<String, Arc<str>>,
     /// The counters declared.
     counters: HashSet<String>,
     /// The slot of each face by its name.
@@ -100,6 +102,7 @@ impl Rules {
         let mut accessories = HashSet::new();
         let mut counters = HashSet::new();
         let mut props = HashMap::new();
+        let mut speeches = HashMap::new();
         for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
             match touch.kind.as_str() {
                 "item" => drop(items.insert(touch.name.clone())),
@@ -112,6 +115,11 @@ impl Rules {
                 "item" => drop(items.insert(prototype.name.clone())),
                 "accessory" => drop(accessories.insert(prototype.name.clone())),
                 "counter" => drop(counters.insert(prototype.name.clone())),
+                "speech" => {
+                    if let Some(texture) = read::text(&prototype.table, "texture", &prototype.name)? {
+                        speeches.insert(prototype.name.clone(), texture.into());
+                    }
+                }
                 "prop" => {
                     if let Some(element) = read::text(&prototype.table, "element", &prototype.name)? {
                         props.insert(prototype.name.clone(), element.into());
@@ -143,6 +151,7 @@ impl Rules {
             accessories,
             counters,
             props,
+            speeches,
             faces,
             supplier_guard,
             actions,
@@ -173,6 +182,16 @@ impl Rules {
     /// The scene element of the prop `name`, or `None` when the rules declare no such prop.
     pub fn prop_element(&self, name: &str) -> Option<&Arc<str>> {
         self.props.get(name)
+    }
+
+    /// The texture of the speech `name`, or `None` when the rules declare no such speech.
+    pub fn speech_texture(&self, name: &str) -> Option<&Arc<str>> {
+        self.speeches.get(name)
+    }
+
+    /// The speech texture equal to `texture`, shared with the declaration.
+    pub fn declared_speech_texture(&self, texture: &str) -> Option<&Arc<str>> {
+        self.speeches.values().find(|declared| declared.as_ref() == texture)
     }
 
     /// Whether `key` names a counter the rules declare.

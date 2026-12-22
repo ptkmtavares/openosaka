@@ -78,6 +78,20 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Queues showing the speech balloon `name` for `ms` milliseconds.
+    fn say(&self, name: &str, ms: f64) -> mlua::Result<()> {
+        const MAX_MS: f64 = 60_000.0;
+        let Some(texture) = self.rules.speech_texture(name) else {
+            return Err(mlua::Error::runtime(format!("`a.say(\"{name}\")` names no speech")));
+        };
+        if !(1.0..=MAX_MS).contains(&ms) {
+            return Err(mlua::Error::runtime(format!("`a.say(\"{name}\", {ms})` shows from 1 to {MAX_MS} ms")));
+        }
+        let name = Name::say(Arc::clone(texture));
+        self.out.borrow_mut().push(Command { name, params: Params::floats(&[ms as f32]) });
+        Ok(())
+    }
+
     /// Queues giving her the item `key`.
     fn give(&self, key: &str) -> mlua::Result<()> {
         // Only the item `ending` is of the class ending.
@@ -295,7 +309,7 @@ impl ActionApi {
     fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
         let shared = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
-        let a = lua.create_table_with_capacity(0, 36)?;
+        let a = lua.create_table_with_capacity(0, 37)?;
         populate(&a, &scalars(&actor.facts))?;
         populate(&a, &own_scalars(actor))?;
         add_shared(lua, &shared, &a, "a")?;
@@ -329,6 +343,7 @@ impl ActionApi {
         for (member, shown) in [("show", true), ("hide", false)] {
             a.set(member, function(lua, &ambient, move |state, name: Word| state.prop(member, &name, shown))?)?;
         }
+        a.set("say", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.say(&name, ms))?)?;
         a.set(
             "count",
             function(lua, &ambient, |state, (name, delta): (Word, Option<f64>)| match delta {

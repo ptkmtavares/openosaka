@@ -360,7 +360,7 @@ mod tests {
             let mut tip_words = None;
             prepare_generated_geometry(&device, &queue, draw, &mut slot, &mut tip_words).unwrap();
             // This is the same selection used immediately before RenderPass::set_vertex_buffer.
-            let bound = draw_buffers(slot.as_ref(), &[], draw).unwrap().vertex.clone();
+            let bound = draw_buffers(slot.as_ref(), None, &[], draw).unwrap().vertex.clone();
             assert_eq!(vertex_readback(&device, &queue, &bound), source_bytes);
             for tip in [[7100.0, 6850.0], [6900.0, 6850.0], [5600.0, 6950.0]] {
                 draw.balloon_tip = Some(tip);

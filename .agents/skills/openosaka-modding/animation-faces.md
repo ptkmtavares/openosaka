@@ -11,6 +11,9 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
 - For an object nobody buys, declare a [`prop`](../../../docs/modding/Rules.md#props): hidden until `a.show` or a clip's
   `visible` track on its element, and moved into a hand by `wrapper` actions like any room object. Hide it again at the
   end of the script.
+- For words or a thought over her head, declare a [`speech`](../../../docs/modding/Rules.md#speech-balloons) image and
+  queue `a.say(name, ms)`. The image carries the balloon and the text; check in a capture that it does not cover her
+  face.
 - Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip JSON compiled with
   `openosaka mod clip compile` for poses, render gates, materials and the face selector. Do not write a GLB writer:
   `openosaka mod clip dump <clip> <file>` writes any clip as [that JSON](../../../docs/modding/Animations.md#editing-a-clip-as-json),

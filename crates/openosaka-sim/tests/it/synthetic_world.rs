@@ -237,6 +237,39 @@ fn a_script_shows_and_hides_a_prop() {
     assert_eq!(gate(&restored), 0.0);
 }
 
+/// `a.say` shows the speech's texture until its time runs out, and a routine image keeps what is left of it.
+#[test]
+fn a_speech_balloon_lasts_its_time_and_survives_a_routine_image() {
+    let source = r#"data:extend {
+        { type = "speech", name = "tako:yum", texture = "TAKO_YUM" },
+        { type = "script", name = "tako:talk", run = function(a) a.say("tako:yum", 500) a.emit("stand", "1t") end },
+    }"#;
+    let mods = [ModRules {
+        id: "tako".to_owned(),
+        files: vec![RuleFile { name: "tako/talk.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let mut sim = world.simulation(3);
+    let run = |sim: &mut Simulation<'_>, updates: u32| {
+        for _ in 0..updates {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        }
+    };
+    assert!(sim.run_script("tako:talk", true).unwrap());
+    run(&mut sim, 4);
+    assert_eq!(sim.speech(), Some("TAKO_YUM"));
+    let mut restored = world.simulation(3);
+    restored.restore_routine(&sim.routine_image().unwrap()).unwrap();
+    assert_eq!(restored.speech(), Some("TAKO_YUM"));
+    for sim in [&mut sim, &mut restored] {
+        run(sim, 20);
+        assert_eq!(sim.speech(), Some("TAKO_YUM"), "some 400 ms in");
+        run(sim, 12);
+        assert_eq!(sim.speech(), None, "past 500 ms");
+    }
+}
+
 /// What the world did on one update: the running action and the numbers a determinism check compares.
 #[derive(Debug, Clone, PartialEq)]
 struct Observation {

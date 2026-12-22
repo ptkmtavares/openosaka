@@ -596,6 +596,11 @@ impl Ruleset {
                     references.push(("model", Reference::Model(&item.model)));
                 }
             }
+            "speech" => {
+                if let Some(speech) = tables.catalog.speeches.iter().find(|speech| speech.name == name) {
+                    references.push(("texture", Reference::CatalogTexture(&speech.value)));
+                }
+            }
             "prop" => {
                 if let Some(prop) = tables.catalog.props.iter().find(|prop| prop.name == name) {
                     references.push(("model", Reference::Model(&prop.model)));
@@ -659,7 +664,7 @@ impl Ruleset {
                 push("textures", &name);
             }
         }
-        for pair in catalog.shop_cards.iter().chain(&catalog.clothing_sprites) {
+        for pair in catalog.shop_cards.iter().chain(&catalog.clothing_sprites).chain(&catalog.speeches) {
             push("textures", &pair.value);
         }
         for texture in &catalog.end_textures {

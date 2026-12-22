@@ -344,6 +344,7 @@ impl<'source> AutonomousScene<'source> {
             mod_animations,
             decor_roots,
             prop_roots,
+            speech: None,
             bound_accessories,
             actor_root,
             osaka_root,

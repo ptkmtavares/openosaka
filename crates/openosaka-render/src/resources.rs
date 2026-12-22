@@ -77,6 +77,8 @@ pub(crate) struct SceneResources {
     pub(crate) geometry_buffers: Vec<Vec<Option<GeometryBuffers>>>,
     /// GPU buffers of generated geometry (no HGM source): the balloon triangle.
     pub(crate) generated: Option<GeometryBuffers>,
+    /// GPU buffers of the speech balloon's quad, made by the first frame that draws it.
+    pub(crate) speech: Option<GeometryBuffers>,
     generated_tip_words: Option<[u32; 2]>,
     pub(crate) uniform_stride: u64,
     /// Offset of the bone palette binding in a presenter's frame buffer: the frame constants rounded up to the
@@ -264,6 +266,7 @@ impl SceneResources {
             textures,
             geometry_buffers,
             generated: None,
+            speech: None,
             generated_tip_words: None,
             uniform_stride,
             frame_palette_offset,
@@ -321,10 +324,12 @@ impl SceneResources {
                     draw,
                     &mut self.geometry_buffers,
                     &mut self.generated,
+                    &mut self.speech,
                     &mut self.generated_tip_words,
                     room_shadows,
                 )?;
-                validate_draw(scene, draw, self.textures.len(), &self.geometry_buffers, self.generated.as_ref())?;
+                let buffers = draw_buffers(self.generated.as_ref(), self.speech.as_ref(), &self.geometry_buffers, draw);
+                validate_draw(scene, draw, self.textures.len(), buffers)?;
             }
             if !self.has_list_pipelines && scene.draws.iter().any(|draw| draw.primitive_type == TRIANGLE_LIST) {
                 let sample_counts: &[u32] = if self.samples > 1 { &[1, self.samples] } else { &[1] };
@@ -418,13 +423,20 @@ impl SceneResources {
     }
 }
 
-/// GPU buffers of a draw: the generated slot for generated draws, else its model geometry slot.
+/// GPU buffers of a draw: the balloon's quad or the generated slot for those draws, else its model geometry slot.
 pub(crate) fn draw_buffers<'a>(
     generated: Option<&'a GeometryBuffers>,
+    speech: Option<&'a GeometryBuffers>,
     geometry_buffers: &'a [Vec<Option<GeometryBuffers>>],
     draw: &PreparedDraw<'_, '_>,
 ) -> Option<&'a GeometryBuffers> {
-    if draw.generated { generated } else { geometry_buffers.get(draw.asset_index)?.get(draw.geometry_index)?.as_ref() }
+    if draw.vertex_source == VertexSource::Speech {
+        speech
+    } else if draw.generated {
+        generated
+    } else {
+        geometry_buffers.get(draw.asset_index)?.get(draw.geometry_index)?.as_ref()
+    }
 }
 
 /// Upper bound of the sampler's level of detail with `mipmaps=on`: wgpu's own default, far above any chain
@@ -681,9 +693,17 @@ fn prepare_geometry(
     draw: &PreparedDraw<'_, '_>,
     geometry_buffers: &mut [Vec<Option<GeometryBuffers>>],
     generated: &mut Option<GeometryBuffers>,
+    speech: &mut Option<GeometryBuffers>,
     generated_tip_words: &mut Option<[u32; 2]>,
     room_shadows: bool,
 ) -> Result<(), RenderError> {
+    if draw.vertex_source == VertexSource::Speech {
+        // The quad never changes: a balloon differs in its matrix and texture.
+        if speech.is_none() {
+            prepare_generated_geometry(device, queue, draw, speech, &mut None)?;
+        }
+        return Ok(());
+    }
     if draw.generated {
         return prepare_generated_geometry(device, queue, draw, generated, generated_tip_words);
     }

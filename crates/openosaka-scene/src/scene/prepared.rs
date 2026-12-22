@@ -1,3 +1,4 @@
+use super::autonomous::speech;
 use super::{
     AtomicU64, CLOTH_TYPE6, CLOTH_TYPE7, CameraMatrices, FrameVec, GeometryDef, Mat4, MaterialDef, MeshDef,
     OverlayCamera, PreparedCloth, PrimitiveMode, Range, SceneError, SubmeshDef, contract, ending, math, shop,
@@ -100,6 +101,8 @@ pub enum VertexSource {
     Model,
     /// Vertices deformed on the CPU, read from [`PreparedScene::cloths`] by `cloth_index`.
     DynamicCloth,
+    /// The generated quad of the speech balloon, which the renderer uploads once.
+    Speech,
 }
 
 /// One light as the vertex shaders read it, in world and view space.
@@ -126,6 +129,8 @@ pub enum BlendQueueId {
     Smoke(usize),
     /// A money-wheel slot in the shop.
     ShopWheel(usize),
+    /// The speech balloon, by the texture it shows.
+    Speech(usize),
 }
 
 /// One submesh draw with every value the renderer uploads for it: the unit of a [`PreparedScene`].
@@ -275,7 +280,7 @@ pub struct PreparedScene<'scene, 'source> {
     pub cloths: FrameVec<PreparedCloth>,
     /// Orthographic camera of the 2D overlay draws; `None` when no overlay is drawn.
     pub overlay: Option<OverlayCamera>,
-    /// Layout metadata of the 2D overlay (shop or ending) draws, for [`PreparedScene::reproject`].
+    /// Layout metadata of the 2D overlay (shop, ending or speech balloon) draws, for [`PreparedScene::reproject`].
     pub(crate) ui: Option<RetainedUi>,
 }
 
@@ -306,6 +311,17 @@ pub(crate) struct RetainedUi {
     pub(crate) viewport: (u32, u32),
     /// Which overlay the draws belong to.
     pub(crate) kind: UiKind,
+    /// The speech balloon, whose draw is the last one, after the overlay's.
+    pub(crate) speech: Option<SpeechAnchor>,
+}
+
+/// Where the speech balloon stands: what a re-layout needs to place it on another canvas.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpeechAnchor {
+    /// The point over her head, in normalized device coordinates of the main camera.
+    pub(crate) point: [f32; 2],
+    /// The balloon's width and height in UI pixels.
+    pub(crate) size: [f32; 2],
 }
 
 /// The overlay a retained frame carries and what its re-layout needs of it.
@@ -324,6 +340,8 @@ pub(crate) enum UiKind {
     },
     /// The ending's credits and mask.
     Ending,
+    /// Neither: the frame's interface is the speech balloon alone.
+    Speech,
 }
 
 /// A new canvas for a retained frame: the aspect and UI layout under a fresh revision. The frame keeps its own
@@ -345,8 +363,8 @@ fn retarget_aspect(projection: &Mat4, aspect: f32) -> Mat4 {
 }
 
 impl PreparedScene<'_, '_> {
-    /// The index of the first draw of the 2D interface the scene carries (the TV shop's overlay or the ending's credit
-    /// indicator), or `None` when no such overlay is up. The interface is the tail of [`PreparedScene::draws`]: every draw
+    /// The index of the first draw of the 2D interface the scene carries (the TV shop's overlay, the ending's credit
+    /// indicator or a speech balloon), or `None` when there is none. The interface is the tail of [`PreparedScene::draws`]: every draw
     /// from this index on is drawn after the whole 3D view, which is what lets a renderer draw the view at a smaller size
     /// and the interface at the full one. The ending's fade mask and credits backdrop are sorted among the view's draws
     /// and are not part of it.
@@ -375,11 +393,11 @@ impl PreparedScene<'_, '_> {
                 draw.matrix_rows[0].iter_mut().for_each(|value| *value *= scale);
             }
         }
-        self.reproject_ui(to);
+        self.reproject_ui(to, scale);
         self.revision = to.revision;
     }
 
-    fn reproject_ui(&mut self, to: &Reprojection) {
+    fn reproject_ui(&mut self, to: &Reprojection, aspect_scale: f32) {
         let Some(ui) = self.ui.as_mut() else { return };
         let layout = to.ui;
         let view = shop::overlay_view();
@@ -389,6 +407,15 @@ impl PreparedScene<'_, '_> {
             projection_rows: shader_rows(&projection),
         };
         let overlay_matrix = |world: &Mat4| shader_rows(&math::multiply(&math::multiply(world, &view), &projection));
+        // The overlay's draws end where the balloon's begins.
+        let end = self.draws.len() - usize::from(ui.speech.is_some());
+        if let Some(speech) = &mut ui.speech
+            && let Some(draw) = self.draws.make_mut().last_mut()
+        {
+            speech.point[0] *= aspect_scale;
+            draw.world = speech::world(speech, layout.viewport);
+            draw.matrix_rows = overlay_matrix(&draw.world);
+        }
         match &mut ui.kind {
             UiKind::Shop { tv_root, tv_live, balloon_live, balloon_camera } => {
                 // Every shop draw sits under the TV root: a root change translates the world, and the skins' palettes.
@@ -398,7 +425,7 @@ impl PreparedScene<'_, '_> {
                     palette[0][3] += delta[0];
                     palette[1][3] += delta[1];
                 }
-                for draw in &mut self.draws.make_mut()[ui.draw_start..] {
+                for draw in &mut self.draws.make_mut()[ui.draw_start..end] {
                     if draw.shader_family == ShaderFamily::Skin3 {
                         draw.matrix_rows = camera.projection_rows;
                     } else {
@@ -427,7 +454,7 @@ impl PreparedScene<'_, '_> {
             UiKind::Ending => {
                 // The credits root scales x and y by the viewport height: world' = world * diag(r, r, 1, 1).
                 let scale = ending::credits_root(layout.viewport.1)[0] / ending::credits_root(ui.viewport.1)[0];
-                for draw in &mut self.draws.make_mut()[ui.draw_start..] {
+                for draw in &mut self.draws.make_mut()[ui.draw_start..end] {
                     if !draw.generated {
                         for row in 0..4 {
                             draw.world[row * 4] *= scale;
@@ -441,6 +468,7 @@ impl PreparedScene<'_, '_> {
                     draw.matrix_rows = overlay_matrix(&draw.world);
                 }
             }
+            UiKind::Speech => {}
         }
         ui.viewport = layout.viewport;
         self.overlay = Some(camera);

@@ -703,6 +703,7 @@ mod tests {
             decorations: Vec::new(),
             source_asset_count: 1,
             worn_start: 1,
+            speeches: false,
             actor_asset: Some(0),
         }
     }

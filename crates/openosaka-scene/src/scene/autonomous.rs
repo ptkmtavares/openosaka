@@ -22,6 +22,7 @@ mod observe;
 mod pass;
 mod prepare;
 mod shown;
+pub(super) mod speech;
 mod templates;
 use fan::Fan;
 pub use observe::{ClothShape, ClothView};
@@ -203,6 +204,8 @@ pub struct AutonomousScene<'source> {
     bound_accessories: Vec<(&'source str, PoseNodeId)>,
     /// The root each room decoration hangs under, by its id.
     decor_roots: Vec<(&'source str, PoseNodeId)>,
+    /// The speech balloon that shows.
+    speech: Option<speech::SpeechState<'source>>,
     /// The element of the mods' props by asset index; empty without props.
     prop_roots: Vec<Option<PoseNodeId>>,
     actor_root: PoseNodeId,

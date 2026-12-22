@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `counter`, `prop`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `counter`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -243,6 +243,14 @@ A thing of a mod's own in the room that nobody owns, hidden until it is shown: `
 | `model` | name of a model | yes | The rigid model of the prop. |
 | `element` | string | yes | The scene element the model's root hangs under, such as `pick_root`: a name no node of a model and no other element has. |
 
+### `speech`
+
+An image she says or thinks: `a.say` shows it over her head for a time, on top of the room. One shows at a time, the latest.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `texture` | catalog name of an image | yes | The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size on a canvas 480 pixels high, its bottom edge above her head. |
+
 ### `item_handle`
 
 A clip the shop holds at its first frame while it shows an item: `name` is the model of an item model and the clip poses it.
@@ -409,6 +417,7 @@ Only `a` has these, which queue commands and draw.
 | `unwear` | `(accessory: string) -> ()` | Queues taking off the accessory and the pieces of its `set`. |
 | `show` | `(prop: string) -> ()` | Queues showing the `prop`, in command order. |
 | `hide` | `(prop: string) -> ()` | Queues hiding the `prop`, in command order. |
+| `say` | `(speech: string, ms: number) -> ()` | Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing. |
 | `give` | `(item: string) -> ()` | Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one she already owns. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |

@@ -99,6 +99,8 @@ pub struct SceneAssets {
     pub(crate) source_asset_count: usize,
     /// The first of the models of bound accessories, which are appended after the decorations.
     pub(crate) worn_start: usize,
+    /// Whether a speech balloon can be drawn.
+    pub(crate) speeches: bool,
     /// Index of the actor's model in [`assets`](Self::assets), when it is loaded.
     pub(crate) actor_asset: Option<usize>,
 }
@@ -367,6 +369,13 @@ impl SceneAssets {
         if assets.iter().any(|asset| asset.name == catalog.roll_model()) {
             ending::load_end_textures(catalog, &mut textures)?;
         }
+        // A balloon is drawn like the interface: at level 0, and clamped so its edges do not wrap around.
+        for &name in catalog.speech_textures() {
+            if assets.iter().any(|asset| asset.name == catalog.actor_model()) {
+                let frame = textures.load(name)?;
+                textures.list[frame].edge_clamped = true;
+            }
+        }
         textures.ui_scope = false;
         // The overlay models' own textures and the white mask/`__NOTEX__` image stay level 0 too.
         for asset in &assets {
@@ -438,6 +447,7 @@ impl SceneAssets {
         let worn_start = assets.len();
         Ok(Self {
             worn_start,
+            speeches: !catalog.speech_textures().is_empty(),
             assets,
             textures,
             texture_file_indices,
@@ -475,10 +485,10 @@ impl SceneAssets {
         })
     }
 
-    /// How many draws one frame of these assets can hold: every submesh of every model. The renderer sizes its constant
-    /// buffer for it and a presenter its blend plan.
+    /// How many draws one frame of these assets can hold: every submesh of every model, and the speech balloon when the
+    /// rules declare one. The renderer sizes its constant buffer for it and a presenter its blend plan.
     pub fn draw_capacity(&self) -> usize {
-        (0..self.assets.len()).map(|asset| self.demand(asset).0).sum()
+        (0..self.assets.len()).map(|asset| self.demand(asset).0).sum::<usize>() + usize::from(self.speeches)
     }
 
     /// How many skin palette rows one frame of these assets can hold: the bones of every submesh's material, counted once

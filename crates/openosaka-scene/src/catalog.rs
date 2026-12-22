@@ -30,6 +30,7 @@ pub struct Catalog<'r> {
     item_models: Vec<(&'r str, &'r str, &'r str)>,
     bound_accessories: Vec<BoundAccessory<'r>>,
     props: Vec<(&'r str, &'r str)>,
+    speech_textures: Vec<&'r str>,
     item_handles: Vec<(&'r str, &'r str)>,
     shop_cards: Vec<(&'r str, &'r str)>,
     clothing_sprites: Vec<(&'r str, &'r str)>,
@@ -113,6 +114,7 @@ impl<'r> Catalog<'r> {
                 })
                 .collect(),
             props: defs.props.iter().map(|prop| (prop.model.as_str(), prop.element.as_str())).collect(),
+            speech_textures: defs.speeches.iter().map(|speech| speech.value.as_str()).collect(),
             item_handles: pairs(&defs.item_handles),
             shop_cards: pairs(&defs.shop_cards),
             clothing_sprites: pairs(&defs.clothing_sprites),
@@ -161,6 +163,11 @@ impl<'r> Catalog<'r> {
     /// The mods' props as `(model, element instance root)`, in declaration order.
     pub fn props(&self) -> &[(&'r str, &'r str)] {
         &self.props
+    }
+
+    /// The textures of the mods' speech balloons.
+    pub fn speech_textures(&self) -> &[&'r str] {
+        &self.speech_textures
     }
 
     /// `(model, clip group)` of the items whose handle pose is held at its first frame.

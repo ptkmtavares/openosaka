@@ -124,7 +124,7 @@ impl ShopOverlay<'_> {
 /// Money dial wheels: one per digit position of `ShopOverlay::dial_positions`.
 const DIAL_WHEELS: usize = 8;
 /// `100` HGM units per client pixel (`004267e0`/`00426820` scale; the overlay camera size follows it).
-const UNITS_PER_PIXEL: f32 = 100.0;
+pub(crate) const UNITS_PER_PIXEL: f32 = 100.0;
 /// Z of the overlay view: the eye looks at the stage from this distance along the view axis.
 const VIEW_DEPTH: f32 = -50_000.0;
 /// Near plane of the overlay's orthographic projection.

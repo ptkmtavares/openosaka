@@ -72,6 +72,13 @@ pub enum CallbackEvent {
         /// Whether it shows.
         shown: bool,
     },
+    /// A script's `a.say`. Not in the original.
+    Speech {
+        /// The texture of the balloon.
+        texture: Arc<str>,
+        /// How long it shows, in milliseconds.
+        ms: f32,
+    },
     /// A script's `a.give`. Not in the original.
     Gift {
         /// The item key.

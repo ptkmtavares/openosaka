@@ -307,6 +307,7 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "model_set" => catalog::declare_model_set(defs, prototype, name, what),
         "item_model" => catalog::declare_item_model(defs, prototype, name, what),
         "prop" => catalog::declare_prop(defs, prototype, name, what),
+        "speech" => catalog::declare_speech(defs, prototype, name, what),
         "item_handle" => catalog::declare_item_handle(defs, prototype, name, what),
         "shop_card" => catalog::declare_shop_card(defs, prototype, name, what),
         "clothing_sprite" => catalog::declare_clothing_sprite(defs, prototype, name, what),

@@ -18,6 +18,8 @@ enum Repr {
     Wardrobe(Arc<str>, bool),
     /// The element of a prop to show (`true`) or hide.
     Prop(Arc<str>, bool),
+    /// The texture of a speech balloon to show for the command's one parameter, in milliseconds.
+    Speech(Arc<str>),
     /// An item key she is given.
     Gift(Arc<str>),
     /// A counter that changes by the command's one parameter.
@@ -69,6 +71,19 @@ impl Name {
         }
     }
 
+    /// Shows the speech balloon of `texture` for the command's parameter.
+    pub(crate) fn say(texture: impl Into<Arc<str>>) -> Self {
+        Self(Repr::Speech(texture.into()))
+    }
+
+    /// The texture, when the name shows a speech balloon.
+    pub(crate) fn speech(&self) -> Option<&Arc<str>> {
+        match &self.0 {
+            Repr::Speech(texture) => Some(texture),
+            _ => None,
+        }
+    }
+
     /// Gives her the item `key`.
     pub(crate) fn give(key: impl Into<Arc<str>>) -> Self {
         Self(Repr::Gift(key.into()))
@@ -95,10 +110,18 @@ impl Name {
         }
     }
 
-    /// Whether the name is no action but a cue a script leaves in the queue: a sound, a wardrobe or prop change, a gift
-    /// or a count. It takes effect when the queue reaches it and takes no part in a blend.
+    /// Whether the name is no action but a cue a script leaves in the queue: a sound, a wardrobe or prop change, a
+    /// speech balloon, a gift or a count. It takes effect when the queue reaches it and takes no part in a blend.
     pub(crate) fn is_cue(&self) -> bool {
-        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..) | Repr::Prop(..) | Repr::Gift(_) | Repr::Count(_))
+        matches!(
+            self.0,
+            Repr::AudioEvent(_)
+                | Repr::Wardrobe(..)
+                | Repr::Prop(..)
+                | Repr::Speech(_)
+                | Repr::Gift(_)
+                | Repr::Count(_)
+        )
     }
 
     /// Which kind of thing the text names; names of different kinds are never equal.
@@ -112,6 +135,7 @@ impl Name {
             Repr::Count(_) => 5,
             Repr::Prop(_, false) => 6,
             Repr::Prop(_, true) => 7,
+            Repr::Speech(_) => 8,
         }
     }
 
@@ -123,6 +147,7 @@ impl Name {
             | Repr::AudioEvent(text)
             | Repr::Wardrobe(text, _)
             | Repr::Prop(text, _)
+            | Repr::Speech(text)
             | Repr::Gift(text)
             | Repr::Count(text) => text,
         }

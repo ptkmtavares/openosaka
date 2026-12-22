@@ -98,6 +98,12 @@ pub const ACTOR: &[Member] = &[
     member("show", "(prop: string) -> ()", "Queues showing the `prop`, in command order."),
     member("hide", "(prop: string) -> ()", "Queues hiding the `prop`, in command order."),
     member(
+        "say",
+        "(speech: string, ms: number) -> ()",
+        "Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in \
+         command order. It replaces the one showing.",
+    ),
+    member(
         "give",
         "(item: string) -> ()",
         "Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one \

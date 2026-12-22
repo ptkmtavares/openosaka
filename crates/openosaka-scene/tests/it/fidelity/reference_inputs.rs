@@ -639,6 +639,7 @@ fn assert_queue_scene(
         let consumed_vertices = match draw.vertex_source {
             VertexSource::Model => hgm_vertices,
             VertexSource::DynamicCloth => scene.cloth.as_ref().unwrap().output_vertices(),
+            VertexSource::Speech => panic!("{context}: the original draws no speech balloon"),
         };
         for (kind, bytes, slot) in [
             ("source vertices", hgm_vertices, 0),

@@ -578,6 +578,20 @@ pub(crate) const KINDS: &[Kind] = &[
         ],
     },
     Kind {
+        name: "speech",
+        family: Family::Tables,
+        moddable: true,
+        summary: "An image she says or thinks: `a.say` shows it over her head for a time, on top of the room. One shows \
+                  at a time, the latest.",
+        fields: &[field(
+            "texture",
+            Shape::CatalogTexture,
+            true,
+            "The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size \
+             on a canvas 480 pixels high, its bottom edge above her head.",
+        )],
+    },
+    Kind {
         name: "item_handle",
         family: Family::Tables,
         moddable: true,
@@ -782,6 +796,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "reaction"
             | "counter"
             | "prop"
+            | "speech"
             | "command"
             | "face"
             | "action"

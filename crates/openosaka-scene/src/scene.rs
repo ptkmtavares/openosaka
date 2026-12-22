@@ -41,7 +41,7 @@ pub(crate) use frame_vec::{FramePool, IN_FLIGHT};
 pub(crate) use prepared::{
     BALLOON_VERTEX_BYTES, DRAWS_PER_QUEUED_HINT, GENERATED_VERTEX_STRIDE, GeneratedModel, NEXT_SCENE_PRODUCER_ID,
     PALETTE_ROWS_PER_QUEUED_HINT, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST, PRIMITIVE_TRIANGLE_STRIP, RetainedUi,
-    UV_BYTES, UiKind, shader_family, shader_rows,
+    SpeechAnchor, UV_BYTES, UiKind, shader_family, shader_rows,
 };
 pub use prepared::{
     BlendQueueId, PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ShaderFamily, UiLayout,

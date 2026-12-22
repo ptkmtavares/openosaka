@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script, reaction, counter or prop. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, prop or speech. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
@@ -443,6 +443,31 @@ data:extend {
   track on `element`: `"nodes": { "takoPick_root": { "visible": [[0, 0], [30, 1]] } }` in a
   [clip file](Animations.md#editing-a-clip-as-json).
 - A shown prop stays until something hides it, so end the script the way it started.
+
+### Speech balloons
+
+A `speech` names an image, and `a.say(name, ms)` shows it over her head for `ms` milliseconds of the game, up to
+60000:
+
+```lua
+data:extend {
+  { type = "speech", name = "tako:yum", texture = "TAKO_YUM" },
+  { type = "script", name = "tako:talk", run = function(a)
+    a.say("tako:yum", 2000)
+    a.emit("stand", "3000t")
+  end },
+}
+```
+
+- The image is `textures/TAKO_YUM.png`, with transparency around the balloon. Draw the words and the balloon's shape
+  into it; the game adds neither.
+- It is drawn at its own size on a canvas 480 pixels high, and grows with the window. The middle of its bottom edge
+  stands over her head, so point a tail there. It is kept inside the canvas, where a large image can cover her face:
+  about 100 to 200 pixels wide reads well.
+- It takes effect in command order and does not wait: the commands after it run while it shows. One balloon shows at a
+  time, so another `a.say` replaces it.
+- It follows her while it shows, is drawn over the room and the shop, and is hidden while she is out of the room and
+  during the ending.
 
 ## Sound, lighting and the clock
 

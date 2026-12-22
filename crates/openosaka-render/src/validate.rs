@@ -3,7 +3,7 @@ use openosaka_scene::scene::{PreparedDraw, PreparedScene, ShaderFamily, VertexSo
 use crate::{
     RenderError,
     pipelines::{TRIANGLE_LIST, draw_layout},
-    resources::{GeometryBuffers, draw_buffers},
+    resources::GeometryBuffers,
 };
 
 const SOURCE_STRIP: u32 = 5;
@@ -14,8 +14,7 @@ pub(crate) fn validate_draw(
     scene: &PreparedScene<'_, '_>,
     draw: &PreparedDraw<'_, '_>,
     texture_count: usize,
-    geometry_buffers: &[Vec<Option<GeometryBuffers>>],
-    generated: Option<&GeometryBuffers>,
+    buffers: Option<&GeometryBuffers>,
 ) -> Result<(), RenderError> {
     if draw.matrix_register_base != draw.shader_family.matrix_register_base() {
         return Err(RenderError(format!(
@@ -72,15 +71,15 @@ pub(crate) fn validate_draw(
     }
     if matches!(
         (draw.vertex_source, draw.cloth_index),
-        (VertexSource::DynamicCloth, None) | (VertexSource::Model, Some(_))
+        (VertexSource::DynamicCloth, None) | (VertexSource::Model | VertexSource::Speech, Some(_))
     ) {
         return Err(RenderError(format!(
             "draw {} has an inconsistent dynamic cloth solver reference",
             draw.queue_sequence
         )));
     }
-    let geometry = draw_buffers(generated, geometry_buffers, draw)
-        .ok_or_else(|| RenderError(format!("draw {} has no uploaded source geometry", draw.queue_sequence)))?;
+    let geometry =
+        buffers.ok_or_else(|| RenderError(format!("draw {} has no uploaded source geometry", draw.queue_sequence)))?;
     let index_buffer = &geometry.index;
     if draw.vertex_count != geometry.vertex_count
         || geometry.stride != draw_layout(draw).0

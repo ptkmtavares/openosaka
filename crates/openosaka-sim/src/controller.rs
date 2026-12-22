@@ -577,6 +577,12 @@ impl Controller {
                 index += 1;
                 continue;
             }
+            if let Some(texture) = self.queue[index].name.speech() {
+                let ms = self.queue[index].params.first().map_or(0.0, Token::number);
+                actor.callbacks.push(CallbackEvent::Speech { texture: Arc::clone(texture), ms });
+                index += 1;
+                continue;
+            }
             if let Some(key) = self.queue[index].name.gift() {
                 actor.callbacks.push(CallbackEvent::Gift { key: Arc::clone(key) });
                 index += 1;
@@ -771,14 +777,17 @@ impl Controller {
             }
             // No registered action has an empty name. Keep the stock routine layout for ordinary commands: a cue is an
             // empty name followed by its text, a wardrobe change with `+` or `-` before the accessory, a prop change with
-            // `>` (show) or `<` (hide) before the element, a gift with `*` before the item, a count with `#` before the
-            // counter.
+            // `>` (show) or `<` (hide) before the element, a speech balloon with `!` before the texture, a gift with `*`
+            // before the item, a count with `#` before the counter.
             if let Some((key, wear)) = command.name.wardrobe() {
                 out.text("")?;
                 out.text(&format!("{}{key}", if wear { '+' } else { '-' }))?;
             } else if let Some((element, shown)) = command.name.prop() {
                 out.text("")?;
                 out.text(&format!("{}{element}", if shown { '>' } else { '<' }))?;
+            } else if let Some(texture) = command.name.speech() {
+                out.text("")?;
+                out.text(&format!("!{texture}"))?;
             } else if let Some(key) = command.name.gift() {
                 out.text("")?;
                 out.text(&format!("*{key}"))?;
@@ -862,6 +871,7 @@ impl Controller {
                         Some((key, wear)) if !key.is_empty() => Name::wardrobe_change(key, wear),
                         None if cue.len() > 1 && cue.starts_with('>') => Name::prop_change(&cue[1..], true),
                         None if cue.len() > 1 && cue.starts_with('<') => Name::prop_change(&cue[1..], false),
+                        None if cue.len() > 1 && cue.starts_with('!') => Name::say(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('*') => Name::give(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('#') => Name::count(&cue[1..]),
                         None if cue.split_once(':').is_some_and(|(owner, slug)| {

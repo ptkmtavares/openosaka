@@ -27,7 +27,7 @@ impl<'source> AutonomousScene<'source> {
         let (draw_count, palette_count) = self.queue_capacity(face_selector)?;
         let mut draw_buffer = self.cache.draws.checkout();
         let draws = draw_buffer.make_mut();
-        draws.reserve(draw_count);
+        draws.reserve(draw_count + usize::from(!self.catalog.speech_textures().is_empty()));
         let mut palette_buffer = self.cache.palette_rows.checkout();
         let palette_rows = palette_buffer.make_mut();
         palette_rows.reserve(palette_count);
@@ -49,7 +49,21 @@ impl<'source> AutonomousScene<'source> {
         let mut light_buffer = self.cache.lights.checkout();
         let lights = light_buffer.make_mut();
         lights.push(light);
-        let (ui, overlay) = self.append_overlays(&light, ending, draws, palette_rows, lights)?;
+        let ending_shown = ending.is_some();
+        let (mut ui, mut overlay) = self.append_overlays(&light, ending, draws, palette_rows, lights)?;
+        if !ending_shown && let Some(mut speech) = self.speech_draw(&camera)? {
+            speech.draw.queue_sequence = draws.len() as u64;
+            overlay.get_or_insert(speech.camera);
+            ui.get_or_insert(RetainedUi {
+                draw_start: draws.len(),
+                palette_start: palette_rows.len(),
+                viewport: speech.viewport,
+                kind: UiKind::Speech,
+                speech: None,
+            })
+            .speech = Some(speech.anchor);
+            draws.push(speech.draw);
+        }
         let mut cloth_buffer = self.cache.cloths.checkout();
         cloth_buffer.make_mut().extend(self.garments.cloths.iter().map(|cloth| cloth.solver.prepared_output()));
         let cloths = self.cache.cloths.finish(cloth_buffer);
@@ -282,6 +296,7 @@ impl<'source> AutonomousScene<'source> {
                     palette_start,
                     viewport: frame.viewport,
                     kind: frame.ui,
+                    speech: None,
                 });
                 palette_rows.append(&mut work.palette_rows);
                 draws.append(&mut work.draws);
@@ -300,6 +315,7 @@ impl<'source> AutonomousScene<'source> {
                     palette_start: palette_rows.len(),
                     viewport: frame.viewport,
                     kind: UiKind::Ending,
+                    speech: None,
                 });
                 draws.append(&mut work.indicator);
                 lights.push(shop::overlay_light(self.catalog));

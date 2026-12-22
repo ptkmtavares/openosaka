@@ -205,7 +205,7 @@ fn runtime_save_keeps_unknown_mod_items() {
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn initialize_publishes_before_a_world_can_end_without_saving() {
-    for (version, preserve) in [(1_u32, false), (3, false), (4, true)] {
+    for (version, preserve) in [(1_u32, false), (4, false), (5, true)] {
         let scratch = Scratch::new("initialize-startup");
         let previous = reference_image();
         let persistence = seeded(scratch.dir(), &previous);
@@ -325,7 +325,7 @@ fn modern_live_profile_reopens_and_controlled_starts_leave_its_routine_untouched
     }
 
     let oversized = 3 * 1024 * 1024;
-    for (version, preserve) in [(1_u32, false), (3, false), (4, true)] {
+    for (version, preserve) in [(1_u32, false), (4, false), (5, true)] {
         let mut image = b"OSAKART\0".to_vec();
         image.extend(version.to_le_bytes());
         image.resize(oversized, 0);

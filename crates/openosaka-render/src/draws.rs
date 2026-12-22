@@ -51,7 +51,8 @@ pub(crate) fn encode_draws<'a>(
         if resources.replaces_shadow(draw) {
             continue;
         }
-        let geometry = draw_buffers(resources.generated.as_ref(), &resources.geometry_buffers, draw)
+        let (generated, speech) = (resources.generated.as_ref(), resources.speech.as_ref());
+        let geometry = draw_buffers(generated, speech, &resources.geometry_buffers, draw)
             .ok_or_else(|| RenderError(format!("draw {index} geometry was not validated before encoding")))?;
         let window = *windows.get(index).ok_or_else(|| RenderError(format!("draw {index} has no palette window")))?;
         if bound_window != Some(window) {
