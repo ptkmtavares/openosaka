@@ -7,12 +7,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use openosaka_runtime::session::Command;
 use serde_json::{Map, Value, json};
 
 use super::{
     client::Client,
     engine::{MAX_PASSES, Output, Request},
-    params::CanvasName,
+    params::{self, CanvasName},
     scenario::{self, Step},
     tools,
 };
@@ -156,6 +157,8 @@ pub(super) struct Run<'c> {
     /// The events of the steps since they were last taken, when `collect_events` is on.
     pub events: Vec<Value>,
     pub collect_events: bool,
+    /// The picks of the rules of the steps since they were last taken, once [`Self::log_picks`] turned them on.
+    pub choices: Vec<Value>,
 }
 
 impl<'c> Run<'c> {
@@ -183,7 +186,12 @@ impl<'c> Run<'c> {
         if let Some(fields) = state.as_object_mut() {
             fields.remove("physics");
         }
-        Ok(Self { client, state, events: Vec::new(), collect_events: false })
+        Ok(Self { client, state, events: Vec::new(), collect_events: false, choices: Vec::new() })
+    }
+
+    /// Has the world report each pick of its rules from here on.
+    pub(super) fn log_picks(&self) -> Result<(), String> {
+        self.client.call(params::just(Command::LogPicks(true))).map(drop)
     }
 
     /// The update the world is at.
@@ -209,6 +217,9 @@ impl<'c> Run<'c> {
                 && let Some(events) = reply["events"].as_array()
             {
                 self.events.extend(events.iter().cloned());
+            }
+            if let Some(Value::Array(choices)) = reply.get_mut("choices").map(Value::take) {
+                self.choices.extend(choices);
             }
             if self.updates() <= before {
                 return Err(format!("the world does not advance past update {before} (is it paused?)"));

@@ -24,14 +24,23 @@ use super::{
 };
 use crate::debug_args::{TraceArgs, TraceWith};
 
-/// One line of a trace: the update, its state, and the optional physics summary and events.
-pub(super) fn line(update: u64, state: &Value, physics: Option<Value>, events: Option<Vec<Value>>) -> Value {
+/// One line of a trace: the update, its state, and the optional physics summary, events and picks of the rules.
+pub(super) fn line(
+    update: u64,
+    state: &Value,
+    physics: Option<Value>,
+    events: Option<Vec<Value>>,
+    choices: Option<Vec<Value>>,
+) -> Value {
     let mut line = json!({ "u": update, "state": state });
     if let Some(physics) = physics {
         line["physics"] = physics;
     }
     if let Some(events) = events {
         line["events"] = Value::Array(events);
+    }
+    if let Some(choices) = choices {
+        line["choices"] = Value::Array(choices);
     }
     line
 }
@@ -67,6 +76,10 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: TraceArgs) -> Result<(), B
     let with_physics = args.with.contains(&TraceWith::Physics);
     let with_events = args.with.contains(&TraceWith::Events);
     run.collect_events = with_events;
+    let with_choices = args.with.contains(&TraceWith::Choices);
+    if with_choices {
+        run.log_picks()?;
+    }
 
     let mut written = 0_u64;
     // A scenario that stepped the world past `--from` has the lines start where it left off.
@@ -75,7 +88,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: TraceArgs) -> Result<(), B
         run.step_to(update)?;
         let physics = if with_physics { Some(run.physics()?) } else { None };
         let events = with_events.then(|| std::mem::take(&mut run.events));
-        writeln!(file, "{}", line(run.updates(), &run.state, physics, events))
+        let choices = with_choices.then(|| std::mem::take(&mut run.choices));
+        writeln!(file, "{}", line(run.updates(), &run.state, physics, events, choices))
             .map_err(|error| format!("{}: {error}", out.display()))?;
         written += 1;
         let Some(next) = update.checked_add(args.every) else { break };
@@ -158,10 +172,11 @@ mod tests {
     #[test]
     fn a_line_carries_only_what_was_asked_for() {
         let state = json!({ "updates": 3 });
-        assert_eq!(line(3, &state, None, None), json!({ "u": 3, "state": { "updates": 3 } }));
-        let full = line(3, &state, Some(json!({ "k": 1 })), Some(vec![json!("e")]));
+        assert_eq!(line(3, &state, None, None, None), json!({ "u": 3, "state": { "updates": 3 } }));
+        let full = line(3, &state, Some(json!({ "k": 1 })), Some(vec![json!("e")]), Some(vec![json!("c")]));
         assert_eq!(full["physics"], json!({ "k": 1 }));
         assert_eq!(full["events"], json!(["e"]));
+        assert_eq!(full["choices"], json!(["c"]));
     }
 
     #[test]

@@ -168,6 +168,8 @@ pub(crate) enum TraceWith {
     Physics,
     /// The events since the previous line
     Events,
+    /// Each pick of the rules since the previous line: what every stage and record answered
+    Choices,
 }
 
 /// `openosaka debug trace`.
@@ -185,7 +187,7 @@ pub(crate) struct TraceArgs {
     /// Write a line every K updates
     #[arg(long, value_name = "K", default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
     pub every: u64,
-    /// Add to each line: `physics`, `events` (comma separated)
+    /// Add to each line: `physics`, `events`, `choices` (comma separated)
     #[arg(long = "with", value_name = "WHAT", value_delimiter = ',', value_enum)]
     pub with: Vec<TraceWith>,
     /// Output file (default `trace-<seed>.jsonl`)

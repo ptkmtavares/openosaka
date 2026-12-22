@@ -94,6 +94,8 @@ pub(super) enum Request {
     Stop,
     Step(u32),
     State,
+    /// What the choices would answer now ([`Session::explain_choices`]), all of them or the named one.
+    Explain(Option<String>),
     Drain,
     /// Commands computed from the current state and applied in order.
     Commands(Commands),
@@ -367,6 +369,9 @@ fn handle<'s>(
             ok(step_answer(session))
         }
         Request::State => ok(state_answer(session)),
+        Request::Explain(choice) => {
+            explain_answer(session, choice.as_deref()).map(Output::Json).map_err(Failure::Refused)
+        }
         Request::Drain => ok(drain_answer(session)),
         Request::Commands(build) => apply(session, build).map_err(Failure::Refused).and_then(ok),
         Request::ConfigGet => ok(config(setup, Some(session))),
@@ -418,7 +423,25 @@ fn handle<'s>(
 /// What `world_step` answers once its ticks have run.
 pub(super) fn step_answer(session: &mut Session<'_>) -> Value {
     let events = drain_answer(session);
-    json!({ "state": view::state(&session.state()), "events": events })
+    let mut reply = json!({ "state": view::state(&session.state()), "events": events });
+    let picks = session.drain_picks();
+    if !picks.is_empty() {
+        reply["choices"] = picks.iter().map(view::pick).collect();
+    }
+    reply
+}
+
+/// What `explain_choices` answers: every choice, or the one named.
+fn explain_answer(session: &Session<'_>, choice: Option<&str>) -> Result<Value, String> {
+    let mut picks = session.explain_choices().map_err(|error| error.to_string())?;
+    if let Some(name) = choice {
+        if !picks.iter().any(|pick| pick.choice == name) {
+            let valid: Vec<&str> = picks.iter().map(|pick| pick.choice).collect();
+            return Err(format!("unknown choice {name:?}; valid choices: {}", valid.join(", ")));
+        }
+        picks.retain(|pick| pick.choice == name);
+    }
+    Ok(picks.iter().map(view::pick).collect())
 }
 
 /// What `world_state` answers.

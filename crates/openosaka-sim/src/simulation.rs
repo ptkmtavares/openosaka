@@ -4,7 +4,7 @@ use crate::action::{ActionOrigin, Actor, Command, ExpansionError, Name, Params, 
 use crate::actor::ActorState;
 use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
-use crate::choice::{Facts, pick};
+use crate::choice::{Facts, PickReport, pick_logged};
 use crate::clothing::AppearanceState;
 use crate::controller::{ActionWitness, Controller, ControllerError, Objects};
 use crate::ending::{self, EndingScene, SceneStep};
@@ -20,8 +20,26 @@ use crate::world::{Lighting, WorldClock};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_core::math::Vec3;
-use openosaka_rules::declared::{Rules, Selection};
+use openosaka_rules::declared::{FALLBACK, Rules, Selection};
 
+/// The [`World`] the decisions of `$sim` read now, borrowed field by field so that the brain, the queue and the
+/// generator stay free to change.
+macro_rules! world_of {
+    ($sim:ident, $active:ident) => {
+        World {
+            seconds: $sim.clock.seconds,
+            context_flag: $sim.context_flag,
+            active: &$active,
+            candidate_registry: &$sim.items.candidates,
+            chiyo_mimi: $sim.items.chiyo_mimi(),
+            action_origins: &$sim.origins,
+            layers: $sim.layers,
+            rules: &$sim.rules,
+        }
+    };
+}
+
+mod debug;
 mod marker;
 pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, RoutineError};
@@ -128,7 +146,7 @@ impl Brain {
         objects: &Objects<'_>,
         rng: &mut Rng,
     ) -> Result<(), ExpansionError> {
-        self.prepare_with_policy(world, controller, objects, rng, false)
+        self.prepare_with_policy(world, controller, objects, rng, false, None)
     }
 
     /// An error of the rules is a defect of the rules, not a state to recover from: the needs advanced and the draws
@@ -141,12 +159,14 @@ impl Brain {
         objects: &Objects<'_>,
         rng: &mut Rng,
         offline: bool,
+        mut picks: Option<&mut Vec<PickReport>>,
     ) -> Result<(), ExpansionError> {
         let rules = world.rules;
         let hour = hour_of_day(world.seconds);
         let mut key = "";
         if controller.queue_is_empty() && controller.current().is_none() {
-            key = pick(rules, rules.fallback(), &self.facts(world, hour, offline), rng)
+            let facts = self.facts(world, hour, offline);
+            key = pick_logged(rules, FALLBACK, rules.fallback(), &facts, rng, picks.as_deref_mut())
                 .map_err(ExpansionError::Script)?;
         }
         let saved = *self.saved_seconds.get_or_insert(world.seconds);
@@ -155,9 +175,9 @@ impl Brain {
             if elapsed < 0.0 || !(elapsed < SUPPLIER_INTERVAL_SECONDS) {
                 self.needs.advance(hour);
                 let facts = self.facts(world, hour, offline);
-                let first =
-                    first_supplier(rules, &facts, controller.queue_len(), rng).map_err(ExpansionError::Script)?;
-                key = second_supplier(rules, first, &facts, rng).map_err(ExpansionError::Script)?;
+                let first = first_supplier(rules, &facts, controller.queue_len(), rng, picks.as_deref_mut())
+                    .map_err(ExpansionError::Script)?;
+                key = second_supplier(rules, first, &facts, rng, picks).map_err(ExpansionError::Script)?;
                 self.saved_seconds = Some(world.seconds);
             }
         }
@@ -492,6 +512,8 @@ pub struct Simulation<'a> {
     sound: SoundGraph<'a>,
     /// Audit hook: root preparation (the autonomous script chooser) is skipped; only queued commands run.
     scripted_only: bool,
+    /// The reports of the picks made since they were last taken, while they are logged ([`Self::log_picks`]).
+    picks: Option<Vec<PickReport>>,
 }
 
 impl<'a> Simulation<'a> {
@@ -578,6 +600,7 @@ impl<'a> Simulation<'a> {
             marker_scripts,
             sound,
             scripted_only: false,
+            picks: None,
         };
         simulation.apply_appearance_gates();
         // `004452a0(actor, owned)` at engine init: the CRT `Tv` and the LCD
@@ -708,18 +731,20 @@ impl<'a> Simulation<'a> {
 
         let items = &self.items;
         let active = |key: &str| items.active(key);
-        let world = World {
-            seconds: self.clock.seconds,
-            context_flag: self.context_flag,
-            active: &active,
-            candidate_registry: &self.items.candidates,
-            chiyo_mimi: self.items.chiyo_mimi(),
-            action_origins: &self.origins,
-            layers: self.layers,
-            rules: &self.rules,
-        };
+        let world = world_of!(self, active);
         if !self.scripted_only {
-            self.brain.prepare_with_policy(&world, &mut self.controller, &self.objects, &mut self.rng, offline)?;
+            let logged = self.picks.as_ref().map_or(0, Vec::len);
+            self.brain.prepare_with_policy(
+                &world,
+                &mut self.controller,
+                &self.objects,
+                &mut self.rng,
+                offline,
+                self.picks.as_mut(),
+            )?;
+            for pick in self.picks.iter_mut().flat_map(|picks| &mut picks[logged..]) {
+                pick.update = self.updates + 1;
+            }
         }
         if std::mem::take(&mut self.brain.doorbell_rung) && !offline {
             self.audio.push(AudioEvent::Cue(self.tables.cues.doorbell));
@@ -811,32 +836,6 @@ impl<'a> Simulation<'a> {
     pub fn push_command(&mut self, command: &Command) -> bool {
         self.controller.push(command, &self.objects)
     }
-    /// The key of every script of the rules, in the order declared.
-    pub fn script_names(&self) -> impl Iterator<Item = &str> {
-        self.rules.script_names()
-    }
-    /// Debug hook: runs the script `key` as a drawn key runs. It reads the actor as she is, its draws come from the
-    /// game's generator, its effect on her applies, the history counts it and its commands join the queue. With
-    /// `interrupt`, the running action and the queue are abandoned first. `false` when the script queues nothing now,
-    /// or no script has the key.
-    ///
-    /// # Errors
-    /// The script failed, or asked for an action object the actor has no origin for.
-    pub fn run_script(&mut self, key: &str, interrupt: bool) -> Result<bool, ExpansionError> {
-        let items = &self.items;
-        let active = |key: &str| items.active(key);
-        let world = World {
-            seconds: self.clock.seconds,
-            context_flag: self.context_flag,
-            active: &active,
-            candidate_registry: &self.items.candidates,
-            chiyo_mimi: self.items.chiyo_mimi(),
-            action_origins: &self.origins,
-            layers: self.layers,
-            rules: &self.rules,
-        };
-        self.brain.select(key, &world, &mut self.controller, &self.objects, &mut self.rng, false, interrupt)
-    }
     /// Audit hook: with `true`, root preparation no longer chooses scripts, so the queue holds only commands from
     /// [`Self::push_command`].
     pub fn set_scripted_only(&mut self, scripted_only: bool) {
@@ -859,62 +858,6 @@ impl<'a> Simulation<'a> {
         self.layers
     }
 
-    // Debug mutators. Each goes through a mechanism the simulation already has (the controller queue, the item
-    // setters, the shop open, the `ending` callback's flag), so a changed state evolves by the normal rules.
-
-    /// Abandons the running action and the queue ([`Controller::interrupt`]); with root preparation on, the actor then
-    /// chooses its next action as usual.
-    pub fn interrupt_action(&mut self) {
-        self.controller.interrupt();
-    }
-    /// Actor money (`+60`).
-    pub fn set_balance(&mut self, money: u32) {
-        self.brain.balance = crate::Money::new(money);
-    }
-    /// The need words the supplier reads (`+50`, `+54`, `+58`).
-    pub fn set_needs(&mut self, needs: crate::supplier::Needs) {
-        self.brain.needs = needs;
-    }
-    /// Actor byte `+5c`. Only the flag: it plays no sleep transition (queue `sleepIn` for that).
-    pub fn set_sleeping(&mut self, sleeping: bool) {
-        self.brain.sleeping = sleeping;
-    }
-    /// Seconds of the game day (wrapped into one day); the lighting follows at once.
-    pub fn set_world_seconds(&mut self, seconds: f32) {
-        self.clock.seconds = seconds.rem_euclid(crate::original::DAY_SECONDS);
-        self.lighting = self.clock.lighting(self.tables);
-    }
-    /// Game seconds per real second (the clock's ratio, constructor default 120).
-    pub fn set_time_ratio(&mut self, ratio: f32) {
-        self.clock.ratio = ratio;
-    }
-    /// [`Items::grant`] on the running progression.
-    pub fn grant_item(&mut self, key: &str) -> bool {
-        self.items.grant(key)
-    }
-    /// Receiver `vt+14(0)` for a known key; `false` for an unknown one.
-    pub fn revoke_item(&mut self, key: &str) -> bool {
-        let known = self.items.candidates.iter().any(|candidate| candidate.key == key);
-        if known {
-            self.items.deactivate(key);
-        }
-        known
-    }
-    /// Opens the TV shop on receiver `key` at its catalogue price (`004257a0`), replacing an open offer; `false` for
-    /// an unknown key.
-    pub fn force_offer(&mut self, key: &str) -> bool {
-        let Some(candidate) = self.items.candidates.iter().find(|candidate| candidate.key == key) else { return false };
-        self.shop.open(candidate.key, candidate.price, candidate.is_ending, self.brain.balance.get());
-        true
-    }
-    /// Lets a waiting offer run out ([`Shop::expire`]); `false` when none is waiting.
-    pub fn expire_offer(&mut self) -> bool {
-        self.shop.expire()
-    }
-    /// Requests the ending scene as the `ending` callback does; it starts in the next update.
-    pub fn start_ending(&mut self) {
-        callbacks::ending(&mut self.brain);
-    }
     /// Brain state.
     pub fn brain(&self) -> &Brain {
         &self.brain

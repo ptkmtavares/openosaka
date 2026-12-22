@@ -84,4 +84,16 @@ The tools of `openosaka debug run` and `openosaka debug mcp` can run your script
 
 It does not evaluate the choice, so it says nothing about the record's condition or weight.
 
+To find out why your record was not picked, ask `explain_choices`. It lists every stage of each choice and every record with the mods that declared or changed it, its verdict and, for a candidate, its weight and share of the draw:
+
+```json
+{"tool": "explain_choices", "args": {"choice": "supplier_awake"}}
+```
+
+A verdict is `candidate`, `when_false` (the condition returned false), `other_layer`, or `not_reached`. A stage that is not `used` explains a record that never takes part. The answer uses the facts as they are now and leaves the game's random draws alone. To see the picks the game really makes over time, record them in a trace and filter for your mod:
+
+```sh
+openosaka debug trace --config recipe-settings.toml --set paths.mods=./recipe-mods --seed 7 --updates 3600 --with choices --out picks.jsonl
+```
+
 For other rule families, see [Items, clothes, the shop and the ending](Rules.md#items-clothes-the-shop-and-the-ending), [Models, cards and images](Rules.md#models-cards-and-images), and [Sound, lighting and the clock](Rules.md#sound-lighting-and-the-clock). For declarations that pass the build but fail in play, see [Troubleshooting](Troubleshooting.md).

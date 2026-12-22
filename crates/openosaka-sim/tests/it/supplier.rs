@@ -31,13 +31,13 @@ fn inputs<'a>(active: &'a dyn Fn(&str) -> bool, history: &'a History) -> Facts<'
 }
 
 fn first(facts: &Facts<'_>, queue_len: usize, rng: &mut Rng) -> &'static str {
-    first_supplier(crate::support::rules(), facts, queue_len, rng).expect("the first supplier runs")
+    first_supplier(crate::support::rules(), facts, queue_len, rng, None).expect("the first supplier runs")
 }
 
 fn second(key: &'static str, hour: i32, in_nightwear: bool, rng: &mut Rng) -> &'static str {
     let history = History::default();
     let facts = Facts { hour, in_nightwear, ..inputs(&INACTIVE, &history) };
-    second_supplier(crate::support::rules(), key, &facts, rng).expect("the second supplier runs")
+    second_supplier(crate::support::rules(), key, &facts, rng, None).expect("the second supplier runs")
 }
 
 #[test]
@@ -318,9 +318,14 @@ fn the_built_in_suppliers_match_the_original_over_a_sweep_of_states() {
         let seed = stream.next() as u32;
         let (mut data, mut code) = (Rng::new(seed), Rng::new(seed));
         let rules = crate::support::rules();
-        let from_data =
-            second_supplier(rules, first_supplier(rules, &facts, queue_len, &mut data).unwrap(), &facts, &mut data)
-                .unwrap();
+        let from_data = second_supplier(
+            rules,
+            first_supplier(rules, &facts, queue_len, &mut data, None).unwrap(),
+            &facts,
+            &mut data,
+            None,
+        )
+        .unwrap();
         let from_code =
             reference::second_supplier(reference::first_supplier(&facts, queue_len, &mut code), &facts, &mut code);
         assert_eq!(from_data, from_code, "case {case}");

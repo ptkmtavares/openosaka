@@ -1,7 +1,7 @@
 //! Replacements: a key that another key takes the place of when a condition holds. Each is a prototype of its own, with
 //! a `group` that says which replacements the simulation applies together: `second_supplier` is the one it applies.
 
-use super::{Declared, SECOND_SUPPLIER, check_name, rule_function};
+use super::{Declaration, Declared, SECOND_SUPPLIER, check_name, rule_function};
 use crate::read::{only_fields, required_text};
 use crate::registry;
 use crate::stage::Prototype;
@@ -10,6 +10,8 @@ use crate::vm::{RuleFunction, ScriptError};
 /// A key that another key replaces when a condition holds; the replacement costs one draw.
 #[derive(Debug, Clone)]
 pub struct ReplaceDef {
+    /// The `replace` prototype.
+    pub declaration: Declaration,
     /// The key that is replaced.
     pub from: String,
     /// The replacement applies only while this returns true.
@@ -19,7 +21,12 @@ pub struct ReplaceDef {
 }
 
 impl Declared {
-    pub(super) fn declare_replace(&mut self, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+    pub(super) fn declare_replace(
+        &mut self,
+        prototype: &Prototype,
+        declaration: Declaration,
+        what: &str,
+    ) -> Result<(), ScriptError> {
         let table = &prototype.table;
         only_fields(table, &registry::accepted("replace"), what)?;
         check_name(what, &prototype.name, false)?;
@@ -35,7 +42,7 @@ impl Declared {
             )));
         }
         let when = rule_function(prototype, "when", what)?;
-        self.replaces.push(ReplaceDef { from, when, to });
+        self.replaces.push(ReplaceDef { declaration, from, when, to });
         Ok(())
     }
 

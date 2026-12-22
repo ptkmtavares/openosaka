@@ -1,9 +1,9 @@
 //! Chooses timed actions and shop offers from the actor's needs, action history and item registry.
 //! Source: `00411210`, `0044e4b0`, `0044fd80`.
 use crate::Rng;
-use crate::choice::{Facts, pick, replace};
+use crate::choice::{Facts, PickReport, pick_logged, replace_logged};
 use openosaka_rules::ScriptError;
-use openosaka_rules::declared::Rules;
+use openosaka_rules::declared::{Rules, SUPPLIER_ASLEEP, SUPPLIER_AWAKE};
 use std::sync::Arc;
 
 /// `0045bbc0` first output: `trunc(seconds * f32(1/3600))`.
@@ -219,13 +219,15 @@ pub fn pick_candidate<'r, 'a>(
 }
 
 /// First supplier `0044e4b0`: the selected script key, possibly empty. A busy queue answers nothing, or after a draw
-/// of the guard gate when one command is queued; otherwise the sleeping or the awake choice of the rules picks.
+/// of the guard gate when one command is queued; otherwise the sleeping or the awake choice of the rules picks, and
+/// reports the pick to `log` when there is one.
 #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
 pub fn first_supplier<'r>(
     rules: &'r Rules,
     facts: &Facts<'_>,
     queue_len: usize,
     rng: &mut Rng,
+    log: Option<&mut Vec<PickReport>>,
 ) -> Result<&'r str, ScriptError> {
     if queue_len > 1 {
         return Ok("");
@@ -236,16 +238,22 @@ pub fn first_supplier<'r>(
             return Ok("");
         }
     }
-    let choice = if facts.sleeping { rules.supplier_asleep() } else { rules.supplier_awake() };
-    pick(rules, choice, facts, rng)
+    let (name, choice) = if facts.sleeping {
+        (SUPPLIER_ASLEEP, rules.supplier_asleep())
+    } else {
+        (SUPPLIER_AWAKE, rules.supplier_awake())
+    };
+    pick_logged(rules, name, choice, facts, rng, log)
 }
 
-/// Second supplier `0044fd80`: the replacements of the rules; one replaced key costs one draw.
+/// Second supplier `0044fd80`: the replacements of the rules; one replaced key costs one draw. Reports to `log` when
+/// there is one.
 pub fn second_supplier<'r>(
     rules: &'r Rules,
     key: &'r str,
     facts: &Facts<'_>,
     rng: &mut Rng,
+    log: Option<&mut Vec<PickReport>>,
 ) -> Result<&'r str, ScriptError> {
-    replace(rules, rules.second_supplier(), key, facts, rng)
+    replace_logged(rules, rules.second_supplier(), key, facts, rng, log)
 }

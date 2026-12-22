@@ -10,7 +10,7 @@
 //! - `choice_record`: a candidate of a stage (`stage`), with its `key`, `weight`, `when` and `layer`. The records of a
 //!   stage are scanned in the order they are declared, which is the order of the draws.
 
-use super::{Declared, check_name, layer_of, require_source, rule_function};
+use super::{Declaration, Declared, check_name, layer_of, require_source, rule_function};
 use crate::layer::Layer;
 use crate::read::{self, only_fields, required_text};
 use crate::registry;
@@ -38,6 +38,8 @@ pub enum WeightDef {
 /// One candidate of a stage.
 #[derive(Debug, Clone)]
 pub struct RecordDef {
+    /// The `choice_record` prototype.
+    pub declaration: Declaration,
     /// The key answered when this record is picked; empty for "no script".
     pub key: String,
     /// The weight of the record in the scan.
@@ -51,6 +53,8 @@ pub struct RecordDef {
 /// One stage of a choice: the first whose `when` holds is the one used.
 #[derive(Debug, Clone)]
 pub struct StageDef {
+    /// The `choice_stage` prototype.
+    pub declaration: Declaration,
     /// The stage is used while this returns true; only the last stage has none.
     pub when: Option<RuleFunction>,
     /// Whether the pick draws; a stage that does not draw answers its first candidate.
@@ -69,7 +73,7 @@ pub struct ChoiceDef {
 /// A stage as declared, before it is put with its choice.
 #[derive(Debug)]
 pub(super) struct PendingStage {
-    name: String,
+    declaration: Declaration,
     choice: String,
     when: Option<RuleFunction>,
     draw: Option<bool>,
@@ -91,12 +95,17 @@ impl Declared {
         Ok(())
     }
 
-    pub(super) fn declare_choice_stage(&mut self, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
-        let (table, name) = (&prototype.table, prototype.name.as_str());
+    pub(super) fn declare_choice_stage(
+        &mut self,
+        prototype: &Prototype,
+        declaration: Declaration,
+        what: &str,
+    ) -> Result<(), ScriptError> {
+        let table = &prototype.table;
         only_fields(table, &registry::accepted("choice_stage"), what)?;
-        check_name(what, name, true)?;
+        check_name(what, &prototype.name, true)?;
         self.stages.push(PendingStage {
-            name: name.to_owned(),
+            declaration,
             choice: required_text(table, "choice", what)?,
             when: rule_function(prototype, "when", what)?,
             draw: read::flag(table, "draw", what)?,
@@ -104,7 +113,12 @@ impl Declared {
         Ok(())
     }
 
-    pub(super) fn declare_choice_record(&mut self, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+    pub(super) fn declare_choice_record(
+        &mut self,
+        prototype: &Prototype,
+        declaration: Declaration,
+        what: &str,
+    ) -> Result<(), ScriptError> {
         let table = &prototype.table;
         only_fields(table, &registry::accepted("choice_record"), what)?;
         check_name(what, &prototype.name, true)?;
@@ -124,6 +138,7 @@ impl Declared {
         self.records.push(PendingRecord {
             stage: required_text(table, "stage", what)?,
             record: RecordDef {
+                declaration,
                 key: required_text(table, "key", what)?,
                 weight,
                 when: rule_function(prototype, "when", what)?,
@@ -142,12 +157,12 @@ impl Declared {
             if !self.choice_names.contains(&stage.choice) {
                 return Err(ScriptError::invalid(format!(
                     "the stage `{}` belongs to the choice `{}`, which is not declared",
-                    stage.name, stage.choice
+                    stage.declaration.name, stage.choice
                 )));
             }
         }
         for record in &records {
-            if !stages.iter().any(|stage| stage.name == record.stage) {
+            if !stages.iter().any(|stage| stage.declaration.name == record.stage) {
                 return Err(ScriptError::invalid(format!(
                     "the record `{}` belongs to the stage `{}`, which is not declared",
                     record.record.key, record.stage
@@ -158,8 +173,8 @@ impl Declared {
             let what = format!("choice `{choice}`");
             let mut defs = Vec::new();
             for stage in stages.iter().filter(|stage| stage.choice == choice) {
-                let here = format!("{what}, stage `{}`", stage.name);
-                let list: Vec<RecordDef> = extract(&mut records, &stage.name);
+                let here = format!("{what}, stage `{}`", stage.declaration.name);
+                let list: Vec<RecordDef> = extract(&mut records, &stage.declaration.name);
                 defs.push(read_stage(stage, list, &here)?);
             }
             if defs.is_empty() || defs.len() > MAX_STAGES {
@@ -223,7 +238,12 @@ fn read_stage(stage: &PendingStage, records: Vec<RecordDef>, what: &str) -> Resu
     if !records.iter().any(always) {
         return Err(ScriptError::invalid(format!("{what}: no record of the original layer always holds")));
     }
-    Ok(StageDef { when: stage.when.clone(), draw: stage.draw.unwrap_or(true), records })
+    Ok(StageDef {
+        declaration: stage.declaration.clone(),
+        when: stage.when.clone(),
+        draw: stage.draw.unwrap_or(true),
+        records,
+    })
 }
 
 fn fixed_weight(weight: i64, what: &str) -> Result<WeightDef, ScriptError> {

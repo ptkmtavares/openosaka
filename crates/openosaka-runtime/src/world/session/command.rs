@@ -77,6 +77,9 @@ pub enum Command {
         /// Whether it runs now or after the queue.
         timing: Timing,
     },
+    /// With `true`, each pick of the rules is reported until [`Session::drain_picks`](super::Session::drain_picks)
+    /// takes it; `false` drops the reports. The game is the same either way.
+    LogPicks(bool),
     /// Plays the animation clip `clip` (a clip action of [`actions`]) for `duration_ms` of animation.
     PlayClip {
         /// Clip action name (see [`actions`]).

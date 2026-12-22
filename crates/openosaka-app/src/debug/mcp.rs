@@ -203,6 +203,16 @@ impl Server {
     }
 
     #[tool(
+        description = "Why a script would or would not be picked now: every stage of each choice with whether its condition held, every record with the mods that declared or changed it, its verdict (candidate, when_false, other_layer, not_reached) and weight and share, and what would be picked; then each replacement's condition. Uses the facts as they are (world_state shows them) and copies of the generator, so the game is not touched. The picks really made are in `openosaka debug trace --with choices`."
+    )]
+    async fn explain_choices(
+        &self,
+        Parameters(p): Parameters<params::ExplainChoices>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
         description = "Plays an animation clip (list_animations) for a number of milliseconds, now or behind the queue."
     )]
     async fn play_animation(

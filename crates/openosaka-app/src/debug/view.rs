@@ -1,6 +1,7 @@
 //! JSON views of the session's typed values (the runtime has no serde; the wire shape is this adapter's).
 use openosaka_runtime::session::{
-    ActionInfo, ActionKind, Canvas, Event, EventKind, ItemInfo, Offer, OfferPhase, Options, Physics, WorldState,
+    ActionInfo, ActionKind, Canvas, Declaration, Event, EventKind, ItemInfo, Offer, OfferPhase, Options, Physics,
+    PickReport, StageReport, StageState, Verdict, WorldState,
 };
 use serde_json::{Value, json};
 
@@ -110,6 +111,66 @@ pub(super) fn state(state: &WorldState) -> Value {
         "pose_digest": format!("{:016x}", state.pose_digest),
         "seed": state.seed,
     })
+}
+
+/// A pick of the rules: what each stage and record answered. A candidate's `share` is its weight over the sum of the
+/// candidates' weights in a stage that draws.
+pub(super) fn pick(pick: &PickReport) -> Value {
+    json!({
+        "update": pick.update,
+        "choice": pick.choice,
+        "picked": (!pick.picked.is_empty()).then_some(&pick.picked),
+        "stages": pick.stages.iter().map(stage).collect::<Value>(),
+    })
+}
+
+/// A JSON object naming a prototype; the mods that touched it, when any did.
+fn declared(kind: &str, declaration: &Declaration) -> Value {
+    let mut value = json!({ kind: declaration.name });
+    if !declaration.mods.is_empty() {
+        value["mods"] = json!(declaration.mods);
+    }
+    value
+}
+
+fn stage(stage: &StageReport) -> Value {
+    let total: i64 = stage
+        .records
+        .iter()
+        .filter_map(|record| match record.verdict {
+            Verdict::Candidate { weight } => Some(i64::from(weight.max(0))),
+            _ => None,
+        })
+        .sum();
+    let records = stage.records.iter().map(|record| {
+        let mut value = declared("record", &record.declaration);
+        value["key"] = json!(record.key);
+        if let Some(from) = &record.from {
+            value["from"] = json!(from);
+        }
+        value["verdict"] = json!(match record.verdict {
+            Verdict::Candidate { .. } => "candidate",
+            Verdict::WhenFalse => "when_false",
+            Verdict::OtherLayer => "other_layer",
+            Verdict::OtherKey => "other_key",
+            Verdict::NotReached => "not_reached",
+        });
+        if let Verdict::Candidate { weight } = record.verdict {
+            value["weight"] = json!(weight);
+            if stage.draws && total > 0 {
+                value["share"] = json!((f64::from(weight.max(0)) / total as f64 * 10_000.0).round() / 10_000.0);
+            }
+        }
+        value
+    });
+    let mut value = declared("stage", &stage.declaration);
+    value["state"] = json!(match stage.state {
+        StageState::Used => "used",
+        StageState::WhenFalse => "when_false",
+        StageState::NotReached => "not_reached",
+    });
+    value["records"] = records.collect();
+    value
 }
 
 pub(super) fn event(event: &Event) -> Value {

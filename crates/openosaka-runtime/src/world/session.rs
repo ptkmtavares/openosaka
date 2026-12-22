@@ -94,7 +94,9 @@ pub use command::{
 };
 pub use config::{Canvas, Profile, SessionConfig};
 pub use director::{Director, DirectorError};
+pub use openosaka_rules::declared::Declaration;
 pub use openosaka_scene::physics::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
+pub use openosaka_sim::choice::{PickReport, RecordReport, StageReport, StageState, Verdict};
 pub use state::{Event, EventKind, GameClock, Offer, OfferPhase, Options, Reach, WorldState};
 
 /// Updates after a [`Timing::Now`] command in which the next controller boundary is a presentation cut. The controller
@@ -243,6 +245,10 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::ForceScript { script, timing } => self.force_script(script, timing),
+            Command::LogPicks(on) => {
+                self.world.sim.log_picks(on);
+                Ok(())
+            }
             Command::PlayClip { clip, duration_ms, timing } => self.play_clip(clip, duration_ms, timing),
             Command::WalkTo { x, z, timing } => {
                 finite("walk x", x)?;
@@ -513,6 +519,21 @@ impl<'s> Session<'s> {
             pose_digest: pose_digest(sim),
             seed: self.world.seed,
         }
+    }
+
+    /// The reports of the picks of the rules made since the last call ([`Command::LogPicks`]), in order.
+    pub fn drain_picks(&mut self) -> Vec<PickReport> {
+        self.world.sim.take_picks()
+    }
+
+    /// What each choice would answer if the actor drew from it now and whether each replacement's condition holds, with
+    /// every record's condition and weight. The facts are as they are now, and the draws the functions make come from
+    /// copies of the generator, so the game is not touched.
+    ///
+    /// # Errors
+    /// [`CommandError::Script`] when a function of the rules fails.
+    pub fn explain_choices(&self) -> Result<Vec<PickReport>, CommandError> {
+        self.world.sim.explain_choices().map_err(|error| CommandError::Script(error.to_string()))
     }
 
     /// Takes the events recorded since the last call, in order. The log keeps its storage: the events are dropped from it

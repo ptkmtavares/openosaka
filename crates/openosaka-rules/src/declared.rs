@@ -44,6 +44,15 @@ use std::sync::Arc;
 /// The run stage sizes the words it reads off the Lua stack by it; a mod's `<mod>:<slug>` may be longer.
 pub const MAX_NAME: usize = 48;
 
+/// Which prototype a part of a choice is, for the tools that explain a pick.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Declaration {
+    /// The prototype's name.
+    pub name: String,
+    /// The mods whose files declared or changed it, in order; none for the game's own.
+    pub mods: Vec<String>,
+}
+
 /// What the data stage declared.
 #[derive(Debug, Default)]
 pub(crate) struct Declared {
@@ -73,7 +82,10 @@ impl Declared {
         let mut declared = Self::default();
         for prototype in prototypes.iter().filter(|p| family_of(&p.kind) == Some(Family::Rules)) {
             let what = format!("{} `{}`", prototype.kind, prototype.name);
-            declared.declare(gates, prototype, &what).map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
+            let declaration = || Declaration { name: prototype.name.clone(), mods: prototypes.mods_of(prototype) };
+            declared
+                .declare(gates, prototype, declaration, &what)
+                .map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
         }
         declared.assemble_choices()?;
         vm.freeze();
@@ -103,14 +115,20 @@ impl Declared {
         Ok(())
     }
 
-    fn declare(&mut self, gates: &Table, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+    fn declare(
+        &mut self,
+        gates: &Table,
+        prototype: &Prototype,
+        declaration: impl FnOnce() -> Declaration,
+        what: &str,
+    ) -> Result<(), ScriptError> {
         let (table, name) = (&prototype.table, prototype.name.as_str());
         match prototype.kind.as_str() {
             "gate" => self.declare_gate(gates, table, name, what),
             "choice" => self.declare_choice(table, name, what),
-            "choice_stage" => self.declare_choice_stage(prototype, what),
-            "choice_record" => self.declare_choice_record(prototype, what),
-            "replace" => self.declare_replace(prototype, what),
+            "choice_stage" => self.declare_choice_stage(prototype, declaration(), what),
+            "choice_record" => self.declare_choice_record(prototype, declaration(), what),
+            "replace" => self.declare_replace(prototype, declaration(), what),
             "script" => self.declare_script(prototype, what),
             "command" => self.declare_command(table, name, what),
             kind => Err(ScriptError::invalid(format!("{what}: the type `{kind}` is not read by the rules"))),

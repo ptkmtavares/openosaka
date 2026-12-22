@@ -116,6 +116,19 @@ impl Prototypes {
         &self.touches
     }
 
+    /// The mods whose files declared or changed `prototype`, each once, in the order of their first call; none for one
+    /// only the game's own files touch.
+    pub(crate) fn mods_of(&self, prototype: &Prototype) -> Vec<String> {
+        let mut mods: Vec<String> = Vec::new();
+        let touched = self.touches.iter().filter(|touch| touch.kind == prototype.kind && touch.name == prototype.name);
+        for touch in touched {
+            if !mods.contains(&touch.owner) {
+                mods.push(touch.owner.clone());
+            }
+        }
+        mods
+    }
+
     /// Where an error about `prototype` points: the mod file that changed it last, else the file that declared it, which
     /// for a prototype removed and declared again is the second one.
     pub(crate) fn whereabouts(&self, prototype: &Prototype) -> String {

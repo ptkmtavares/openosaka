@@ -424,7 +424,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
     for (update, stopover) in planned_stopovers(stopovers, args.trace_every, until) {
         let reached = json_of(client.call(Request::ReplayTo(Some(update)))?)?;
         if let (true, Some(trace)) = (stopover.trace, trace.as_mut()) {
-            writeln!(trace, "{}", trace::line(update, &reached["state"], None, None))?;
+            writeln!(trace, "{}", trace::line(update, &reached["state"], None, None, None))?;
         }
         for file in &stopover.captures {
             match client.call(Request::Capture)? {

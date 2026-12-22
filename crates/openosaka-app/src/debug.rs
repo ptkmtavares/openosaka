@@ -75,6 +75,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
     See `debug power --help` for available sensors and `--threads` for per-thread wakeups.
   the rules a session plays, and what a mod's rule files change: openosaka debug rules dump|diff; the reference and the editor definitions: openosaka debug rules reference|types
   transition or dress regressions: openosaka debug audit transitions --out DIR; openosaka debug audit dress --out DIR
+  why a script was or was not picked: tool `explain_choices`, or openosaka debug trace --with choices; run a script on demand: tool `force_script`
   interactive probing: openosaka debug mcp; a fixed sequence of calls: openosaka debug run SCENARIO
   a test of a behavior: a scenario whose lines carry `expect` (state fields) or `expect_event`; `debug run` exits non-zero
   to watch a scenario in the window, with sound: openosaka play --scenario SCENARIO [--loop]

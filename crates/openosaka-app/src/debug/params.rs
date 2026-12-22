@@ -127,6 +127,13 @@ pub(super) struct ForceScript {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ExplainChoices {
+    /// `fallback`, `supplier_asleep`, `supplier_awake` or `second_supplier` (the replacements); left out, all four.
+    pub choice: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct PlayAnimation {
     /// Animation clip name (see `list_animations`).
     pub clip: String,
@@ -462,6 +469,13 @@ impl ForceScript {
     /// The `force_script` request.
     pub(super) fn into_request(self) -> Request {
         just(Command::ForceScript { script: self.script, timing: self.timing.unwrap_or_default().into() })
+    }
+}
+
+impl ExplainChoices {
+    /// The `explain_choices` request.
+    pub(super) fn into_request(self) -> Request {
+        Request::Explain(self.choice)
     }
 }
 
