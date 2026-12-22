@@ -238,6 +238,8 @@ pub struct AutonomousScene<'source> {
     pub(super) garments: GarmentState,
     pub(crate) overlays: Overlays<'source>,
     pub(crate) gates: Gates,
+    /// The screen fade the picture of the room is multiplied by.
+    fade: Option<[f32; 3]>,
 }
 
 pub(super) struct HairState {
@@ -436,6 +438,12 @@ impl<'source> AutonomousScene<'source> {
     /// What the collider world did so far (`None` while `secondary_physics` is off).
     pub fn secondary_stats(&self) -> Option<SecondaryStats> {
         self.secondary.as_ref().map(|(world, _)| world.stats())
+    }
+
+    /// Multiplies the picture of the room by `fade` from the next prepared scene on: black is `[0.0; 3]`, and `None`
+    /// or white leaves it as it is.
+    pub fn set_fade(&mut self, fade: Option<[f32; 3]>) {
+        self.fade = fade.filter(|color| *color != [1.0; 3]);
     }
 
     /// Replaces time-of-day owner values for the next engine pass.

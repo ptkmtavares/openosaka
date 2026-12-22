@@ -645,7 +645,7 @@ The parameters of a clip. Each also moves `child` under `parent`, when it starts
 | Command | Parameters |
 |---|---|
 | `wait` | How many milliseconds she waits; without it, as long as the wait before. |
-| `fadeColor` | Seven numbers: the red, green and blue the fade starts from, those it ends on, and the milliseconds it takes. With fewer it changes nothing. Nothing is drawn: it keeps the queue busy. |
+| `fadeColor` | Seven numbers: the red, green and blue the fade starts from, those it ends on, and the milliseconds it takes. With fewer it changes nothing. The picture of the room is multiplied by the colour, `1, 1, 1` being as it is and `0, 0, 0` black; the TV shop, the speech balloon and the menu stay. The last colour stays until another fade, so a script that darkens the room fades it back. |
 | `changeAcce` | `"select"` draws which of her accessories to wear. Without it she takes them off, and one time in ten puts `chiyoMimi` on if she owns it. |
 | `changeCloth` | Optionally the key of a garment to put on, `"pajama"` for `pajamaOrange`; without one, or if she does not own it, one is drawn. |
 | `roomOut` | `"in"` shows her, `"out"` hides her, and any other word moves her out of the room. `go_out` and `come_back` walk through the door and back. |

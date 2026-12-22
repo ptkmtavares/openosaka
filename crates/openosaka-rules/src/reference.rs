@@ -251,8 +251,10 @@ fn parameters(kind: &ActionKindDef) -> String {
         ActionKindDef::Wait => "How many milliseconds she waits; without it, as long as the wait before.".to_owned(),
         ActionKindDef::Fade => {
             "Seven numbers: the red, green and blue the fade starts from, those it ends on, and the \
-                                milliseconds it takes. With fewer it changes nothing. Nothing is drawn: it keeps the \
-                                queue busy."
+                                milliseconds it takes. With fewer it changes nothing. The picture of the room is multiplied by \
+                                the colour, `1, 1, 1` being as it is and `0, 0, 0` black; the TV shop, the speech balloon and \
+                                the menu stay. The last colour stays until another fade, so a script that darkens the room \
+                                fades it back."
                 .to_owned()
         }
         ActionKindDef::Callback(callback) => match callback {

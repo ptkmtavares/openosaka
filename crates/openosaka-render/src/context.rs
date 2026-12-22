@@ -218,6 +218,8 @@ pub struct GpuContext {
     pub(crate) present_sampler: wgpu::Sampler,
     /// The SMAA passes' shared resources, built when a presenter first asks for SMAA (see [`crate::smaa`]).
     pub(crate) smaa: Arc<SmaaLibrary>,
+    /// The screen fade of the scene pass, made by the first frame that fades.
+    pub(crate) fade: Option<wgpu::RenderPipeline>,
     /// Presentation pipelines per surface format and kind, created on first use.
     present_pipelines: Vec<(wgpu::TextureFormat, PresentKind, wgpu::RenderPipeline)>,
     /// Address of the `SceneAssets` the primary resources were built from.
@@ -725,6 +727,7 @@ impl GpuContext {
             present_shader,
             present_sampler,
             smaa,
+            fade: None,
             present_pipelines: Vec::new(),
             primary: None,
             overlay: None,

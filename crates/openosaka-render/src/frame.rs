@@ -23,7 +23,7 @@ use crate::{
     context::GpuContext,
     draws::encode_draws,
     group::{FrameKey, lock},
-    pipelines::PresentKind,
+    pipelines::{PresentKind, create_fade_pipeline},
     presenter::Presenter,
     resources::SceneResources,
     smaa::SmaaTargets,
@@ -322,6 +322,9 @@ impl GpuContext {
                 )?;
             }
         }
+        if scene.fade.is_some() && !reuse {
+            self.fade.get_or_insert_with(|| create_fade_pipeline(&self.device, self.depth_format, self.samples));
+        }
         if let Some(error) = self.take_uncaptured_error() {
             return Err(RenderError::context("wgpu reported an uncaptured device error", error));
         }
@@ -432,7 +435,13 @@ impl GpuContext {
                         .map(|((_, resources), uniforms)| (scene, resources, uniforms))
                 });
                 encoded = (|| {
-                    match primary_uniforms.retained_bundle().filter(|_| self.retain_draws) {
+                    let bundle = primary_uniforms.retained_bundle().filter(|_| self.retain_draws && scene.fade.is_none());
+                    // With a fade, the room first, then the fade over it, then what of the interface is in this pass.
+                    let room = match scene.fade {
+                        Some(_) => scene.interface_start().unwrap_or(scene.draws.len()).min(world_end),
+                        None => world_end,
+                    };
+                    match bundle {
                         Some(bundle) => pass.execute_bundles([bundle]),
                         None => encode_draws(
                             &mut pass,
@@ -440,8 +449,27 @@ impl GpuContext {
                             primary,
                             primary.scene_pass_pipelines(),
                             primary_uniforms.bindings(),
-                            0..world_end,
+                            0..room,
                         )?,
+                    }
+                    if let Some([red, green, blue]) = scene.fade {
+                        let fade = self.fade.as_ref().ok_or_else(|| RenderError("no fade pipeline".into()))?;
+                        pass.set_pipeline(fade);
+                        pass.set_blend_constant(wgpu::Color {
+                            r: f64::from(red),
+                            g: f64::from(green),
+                            b: f64::from(blue),
+                            a: 1.0,
+                        });
+                        pass.draw(0..3, 0..1);
+                        encode_draws(
+                            &mut pass,
+                            scene,
+                            primary,
+                            primary.scene_pass_pipelines(),
+                            primary_uniforms.bindings(),
+                            room..world_end,
+                        )?;
                     }
                     if let Some((scene, resources, uniforms)) = overlay_draws {
                         encode_draws(

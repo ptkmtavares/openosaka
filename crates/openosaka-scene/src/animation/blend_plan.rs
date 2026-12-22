@@ -458,6 +458,7 @@ mod tests {
                 clear_depth: 1.0,
                 ambient: [0.0; 4],
                 lights: Vec::new().into(),
+                fade: None,
                 cloth: None,
                 cloths: Vec::new().into(),
                 overlay: None,

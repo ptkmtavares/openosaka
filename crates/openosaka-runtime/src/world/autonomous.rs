@@ -732,8 +732,11 @@ impl Autonomous<'_> {
         Ok(())
     }
 
-    /// Presents the actor's wardrobe, the owned items' scene elements and the bound accessories she wears.
+    /// Presents the actor's wardrobe, the owned items' scene elements, the bound accessories she wears and the screen
+    /// fade.
     fn sync_appearance(&mut self) -> Result<(), WorldError> {
+        // Only `fadeColor` sets it, and only a mod's script (or a debug command) queues that action.
+        self.scene.set_fade(self.sim.actor().fade_color.map(|[red, green, blue, _]| [red, green, blue]));
         self.scene.set_appearance(
             self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
             self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),

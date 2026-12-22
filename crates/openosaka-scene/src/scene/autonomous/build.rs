@@ -378,6 +378,7 @@ impl<'source> AutonomousScene<'source> {
             garments: super::GarmentState { cloths, cloth_parents, body: BodyEvent::Authoritative },
             overlays: super::Overlays { shop, ending, smoke_camera: None, pre_update_camera: None },
             gates: super::Gates { time_of_day_vectors, fade_gate_nodes, item_gate_nodes },
+            fade: None,
         })
     }
 }

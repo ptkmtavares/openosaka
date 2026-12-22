@@ -109,6 +109,7 @@ impl<'source> SceneState<'source> {
             clear_depth: clear.depth,
             ambient,
             lights: self.phase_lights.clone().into(),
+            fade: None,
             overlay: None,
             ui: None,
             cloth,

@@ -266,6 +266,8 @@ pub struct PreparedScene<'scene, 'source> {
     pub draws: FrameVec<PreparedDraw<'scene, 'source>>,
     /// Bone palettes of every skinned draw, three shader rows per bone; draws index them by `palette_rows`.
     pub palette_rows: FrameVec<[[f32; 4]; 3]>,
+    /// What the picture of the room, below the interface, is multiplied by; `None` for the picture as it is.
+    pub fade: Option<[f32; 3]>,
     /// Colour the target is cleared to before the pass.
     pub clear_rgba: [f32; 4],
     /// Depth the depth buffer is cleared to before the pass.

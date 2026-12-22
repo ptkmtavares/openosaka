@@ -82,6 +82,7 @@ impl<'source> AutonomousScene<'source> {
             clear_depth: CLEAR_DEPTH,
             ambient: self.gates.time_of_day_vectors[1],
             lights: self.cache.lights.finish(light_buffer),
+            fade: self.fade,
             overlay,
             ui,
             cloth,

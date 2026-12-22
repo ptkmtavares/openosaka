@@ -807,6 +807,7 @@ impl<'source> MenuScene<'source> {
             clear_depth: 1.0,
             ambient: [1.0; 4],
             lights: self.pools.lights.finish(light_buffer),
+            fade: None,
             cloth: None,
             cloths: self.pools.cloths.finish(cloths),
             overlay: Some(OverlayCamera { pv_rows: shader_rows(&pv), projection_rows: shader_rows(&projection) }),
