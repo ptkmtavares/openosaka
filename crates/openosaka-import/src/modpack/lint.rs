@@ -1,12 +1,15 @@
 //! What `mod build` warns about without refusing: a new resource that nothing names, a clip track on a node that no model
-//! has (both load and then do nothing, which is how a misspelled name shows), a removed base item, which ties the
-//! saves made with the mod to it, and a sound that clips or stands out (`levels`).
+//! has (both load and then do nothing, which is how a misspelled name shows), a clip that moves a model of the mod on its
+//! own track while it poses her, a removed base item, which ties the saves made with the mod to it, and a sound that
+//! clips or stands out (`levels`).
 
+use openosaka_content::anim::{ScalarTrack, decode_glb_anim};
+use openosaka_content::model::{ModelAsset, NodeReference};
 use openosaka_content::mods::RoomDecoration;
-use openosaka_content::{ContentStore, TargetKind, anim::decode_glb_anim};
+use openosaka_content::{ContentStore, TargetKind};
 use openosaka_rules::stage::Operation;
 use openosaka_rules::{Ruleset, node_lookup_name, scene_node_names};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 /// What the models of a layer hold, as [`super::build`] assembled them.
@@ -14,6 +17,8 @@ use std::path::Path;
 pub(super) struct ProvidedModels {
     /// The node names of each model the mod provides or patches, by lowercase model name.
     pub nodes: HashMap<String, HashSet<String>>,
+    /// Where the parent of each transform of the mod's own models rests (`parent_places`); the actor model is left out.
+    pub places: HashMap<String, [f32; 3]>,
     /// The lowercase logical names of the textures their materials use.
     pub textures: HashSet<String>,
     /// Why the TV shop could not draw a model as an item's, by lowercase model name.
@@ -39,6 +44,7 @@ pub(super) fn warnings(layer: &Layer<'_>) -> Vec<String> {
     outputs.sort_unstable();
     let mut warnings = unused(layer, &outputs);
     warnings.extend(dead_tracks(layer, &outputs));
+    warnings.extend(carried_tracks(layer, &outputs));
     warnings.extend(removed_items(layer));
     warnings.extend(super::levels::warnings(layer, &outputs));
     warnings
@@ -154,6 +160,118 @@ fn dead_tracks(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
         }
     }
     warnings
+}
+
+/// How far from her root her hands get, on the floor plan and above the floor, in room units: the reach of her arms
+/// from a crouch to over her head.
+const REACH: f32 = 75.0;
+const REACH_HEIGHT: f32 = 150.0;
+
+/// Where the parent of each transform of `model` rests, in room units, by the transform's name. Rotations and scales
+/// above it are left out: item models have none over the parts they move.
+pub(super) fn parent_places(model: &ModelAsset) -> impl Iterator<Item = (String, [f32; 3])> + '_ {
+    model.nodes.iter().filter(|node| matches!(node.reference, NodeReference::Transform(_))).map(|node| {
+        let mut place = [0.0f32; 3];
+        let mut above = node.parent;
+        while let Some(parent) = above.and_then(|index| model.nodes.get(index)) {
+            if let NodeReference::Transform(index) = parent.reference
+                && let Some(transform) = model.transforms.get(index)
+            {
+                for (sum, value) in place.iter_mut().zip(transform.scalars) {
+                    *sum += value;
+                }
+            }
+            above = parent.parent;
+        }
+        (node_lookup_name(&node.name).to_owned(), place)
+    })
+}
+
+/// Clips of the mod that pose her and also carry a node of one of the mod's own models within her reach. The track places
+/// the node in the room, so an object she holds leaves her fingers as soon as the pose, the model or her spot differ
+/// from what the track was made for; a `wrapper` action hangs the node from her hand instead. A clip that does not
+/// place her in the room is left alone: her spot is not known.
+fn carried_tracks(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if layer.models.places.is_empty() {
+        return warnings;
+    }
+    let Ok(actor) = layer.store.load_model("OSAKA") else { return warnings };
+    let actor: HashSet<&str> = scene_node_names(&actor).map(node_lookup_name).collect();
+    for &logical in outputs {
+        let Some(group) = logical.strip_prefix("anims/").filter(|group| !group.starts_with("openosaka-mod/")) else {
+            continue;
+        };
+        let file = layer.staging.join(format!("{logical}.glb"));
+        let Some(clip) = std::fs::read(file).ok().and_then(|bytes| decode_glb_anim(group, &bytes).ok()) else {
+            continue;
+        };
+        let nodes = || clip.tracks.iter().filter(|track| track.target_kind == TargetKind::Node);
+        // Components 0 to 2 are the translation.
+        let translation = |target: &str| -> [Option<&ScalarTrack>; 3] {
+            [0, 1, 2].map(|axis| nodes().find(|track| track.target == target && track.component == axis))
+        };
+        let root = translation("osakaRoot");
+        if root.iter().all(Option::is_none) {
+            continue;
+        }
+        let moved: BTreeSet<&str> = nodes()
+            .filter(|track| track.component < 3 && !actor.contains(node_lookup_name(&track.target)))
+            // One held for the whole clip places a thing; one that changes carries it.
+            .filter(|track| changes(track))
+            .map(|track| track.target.as_str())
+            .filter(|&target| {
+                let Some(place) = layer.models.places.get(node_lookup_name(target)) else { return false };
+                let tracks = translation(target);
+                let mut frames = tracks.iter().flatten().flat_map(|track| {
+                    track.segments.iter().scan(0.0, |start, segment| {
+                        let frame = *start;
+                        *start += segment.duration;
+                        Some(frame)
+                    })
+                });
+                frames.any(|frame| {
+                    let at =
+                        |tracks: [Option<&ScalarTrack>; 3]| tracks.map(|track| track.map_or(0.0, |t| value(t, frame)));
+                    let (thing, her) = (at(tracks), at(root));
+                    let height = place[1] + thing[1];
+                    (place[0] + thing[0] - her[0]).hypot(place[2] + thing[2] - her[2]) <= REACH
+                        && (0.0..=REACH_HEIGHT).contains(&height)
+                })
+            })
+            .collect();
+        if !moved.is_empty() {
+            let moved: Vec<String> = moved.iter().map(|name| format!("`{name}`")).collect();
+            warnings.push(format!(
+                "mod `{}`: `{logical}` poses her and moves {} within her reach on a track of its own; an object in her \
+                 hand drifts from her fingers that way, so hang it from a hand node with a `wrapper` action (ignore \
+                 this for a thing she does not hold)",
+                layer.id,
+                moved.join(", ")
+            ));
+        }
+    }
+    warnings
+}
+
+/// Whether the value of `track` differs anywhere in the clip.
+fn changes(track: &ScalarTrack) -> bool {
+    let start = track.segments.first().map_or(0.0, |segment| segment.base);
+    track.segments.iter().any(|segment| segment.delta != 0.0 || segment.base != start)
+}
+
+/// The value of `track` at `frame`.
+fn value(track: &ScalarTrack, frame: f32) -> f32 {
+    let mut start = 0.0;
+    let mut last = 0.0;
+    for segment in &track.segments {
+        if frame < start + segment.duration {
+            return segment.base + segment.delta * ((frame - start) / segment.duration);
+        }
+        start += segment.duration;
+        last = segment.base + segment.delta;
+    }
+    last
 }
 
 /// The node names of every model: those of the mod, then those of the layers before it. A model that does not load is

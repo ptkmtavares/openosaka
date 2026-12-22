@@ -1,8 +1,10 @@
 //! The mod manifest, the layer writer and the mod install pipeline (safety, ordering, rebuilds), on data built in
 //! code against a synthetic base. Cases that need OSAKA's real models are in `original/modpack.rs`.
+use crate::support::mod_anim::{doc, rot, trans};
 use crate::support::modpack::{
     Scratch, error, mod_toml, stored, synthetic_sound, synthetic_texture, tree_of, write_files, write_mod, write_zip,
 };
+use openosaka_content::contract::{DYNAMICS_BONE, HAIR_NAMES};
 use openosaka_content::{ContentStore, Origin};
 use openosaka_import::modpack::{self, ModState};
 use std::fs::File;
@@ -552,6 +554,52 @@ fn build_warns_about_a_new_resource_that_nothing_names() {
              (did you mean `ui/sticker_milk`?)",
         ]
     );
+}
+
+/// A clip that carries a thing of the mod's within her reach, by its own track while it poses her, is warned about; a
+/// thing that only turns or moves far from her, or a clip that does not place her, is not.
+#[test]
+fn build_warns_about_an_object_moved_by_a_track_while_she_is_posed() {
+    let scratch = Scratch::synthetic("carried");
+    let mut actor = crate::support::mod_models::prop();
+    for name in ["osakaRoot", "udeR1", DYNAMICS_BONE].into_iter().chain(HAIR_NAMES) {
+        let node = actor.node(serde_json::json!({ "name": name }));
+        actor.roots.push(node);
+    }
+    let mut writer = openosaka_import::ContentWriter::new(&scratch.root.join("content/base")).expect("writer");
+    writer.put("models/OSAKA", "glb", &crate::support::mod_models::convert_glb(&actor).expect("actor")).expect("OSAKA");
+    writer.finish(Vec::new(), Vec::new()).expect("base");
+
+    let mut model = crate::support::mod_models::prop();
+    for name in ["poi", "firework"] {
+        let node = model.node(serde_json::json!({ "name": name }));
+        model.roots.push(node);
+    }
+    let turn = [[0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.0]];
+    let stands = || trans("osakaRoot", &[0.0, 1.0], &[[0.0; 3], [0.0; 3]]);
+    let poses = || rot("udeR1", &[0.0, 1.0], &turn);
+    let moves = |node| trans(node, &[0.0, 1.0], &[[0.0, 40.0, 0.0], [5.0, 40.0, 0.0]]);
+    let far = trans("firework", &[0.0, 1.0], &[[0.0, 400.0, 900.0], [5.0, 400.0, 900.0]]);
+    let carried = doc(&[stands(), poses(), moves("poi")]).glb();
+    let distant = doc(&[stands(), poses(), far]).glb();
+    let turned = doc(&[stands(), poses(), rot("poi", &[0.0, 1.0], &turn)]).glb();
+    let alone = doc(&[moves("poi")]).glb();
+    let source = scratch.root.join("source");
+    write_mod(
+        &source,
+        "source",
+        &[
+            ("models/POI.glb", &model.glb()),
+            ("anims/source--carried.glb", &carried),
+            ("anims/source--distant.glb", &distant),
+            ("anims/source--turned.glb", &turned),
+            ("anims/source--alone.glb", &alone),
+        ],
+    );
+    let report = modpack::check(&scratch.content(), &scratch.mods(), &source, None).expect("check");
+    let drifting: Vec<&String> = report.warnings.iter().filter(|warning| warning.contains("drifts")).collect();
+    assert_eq!(drifting.len(), 1, "{:?}", report.warnings);
+    assert!(drifting[0].contains("`anims/source--carried`") && drifting[0].contains("`poi`"), "{}", drifting[0]);
 }
 
 #[test]

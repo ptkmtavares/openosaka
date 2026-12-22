@@ -844,6 +844,9 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
         let model = assemble(store, dir, &texture_exists, spec)
             .map_err(|why| reject(format!("models/{}: {why}", spec.name)))?;
         provided.nodes.insert(key.clone(), scene_node_names(&model).map(str::to_owned).collect());
+        if key != "osaka" {
+            provided.places.extend(lint::parent_places(&model));
+        }
         if let Err(error) = validate_shop_model(&model) {
             provided.shop_problems.insert(key.clone(), error.to_string());
         }

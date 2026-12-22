@@ -475,6 +475,11 @@ data:extend {
 - To put the prop in her hand, give the model a node to move, as the game's items do with `<x>Root` above `<x>Init`
   above `<x>Handling`, and move `<x>Handling` with `wrapper` actions. The move sets its translation and rotation to
   zero, so it sits at the hand node: model the held part around its origin, and place `<x>Init` where the prop rests.
+- Anything she holds hangs from a hand node this way, part of a prop or of a room item. Do not animate it beside her
+  hand with translation tracks of its own: they are positions in the room, so the thing drifts from her fingers as soon
+  as the arm, the spot she stands on or the model's resting place changes, and `mod build` warns about it. Turn it in her
+  hand with rotation tracks on `osakaHandlingR` or `osakaHandlingL`, and let the arm carry it. The clip before the take
+  ends with her hand where the thing rests, and the clip after the put-back starts there.
 - `a.show(name)` and `a.hide(name)` take effect in command order. A clip shows and hides the prop with a render-gate
   track on `element`: `"nodes": { "takoPick_root": { "visible": [[0, 0], [30, 1]] } }` in a
   [clip file](Animations.md#editing-a-clip-as-json).

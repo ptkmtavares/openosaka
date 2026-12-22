@@ -9,6 +9,10 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
   room object into a hand and back, with `zero_root = false` for a gesture made where she stands. A take needs its
   put-back, or the object stays in the hand. Read the node names from `mod targets --model`, and watch the object and
   `world_state`'s `position` in captures.
+- Whatever she holds (a tool, a cup, a bag) hangs from a hand node through a `wrapper`; never give it translation tracks
+  that follow the arm, which drift when the pose, her spot or the model move (`mod build` warns). Turn it with rotation
+  tracks on `osakaHandlingR` or `osakaHandlingL`. Capture close on the hands from take to put-back with the item granted
+  (`debug preview --script KEY --grant ITEM`); a whole-room frame hides a floating object.
 - For an object nobody buys, declare a [`prop`](../../../docs/modding/Rules.md#props): hidden until `a.show` or a clip's
   `visible` track on its element, and moved into a hand by `wrapper` actions like any room object. Hide it again at the
   end of the script.

@@ -108,6 +108,8 @@ model sits and faces the way you meant:
   and compare your axes with [the Blender Guide](Blender-Guide.md#axes).
 - A garment does not follow the body. Garments are bound to `OSAKA` by bone name: check that the bones of the
   garment have the same names as the ones of `OSAKA` ([Models](Models.md)).
+- A thing floats beside her hand. A clip is moving it with its own translation tracks, which `mod build` warns about.
+  Hang it from the hand node with a `wrapper` action instead ([Props](Rules.md#props)).
 
 ## `mod build` ends abruptly
 
