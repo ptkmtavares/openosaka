@@ -133,10 +133,7 @@ fn drive_passes<'s>(
         // are not played late.
         let capturing = capture_after.is_some();
         let hidden = !capturing && presentation_hidden(shared.present_due_us(), elapsed_us(clock));
-        if last_hidden != Some(hidden) {
-            last_hidden = Some(hidden);
-            world.set_hidden(hidden);
-        }
+        tell_hidden(world, &mut last_hidden, hidden);
         let silent = hidden && !world.audible();
         background.apply(silent);
         if silent {
@@ -212,9 +209,18 @@ fn drive_passes<'s>(
     Ok(())
 }
 
+/// Tells the world that the presenter stopped or started showing the game, only when that changes (`last` is what it
+/// was last told).
+fn tell_hidden(world: &Autonomous<'_>, last: &mut Option<bool>, hidden: bool) {
+    if *last != Some(hidden) {
+        *last = Some(hidden);
+        world.set_hidden(hidden);
+    }
+}
+
 /// [`drive_passes`] with a [`Director`](super::session::Director): one tick of the game clock at a time through the
 /// director's [`Session`], so that its calls fall exactly between updates. A directed window is there to be watched:
-/// it draws every tick and never batches while hidden.
+/// it draws every tick and never batches while hidden, though `audio.mute_when_hidden` silences it like any game.
 fn drive_directed<'s>(
     session: &mut Session<'s>,
     director: Box<dyn Director>,
@@ -228,8 +234,11 @@ fn drive_directed<'s>(
     // Ticks left before the director is called again.
     let mut wait_ticks = 0;
     let mut last_report = 0;
+    let mut last_hidden = None;
     while !shared.stop.load(Ordering::Acquire) {
         let Some(resumed) = shared.apply_pause(session.world_mut(), wake)? else { break };
+        let hidden = presentation_hidden(shared.present_due_us(), elapsed_us(clock));
+        tell_hidden(session.world_mut(), &mut last_hidden, hidden);
         let speed = game_speed(shared);
         let now = game.us(clock.elapsed(), speed);
         // Paused time is never caught up.
