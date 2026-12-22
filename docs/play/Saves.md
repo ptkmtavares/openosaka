@@ -25,7 +25,8 @@ openosaka save import FILE NAME            # a new save from a file written by `
 `list` and `show` take `--json`.
 
 The commands read a save under the rules of the installed mods, as the game does, so a mod's items have their names.
-`grant` gives items as a purchase does, without taking their price: the content's and the mods' items, by key (`milk`).
+`grant` gives items as a purchase does, without taking their price: the content's and the mods' items, by key (`milk`;
+`openosaka mod targets items` lists them).
 Like a rename, it refuses a save that a running game has open. It keeps the previous file as the backup.
 
 ## The save that plays

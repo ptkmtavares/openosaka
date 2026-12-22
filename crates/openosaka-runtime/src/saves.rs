@@ -166,7 +166,9 @@ impl fmt::Display for SavesError {
                 write!(f, "no save named `{name}`; saves: {}", names.join(", "))
             }
             Self::Exists { name } => write!(f, "a save named `{name}` already exists"),
-            Self::UnknownItem { key } => write!(f, "no item `{key}` in the rules in force"),
+            Self::UnknownItem { key } => {
+                write!(f, "no item `{key}` in the rules in force; `openosaka mod targets items` lists them")
+            }
             Self::Image { path, error } => write!(f, "{} is not a save this version can read: {error}", path.display()),
             Self::FileExists { path } => write!(f, "{} already exists; it is never replaced", path.display()),
             Self::Store(error) => write!(f, "{error}"),

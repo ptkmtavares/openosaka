@@ -182,6 +182,25 @@ pub const MAX_LEVELS: usize = 32;
 /// Largest accepted total of decoded bytes (supercompressed levels and RGBA output) per texture.
 pub const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 
+/// The size of a KTX2 texture's base level and the name of its texel format (`UASTC`, `RGBA8` or `R8`), read from its
+/// header without decoding a texel.
+///
+/// # Errors
+///
+/// The bytes are not a 2D KTX2 texture in one of those formats.
+pub fn ktx2_summary(bytes: &[u8]) -> Result<(u32, u32, &'static str)> {
+    let (reader, header, (width, height)) = open_ktx2(bytes)?;
+    let format = match (header.format, reader.color_model()) {
+        (Some(ktx2::Format::R8G8B8A8_UNORM), _) => "RGBA8",
+        (Some(ktx2::Format::R8_UNORM), _) => "R8",
+        (None, Some(ktx2::ColorModel::UASTC)) => "UASTC",
+        (format, model) => {
+            return Err(ContentError::Format(format!("unsupported ktx2 format {format:?} (color model {model:?})")));
+        }
+    };
+    Ok((width, height, format))
+}
+
 type OpenedKtx2<'a> = (ktx2::Reader<&'a [u8]>, ktx2::Header, (u32, u32));
 
 fn open_ktx2(bytes: &[u8]) -> Result<OpenedKtx2<'_>> {

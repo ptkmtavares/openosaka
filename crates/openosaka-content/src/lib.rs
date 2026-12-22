@@ -40,6 +40,6 @@ pub use model::{
 pub use mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, MOD_API, ModRules, RuleFile};
 pub use sound::{AudioError, Member};
 pub use store::{ContentStore, Origin};
-pub use texture::{Bc7Texture, DecodedTexture, TextureImage, TextureLevels};
+pub use texture::{Bc7Texture, DecodedTexture, TextureImage, TextureLevels, ktx2_summary};
 pub use ui::{ClipMask, CursorImage};
 pub use vertex::{VertexLayout, vertex_layout};

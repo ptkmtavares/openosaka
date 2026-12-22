@@ -6,7 +6,7 @@ description: Use when creating, editing, packaging, testing, or troubleshooting 
 # OpenOsaka modding
 
 1. Choose the smallest supported surface: replace an existing resource, patch a model, or register a new resource and its consumer. Read the matching topics below. Use [the modding guide](../../../docs/modding/Overview.md) and the target build's CLI help as the public contract. For a checkout, confirm version gates against the [manifest reader](../../../crates/openosaka-content/src/mods.rs); for a release, use that release's guide and binary.
-2. Identify every resource and prototype the mod will add, change, or consume. Use imported base content for logical names and the [built-in Luau](../../../crates/openosaka-rules/rules/) for prototype names. Run experiments with separate mods and saves. Edit the mod source; leave imported base files, built layers, and the original game alone.
+2. Identify every resource and prototype the mod will add, change, or consume. Get logical names, image sizes, clip lengths, a model's material textures, joints and bounds, and item keys from `openosaka mod targets` (`textures/…`, `anims/<clip>`, `--model <name>`, `items`), and prototype names from the [built-in Luau](../../../crates/openosaka-rules/rules/). Run experiments with separate mods and saves. Edit the mod source; leave imported base files, built layers, and the original game alone.
 3. Check the source, install it in the isolated profile, and verify what the game applies. Prove both the intended effect and the nearest behavior that should stay unchanged. Follow [Verification](verification.md) before handing over the package.
 
 | Change | Open |

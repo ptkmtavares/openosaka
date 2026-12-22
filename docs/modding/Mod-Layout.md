@@ -75,8 +75,14 @@ The imported content is plain files under `<content>/base/`. The first line prin
 | `ui/` | `NAME.ktx2`: splash, cursors, `clip_640`, `clip_800`, `clip_1200` | `ui/NAME` |
 | `sounds/` | `NAME.opus`: the 24 cue sounds and the ending music | `sounds/NAME` |
 
-`<content>/base/content.toml` lists every resource of the base content, one entry per resource, with the `logical`
-name to use.
+`openosaka mod targets` lists every resource of the content and the installed mods by the name to use, with the size and
+format of each image and the length of each clip:
+
+- `openosaka mod targets textures/ROOM_` lists the names that start with that prefix.
+- `openosaka mod targets anims/osakaWalk04` (a clip's whole name) also shows the nodes, textures and materials it moves.
+- `openosaka mod targets --model ROOM` shows each material with its texture, and the node tree with its joints and the
+  bounds of each part in the model's rest pose: the names a patch uses and the space a replacement has to fill.
+- `openosaka mod targets items` lists every item with its class, price and the mod that added it.
 
 The images and sounds there are in formats few programs open. `openosaka mod export textures/OSAKA_FACE_1 face.png`
 writes a texture or UI image as PNG, and `openosaka mod export sounds/HELI2 heli.wav` a sound as WAV, as the game

@@ -115,6 +115,8 @@ fn material_project_checks_packs_and_installs() -> TestResult {
     assert!(stdout(&detail).contains("propRoot"));
     let targets = success(&scratch, &["targets", "MoDeLs/"])?;
     assert!(stdout(&targets).contains("models/TEST_PROP (base)"));
+    let clip = success(&scratch, &["targets", "anims/test_clip"])?;
+    assert!(stdout(&clip).contains("anims/TEST_CLIP (base) 60 frames\n  nodes: propRoot\n"), "{}", stdout(&clip));
     let sounds = success(&scratch, &["targets", "sounds/"])?;
     assert!(stdout(&sounds).contains("sounds/REGISTER (base) [cue: tvRegi]"));
     assert!(stdout(&success(&scratch, &["targets", "no-such-target"])?).contains("No matching resources"));

@@ -1,66 +1,13 @@
 //! Installed-mod management through `openosaka-import::modpack`.
 //! Reports are printed in English; an error exits with status 1 (see `main`).
 
-use std::{error::Error, path::Path};
+use std::error::Error;
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_import::modpack::{self, BuildReport, ListReport, ModState, RelativeOrder};
 use openosaka_rules::stage::Operation;
 
 use crate::cli::{ModCommand, ModProfileCommand, ModTemplate};
-
-fn print_targets(content: &Path, mods: &Path, prefix: Option<&str>, model: Option<&str>) -> Result<(), Box<dyn Error>> {
-    let store = openosaka_content::ContentStore::open_with_mods(content, mods)?;
-    for warning in store.warnings() {
-        openosaka_runtime::warning!("mods", "{warning}");
-    }
-    if let Some(name) = model {
-        let asset = store.load_model(name)?;
-        println!("Model: {}", asset.name);
-        println!("Materials:");
-        for material in &asset.materials {
-            println!("  {}", material.name);
-        }
-        println!("Transforms:");
-        for transform in &asset.transforms {
-            println!("  {}", transform.name);
-        }
-    } else {
-        let mut resources = Vec::new();
-        for category in ["models/", "anims/", "textures/", "ui/", "sounds/"] {
-            resources.extend(store.list_prefix(category));
-        }
-        resources.sort_unstable();
-        let prefix = prefix.unwrap_or("").as_bytes();
-        let mut found = false;
-        for logical in resources {
-            if !logical.as_bytes().get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)) {
-                continue;
-            }
-            found = true;
-            let provider =
-                if logical.starts_with("models/") { store.model_origin(logical) } else { store.origin(logical) };
-            if let Some(provider) = provider {
-                print!("{logical} ({provider})");
-                if let Some(member) = logical.strip_prefix("sounds/") {
-                    for (alias, cue_member) in openosaka_content::CUES {
-                        if cue_member == member {
-                            print!(" [cue: {alias}]");
-                        }
-                    }
-                    if member == openosaka_content::MUSIC_MEMBER {
-                        print!(" [ending music]");
-                    }
-                }
-                println!();
-            }
-        }
-        if !found {
-            println!("No matching resources");
-        }
-    }
-    Ok(())
-}
 
 fn print_build(report: &BuildReport) {
     println!("mod `{}`: {} resource(s) converted", report.id, report.resources.len());
@@ -215,7 +162,7 @@ fn run_inner(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Bo
             }
         }
         ModCommand::Targets { prefix, model } => {
-            print_targets(&content, &mods, prefix.as_deref(), model.as_deref())?;
+            print!("{}", modpack::targets(&content, &mods, prefix.as_deref(), model.as_deref())?);
         }
         ModCommand::Export { resource, file } => {
             let exported = modpack::export(&content, &mods, &resource, &file)?;

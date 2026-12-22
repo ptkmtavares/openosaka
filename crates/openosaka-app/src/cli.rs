@@ -473,12 +473,13 @@ pub(crate) enum ModCommand {
         #[arg(long, requires = "check")]
         pack: Option<PathBuf>,
     },
-    /// List available replacement targets or inspect a model
+    /// List what a mod can name: resources with image sizes and clip lengths, a model, a clip or the items
     Targets {
-        /// Filter logical resource names (ASCII case-insensitive)
+        /// Filter logical resource names (ASCII case-insensitive); a clip's whole name also shows what it moves; `items`
+        /// lists every item with its class and price
         #[arg(conflicts_with = "model")]
         prefix: Option<String>,
-        /// Show the materials and transforms of a model
+        /// Show a model's materials with their textures, and its node tree with joints and bounds
         #[arg(long)]
         model: Option<String>,
     },

@@ -24,6 +24,7 @@ mod order;
 mod profile;
 mod rules_in;
 mod sound_in;
+mod targets;
 mod texture_in;
 mod transaction;
 mod wav_in;
@@ -39,6 +40,7 @@ pub use model_in::convert_model;
 pub use order::{RelativeOrder, move_mod, set_enabled};
 pub use profile::{apply_profile, export_profile};
 pub use sound_in::convert_sound;
+pub use targets::targets;
 pub use texture_in::convert_texture;
 
 use crate::ImportError;
