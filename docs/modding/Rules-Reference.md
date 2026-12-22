@@ -383,3 +383,220 @@ Functions of the game's own rules that a script calls with its `a`.
 |---|---|---|
 | `go_out` | `(a: Actor) -> ()` | Queues the walk to the front door and out of it: she is out of the room until she comes back. |
 | `come_back` | `(a: Actor) -> ()` | Queues her return through the front door, after `go_out`. |
+
+## Commands
+
+The names `a.emit`, `a.cue`, `a.at_origin` and `a.rolled` take: an action of the game or of a mod, whose parameters are those of its kind, or `blend` and `face`. A parameter is a number or a word.
+
+### Clips
+
+Optionally how long the clip plays, once without: a number of times, `"500t"` for milliseconds, `"infinit"` until something interrupts it, or `"last"` for its last frame alone. Then optionally `"continue"`, to go on from where the command last stopped.
+
+| Command | Clip group |
+|---|---|
+| `stand` | `osakaStand01` |
+| `sleepIn` | `osakaSleepIn00` |
+| `sleepInSleep00` | `osakaSleepIn01` |
+| `sleepOut` | `osakaSleepOut00` |
+| `sleepOut01` | `osakaSleepOut01` |
+| `sleepOut02` | `osakaSleepOut02` |
+| `sleepOut03` | `osakaSleepOut03` |
+| `sleepOut05` | `osakaSleepOut05` |
+| `sleepOut06` | `osakaSleepOut06` |
+| `sleepOut07` | `osakaSleepOut07` |
+| `sleepOutL07` | `osakaSleepOutL07` |
+| `sleepOut08` | `osakaSleepOut08` |
+| `sleepOut09` | `osakaSleepOut09` |
+| `sleepOutL09` | `osakaSleepOutL09` |
+| `sleep` | `osakaSleep00` |
+| `sleep01` | `osakaSleep01` |
+| `sleep02` | `osakaSleep02` |
+| `sleep03` | `osakaSleep03` |
+| `sleep04` | `osakaSleep04` |
+| `sleepUp00` | `osakaSleepUp00` |
+| `sleepUp01` | `osakaSleepUp01` |
+| `doorIn00` | `osakaDoorIn00` |
+| `doorOut00` | `osakaDoorOut00` |
+| `tvDown00` | `osakaTVDown00` |
+| `tvUp00` | `osakaTVUp00` |
+| `tvBroken00` | `osakaTVBroken00` |
+| `tvNew00` | `osakaTVNew00` |
+| `monkey` | `osakaMonkey01` |
+| `monkeySleep00` | `osakaMonkey02` |
+| `teijin00` | `osakaTeijin00` |
+| `washHands00` | `osakaWashHand00` |
+| `washHands01` | `osakaWashHand01` |
+| `hechyo01` | `osakaHechyo01` |
+| `hiji00` | `osakaHiji00` |
+| `roll00` | `osakaRoll00` |
+| `roll01` | `osakaRoll01` |
+| `roll03` | `osakaRoll03` |
+| `roll04` | `osakaRoll04` |
+| `roll05` | `osakaRoll05` |
+| `chair00` | `osakaChair00` |
+| `chair01` | `osakaChair01` |
+| `chair02` | `osakaChair02` |
+| `chair03` | `osakaChair03` |
+| `chair04` | `osakaChair04` |
+| `chairRide00` | `osakaChairRide00` |
+| `chairRide01` | `osakaChairRide01` |
+| `chairRideOn00` | `osakaChairRideOn00` |
+| `chairRideOff00` | `osakaChairRideOff00` |
+| `chairUp00` | `osakaChairUp00` |
+| `chairDown00` | `osakaChairDown00` |
+| `box00` | `osakaBox00` |
+| `box01` | `osakaBox01` |
+| `box02` | `osakaBox02` |
+| `box03` | `osakaBox03` |
+| `senti00` | `osakaSenti00` |
+| `senti01` | `osakaSenti01` |
+| `furo00` | `osakaFuro00` |
+| `furo01` | `osakaFuro01` |
+| `furo02` | `osakaFuro02` |
+| `furo03` | `osakaFuro03` |
+| `kotatsuIn00` | `osakaKotatsuIn00` |
+| `kotatsuOut00` | `osakaKotatsuOut00` |
+| `kotatsu00` | `osakaKotatsu00` |
+| `kotatsu01` | `osakaKotatsu01` |
+| `kotatsu02` | `osakaKotatsu02` |
+| `kotatsu03` | `osakaKotatsu03` |
+| `kotatsu04` | `osakaKotatsu04` |
+| `kotatsu05` | `osakaKotatsu05` |
+| `kotatsu06` | `osakaKotatsu06` |
+| `kotatsu07` | `osakaKotatsu07` |
+| `domohornReleaseP00` | `osakaDomohornWinkleReleaseP00` |
+| `domohornHandleL00` | `osakaDomohornWinkleHandleL00` |
+| `punchingBagP03` | `osakaPunchingBagP03` |
+| `punchingBag03` | `osakaPunchingBag03` |
+| `punchingBag04` | `osakaPunchingBag04` |
+| `punchingBag05` | `osakaPunchingBag05` |
+| `bodyBlade00` | `osakaBodyBlade00` |
+| `bodyBlade01` | `osakaBodyBlade01` |
+| `bodyBlade02` | `osakaBodyBlade02` |
+| `bodyBlade04` | `osakaBodyBlade04` |
+| `bodyBladeReleaseP00` | `osakaBodyBladeReleaseP00` |
+| `bodyBladeHandleP01` | `osakaBodyBladeHandleP01` |
+| `bodyBladeHandleL01` | `osakaBodyBladeHandleL01` |
+| `lightSaber00` | `osakaLightSaber00` |
+| `lightSaber01` | `osakaLightSaber01` |
+| `lightSaber02` | `osakaLightSaber02` |
+| `lightSaberReleaseP00` | `osakaLightSaberReleaseP00` |
+| `lightSaberHandleL00` | `osakaLightSaberHandleL00` |
+| `segway00` | `osakaSegway00` |
+| `segway04` | `osakaSegway04` |
+| `segway06` | `osakaSegway06` |
+| `segwayOffP03` | `osakaSegwayOffP03` |
+| `segwayOnL01` | `osakaSegwayOnL01` |
+| `segwayOffPP02` | `osakaSegwayOffPP02` |
+| `segwayOffP02` | `osakaSegwayOffP02` |
+| `segwayOnL00` | `osakaSegwayOnL00` |
+| `segwayOnLL00` | `osakaSegwayOnLL00` |
+| `bodyVac00` | `osakaBodyVac00` |
+| `bodyVac01` | `osakaBodyVac01` |
+| `bodyVac02` | `osakaBodyVac02` |
+| `bodyVacReleaseP00` | `osakaBodyVacReleaseP00` |
+| `bodyVacHandleL00` | `osakaBodyVacHandleL00` |
+| `papaMakura01` | `osakaPapaMakura01` |
+| `papaMakura02` | `osakaPapaMakura02` |
+| `papaMakura03` | `osakaPapaMakura03` |
+| `papaMakura04` | `osakaPapaMakura04` |
+| `papaMakura00` | `osakaPapaMakura00` |
+| `bodyVibrator00` | `osakaBeltVibrator00` |
+| `bodyVibrator01` | `osakaBeltVibrator01` |
+| `bodyVibratorOff00` | `osakaBeltVibratorOff00` |
+| `bodyVibratorOn00` | `osakaBeltVibratorOn00` |
+| `teleporter00` | `osakaTeleporter00` |
+| `teleporter01` | `osakaTeleporter01` |
+| `teleporter02` | `osakaTeleporter02` |
+| `teleporterReleaseP00` | `osakaTeleporterReleaseP00` |
+| `teleporterHandleL00` | `osakaTeleporterHandleL00` |
+| `conga00` | `osakaConga00` |
+| `conga01` | `osakaConga01` |
+| `conga02` | `osakaConga02` |
+| `conga03` | `osakaConga03` |
+| `conga05` | `osakaConga05` |
+| `conga06` | `osakaConga06` |
+| `congaOff00` | `osakaCongaOff00` |
+| `congaOn00` | `osakaCongaOn00` |
+| `osageChiyoOff00` | `osakaOsageChiyoOff00` |
+| `osageChiyoOn00` | `osakaOsageChiyoOn00` |
+| `otama00` | `osakaOtama00` |
+| `otama01` | `osakaOtama01` |
+| `senpukiOff00` | `osakaSenpukiOff00` |
+| `senpukiOn00` | `osakaSenpukiOn00` |
+| `senpuki00` | `osakaSenpuki00` |
+| `senpuki01` | `osakaSenpuki01` |
+| `reizoukoOn01` | `osakaReizoukoOn01` |
+| `reizoukoOn00` | `osakaReizoukoOn00` |
+| `eatUp00` | `osakaEatUp00` |
+| `eatUp01` | `osakaEatUp01` |
+| `eatDown00` | `osakaEatDown00` |
+| `milk01` | `osakaMilk01` |
+| `milk02` | `osakaMilk02` |
+| `milk00` | `osakaMilk00` |
+| `iceCream00` | `osakaIceCream00` |
+| `iceCream02` | `osakaIceCream02` |
+| `kotatsu10` (`openosaka` layer) | `osakaKotatsu10` |
+
+### Walks
+
+`x` and `z`, the room position she walks to. Then optionally `"continue"`, to go on from the walk before without starting its clip again.
+
+| Command | Clip group | `rate` |
+|---|---|---|
+| `walk` | `osakaWalk04` | 0.936292 |
+| `walkSleep00` | `osakaWalk03` | 0.4355638 |
+| `bodyBlade03` | `osakaBodyBlade03` | 1.5 |
+| `segway01` | `osakaSegway01` | 4 |
+| `segway02` | `osakaSegway02` | 4 |
+| `segway03` | `osakaSegway03` | 4 |
+| `segway05` | `osakaSegway05` | 4 |
+| `osageChiyo00` | `osakaOsageChiyo00` | 0.5 |
+
+### Wrappers
+
+The parameters of a clip. Each also moves `child` under `parent`, when it starts if `at_set`, else when the next action takes over.
+
+| Command | Clip group | `parent` | `child` | `at_set` |
+|---|---|---|---|---|
+| `kotatsu09` | `osakaKotatsu09` | `kotatsu` | `kotatsuBody` | `true` |
+| `kotatsu08` | `osakaKotatsu08` | `osaka_mdl_root` | `kotatsuBody` | `false` |
+| `domohornRelease00` | `osakaDomohornWinkleRelease00` | `domohornWinkleInit` | `domohornWinkleHandling` | `true` |
+| `domohornHandle00` | `osakaDomohornWinkleHandle00` | `osakaHandlingR` | `domohornWinkleHandling` | `false` |
+| `bodyBladeRelease00` | `osakaBodyBladeRelease00` | `bodyBladeInit` | `bodyBladeHandling` | `true` |
+| `bodyBladeHandle01` | `osakaBodyBladeHandle01` | `osakaHandlingR` | `bodyBladeHandling` | `false` |
+| `lightSaberRelease00` | `osakaLightSaberRelease00` | `lightSaberInit` | `lightSaberHandling` | `true` |
+| `lightSaberHandle00` | `osakaLightSaberHandle00` | `osakaHandlingL` | `lightSaberHandling` | `false` |
+| `segwayOff03` | `osakaSegwayOff03` | `segwayInit` | `segwayHandling` | `true` |
+| `segwayOn01` | `osakaSegwayOn01` | `osakaHandlingL` | `segwayHandling` | `false` |
+| `segwayOff02` | `osakaSegwayOff02` | `segwayInit` | `segwayHandling` | `true` |
+| `segwayOn00` | `osakaSegwayOn00` | `osakaHandlingC` | `segwayHandling` | `false` |
+| `bodyVacRelease00` | `osakaBodyVacRelease00` | `bodyVacInit` | `bodyVacHandling` | `true` |
+| `bodyVacHandle00` | `osakaBodyVacHandle00` | `osakaHandlingR` | `bodyVacHandling` | `false` |
+| `teleporterRelease00` | `osakaTeleporterRelease00` | `teleporterInit` | `teleporterHandling` | `true` |
+| `teleporterHandle00` | `osakaTeleporterHandle00` | `osakaHandlingR` | `teleporterHandling` | `false` |
+| `houchouHandle00` | `osakaHouchouHandle00` | `osakaHandlingR` | `houchouHandling` | `false` |
+| `houchouRelease00` | `osakaHouchouRelease00` | `houchouInit` | `houchouHandling` | `false` |
+| `otamaHandle00` | `osakaOtamaHandle00` | `osakaHandlingR` | `otamaHandling` | `false` |
+| `otamaRelease00` | `osakaOtamaRelease00` | `otamaInit` | `otamaHandling` | `false` |
+| `flypanBHandle00` | `osakaFlypanBHandle00` | `osakaHandlingL` | `flypanBHandling` | `false` |
+| `flypanBRelease00` | `osakaFlypanBRelease00` | `flypanBInit` | `flypanBHandling` | `false` |
+| `milkHandle00` | `osakaMilkHandle00` | `osakaHandlingL` | `milkHandling` | `false` |
+| `milkRelease00` | `osakaMilkRelease00` | `milkInit` | `milkHandling` | `true` |
+| `iceCreamHandle00` | `osakaIceCreamHandle00` | `osakaHandlingL` | `iceCreamHandling` | `false` |
+| `iceCreamRelease00` | `osakaIceCreamRelease00` | `iceCreamInit` | `iceCreamHandling` | `true` |
+
+### Other commands
+
+| Command | Parameters |
+|---|---|
+| `wait` | How many milliseconds she waits; without it, as long as the wait before. |
+| `fadeColor` | Seven numbers: the red, green and blue the fade starts from, those it ends on, and the milliseconds it takes. With fewer it changes nothing. Nothing is drawn: it keeps the queue busy. |
+| `changeAcce` | `"select"` draws which of her accessories to wear. Without it she takes them off, and one time in ten puts `chiyoMimi` on if she owns it. |
+| `changeCloth` | Optionally the key of a garment to put on, `"pajama"` for `pajamaOrange`; without one, or if she does not own it, one is drawn. |
+| `roomOut` | `"in"` shows her, `"out"` hides her, and any other word moves her out of the room. `go_out` and `come_back` walk through the door and back. |
+| `eaten` | The key of the item she ate, such as `milk`, which she no longer has. |
+| `japanet` | None. The TV shop opens. |
+| `ending` | None. The ending plays. |
+| `blend` | A start and a length in ticks of 1/60 s, the length at least 1: she blends from her pose into the commands that follow. |
+| `face` (`openosaka` layer) | A delay in milliseconds, then pairs of a face, by name or number, and how many milliseconds it shows. It starts with the next action. |

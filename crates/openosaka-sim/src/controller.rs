@@ -1,11 +1,12 @@
 //! Original action controller (`00402170`), queue selector (`00401eb0`) and clip object
 //! (`00403040`/`004031f0`/`00403460`).
 //! Arithmetic follows the sampled live x87 control word `007f`.
-use crate::action::{Command, FACE_COMMAND, Name, Params, Token};
+use crate::action::{Command, Name, Params, Token};
 use crate::actor::ActorState;
 use crate::registry::RegistryError;
 use crate::tables::Tables;
 use openosaka_content::{ClipGroup, ContentStore, ScalarTrack};
+use openosaka_rules::tokens;
 use std::collections::{HashMap, VecDeque};
 
 /// Multiplier selected by the `infinit` timing token. Source: `004031f0`.
@@ -187,8 +188,8 @@ impl Clip {
                 return Err(ControllerError::InvalidClipTiming);
             }
             match first.as_text() {
-                Some("infinit") => multiplier = INFINITE_MULTIPLIER,
-                Some("last") => start = self.frames as f32,
+                Some(tokens::INFINITE) => multiplier = INFINITE_MULTIPLIER,
+                Some(tokens::LAST) => start = self.frames as f32,
                 _ => {
                     let value = first.number();
                     multiplier = value;
@@ -198,7 +199,7 @@ impl Clip {
                 }
             }
         }
-        if params.get(1).and_then(Token::as_text) == Some("continue") {
+        if params.get(1).and_then(Token::as_text) == Some(tokens::CONTINUE) {
             start = self.cursor;
             multiplier += self.cursor / self.frames as f32;
         }
@@ -434,8 +435,8 @@ impl Controller {
     /// Queue insertion `00401b60`: `blend` is enqueued without a lookup, and so is the hidden-content `face`; any other
     /// name absent from the registry is rejected (`AL=0`, `00401bb7`) and nothing is queued.
     pub fn push(&mut self, command: &Command, objects: &Objects<'_>) -> bool {
-        if command.name != "blend"
-            && command.name != FACE_COMMAND
+        if command.name != tokens::BLEND
+            && command.name != tokens::FACE
             && !command.name.is_audio_event()
             && !objects.contains(&command.name)
         {
@@ -509,9 +510,9 @@ impl Controller {
         let mut bound = self.bound;
         if !self.pending_valid {
             for command in &self.queue {
-                if command.name == "blend" {
+                if command.name == tokens::BLEND {
                     bound = command.params.get(1).map_or(0.0, Token::number);
-                } else if command.name != FACE_COMMAND && !command.name.is_audio_event() {
+                } else if command.name != tokens::FACE && !command.name.is_audio_event() {
                     break;
                 }
             }
@@ -523,9 +524,9 @@ impl Controller {
     fn peek(&self, objects: &Objects<'_>) -> Result<(bool, Option<usize>), ControllerError> {
         let mut found = false;
         for node in &self.queue {
-            if node.name == "blend" {
+            if node.name == tokens::BLEND {
                 found = true;
-            } else if node.name != FACE_COMMAND && !node.name.is_audio_event() {
+            } else if node.name != tokens::FACE && !node.name.is_audio_event() {
                 return Ok((found, Some(objects.index(&node.name)?)));
             }
         }
@@ -543,7 +544,7 @@ impl Controller {
         let mut index = 0;
         let mut chosen = None;
         while index < self.queue.len() {
-            if self.queue[index].name == "blend" {
+            if self.queue[index].name == tokens::BLEND {
                 let params = &self.queue[index].params;
                 self.blend_start = params.first().map_or(0.0, Token::number);
                 self.bound = params.get(1).map_or(0.0, Token::number);
@@ -551,7 +552,7 @@ impl Controller {
                 index += 1;
                 continue;
             }
-            if self.queue[index].name == FACE_COMMAND {
+            if self.queue[index].name == tokens::FACE {
                 // Not an action: its cues start with the action it precedes, and it never takes part in a blend.
                 actor.show_face(self.queue[index].params)?;
                 index += 1;
@@ -812,8 +813,8 @@ impl Controller {
                 return Err(RoutineError::UnsafeChain);
             }
             let name = match name {
-                "blend" => Name::fixed("blend"),
-                FACE_COMMAND => Name::fixed(FACE_COMMAND),
+                tokens::BLEND => Name::fixed(tokens::BLEND),
+                tokens::FACE => Name::fixed(tokens::FACE),
                 "" => {
                     let event = input.text(256)?;
                     if !event.split_once(':').is_some_and(|(owner, slug)| {

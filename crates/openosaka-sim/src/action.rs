@@ -8,6 +8,7 @@ use crate::choice::Facts;
 use crate::script::ActionCall;
 use openosaka_rules::ScriptError;
 use openosaka_rules::declared::{Rules, Selection};
+use openosaka_rules::tokens;
 use std::sync::Arc;
 
 mod name;
@@ -28,10 +29,6 @@ const COORDINATE_X_KOTATSU_OFFSET: f32 = 100.0;
 const COORDINATE_X_OFFSET: f32 = -200.0;
 /// Offset added to the scaled Z draw.
 const COORDINATE_Z_OFFSET: f32 = 100.0;
-/// The hidden-content pseudo-command that shows a face for a while: its parameters are a delay in milliseconds, then
-/// pairs of (face number, milliseconds). Like `blend` it is queued without a registry lookup, and the controller starts
-/// it together with the next action. Not in the original.
-pub(crate) const FACE_COMMAND: &str = "face";
 
 /// One queued command: a name plus its parameters (see [`Params`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -127,14 +124,14 @@ pub fn coordinate_target(kotatsu_active: bool, rng: &mut Rng) -> (f32, f32) {
 /// Walk command group (`0044c630`).
 pub(crate) fn walk_commands(out: &mut Vec<Command>, x: f32, z: f32, sleeping: bool, blend: Blend) {
     if blend.before() {
-        out.push(Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 30.0]) });
+        out.push(Command { name: Name::fixed(tokens::BLEND), params: Params::floats(&[0.0, 30.0]) });
     }
     out.push(Command {
         name: Name::fixed(if sleeping { "walkSleep00" } else { "walk" }),
         params: Params::floats(&[x, z]),
     });
     if blend.after() {
-        out.push(Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 15.0]) });
+        out.push(Command { name: Name::fixed(tokens::BLEND), params: Params::floats(&[0.0, 15.0]) });
     }
 }
 

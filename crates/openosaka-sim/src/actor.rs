@@ -13,6 +13,7 @@ use crate::walk::{Walk, capture_root, chain_matrix, wrap_query};
 use openosaka_content::{ClipGroup, ModelAsset};
 use openosaka_core::curve::CachedCurve;
 use openosaka_core::math::Mat4;
+use openosaka_rules::tokens;
 
 mod face;
 mod routine;
@@ -714,8 +715,8 @@ fn setter_root(
 }
 
 /// The clip timing a walk sets: `infinit`, and `continue` when the walk carries on from the one before.
-const TIMING: Params = Params::words(&["infinit"]);
-const TIMING_CONTINUED: Params = Params::words(&["infinit", "continue"]);
+const TIMING: Params = Params::words(&[tokens::INFINITE]);
+const TIMING_CONTINUED: Params = Params::words(&[tokens::INFINITE, tokens::CONTINUE]);
 fn words(cursor: f32, position: [f32; 3], yaw: f32, stopped: bool, remaining: f32) -> [u32; 7] {
     [
         cursor.to_bits(),
@@ -751,7 +752,7 @@ impl<'a> ClipAction<'a> {
 impl Action for ClipAction<'_> {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         self.clip.set_params(params)?;
-        let continued = params.get(1).and_then(Token::as_text) == Some("continue");
+        let continued = params.get(1).and_then(Token::as_text) == Some(tokens::CONTINUE);
         (self.position, self.yaw) = setter_root(continued, self.zero_root, &self.stored, actor)?;
         Ok(())
     }
@@ -912,7 +913,7 @@ impl Action for WalkAction<'_> {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         let number = |index: usize| params.get(index).map_or(0.0, Token::number);
         self.walk.target = [number(0), 0.0, number(1)];
-        let continued = params.get(2).and_then(Token::as_text) == Some("continue");
+        let continued = params.get(2).and_then(Token::as_text) == Some(tokens::CONTINUE);
         self.walk.stopped = false;
         self.walk.clip.set_params(if continued { &TIMING_CONTINUED } else { &TIMING })?;
         (self.walk.position, self.walk.yaw) = setter_root(continued, false, &self.stored, actor)?;

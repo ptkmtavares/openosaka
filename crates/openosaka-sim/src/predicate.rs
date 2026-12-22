@@ -5,6 +5,7 @@ use crate::actor::ActorState;
 use crate::controller::Predicate;
 use crate::walk::chain_matrix;
 use openosaka_core::math::{self, Vec3, transform_position};
+use openosaka_rules::tokens;
 
 /// Factor by which `circle_waypoint_pc24` inflates the perpendicular waypoint past the circle
 /// radius (binary32 `0x3f99999a`, 1.2), applied in both the exact-zero and nonzero separation paths.
@@ -69,7 +70,7 @@ pub fn command_predicate(actor: &ActorState<'_>, context: &str, input: &Command,
     if !matches!(input.name.as_str(), "walk" | "walkSleep00") {
         return Predicate::Dispatch;
     }
-    if input.name == context && input.params.iter().any(|token| token.as_text() == Some("continue")) {
+    if input.name == context && input.params.iter().any(|token| token.as_text() == Some(tokens::CONTINUE)) {
         return Predicate::Dispatch;
     }
     if input.params.len() < 2 {

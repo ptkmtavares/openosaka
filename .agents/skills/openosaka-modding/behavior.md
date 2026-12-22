@@ -1,6 +1,6 @@
 # Actor behavior
 
-Read [`Rules.md`](../../../docs/modding/Rules.md) and [`Rules-Reference.md`](../../../docs/modding/Rules-Reference.md). Find the actual built-in gate, choice, stage, record, script and command in [the Luau sources](../../../crates/openosaka-rules/rules/).
+Read [`Rules.md`](../../../docs/modding/Rules.md) and [`Rules-Reference.md`](../../../docs/modding/Rules-Reference.md). Find the actual built-in gate, choice, stage, record, script and command in [the Luau sources](../../../crates/openosaka-rules/rules/); [Commands](../../../docs/modding/Rules-Reference.md#commands) gives the parameters each command reads.
 Put mod Luau files under `rules/`; use file names that preserve any required declaration order. A mod's files share globals of their own: they read the built-in functions, `go_out` and `come_back` among them, and cannot replace them for the game.
 
 - For odds or eligibility, change `gate`, `choice`, `choice_stage` or `choice_record`. Use the existing stage when adding a peer behavior. Compare weights within the same stage and condition set; a weight is not an unconditional percentage. Preserve each stage's unconditional fallback and the intended declaration order. Several behaviours of one mod share one record: a `choice_record` with `choice = "<mod-id>:<slug>"` picks among them in a choice of the mod, which draws once more only when that record wins.

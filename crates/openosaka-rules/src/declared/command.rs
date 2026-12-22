@@ -20,4 +20,10 @@ impl Declared {
     pub(super) fn command(&self, text: &str) -> Option<&Arc<str>> {
         self.commands.get(text)
     }
+
+    /// Every declared command name.
+    #[cfg(test)]
+    pub(super) fn commands(&self) -> impl Iterator<Item = &str> {
+        self.commands.iter().map(|name| &**name)
+    }
 }

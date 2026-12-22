@@ -304,6 +304,12 @@ impl Rules {
     pub fn command(&self, text: &str) -> Option<&Arc<str>> {
         self.declared.command(text)
     }
+
+    /// Every declared command name.
+    #[cfg(test)]
+    pub(crate) fn commands(&self) -> impl Iterator<Item = &str> {
+        self.declared.commands()
+    }
 }
 
 #[cfg(test)]

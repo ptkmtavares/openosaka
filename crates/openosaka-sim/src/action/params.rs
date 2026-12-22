@@ -8,6 +8,7 @@
 //! queueing one allocates nothing.
 use crate::controller::parse_float_prefix;
 use openosaka_core::text::StackText;
+use openosaka_rules::tokens;
 use std::fmt::{self, Write as _};
 use std::ops::Deref;
 
@@ -141,7 +142,7 @@ impl Token {
 
     /// Whether the token ends in `t`: a count of ticks, as the clip setter reads it.
     pub fn is_ticks(&self) -> bool {
-        self.as_text().is_some_and(|text| text.ends_with('t'))
+        self.as_text().is_some_and(|text| text.ends_with(tokens::MILLISECONDS))
     }
 }
 

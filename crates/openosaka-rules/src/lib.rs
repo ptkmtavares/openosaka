@@ -19,6 +19,7 @@ mod resolve;
 mod ruleset;
 pub mod stage;
 pub mod tables;
+pub mod tokens;
 mod vm;
 
 pub use assets::{

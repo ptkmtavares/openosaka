@@ -1,11 +1,12 @@
 //! Marker scripts resolved against the action objects of this world.
 use super::{Simulation, SimulationError, World, decision};
-use crate::action::{Command, FACE_COMMAND};
+use crate::action::Command;
 use crate::controller::{ActionWitness, Objects};
 use crate::layer::Layers;
 use crate::predicate::command_predicate;
 use crate::tables::Tables;
 use openosaka_rules::declared::{Rules, ScriptDef};
+use openosaka_rules::tokens;
 
 struct Marker<S> {
     frame: u32,
@@ -153,7 +154,7 @@ impl Simulation<'_> {
                         if !offline && let Some(events) = &mut self.action_witnesses {
                             events.push(ActionWitness::Sound { name: command.name.clone() });
                         }
-                    } else if command.name == FACE_COMMAND {
+                    } else if command.name == tokens::FACE {
                         self.actor.show_face(command.params)?;
                     } else {
                         self.controller.push(command, &self.objects);

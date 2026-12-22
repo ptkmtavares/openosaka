@@ -2,7 +2,11 @@
 //! definitions a Luau language server loads. Both come from the same documented types, facts and actor members, so
 //! neither can name a field the readers refuse.
 
+use crate::layer::Layer;
 use crate::registry::{Field, KINDS, Kind, Shape, keeps_order, namespaced};
+use crate::ruleset::Ruleset;
+use crate::tables::{ActionDef, ActionKindDef, CallbackName};
+use crate::tokens::{BLEND, CONTINUE, FACE, IN, INFINITE, LAST, MILLISECONDS, OUT, SELECT};
 use std::fmt::Write;
 
 /// One member of `f` or `a`: its name, its Luau type and what it means.
@@ -201,7 +205,103 @@ fn listed(wanted: fn(&str) -> bool) -> String {
     names.join(", ")
 }
 
-/// The reference page: the types a mod may use, the facts and the actor.
+/// What the parameters of a command of an action of `kind` are.
+fn parameters(kind: &ActionKindDef) -> String {
+    match kind {
+        ActionKindDef::Clip { .. } | ActionKindDef::Wrapper { .. } => format!(
+            "Optionally how long the clip plays, once without: a number of times, `\"500{MILLISECONDS}\"` for \
+             milliseconds, `\"{INFINITE}\"` until something interrupts it, or `\"{LAST}\"` for its last frame alone. Then \
+             optionally `\"{CONTINUE}\"`, to go on from where the command last stopped."
+        ),
+        ActionKindDef::Walk { .. } => format!(
+            "`x` and `z`, the room position she walks to. Then optionally `\"{CONTINUE}\"`, to go on from the walk before \
+             without starting its clip again."
+        ),
+        ActionKindDef::Wait => "How many milliseconds she waits; without it, as long as the wait before.".to_owned(),
+        ActionKindDef::Fade => {
+            "Seven numbers: the red, green and blue the fade starts from, those it ends on, and the \
+                                milliseconds it takes. With fewer it changes nothing. Nothing is drawn: it keeps the \
+                                queue busy."
+                .to_owned()
+        }
+        ActionKindDef::Callback(callback) => match callback {
+            CallbackName::ChangeAcce => format!(
+                "`\"{SELECT}\"` draws which of her accessories to wear. Without it she takes them off, and one time in ten \
+                 puts `chiyoMimi` on if she owns it."
+            ),
+            CallbackName::ChangeCloth => "Optionally the key of a garment to put on, `\"pajama\"` for `pajamaOrange`; \
+                                          without one, or if she does not own it, one is drawn."
+                .to_owned(),
+            CallbackName::RoomOut => format!(
+                "`\"{IN}\"` shows her, `\"{OUT}\"` hides her, and any other word moves her out of the room. `go_out` and \
+                 `come_back` walk through the door and back."
+            ),
+            CallbackName::Eaten => "The key of the item she ate, such as `milk`, which she no longer has.".to_owned(),
+            CallbackName::Japanet => "None. The TV shop opens.".to_owned(),
+            CallbackName::Ending => "None. The ending plays.".to_owned(),
+        },
+    }
+}
+
+/// `name`, with the layer when it is not the original's.
+fn command_name(action: &ActionDef) -> String {
+    match action.layer {
+        Layer::Original => format!("`{}`", action.name),
+        Layer::OpenOsaka => format!("`{}` (`openosaka` layer)", action.name),
+    }
+}
+
+/// The commands a script queues: every action of the game, by what its parameters are, and the two the game runs
+/// without one.
+fn commands(out: &mut String) {
+    let actions = &Ruleset::builtin().tables().actions;
+    let of = |wanted: fn(&ActionKindDef) -> bool| actions.iter().filter(move |action| wanted(&action.kind));
+    let _ = writeln!(
+        out,
+        "## Commands\n\nThe names `a.emit`, `a.cue`, `a.at_origin` and `a.rolled` take: an action of the game or of a \
+         mod, whose parameters are those of its kind, or `{BLEND}` and `{FACE}`. A parameter is a number or a word.\n"
+    );
+    let clip = parameters(&ActionKindDef::Clip { zero_root: false });
+    let _ = writeln!(out, "### Clips\n\n{clip}\n\n| Command | Clip group |\n|---|---|");
+    for action in of(|kind| matches!(kind, ActionKindDef::Clip { .. })) {
+        let _ = writeln!(out, "| {} | `{}` |", command_name(action), action.group);
+    }
+    let walk = parameters(&ActionKindDef::Walk { rate: 0.0 });
+    let _ = writeln!(out, "\n### Walks\n\n{walk}\n\n| Command | Clip group | `rate` |\n|---|---|---|");
+    for action in actions {
+        if let ActionKindDef::Walk { rate } = action.kind {
+            let _ = writeln!(out, "| {} | `{}` | {rate} |", command_name(action), action.group);
+        }
+    }
+    let _ = writeln!(
+        out,
+        "\n### Wrappers\n\nThe parameters of a clip. Each also moves `child` under `parent`, when it starts if `at_set`, \
+         else when the next action takes over.\n\n| Command | Clip group | `parent` | `child` | `at_set` |\n\
+         |---|---|---|---|---|"
+    );
+    for action in actions {
+        if let ActionKindDef::Wrapper { parent, child, at_set } = &action.kind {
+            let name = command_name(action);
+            let _ = writeln!(out, "| {name} | `{}` | `{parent}` | `{child}` | `{at_set}` |", action.group);
+        }
+    }
+    let _ = writeln!(out, "\n### Other commands\n\n| Command | Parameters |\n|---|---|");
+    for action in of(|kind| matches!(kind, ActionKindDef::Wait | ActionKindDef::Fade | ActionKindDef::Callback(_))) {
+        let _ = writeln!(out, "| {} | {} |", command_name(action), parameters(&action.kind));
+    }
+    let _ = writeln!(
+        out,
+        "| `{BLEND}` | A start and a length in ticks of 1/60 s, the length at least 1: she blends from her pose into the \
+         commands that follow. |"
+    );
+    let _ = writeln!(
+        out,
+        "| `{FACE}` (`openosaka` layer) | A delay in milliseconds, then pairs of a face, by name or number, and how many \
+         milliseconds it shows. It starts with the next action. |\n"
+    );
+}
+
+/// The reference page: the types a mod may use, the facts, the actor and the commands.
 pub fn markdown() -> String {
     let mut page = String::new();
     let out = &mut page;
@@ -255,6 +355,7 @@ pub fn markdown() -> String {
         }
         out.push('\n');
     }
+    commands(out);
     page.truncate(page.trim_end().len());
     page.push('\n');
     page
@@ -345,6 +446,18 @@ mod tests {
         }
         for closed in KINDS.iter().filter(|kind| !kind.moddable) {
             assert!(!page.contains(&format!("### `{}`", closed.name)), "{} is closed", closed.name);
+        }
+    }
+
+    /// A command the rules declare and the reference misses would be one a mod author cannot find.
+    #[test]
+    fn every_command_is_listed_with_its_parameters() {
+        let mut page = String::new();
+        commands(&mut page);
+        let rules = Ruleset::builtin().rules().expect("the built-in rules load");
+        let actions = &Ruleset::builtin().tables().actions;
+        for name in rules.commands().chain(actions.iter().map(|action| &*action.name)) {
+            assert!(page.contains(&format!("| `{name}` ")), "{name} is not listed");
         }
     }
 

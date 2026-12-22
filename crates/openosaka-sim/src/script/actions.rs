@@ -12,7 +12,6 @@ use super::facts::{Shared, add_shared, scalars};
 use super::fields::{Scalar, overwrite, populate, refuse_unknown_members};
 use super::word::{Word, text_at};
 use crate::Rng;
-use crate::action::FACE_COMMAND;
 use crate::action::{
     Actor, Blend, Command, ExpansionError, MAX_PARAMS, Name, Params, ParamsError, Token, coordinate_target,
     walk_commands,
@@ -23,6 +22,7 @@ use mlua::state::RawLua;
 use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
 use openosaka_rules::ScriptError;
 use openosaka_rules::declared::{Rules, ScriptDef};
+use openosaka_rules::tokens;
 use std::cell::RefCell;
 use std::ffi::{CStr, c_int};
 use std::rc::Rc;
@@ -109,12 +109,12 @@ fn check_params(name: &str, params: Params, clip_period: Option<f32>) -> mlua::R
     const MAX_NUMBER: f32 = 16_777_216.0;
     let bad = params.iter().any(|token| {
         token.routine_float().is_some_and(|value| !value.is_finite())
-            || (token.as_text() != Some("infinit")
+            || (token.as_text() != Some(tokens::INFINITE)
                 && (!token.number().is_finite() || token.number().abs() > MAX_NUMBER))
     });
     if bad
-        || (name == FACE_COMMAND && !valid_face(params))
-        || (name == "blend" && params.get(1).map_or(0.0, Token::number) < 1.0)
+        || (name == tokens::FACE && !valid_face(params))
+        || (name == tokens::BLEND && params.get(1).map_or(0.0, Token::number) < 1.0)
         || clip_period.is_some_and(|period| Clip::new(period).set_params(&params).is_err())
     {
         return Err(mlua::Error::runtime(format!("`{name}` has a parameter the game cannot run: {params:?}")));
@@ -158,7 +158,7 @@ impl Arguments {
         for (index, (token, argument)) in tokens.iter_mut().zip(&self.list[..self.count]).enumerate() {
             *token = match argument {
                 Argument::Number(number) => Token::float(*number),
-                Argument::Text(text) if command == FACE_COMMAND && index % 2 == 1 => face_token(text, rules)?,
+                Argument::Text(text) if command == tokens::FACE && index % 2 == 1 => face_token(text, rules)?,
                 Argument::Text(text) => Token::copy_of(text).map_err(|e| mlua::Error::runtime(e.to_string()))?,
             };
         }
@@ -173,7 +173,7 @@ fn face_token(text: &str, rules: &Rules) -> mlua::Result<Token> {
     }
     match Token::copy_of(text) {
         Ok(token) if text.parse::<f32>().is_ok() => Ok(token),
-        _ => Err(mlua::Error::runtime(format!("`{FACE_COMMAND}` names no face `{text}`"))),
+        _ => Err(mlua::Error::runtime(format!("`{}` names no face `{text}`", tokens::FACE))),
     }
 }
 

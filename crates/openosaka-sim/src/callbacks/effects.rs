@@ -2,6 +2,7 @@
 
 use super::{ActorState, Brain, Items, Params, Rng, Tables, Token, change_clothing};
 use openosaka_rules::tables::{ACCESSORY_SETS, SET_BUCKET};
+use openosaka_rules::tokens;
 
 /// `japanet` (`0044dda0`): actor byte `+14d` = 1.
 pub fn japanet(brain: &mut Brain) {
@@ -29,8 +30,8 @@ pub fn eaten(items: &mut Items<'_>, params: &Params) {
 pub fn room_out(actor: &mut ActorState<'_>, params: &Params) {
     match params.first().map(Token::as_text) {
         None => {}
-        Some(Some("in")) => actor.room_flag = Some(1.0),
-        Some(Some("out")) => actor.room_flag = Some(0.0),
+        Some(Some(tokens::IN)) => actor.room_flag = Some(1.0),
+        Some(Some(tokens::OUT)) => actor.room_flag = Some(0.0),
         Some(_) => actor.instance[..3].copy_from_slice(&[0.0, -2000.0, -2000.0]),
     }
 }
@@ -70,7 +71,7 @@ pub(crate) fn unwear_active(items: &mut Items<'_>) {
 #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
 pub fn change_acce(tables: &Tables<'_>, items: &mut Items<'_>, params: &Params, rng: &mut Rng) {
     unwear_active(items);
-    if params.first().and_then(Token::as_text) != Some("select") {
+    if params.first().and_then(Token::as_text) != Some(tokens::SELECT) {
         if crate::original::normalized(rng.next_u15()) < 0.1 && items.active("chiyoMimi") {
             items.set_worn("chiyoMimi", true);
         }
