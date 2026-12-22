@@ -232,7 +232,7 @@ fn run_world(
         if let Some((start_reply, _)) = reply.take() {
             let started = match cursor.as_mut() {
                 Some(cursor) => start_replay(cursor, session, setup, &content, run_to, config.seed),
-                None => Ok(json!({ "started": true, "seed": start.seed, "state": view::state(&session.state()) })),
+                None => Ok(start_answer(start.seed, session)),
             };
             match started {
                 Ok(answer) => drop(start_reply.send(Ok(Output::Json(answer)))),
@@ -306,7 +306,12 @@ fn start_replay(
     run_to: Option<Option<u64>>,
     seed: u32,
 ) -> Result<Value, String> {
-    let mut answer = json!({ "started": true, "seed": seed, "replay": cursor.describe(setup, content) });
+    let mut answer = json!({
+        "started": true,
+        "seed": seed,
+        "mods": view::mods(session.mods()),
+        "replay": cursor.describe(setup, content),
+    });
     if let Some(until) = run_to {
         let reached = cursor.replay_to(session, until).map_err(|stop| match stop {
             Stop::Refused(message) => message,
@@ -448,7 +453,13 @@ fn explain_answer(session: &Session<'_>, choice: Option<&str>) -> Result<Value, 
 pub(super) fn state_answer(session: &mut Session<'_>) -> Value {
     let mut state = view::state(&session.state());
     state["physics"] = view::physics(&session.physics());
+    state["mods"] = view::mods(session.mods());
     state
+}
+
+/// What `world_start` answers for a world that runs from its seed.
+pub(super) fn start_answer(seed: u32, session: &Session<'_>) -> Value {
+    json!({ "started": true, "seed": seed, "mods": view::mods(session.mods()), "state": view::state(&session.state()) })
 }
 
 /// What `events_drain` answers: the events since the last drain.

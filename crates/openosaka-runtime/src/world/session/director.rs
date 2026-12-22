@@ -5,7 +5,7 @@ use std::{fmt, num::NonZeroU32};
 
 use openosaka_scene::scene::SceneAssets;
 
-use super::{AUDIO_HINT, Autonomous, EVENT_LOG_HINT, Session, Watch};
+use super::{AUDIO_HINT, Autonomous, EVENT_LOG_HINT, ModReport, Session, Watch};
 
 /// Drives a windowed world while it plays ([`WorldInput::director`](crate::WorldInput::director)). It runs on the
 /// thread that owns the world, with the modern fixed game clock only.
@@ -39,7 +39,7 @@ impl std::error::Error for DirectorError {}
 
 impl<'s> Session<'s> {
     /// A session over a built `world` that draws with `assets`: events are recorded from here on.
-    pub(in crate::world) fn adopt(mut world: Autonomous<'s>, assets: &'s SceneAssets) -> Self {
+    pub(in crate::world) fn adopt(mut world: Autonomous<'s>, assets: &'s SceneAssets, mods: ModReport<'s>) -> Self {
         world.audio.recorded = Some(Vec::with_capacity(AUDIO_HINT));
         if let Some(events) = &mut world.sound_events {
             events.recorded = Some(Vec::new());
@@ -48,6 +48,7 @@ impl<'s> Session<'s> {
         Session {
             world,
             assets,
+            mods,
             watch,
             canvas_changed: false,
             events: Vec::with_capacity(EVENT_LOG_HINT),

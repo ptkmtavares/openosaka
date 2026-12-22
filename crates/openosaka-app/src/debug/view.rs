@@ -1,7 +1,7 @@
 //! JSON views of the session's typed values (the runtime has no serde; the wire shape is this adapter's).
 use openosaka_runtime::session::{
-    ActionInfo, ActionKind, Canvas, Declaration, Event, EventKind, ItemInfo, Offer, OfferPhase, Options, Physics,
-    PickReport, StageReport, StageState, Verdict, WorldState,
+    ActionInfo, ActionKind, Canvas, Declaration, Event, EventKind, ItemInfo, ModReport, Offer, OfferPhase, Options,
+    Physics, PickReport, StageReport, StageState, Verdict, WorldState,
 };
 use serde_json::{Value, json};
 
@@ -111,6 +111,12 @@ pub(super) fn state(state: &WorldState) -> Value {
         "pose_digest": format!("{:016x}", state.pose_digest),
         "seed": state.seed,
     })
+}
+
+/// The mods of a world: those it runs, and why each other one was left out.
+pub(super) fn mods(report: &ModReport<'_>) -> Value {
+    let applied: Value = report.applied.iter().map(|info| json!({ "id": info.id, "version": info.version })).collect();
+    json!({ "applied": applied, "ignored": report.ignored })
 }
 
 /// A pick of the rules: what each stage and record answered. A candidate's `share` is its weight over the sum of the

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use openosaka_content::save::ProgressView;
-use openosaka_content::{ContentStore, ModelAsset};
+use openosaka_content::{ContentStore, ModInfo, ModelAsset};
 use openosaka_rules::Ruleset;
 use openosaka_scene::Catalog;
 use openosaka_scene::overlay::shop::ShopClips;
@@ -41,6 +41,8 @@ use openosaka_config::{
 pub struct WorldInput<'s> {
     /// The imported content every asset of the world comes from.
     pub content: &'s ContentStore,
+    /// One line per mod left out of the requested content, saying why.
+    warnings: &'s [String],
     /// The `OSAKA` actor model the simulation animates.
     pub hgm: &'s ModelAsset,
     /// Prop models whose transforms the actor's animation groups drive (`conga`, `chair`, `doorLocator`, ...).
@@ -176,6 +178,14 @@ impl<'s> WorldInput<'s> {
     /// Assembles the world, writing the seed and restored-camera lines to its console.
     pub fn build(self) -> Result<Autonomous<'s>, WorldError> {
         self.assemble(true)
+    }
+
+    /// The mods the world runs, and why each other one was left out.
+    pub(in crate::world) fn mods(&self) -> ModReport<'s> {
+        ModReport {
+            applied: self.content.mods(),
+            ignored: self.warnings.iter().chain(&self.fallback).cloned().collect(),
+        }
     }
 
     /// Assembles a throwaway world from the same data (no profile lock, no audio device, nothing written) to prove
@@ -386,6 +396,15 @@ pub struct WorldSpec<'a> {
     /// Where the session is journaled; `None` records nothing. The world fills the header's seed, mods, fallback and
     /// start image and creates the session directory when it is ready to run.
     pub journal: Option<JournalSpec>,
+}
+
+/// The mods of a world.
+#[derive(Debug, Clone)]
+pub struct ModReport<'s> {
+    /// The mods it runs, in load order.
+    pub applied: &'s [ModInfo],
+    /// One line per mod left out, saying why; the last says why the world runs on the base content alone, when it does.
+    pub ignored: Vec<String>,
 }
 
 /// Everything a world loads from one [`ContentStore`] (the world borrows it, so it lives while `run` does).
@@ -702,6 +721,7 @@ where
         initialize: spec.initialize.then(|| source_save.image()),
         viewport,
         content,
+        warnings: basis.warnings,
         hgm,
         props: &props,
         progress: parsed.progress(),

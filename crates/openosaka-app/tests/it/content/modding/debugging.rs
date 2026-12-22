@@ -17,6 +17,33 @@ fn with_mod(scratch: &Path, id: &str, rules: &str) -> ContentStore {
     ContentStore::open_with_mods(&content, &mods).expect("open the content with the mod")
 }
 
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_mod_left_out_of_the_world_is_named_with_why() {
+    let scratch = openosaka_testkit::Scratch::new("mods-left-out");
+    let content = openosaka_testkit::content();
+    let mods = scratch.join("mods");
+    let broken = r#"data:extend { { type = "choice_record", name = "typo:idle", stage = "no_such_stage", key = "", weight = 1 } }"#;
+    for (id, rules) in [("steady", "-- nothing"), ("typo", "-- nothing")] {
+        let source = rules_mod(&scratch.join("build"), id, "debugging", rules);
+        modpack::add(&content, &mods, &source).expect("install the mod");
+    }
+    // The installed copy changes after its build, so the built layer is out of date.
+    std::fs::write(mods.join("typo/rules/debugging.luau"), broken).expect("edit the installed copy");
+    let store = ContentStore::open_with_mods(&content, &mods).expect("open the content");
+    Session::with(&store, &SessionConfig::new(7), |session| {
+        let report = session.mods();
+        assert_eq!(report.applied.iter().map(|info| info.id.as_str()).collect::<Vec<_>>(), ["steady"]);
+        assert!(
+            report.ignored.iter().any(|line| line.contains("`typo`") && line.contains("mod build typo")),
+            "{:?}",
+            report.ignored
+        );
+        Ok(())
+    })
+    .expect("session");
+}
+
 /// The verdict and the mods of the record `name` in the reports of `choice`.
 fn record(picks: &[PickReport], choice: &str, name: &str) -> (Verdict, Vec<String>) {
     let record = picks

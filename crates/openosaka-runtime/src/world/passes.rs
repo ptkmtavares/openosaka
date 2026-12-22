@@ -60,13 +60,14 @@ fn run_passes<'s>(
     let mut input = input;
     let director = input.director.take();
     let assets = input.assets;
+    let mods = input.mods();
     let mut world = input.build()?;
     shared.publish(world.initial_frame()?);
     // A frontend that is already gone ends the run before its first pass; the journal records the end either way.
     if wake(Wake::Pass) {
         match director {
             Some(director) => {
-                let mut session = Session::adopt(world, assets);
+                let mut session = Session::adopt(world, assets, mods);
                 drive_directed(&mut session, director, shared, wake, clock)?;
                 world = session.into_world();
             }

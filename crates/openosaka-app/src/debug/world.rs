@@ -182,9 +182,11 @@ impl<'c> Run<'c> {
             }
         }
         let mut state = json_of(client.call(Request::State).map_err(|error| format!("reading the state: {error}"))?)?;
-        // The physics summary comes with the state of this request; a trace line asks for it on its own.
+        // The physics summary and the mods come with the state of this request; a trace line asks for the first on its
+        // own, and the second never changes.
         if let Some(fields) = state.as_object_mut() {
             fields.remove("physics");
+            fields.remove("mods");
         }
         Ok(Self { client, state, events: Vec::new(), collect_events: false, choices: Vec::new() })
     }

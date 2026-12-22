@@ -11,13 +11,13 @@ use std::{
 };
 
 use openosaka_runtime::session::{Director, DirectorError, Session};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{
     engine::{self, Request},
     params::CanvasName,
     scenario::{self, Step},
-    tools, view,
+    tools,
 };
 
 /// A scenario ready to drive a window: how its world starts, and the calls after that.
@@ -141,10 +141,7 @@ impl Director for Player {
             let request = tools::request(&step.tool, step.args.clone()).map_err(DirectorError::new)?;
             let answer = match request {
                 // The world the window built is the one `world_start` asked for.
-                Request::Start(_) => {
-                    let state = session.state();
-                    Ok(json!({ "started": true, "seed": state.seed, "state": view::state(&state) }))
-                }
+                Request::Start(_) => Ok(engine::start_answer(session.state().seed, session)),
                 Request::Step(passes) => match NonZeroU32::new(passes) {
                     Some(passes) => {
                         self.stepping = true;

@@ -49,7 +49,9 @@ The reasons and what to do:
 Lines about `order.txt` itself are also warnings: `order.txt line N: invalid mod id ..., ignored` and `order.txt line
 N: mod <id> is listed again, the first position is kept`.
 
-`mod list` and `mod build` print the same texts with a `warning:` prefix.
+`mod list` and `mod build` print the same texts with a `warning:` prefix. The answers of `world_start` and
+`world_state` in `openosaka debug run` and `debug mcp` carry them too, under `mods.ignored`, next to the mods that
+apply under `mods.applied`.
 
 ## `mod add` or `mod build` refuses a mod
 

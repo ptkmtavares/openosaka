@@ -88,12 +88,14 @@ use super::{
     shared::Frame,
 };
 
+pub use super::build::ModReport;
 pub use super::physics::{BodyDeviation, ClothPiece, HairView, Physics};
 pub use command::{
     ActionInfo, ActionKind, Command, ItemInfo, MAX_SPEED, MAX_TIME_RATIO, Setting, Timing, actions, items,
 };
 pub use config::{Canvas, Profile, SessionConfig};
 pub use director::{Director, DirectorError};
+pub use openosaka_content::ModInfo;
 pub use openosaka_rules::declared::Declaration;
 pub use openosaka_scene::physics::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
 pub use openosaka_sim::choice::{PickReport, RecordReport, StageReport, StageState, Verdict};
@@ -138,6 +140,7 @@ fn offered_item<'r>(tables: &Tables<'r>, shop: ShopView<'_>) -> Option<(&'r str,
 pub struct Session<'s> {
     world: Autonomous<'s>,
     assets: &'s SceneAssets,
+    mods: ModReport<'s>,
     watch: Watch<'s>,
     /// A canvas-changing menu row was applied; frames must use the current canvas.
     canvas_changed: bool,
@@ -189,9 +192,10 @@ impl<'s> Session<'s> {
         };
         with_world_replay(spec, config.start_routine.as_deref(), |input| {
             let assets = input.assets;
+            let mods = input.mods();
             let mut world = input.build()?;
             world.set_prepare_presentation(false);
-            let mut session = Session::adopt(world, assets);
+            let mut session = Session::adopt(world, assets, mods);
             let value = run(&mut session)?;
             session.world.finish().map_err(WorldError::FinalSave)?;
             Ok(value)
@@ -519,6 +523,11 @@ impl<'s> Session<'s> {
             pose_digest: pose_digest(sim),
             seed: self.world.seed,
         }
+    }
+
+    /// The mods the world runs, and why each other one was left out.
+    pub fn mods(&self) -> &ModReport<'s> {
+        &self.mods
     }
 
     /// The reports of the picks of the rules made since the last call ([`Command::LogPicks`]), in order.

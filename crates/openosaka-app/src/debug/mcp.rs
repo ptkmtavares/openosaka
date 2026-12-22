@@ -110,7 +110,7 @@ fn base64(bytes: &[u8]) -> String {
 #[tool_router]
 impl Server {
     #[tool(
-        description = "Builds a world from a seed (ending the running one) and returns its state. The same seed and the same calls give the same world. Needs the imported content (--content or the settings file)."
+        description = "Builds a world from a seed (ending the running one) and returns its state and `mods`: those applied and, for each one left out, why (a stale build, a broken rule). The mods are read again at each start. The same seed and the same calls give the same world. Needs the imported content (--content or the settings file)."
     )]
     async fn world_start(&self, Parameters(p): Parameters<params::WorldStart>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await
@@ -142,7 +142,7 @@ impl Server {
     }
 
     #[tool(
-        description = "The world as it is now: action and queue, clock, money, needs, items, shop offer, ending, options, and the physics summary (per-garment reach, presented-body deviation, contact counters)."
+        description = "The world as it is now: action and queue, clock, money, needs, items, shop offer, ending, options, the mods applied and left out, and the physics summary (per-garment reach, presented-body deviation, contact counters)."
     )]
     async fn world_state(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::State).await
