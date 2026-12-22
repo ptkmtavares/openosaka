@@ -332,11 +332,10 @@ struct FlatInput {
     return __SAMPLE_SOURCE__ * input.diffuse;
 }
 
-// What the lights of mods add to a surface the room's light lights, drawn over the draw with additive blending: a
-// half-Lambert towards each light, fading smoothly to nothing at its radius, on the colour of the surface (texel,
-// material and vertex colour), in the alpha the draw itself has. Evaluated per pixel: the room's triangles are large.
-@fragment fn fs_mod_lights(input: PixelLitOutput) -> @location(0) vec4<f32> {
-    let texel = __SAMPLE_SOURCE__;
+// What the lights of mods add to the colour of a surface the room's light lights: a half-Lambert towards each light,
+// fading smoothly to nothing at its radius, on the colour of the surface (`texel`, material and vertex colour).
+// Evaluated per pixel: the room's triangles are large.
+fn mod_light(input: PixelLitOutput, texel: vec3<f32>) -> vec3<f32> {
     let lit = vec4<f32>(input.lit_position, 1.0);
     let position = vec3<f32>(dot(draw.lit_to_world[0], lit), dot(draw.lit_to_world[1], lit),
                              dot(draw.lit_to_world[2], lit));
@@ -353,10 +352,16 @@ struct FlatInput {
         let facing = 0.5 + 0.5 * dot(normal, delta * inverseSqrt(max(distance_squared, 1e-8)));
         sum += light.color.rgb * (reach * reach * facing);
     }
+    let surface = clamp(input.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * draw.material.rgb;
+    return texel * surface * sum * frame.raster_origin.z;
+}
+
+// The lights of mods drawn over a draw with additive blending, in the alpha the draw itself has.
+@fragment fn fs_mod_lights(input: PixelLitOutput) -> @location(0) vec4<f32> {
+    let texel = __SAMPLE_SOURCE__;
     let alpha = clamp(min(input.color.a * frame.lights[draw.indices.y].rgba.a, frame.upper_clamp.a) * draw.material.a,
                       0.0, 1.0);
-    let surface = clamp(input.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * draw.material.rgb;
-    return vec4<f32>(texel.rgb * surface * sum * frame.raster_origin.z, texel.a * alpha);
+    return vec4<f32>(mod_light(input, texel.rgb), texel.a * alpha);
 }
 
 // The source's lighting evaluated for every pixel instead of every vertex: the same formula and clamps, on the

@@ -92,8 +92,9 @@ pub(crate) fn encode_draws<'a>(
         encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
         encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
-        // Right after the draw, so what is drawn over it later covers its light as it covers its colour.
-        if !scene.mod_lights.is_empty() && takes_mod_lights(draw) {
+        // Right after the draw, so what is drawn over it later covers its light as it covers its colour. A material
+        // effect has the light in the colour it is given.
+        if effect.is_none() && !scene.mod_lights.is_empty() && takes_mod_lights(draw) {
             let lights = pipelines
                 .lights
                 .get(light_pipeline_index(draw))
@@ -131,9 +132,10 @@ impl DrawShape {
         draw: &PreparedDraw<'_, '_>,
         palette_window: u32,
     ) -> Self {
+        let effect = resources.effects.slot(draw);
         Self {
-            effect: resources.effects.slot(draw),
-            lit: !scene.mod_lights.is_empty() && takes_mod_lights(draw),
+            effect,
+            lit: effect.is_none() && !scene.mod_lights.is_empty() && takes_mod_lights(draw),
             generated: draw.generated,
             asset: draw.asset_index,
             geometry: draw.geometry_index,

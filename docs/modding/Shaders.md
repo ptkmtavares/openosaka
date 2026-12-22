@@ -39,7 +39,7 @@ struct Effect {
 | Field | On a material | Over the screen |
 |---|---|---|
 | `uv` | The texture coordinate, after the game's transforms | 0 to 1 over the room picture, y down |
-| `color` | The colour the game would draw, texture and lighting included, with straight alpha | The room picture at `uv` |
+| `color` | The colour the game would draw, texture and lighting included, [lights of mods](Rules.md#lights) too, with straight alpha | The room picture at `uv` |
 | `position` | Where the pixel is in the room, in [room units](Room-and-Rig.md#the-floor) | Zero |
 | `time` | Seconds of game time | The same |
 | `fade` | 1 | How far the effect has eased in, 0 to 1 |
@@ -82,8 +82,8 @@ fn effect(in: Effect) -> vec4<f32> {
 }
 ```
 
-[Lights of mods](Rules.md#lights) still add on top of what the function returns, from the material's own texture and
-colour. A material with an effect is one of a room item, a prop, a decoration, an accessory or a model you replace.
+A material with an effect is one of a room item, a prop, a decoration, an accessory or a model you replace. The effect
+draws it in the room, not in the TV shop.
 
 ## Over the screen
 

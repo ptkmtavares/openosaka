@@ -7,11 +7,12 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use openosaka_scene::scene::{Asset, ModEffect, PreparedDraw, ShaderFamily, VertexSource};
+use openosaka_scene::scene::{Asset, ModEffect, PreparedDraw};
 
 use crate::{
     constants::{FRAME_BLOCK_BYTES, ROW_BYTES},
     context::block_on,
+    draws::takes_mod_lights,
     pipelines::{
         EffectProgram, PIPELINES_PER_EFFECT, create_clamp_sampler, effect_pipeline_index, scene_pipeline_layout,
         scene_source, source_sample,
@@ -26,6 +27,8 @@ const SCREEN: &str = include_str!("shaders/effect_screen.wgsl");
 const PREFIX: &str = "oo_";
 /// Longest compiler message a warning quotes, in characters.
 const MESSAGE_CHARS: usize = 600;
+/// The stack a shader compiles on; only reserved, and more than the text `check_shader_source` takes can need.
+const COMPILER_STACK: usize = 32 << 20;
 
 /// What the effects are compiled for: the scene pass they draw in.
 pub(crate) struct EffectTarget<'a> {
@@ -119,8 +122,11 @@ impl Effects {
         device: &wgpu::Device,
         effect: &ModEffect,
         role: &str,
-        build: impl FnOnce() -> T,
-    ) -> Option<T> {
+        build: impl FnOnce() -> T + Send,
+    ) -> Option<T>
+    where
+        T: Send,
+    {
         match checked(device, build) {
             Ok(value) => Some(value),
             Err(message) => {
@@ -134,15 +140,10 @@ impl Effects {
         }
     }
 
-    /// The effect that draws `draw`'s material, when it compiled: a surface of a model in the room, not the interface.
+    /// The effect that draws `draw`'s material, when it compiled: a surface the room's light lights, not the interface,
+    /// the speech balloon or the TV shop. The effect's program adds the lights of mods itself.
     pub(crate) fn of_draw(&self, draw: &PreparedDraw<'_, '_>) -> Option<usize> {
-        if draw.generated
-            || draw.vertex_source == VertexSource::Speech
-            || matches!(
-                draw.shader_family,
-                ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat
-            )
-        {
+        if !takes_mod_lights(draw) {
             return None;
         }
         let effect = (*self.by_material.get(draw.asset_index)?.get(draw.material_index)?)?;
@@ -243,8 +244,8 @@ fn picture_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 /// The module of a material effect: the author's text first, so the compiler's line numbers are the author's.
 fn material_source(author: &str, engine: &str, sample: &str, shadows: bool) -> String {
     let shadows = if shadows { MATERIAL_SHADOWS } else { "" };
-    let program = MATERIAL.replace("__SAMPLE_SOURCE__", sample);
-    format!("{author}\n{INPUT}\n{engine}\n{program}\n{shadows}")
+    let program = format!("{MATERIAL}\n{shadows}").replace("__SAMPLE_SOURCE__", sample);
+    format!("{author}\n{INPUT}\n{engine}\n{program}")
 }
 
 fn screen_source(author: &str) -> String {
@@ -312,17 +313,27 @@ fn screen_pipeline(
     })
 }
 
-/// What `build` made, or the compiler's message on one line when the device refuses it.
-fn checked<T>(device: &wgpu::Device, build: impl FnOnce() -> T) -> Result<T, String> {
-    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let value = build();
-    let validation = block_on(validation.pop());
-    let internal = block_on(internal.pop());
-    match validation.or(internal) {
-        Some(error) => Err(one_line(&error.to_string())),
-        None => Ok(value),
-    }
+/// What `build` made, or the compiler's message on one line when the device refuses it. It runs on its own thread, with
+/// [`COMPILER_STACK`]: the compiler recurses over the author's text, and error scopes cannot catch a stack overflow.
+fn checked<T: Send>(device: &wgpu::Device, build: impl FnOnce() -> T + Send) -> Result<T, String> {
+    let compile = move || {
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let value = build();
+        let validation = block_on(validation.pop());
+        let internal = block_on(internal.pop());
+        match validation.or(internal) {
+            Some(error) => Err(one_line(&error.to_string())),
+            None => Ok(value),
+        }
+    };
+    std::thread::scope(|scope| {
+        let compiler = std::thread::Builder::new().name("mod shader compiler".into()).stack_size(COMPILER_STACK);
+        match compiler.spawn_scoped(scope, compile) {
+            Ok(running) => running.join().unwrap_or_else(|_| Err("the compiler panicked".into())),
+            Err(error) => Err(format!("the compiler thread did not start: {error}")),
+        }
+    })
 }
 
 /// A compiler's report without its drawing and its excerpts of the source: the lines that say something, joined. Line
@@ -410,7 +421,7 @@ mod tests {
         GeometryDef, MaterialDef, MeshDef, ModelAsset, PrimitiveMode, ShaderKind, SubmeshDef,
     };
     use openosaka_content::{Origin, vertex_layout};
-    use openosaka_scene::scene::QueuePass;
+    use openosaka_scene::scene::{QueuePass, ShaderFamily, VertexSource};
     use wgpu::util::DeviceExt;
 
     use super::*;
@@ -421,6 +432,8 @@ mod tests {
     const SIDE: u32 = 8;
     /// The ambient colour the test's quad is lit by, so its default colour.
     const AMBIENT: [f32; 4] = [0.2, 0.4, 0.8, 0.0];
+    /// The row of `FrameConstants` with the number of lights of mods, after the eight lights of the room.
+    const MOD_COUNT_ROW: usize = 4 + 8 * 3;
 
     fn effect(name: &str, source: &str, material: bool) -> ModEffect {
         ModEffect { name: name.into(), mod_id: "fest".into(), source: source.into(), material, screen: !material }
@@ -476,6 +489,8 @@ mod tests {
         frame_layout: wgpu::BindGroupLayout,
         draw_group: wgpu::BindGroup,
         frame_group: wgpu::BindGroup,
+        /// The frame with a red light of a mod far in front of the quad.
+        lit_group: wgpu::BindGroup,
         vertices: wgpu::Buffer,
         indices: wgpu::Buffer,
     }
@@ -536,15 +551,23 @@ mod tests {
                 },
             ],
         });
-        let (constants, palette) = (uniform(&rows(&frame)), uniform(&vec![0; PALETTE_BYTES as usize]));
-        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: constants.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: palette.as_entire_binding() },
-            ],
-        });
+        let palette = uniform(&vec![0; PALETTE_BYTES as usize]);
+        let frame_group = |frame: &[[f32; 4]]| {
+            let constants = uniform(&rows(frame));
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &frame_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: constants.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: palette.as_entire_binding() },
+                ],
+            })
+        };
+        let unlit = frame_group(&frame);
+        frame[MOD_COUNT_ROW] = [f32::from_bits(1), 0.0, 0.0, 0.0];
+        frame[MOD_COUNT_ROW + 1] = [0.0, 0.0, 1000.0, 10_000.0];
+        frame[MOD_COUNT_ROW + 2] = [0.2, 0.0, 0.0, 0.0];
+        let lit_group = frame_group(&frame);
         let layout = vertex_layout(0x0803, 32).unwrap();
         let mut vertices = vec![0u8; 4 * 32];
         for (vertex, (x, y)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
@@ -564,7 +587,8 @@ mod tests {
             scene_layout,
             frame_layout,
             draw_group,
-            frame_group,
+            frame_group: unlit,
+            lit_group,
             vertices: buffer(&vertices, wgpu::BufferUsages::VERTEX),
             indices: buffer(&indices, wgpu::BufferUsages::INDEX),
             context,
@@ -652,12 +676,12 @@ mod tests {
             [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
         }
 
-        /// The quad drawn with `pipeline`.
-        fn quad(&self, pipeline: &wgpu::RenderPipeline) -> [u8; 4] {
+        /// The quad drawn with `pipeline`, in the light of the mod when `lit`.
+        fn quad(&self, pipeline: &wgpu::RenderPipeline, lit: bool) -> [u8; 4] {
             self.pixel(|pass| {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &self.draw_group, &[0]);
-                pass.set_bind_group(1, &self.frame_group, &[0]);
+                pass.set_bind_group(1, if lit { &self.lit_group } else { &self.frame_group }, &[0]);
                 pass.set_vertex_buffer(0, Some(self.vertices.slice(..)));
                 pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..4, 0, 0..1);
@@ -691,6 +715,7 @@ mod tests {
                  in.fade), 1.0); }",
                 false,
             ),
+            effect("fest--gone", "fn effect(in: Effect) -> vec4<f32> { discard; return in.color; }", true),
         ];
         let geometry = GeometryDef {
             name: "quad".into(),
@@ -717,7 +742,7 @@ mod tests {
             &[false],
         )
         .remove(0);
-        let drawn = |name: &str, enabled: bool| {
+        let drawn = |name: &str, enabled: bool, lit: bool, light_index: usize| {
             let (asset, material) = asset(Some(name));
             let assets = [asset];
             let draw = PreparedDraw {
@@ -760,7 +785,7 @@ mod tests {
                 source_flags: [0; 3],
                 ambient: AMBIENT,
                 uv_rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]],
-                light_index: 0,
+                light_index,
                 object_light_position: [0.0; 4],
                 generated: false,
                 balloon_tip: None,
@@ -769,19 +794,26 @@ mod tests {
             let mut pipelines = Vec::new();
             effects.add_pipelines(device, &list, std::slice::from_ref(&draw), &mut pipelines);
             let effect = effects.slot(&draw).and_then(|slot| pipelines.get(slot)?.as_ref());
-            let pixel = stage.quad(effect.unwrap_or(&defaults[pipeline_index(&draw)]));
+            let pixel = stage.quad(effect.unwrap_or(&defaults[pipeline_index(&draw)]), lit);
             (pixel, effects)
         };
 
-        let (default, _) = drawn("fest--swap", false);
+        let (default, _) = drawn("fest--swap", false, false, 0);
         assert_eq!(default, [51, 102, 204, 255], "the setting off draws the game's shading");
-        let (swapped, effects) = drawn("fest--swap", true);
+        let (swapped, effects) = drawn("fest--swap", true, false, 0);
         assert_eq!(swapped, [204, 102, 51, 255], "the effect replaces the colour");
         assert_eq!(effects.warnings.len(), 1, "only the broken shader: {:?}", effects.warnings);
         let warning = &effects.warnings[0];
         assert!(warning.starts_with("mod `fest`: shaders/fest--broken.wgsl does not compile"), "{warning}");
         assert!(warning.contains("nothing") && !warning.contains('\n'), "{warning}");
-        assert_eq!(drawn("fest--broken", true).0, default, "a broken shader leaves the default");
+        assert_eq!(drawn("fest--broken", true, false, 0).0, default, "a broken shader leaves the default");
+
+        // The lights of mods are in the colour the effect is given, and a pixel it discards gets none either.
+        let (swapped_lit, _) = drawn("fest--swap", true, true, 0);
+        assert!(swapped_lit[2] > swapped[2] + 40, "the red light, swapped to blue: {swapped_lit:?} and {swapped:?}");
+        assert_eq!(drawn("fest--gone", true, true, 0).0, [0, 0, 0, 255], "nothing of a discarded pixel is lit");
+        // Light set 2 is the TV shop's.
+        assert_eq!(drawn("fest--swap", true, false, 2).0, default, "no effect in the TV shop");
 
         // The screen effect reads the picture, a plain colour here, and whitens it by the fade of one half.
         let picture = device.create_texture_with_data(
