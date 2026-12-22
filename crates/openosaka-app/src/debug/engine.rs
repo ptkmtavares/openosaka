@@ -442,7 +442,7 @@ fn explain_answer(session: &Session<'_>, choice: Option<&str>) -> Result<Value, 
     let mut picks = session.explain_choices().map_err(|error| error.to_string())?;
     if let Some(name) = choice {
         if !picks.iter().any(|pick| pick.choice == name) {
-            let valid: Vec<&str> = picks.iter().map(|pick| pick.choice).collect();
+            let valid: Vec<&str> = picks.iter().map(|pick| pick.choice.as_str()).collect();
             return Err(format!("unknown choice {name:?}; valid choices: {}", valid.join(", ")));
         }
         picks.retain(|pick| pick.choice == name);

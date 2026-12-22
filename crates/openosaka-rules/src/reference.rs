@@ -348,14 +348,6 @@ mod tests {
         }
     }
 
-    /// A mod that declares a choice is refused, so the page does not tell it how to name one.
-    #[test]
-    fn a_mod_is_not_told_how_to_name_a_choice() {
-        let page = markdown();
-        let named = page.split("for the types ").nth(1).and_then(|rest| rest.split(';').next());
-        assert!(named.is_some_and(|types| types.contains("`gate`") && !types.contains("`choice`")), "{named:?}");
-    }
-
     /// The committed reference page is the generated one.
     #[test]
     fn the_reference_page_of_the_guide_is_the_generated_one() {

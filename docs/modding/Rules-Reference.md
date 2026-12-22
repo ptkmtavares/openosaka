@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice_stage`, `choice_record`, `replace`, `script`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -21,7 +21,7 @@ A named probability. A draw is compared with its bound, and a function reads it 
 
 ### `choice`
 
-A weighted pick made of stages. The game reads the choices `fallback`, `supplier_asleep` and `supplier_awake`, which must exist. It reads no other, so a mod that declares one is refused.
+A weighted pick made of stages. The game reads the choices `fallback`, `supplier_asleep` and `supplier_awake`, which must exist. A mod adds its own, `<mod-id>:<slug>`, for a `choice_record` to pick from; one that no pick reaches is refused.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
@@ -44,7 +44,8 @@ A candidate of a stage, scanned in declaration order. A stage has 1 to 32 record
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `stage` | the name of a `choice_stage` | yes | The stage the record belongs to. |
-| `key` | the name of a `script` | yes | The script picked, or an empty string for none. |
+| `key` | the name of a `script` | no | The script picked, or an empty string for none. Give it or `choice`. |
+| `choice` | the name of a `choice` | no | A choice to pick from when this record is picked, with another draw. Give it or `key`. |
 | `weight` | whole number, or `(f: Facts) -> number` | yes | A whole number from 1 to 32767, or a function of the facts that returns one. |
 | `when` | `(f: Facts) -> boolean` | no | The record is a candidate only while this returns true. |
 | `layer` | `"original"` or `"openosaka"` | no | The layer the record is played in. The default is `original`. |

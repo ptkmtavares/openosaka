@@ -179,7 +179,10 @@ fn stage(stage: &StageReport) -> Value {
         .sum();
     let records = stage.records.iter().map(|record| {
         let mut value = declared("record", &record.declaration);
-        value["key"] = json!(record.key);
+        match &record.choice {
+            Some(choice) => value["choice"] = json!(choice),
+            None => value["key"] = json!(record.key),
+        }
         if let Some(from) = &record.from {
             value["from"] = json!(from);
         }

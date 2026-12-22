@@ -189,6 +189,28 @@ fn a_declaration_nothing_consumes_is_refused() {
     }
 }
 
+/// Choices that pick from each other, or from one nobody declared, would have no answer: the mod is refused.
+#[test]
+fn a_record_picks_from_a_declared_choice_without_a_loop() {
+    let choice = |name: &str, next: &str| {
+        format!(
+            r#"data:extend {{ {{ type = "choice", name = "loop:{name}", source = "x" }},
+                {{ type = "choice_stage", name = "loop:{name}_only", choice = "loop:{name}" }},
+                {{ type = "choice_record", name = "loop:{name}_stand", stage = "loop:{name}_only", key = "stand", weight = 1 }},
+                {{ type = "choice_record", name = "loop:{name}_on", stage = "loop:{name}_only", choice = "{next}", weight = 1 }} }}"#
+        )
+    };
+    let entry = r#"data:extend { { type = "choice_record", name = "loop:in", stage = "supplier_awake_main", choice = "loop:a", weight = 1 } }"#;
+    for (inner, named) in
+        [(choice("b", "loop:a"), "pick from each other"), (choice("b", "loop:nowhere"), "`loop:nowhere`, which is not")]
+    {
+        let source = [entry, &choice("a", "loop:b"), &inner].join("\n");
+        let error = refusal(&[mod_rules("loop", &[("rules", &source)])]);
+        assert_eq!(error.mod_id(), Some("loop"), "{error}");
+        assert!(error.to_string().contains(named), "{error}");
+    }
+}
+
 #[test]
 fn faces_without_a_slot_take_the_free_ones_in_load_order() {
     let face = |name: &str, slot: &str| {

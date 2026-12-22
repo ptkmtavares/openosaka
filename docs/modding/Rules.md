@@ -59,6 +59,29 @@ data:remove { type = "choice_record", name = "fallback_box" }
 Declaring a name that already exists, changing or removing one that does not, or naming a field a type does not have is
 an error that names the file.
 
+## A choice of your own
+
+A stage holds at most 32 records, and `supplier_awake_main`, the usual one, has room for few more, shared by every mod.
+A mod with several behaviours takes one place there and picks among them in a choice of its own:
+
+```lua
+data:extend {
+  { type = "choice", name = "my-mod:moods", source = "my-mod" },
+  { type = "choice_stage", name = "my-mod:moods_stage", choice = "my-mod:moods" },
+  { type = "choice_record", name = "my-mod:sulk", stage = "my-mod:moods_stage", key = "my-mod:sulk", weight = 3 },
+  { type = "choice_record", name = "my-mod:hum", stage = "my-mod:moods_stage", key = "my-mod:hum", weight = 1 },
+  { type = "choice_record", name = "my-mod:mood", stage = "supplier_awake_main", choice = "my-mod:moods", weight = 20 },
+  { type = "script", name = "my-mod:sulk", run = function(a) a.emit("stand", "1500t") end },
+  { type = "script", name = "my-mod:hum", run = function(a) a.emit("stand", "600t") end },
+}
+```
+
+The record `my-mod:mood` competes in the supplier's stage with its weight. Only when it wins does the game pick from
+`my-mod:moods`, with one more draw; the odds inside are the mod's own. The nested pick is part of the same pick, so
+`f.draw` and `f.shop_offer` answer what they already answered. A choice no record leads to is refused, and so are choices
+that pick from each other. A choice needs the same stages and records as the game's: every stage keeps a record of the
+original layer with no `when` and a fixed weight, which can have `key = ""`.
+
 ## Types a mod may use
 
 The [Rules reference](Rules-Reference.md) lists the prototypes and fields the game exposes. The game checks these
@@ -67,14 +90,15 @@ limits when rules load:
 - A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
 - Every stage keeps one record of the original layer with no `when` and a fixed weight, so a pick always has an answer.
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
-- A record's `key` and a replacement's `from` and `to` must name scripts that exist.
+- A record gives `key`, a script or `""` for none, or `choice`, another choice to pick from when the record wins. A
+  record's `key` and a replacement's `from` and `to` must name scripts that exist, and a `choice` must be declared.
 - `after` and `before` place a new rule only where the game reads the order, as the reference says; elsewhere they are an
   error.
 
 ## Names
 
-A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, stage, record, replacement,
-script, action, face, audio event, animation marker or marker script. The slug is up to 64 lowercase letters, digits,
+A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
+replacement, script, action, face, audio event, animation marker or marker script. The slug is up to 64 lowercase letters, digits,
 `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 

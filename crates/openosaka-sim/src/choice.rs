@@ -13,7 +13,7 @@ use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate};
 use crate::{Rng, original};
 use mlua::Value;
 use openosaka_rules::declared::{
-    ChoiceDef, Declaration, FALLBACK, MAX_STAGE_RECORDS, RecordDef, ReplaceDef, Rules, SECOND_SUPPLIER,
+    ChoiceDef, Declaration, FALLBACK, MAX_STAGE_RECORDS, Outcome, RecordDef, ReplaceDef, Rules, SECOND_SUPPLIER,
     SUPPLIER_ASLEEP, SUPPLIER_AWAKE, WeightDef,
 };
 use openosaka_rules::{RuleFunction, ScriptError};
@@ -114,8 +114,10 @@ pub enum Verdict {
 pub struct RecordReport {
     /// The record or replacement and the mods that declared or changed it.
     pub declaration: Declaration,
-    /// The script key it answers with; empty for "no script".
+    /// The script key it answers with; empty for "no script" and for a record that picks from a `choice`.
     pub key: String,
+    /// The choice the record picks from, in place of a key.
+    pub choice: Option<String>,
     /// The key a replacement takes the place of; `None` for a record.
     pub from: Option<String>,
     /// What the pick made of it.
@@ -141,7 +143,7 @@ pub struct PickReport {
     /// The engine update the pick was made in.
     pub update: u64,
     /// The choice, or `second_supplier` for the replacements of the timed script.
-    pub choice: &'static str,
+    pub choice: String,
     /// The stages in order; the replacements are one stage.
     pub stages: Vec<StageReport>,
     /// The key answered; empty for no script.
@@ -150,7 +152,7 @@ pub struct PickReport {
 
 impl PickReport {
     /// The report of `choice` before anything was evaluated.
-    fn of(name: &'static str, choice: &ChoiceDef) -> Self {
+    fn of(name: &str, choice: &ChoiceDef) -> Self {
         let stages = choice
             .stages
             .iter()
@@ -161,16 +163,18 @@ impl PickReport {
                 records: stage
                     .records
                     .iter()
-                    .map(|record| RecordReport {
-                        declaration: record.declaration.clone(),
-                        key: record.key.clone(),
-                        from: None,
-                        verdict: Verdict::NotReached,
+                    .map(|record| {
+                        let (key, choice) = match &record.outcome {
+                            Outcome::Script(key) => (key.clone(), None),
+                            Outcome::Choice(name) => (String::new(), Some(name.clone())),
+                        };
+                        let declaration = record.declaration.clone();
+                        RecordReport { declaration, key, choice, from: None, verdict: Verdict::NotReached }
                     })
                     .collect(),
             })
             .collect();
-        Self { update: 0, choice: name, stages, picked: String::new() }
+        Self { update: 0, choice: name.to_owned(), stages, picked: String::new() }
     }
 
     /// The report of the replacements in `list`, those of another key than `key` marked so; `None` names no key.
@@ -180,6 +184,7 @@ impl PickReport {
             .map(|replace| RecordReport {
                 declaration: replace.declaration.clone(),
                 key: replace.to.clone(),
+                choice: None,
                 from: Some(replace.from.clone()),
                 verdict: if key.is_some_and(|key| replace.from != key) {
                     Verdict::OtherKey
@@ -194,7 +199,8 @@ impl PickReport {
             draws: false,
             records,
         };
-        Self { update: 0, choice: SECOND_SUPPLIER, stages: vec![stage], picked: key.unwrap_or_default().to_owned() }
+        let (choice, picked) = (SECOND_SUPPLIER.to_owned(), key.unwrap_or_default().to_owned());
+        Self { update: 0, choice, stages: vec![stage], picked }
     }
 }
 
@@ -218,96 +224,120 @@ fn weight_of(rules: &Rules, record: &RecordDef, call: &PickCall<'_, '_>) -> Resu
 }
 
 /// One pick of `choice`: the first stage that holds, the records of it that hold in order, and one draw among them
-/// (none for a stage that does not draw). The data stage guarantees a stage that holds and a record that always holds.
+/// (none for a stage that does not draw). A record that names a choice goes on in it the same way, within the same pick,
+/// so what `f` drew once stays drawn. The data stage guarantees a stage that holds, a record that always holds and no
+/// loop of choices.
 ///
 /// # Errors
 /// A function of the rules failed, spent its budget, or answered what it must not.
 pub fn pick<'r>(
-    rules: &Rules,
+    rules: &'r Rules,
     choice: &'r ChoiceDef,
     facts: &Facts<'_>,
     rng: &mut Rng,
 ) -> Result<&'r str, ScriptError> {
-    scan(rules, choice, facts, rng, None)
+    with_facts(rules, facts, rng, |call| follow(rules, "", choice, facts, call, None))
 }
 
-/// [`pick`] of the choice `name`, appending its report to `log` when there is one.
+/// [`pick`] of the choice `name`, appending to `log`, when there is one, its report and that of each choice it goes on
+/// in.
 pub(crate) fn pick_logged<'r>(
-    rules: &Rules,
-    name: &'static str,
+    rules: &'r Rules,
+    name: &str,
     choice: &'r ChoiceDef,
     facts: &Facts<'_>,
     rng: &mut Rng,
     log: Option<&mut Vec<PickReport>>,
 ) -> Result<&'r str, ScriptError> {
-    let Some(log) = log else { return scan(rules, choice, facts, rng, None) };
-    let mut report = PickReport::of(name, choice);
-    let key = scan(rules, choice, facts, rng, Some(&mut report))?;
-    log.push(report);
+    with_facts(rules, facts, rng, |call| follow(rules, name, choice, facts, call, log))
+}
+
+/// The choice `name`, which a record picks from.
+fn nested<'r>(rules: &'r Rules, name: &str) -> Result<&'r ChoiceDef, ScriptError> {
+    rules.choice(name).ok_or_else(|| ScriptError::invalid(format!("the choice `{name}` is not declared")))
+}
+
+/// The pick of `choice` and of the choices its records lead to, down to a script key.
+fn follow<'r>(
+    rules: &'r Rules,
+    name: &str,
+    choice: &'r ChoiceDef,
+    facts: &Facts<'_>,
+    call: &PickCall<'_, '_>,
+    mut log: Option<&mut Vec<PickReport>>,
+) -> Result<&'r str, ScriptError> {
+    // The report of this choice goes before those of the ones it leads to.
+    let at = log.as_deref_mut().map(|log| {
+        log.push(PickReport::of(name, choice));
+        log.len() - 1
+    });
+    let report = log.as_deref_mut().zip(at).map(|(log, at)| &mut log[at]);
+    let key = match scan(rules, choice, facts, call, report)? {
+        None => "",
+        Some(Outcome::Script(key)) => key.as_str(),
+        Some(Outcome::Choice(next)) => follow(rules, next, nested(rules, next)?, facts, call, log.as_deref_mut())?,
+    };
+    if let Some((log, at)) = log.zip(at) {
+        key.clone_into(&mut log[at].picked);
+    }
     Ok(key)
 }
 
-/// The scan of [`pick`], writing what it computes into `report`.
+/// What one level of a pick draws, writing what it computes into `report`; `None` when no record took part.
 fn scan<'r>(
     rules: &Rules,
     choice: &'r ChoiceDef,
     facts: &Facts<'_>,
-    rng: &mut Rng,
+    call: &PickCall<'_, '_>,
     mut report: Option<&mut PickReport>,
-) -> Result<&'r str, ScriptError> {
-    with_facts(rules, facts, rng, |call| {
-        let mut chosen = None;
-        for (at, stage) in choice.stages.iter().enumerate() {
-            let holds = match &stage.when {
-                Some(when) => holds(rules, "a stage's `when`", when, call)?,
+) -> Result<Option<&'r Outcome>, ScriptError> {
+    let mut chosen = None;
+    for (at, stage) in choice.stages.iter().enumerate() {
+        let holds = match &stage.when {
+            Some(when) => holds(rules, "a stage's `when`", when, call)?,
+            None => true,
+        };
+        if let Some(report) = report.as_deref_mut() {
+            report.stages[at].state = if holds { StageState::Used } else { StageState::WhenFalse };
+        }
+        if holds {
+            chosen = Some((at, stage));
+            break;
+        }
+    }
+    let Some((at, stage)) = chosen else { return Ok(None) };
+    let mut eligible = [0_usize; MAX_STAGE_RECORDS];
+    let mut weights = [0_i32; MAX_STAGE_RECORDS];
+    let mut len = 0;
+    for (index, record) in stage.records.iter().enumerate() {
+        let played = facts.layers.includes(record.layer);
+        let candidate = played
+            && match &record.when {
+                Some(when) => holds(rules, "a record's `when`", when, call)?,
                 None => true,
             };
-            if let Some(report) = report.as_deref_mut() {
-                report.stages[at].state = if holds { StageState::Used } else { StageState::WhenFalse };
-            }
-            if holds {
-                chosen = Some((at, stage));
+        let weight = if candidate { Some(weight_of(rules, record, call)?) } else { None };
+        if let Some(report) = report.as_deref_mut() {
+            report.stages[at].records[index].verdict = match weight {
+                Some(weight) => Verdict::Candidate { weight },
+                None if played => Verdict::WhenFalse,
+                None => Verdict::OtherLayer,
+            };
+        }
+        if let Some(weight) = weight {
+            eligible[len] = index;
+            weights[len] = weight;
+            len += 1;
+            if !stage.draw {
                 break;
             }
         }
-        let Some((at, stage)) = chosen else { return Ok("") };
-        let mut eligible = [0_usize; MAX_STAGE_RECORDS];
-        let mut weights = [0_i32; MAX_STAGE_RECORDS];
-        let mut len = 0;
-        for (index, record) in stage.records.iter().enumerate() {
-            let played = facts.layers.includes(record.layer);
-            let candidate = played
-                && match &record.when {
-                    Some(when) => holds(rules, "a record's `when`", when, call)?,
-                    None => true,
-                };
-            let weight = if candidate { Some(weight_of(rules, record, call)?) } else { None };
-            if let Some(report) = report.as_deref_mut() {
-                report.stages[at].records[index].verdict = match weight {
-                    Some(weight) => Verdict::Candidate { weight },
-                    None if played => Verdict::WhenFalse,
-                    None => Verdict::OtherLayer,
-                };
-            }
-            if let Some(weight) = weight {
-                eligible[len] = index;
-                weights[len] = weight;
-                len += 1;
-                if !stage.draw {
-                    break;
-                }
-            }
-        }
-        if len == 0 {
-            return Ok("");
-        }
-        let picked = if stage.draw { weighted_index(&weights[..len], call.next_u15()) } else { 0 };
-        let key = stage.records[eligible[picked]].key.as_str();
-        if let Some(report) = report {
-            key.clone_into(&mut report.picked);
-        }
-        Ok(key)
-    })
+    }
+    if len == 0 {
+        return Ok(None);
+    }
+    let picked = if stage.draw { weighted_index(&weights[..len], call.next_u15()) } else { 0 };
+    Ok(Some(&stage.records[eligible[picked]].outcome))
 }
 
 /// The key that takes the place of `key`, or `key`: the first replacement of `key` whose condition holds costs one
@@ -374,17 +404,25 @@ fn swap<'r>(
     })
 }
 
-/// What every choice would answer for `facts`, then every replacement's condition: each on its own copy of `rng`, so the
-/// generator of the game is not touched. The replacements answer no key of their own (`picked` is empty).
+/// What every choice would answer for `facts`, the ones the game picks from first, then every replacement's condition:
+/// each on its own copy of `rng`, so the generator of the game is not touched. The replacements answer no key of their
+/// own (`picked` is empty).
 pub(crate) fn explain(rules: &Rules, facts: &Facts<'_>, rng: &Rng) -> Result<Vec<PickReport>, ScriptError> {
-    let choices = [
-        (FALLBACK, rules.fallback()),
-        (SUPPLIER_ASLEEP, rules.supplier_asleep()),
-        (SUPPLIER_AWAKE, rules.supplier_awake()),
-    ];
-    let mut reports = Vec::with_capacity(choices.len() + 1);
-    for (name, choice) in choices {
-        pick_logged(rules, name, choice, facts, &mut Rng::new(rng.state()), Some(&mut reports))?;
+    let required = [FALLBACK, SUPPLIER_ASLEEP, SUPPLIER_AWAKE];
+    let added = rules.choices().map(|(name, _)| name).filter(|name| !required.contains(name));
+    let mut reports = Vec::new();
+    for name in required.into_iter().chain(added) {
+        let choice = nested(rules, name)?;
+        let mut report = PickReport::of(name, choice);
+        let key = with_facts(rules, facts, &mut Rng::new(rng.state()), |call| {
+            match scan(rules, choice, facts, call, Some(&mut report))? {
+                None => Ok(""),
+                Some(Outcome::Script(key)) => Ok(key.as_str()),
+                Some(Outcome::Choice(next)) => follow(rules, next, nested(rules, next)?, facts, call, None),
+            }
+        })?;
+        key.clone_into(&mut report.picked);
+        reports.push(report);
     }
     let list = rules.second_supplier();
     let mut report = PickReport::of_replacements(list, None);

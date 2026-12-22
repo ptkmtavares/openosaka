@@ -24,7 +24,7 @@ mod replace;
 mod rules;
 mod script;
 
-pub use choice::{ChoiceDef, MAX_STAGE_RECORDS, RecordDef, StageDef, WeightDef};
+pub use choice::{ChoiceDef, MAX_STAGE_RECORDS, Outcome, RecordDef, StageDef, WeightDef};
 pub use replace::ReplaceDef;
 pub use rules::{FALLBACK, Rules, SECOND_SUPPLIER, SUPPLIER_ASLEEP, SUPPLIER_AWAKE, SUPPLIER_GUARD};
 pub use script::{ScriptDef, Selection};
@@ -100,8 +100,10 @@ impl Declared {
         };
         for (name, choice) in &self.choices {
             for record in choice.stages.iter().flat_map(|stage| &stage.records) {
-                if !has_script(&record.key) {
-                    return unknown(&record.key, &format!("the choice `{name}`"));
+                if let Outcome::Script(key) = &record.outcome
+                    && !has_script(key)
+                {
+                    return unknown(key, &format!("the choice `{name}`"));
                 }
             }
         }

@@ -1,7 +1,7 @@
 //! What a file may do to the prototypes the files before it declared: change, remove and place them. The built-in files
 //! are written with the same calls, so these tests use rules small enough to read at a glance.
 use openosaka_rules::ScriptError;
-use openosaka_rules::declared::Rules;
+use openosaka_rules::declared::{Outcome, Rules};
 
 /// The gate and the three choices the simulation always reads, one stage each, and the scripts their keys name. The
 /// `fallback` stage holds the records `stand` and `walk`, in that order.
@@ -36,7 +36,14 @@ fn error_of(change: &str) -> String {
 /// The keys of the records of the `fallback` stage, in scan order.
 fn fallback_keys(rules: &Rules) -> Vec<String> {
     let choice = rules.choice("fallback").expect("the fallback choice");
-    choice.stages[0].records.iter().map(|record| record.key.clone()).collect()
+    choice.stages[0]
+        .records
+        .iter()
+        .map(|record| match &record.outcome {
+            Outcome::Script(key) => key.clone(),
+            Outcome::Choice(name) => format!("choice {name}"),
+        })
+        .collect()
 }
 
 #[test]

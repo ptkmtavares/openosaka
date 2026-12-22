@@ -136,7 +136,8 @@ pub(crate) const KINDS: &[Kind] = &[
         family: Family::Rules,
         moddable: true,
         summary: "A weighted pick made of stages. The game reads the choices `fallback`, `supplier_asleep` and \
-                  `supplier_awake`, which must exist. It reads no other, so a mod that declares one is refused.",
+                  `supplier_awake`, which must exist. A mod adds its own, `<mod-id>:<slug>`, for a `choice_record` to \
+                  pick from; one that no pick reaches is refused.",
         fields: &[field("source", Shape::Text, true, "Where the pick comes from, in words.")],
     },
     Kind {
@@ -170,7 +171,18 @@ pub(crate) const KINDS: &[Kind] = &[
                   weight.",
         fields: &[
             field("stage", Shape::Name("choice_stage"), true, "The stage the record belongs to."),
-            field("key", Shape::Name("script"), true, "The script picked, or an empty string for none."),
+            field(
+                "key",
+                Shape::Name("script"),
+                false,
+                "The script picked, or an empty string for none. Give it or `choice`.",
+            ),
+            field(
+                "choice",
+                Shape::Name("choice"),
+                false,
+                "A choice to pick from when this record is picked, with another draw. Give it or `key`.",
+            ),
             field(
                 "weight",
                 Shape::Weight,
@@ -617,6 +629,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
     matches!(
         name,
         "gate"
+            | "choice"
             | "choice_stage"
             | "choice_record"
             | "replace"

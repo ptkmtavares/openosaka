@@ -7,8 +7,11 @@
 //! - `choice`: the name and the source of the pick.
 //! - `choice_stage`: a stage of a choice (`choice`), with the condition (`when`) under which it is used and whether it
 //!   draws. The stages of a choice are used in the order they are declared.
-//! - `choice_record`: a candidate of a stage (`stage`), with its `key`, `weight`, `when` and `layer`. The records of a
-//!   stage are scanned in the order they are declared, which is the order of the draws.
+//! - `choice_record`: a candidate of a stage (`stage`), with its `key` or the `choice` it picks from, `weight`, `when` and
+//!   `layer`. The records of a stage are scanned in the order they are declared, which is the order of the draws.
+//!
+//! A record that names a `choice` makes the pick go on in that choice, with another draw, so the records of one choice
+//! never form a loop.
 
 use super::{Declaration, Declared, check_name, layer_of, require_source, rule_function};
 use crate::layer::Layer;
@@ -17,6 +20,7 @@ use crate::registry;
 use crate::stage::Prototype;
 use crate::vm::{RuleFunction, ScriptError};
 use mlua::{Table, Value};
+use std::collections::HashSet;
 
 /// Most records one stage may hold. The engine picks among them without allocating, in a fixed array this size.
 pub const MAX_STAGE_RECORDS: usize = 32;
@@ -35,13 +39,22 @@ pub enum WeightDef {
     Computed(RuleFunction),
 }
 
+/// What picking a record gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The script of this key; empty for "no script".
+    Script(String),
+    /// Whatever the choice of this name picks.
+    Choice(String),
+}
+
 /// One candidate of a stage.
 #[derive(Debug, Clone)]
 pub struct RecordDef {
     /// The `choice_record` prototype.
     pub declaration: Declaration,
-    /// The key answered when this record is picked; empty for "no script".
-    pub key: String,
+    /// What the pick answers when this record is picked.
+    pub outcome: Outcome,
     /// The weight of the record in the scan.
     pub weight: WeightDef,
     /// The record is a candidate only while this returns true.
@@ -135,11 +148,16 @@ impl Declared {
                 )));
             }
         };
+        let outcome = match (read::text(table, "key", what)?, read::text(table, "choice", what)?) {
+            (Some(key), None) => Outcome::Script(key),
+            (None, Some(choice)) => Outcome::Choice(choice),
+            _ => return Err(ScriptError::invalid(format!("{what}: give `key` or `choice`, and not both"))),
+        };
         self.records.push(PendingRecord {
             stage: required_text(table, "stage", what)?,
             record: RecordDef {
                 declaration,
-                key: required_text(table, "key", what)?,
+                outcome,
                 weight,
                 when: rule_function(prototype, "when", what)?,
                 layer: layer_of(table, what)?,
@@ -165,7 +183,7 @@ impl Declared {
             if !stages.iter().any(|stage| stage.declaration.name == record.stage) {
                 return Err(ScriptError::invalid(format!(
                     "the record `{}` belongs to the stage `{}`, which is not declared",
-                    record.record.key, record.stage
+                    record.record.declaration.name, record.stage
                 )));
             }
         }
@@ -199,7 +217,58 @@ impl Declared {
             }
             self.choices.insert(choice, ChoiceDef { stages: defs });
         }
+        self.check_nesting()
+    }
+
+    /// Fails on a record that names a choice no file declared, or one that leads back to itself.
+    fn check_nesting(&self) -> Result<(), ScriptError> {
+        let mut checked = HashSet::new();
+        self.choices.keys().try_for_each(|name| self.descend(name, &mut Vec::new(), &mut checked))
+    }
+
+    /// Follows the choices that `name` picks from; `path` holds the ones that led to it.
+    fn descend<'a>(
+        &'a self,
+        name: &'a str,
+        path: &mut Vec<&'a str>,
+        checked: &mut HashSet<&'a str>,
+    ) -> Result<(), ScriptError> {
+        if checked.contains(name) {
+            return Ok(());
+        }
+        if let Some(at) = path.iter().position(|&earlier| earlier == name) {
+            let lap: Vec<String> = path[at..].iter().chain([&name]).map(|choice| format!("`{choice}`")).collect();
+            return Err(ScriptError::invalid(format!(
+                "the choices pick from each other: {}",
+                lap.join(" picks from ")
+            )));
+        }
+        path.push(name);
+        for next in self.picks_from(name) {
+            if !self.choices.contains_key(next) {
+                return Err(ScriptError::invalid(format!(
+                    "a record of the choice `{name}` picks from the choice `{next}`, which is not declared"
+                )));
+            }
+            self.descend(next, path, checked)?;
+        }
+        path.pop();
+        checked.insert(name);
         Ok(())
+    }
+
+    /// The choices that a record of `choice` picks from.
+    pub(super) fn picks_from(&self, choice: &str) -> impl Iterator<Item = &str> {
+        let stages = self.choices.get(choice).map_or(&[][..], |choice| &choice.stages);
+        stages.iter().flat_map(|stage| &stage.records).filter_map(|record| match &record.outcome {
+            Outcome::Choice(next) => Some(next.as_str()),
+            Outcome::Script(_) => None,
+        })
+    }
+
+    /// Every choice by name, in name order.
+    pub(super) fn choices(&self) -> impl Iterator<Item = (&str, &ChoiceDef)> {
+        self.choices.iter().map(|(name, choice)| (name.as_str(), choice))
     }
 
     /// The choice `name`.

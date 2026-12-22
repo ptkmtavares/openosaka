@@ -407,6 +407,44 @@ fn a_script_reads_the_facts_of_the_moment_without_a_draw() {
     assert_eq!(rng.state(), 9);
 }
 
+/// A record that names a choice goes on in it, with one more draw and the draws of `f` kept, and costs nothing when
+/// another record wins.
+#[test]
+fn a_record_can_pick_from_another_choice() {
+    let rules = load(
+        r#"data:extend {
+          { type = "choice", name = "outer", source = "test" },
+          { type = "choice_stage", name = "outer_only", choice = "outer" },
+          { type = "choice_record", name = "inner_record", stage = "outer_only", choice = "inner", weight = 1,
+            when = function(f) return f.draw("s") < 2 end },
+          { type = "choice_record", name = "outer_stand", stage = "outer_only", key = "stand", weight = 2 },
+          { type = "choice", name = "inner", source = "test" },
+          { type = "choice_stage", name = "inner_only", choice = "inner" },
+          { type = "choice_record", name = "inner_maybe", stage = "inner_only", key = "maybe", weight = 1,
+            when = function(f) return f.draw("s") < 2 end },
+          { type = "choice_record", name = "inner_always", stage = "inner_only", key = "always", weight = 2 },
+        }"#,
+    )
+    .expect("the rules load");
+    let history = History::default();
+    let facts = Facts::at_rest(&history);
+    let mut seen = std::collections::BTreeMap::new();
+    for seed in 0..64 {
+        let mut rng = Rng::new(seed);
+        let key = pick(&rules, rules.choice("outer").expect("outer"), &facts, &mut rng).expect("the pick runs");
+        let mut expected = Rng::new(seed);
+        // The stream `s`, the outer draw, and the inner one only when its record won.
+        expected.next_u15();
+        expected.next_u15();
+        if key != "stand" {
+            expected.next_u15();
+        }
+        assert_eq!(rng.state(), expected.state(), "seed {seed} picked {key}");
+        seen.insert(key.to_owned(), seed);
+    }
+    assert_eq!(seen.keys().collect::<Vec<_>>(), ["always", "maybe", "stand"]);
+}
+
 /// Every member the reference documents for the facts `f` and the actor `a` exists in the table a rule function receives.
 #[test]
 fn the_documented_facts_and_actor_members_exist() {

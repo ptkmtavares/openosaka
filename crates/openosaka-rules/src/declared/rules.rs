@@ -161,18 +161,29 @@ impl Rules {
         }
     }
 
-    /// Refuses a choice a mod declared that the game never picks from.
+    /// The choices a pick can reach: the ones the game picks from and those their records pick from.
+    fn choices_read(&self) -> BTreeSet<&str> {
+        let mut read: BTreeSet<&str> = REQUIRED_CHOICES.into_iter().collect();
+        let mut next: Vec<&str> = REQUIRED_CHOICES.to_vec();
+        while let Some(choice) = next.pop() {
+            next.extend(self.declared.picks_from(choice).filter(|&nested| read.insert(nested)));
+        }
+        read
+    }
+
+    /// Refuses a choice a mod declared that no pick reaches.
     pub(crate) fn check_choices_are_read(&self, touches: &[Touch]) -> Result<(), ScriptError> {
+        let read = self.choices_read();
         let unread = touches.iter().find(|touch| {
             touch.operation == Operation::Add
                 && touch.kind == "choice"
                 && self.choice(&touch.name).is_some()
-                && !REQUIRED_CHOICES.contains(&touch.name.as_str())
+                && !read.contains(touch.name.as_str())
         });
         match unread {
             Some(touch) => Err(ScriptError::invalid(format!(
-                "choice `{}`: nothing picks from it; the game picks from `{FALLBACK}`, `{SUPPLIER_ASLEEP}` and \
-                 `{SUPPLIER_AWAKE}` (declared in {})",
+                "choice `{}`: nothing picks from it; name it in `choice` of a `choice_record` of `{FALLBACK}`, \
+                 `{SUPPLIER_ASLEEP}` or `{SUPPLIER_AWAKE}`, or of a choice they reach (declared in {})",
                 touch.name, touch.file
             ))),
             None => Ok(()),
@@ -226,6 +237,11 @@ impl Rules {
     /// The choice `name`.
     pub fn choice(&self, name: &str) -> Option<&ChoiceDef> {
         self.declared.choice(name)
+    }
+
+    /// Every choice by name, in name order.
+    pub fn choices(&self) -> impl Iterator<Item = (&str, &ChoiceDef)> {
+        self.declared.choices()
     }
 
     #[expect(clippy::expect_used, reason = "`Rules::load` refuses rules without the choices it reads")]
