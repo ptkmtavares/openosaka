@@ -2,10 +2,12 @@
 //! line that `debug replay --trace-every` writes too, so a trace of a recording and a trace of a seed compare with
 //! `debug compare`.
 //!
-//! Each line is `{"u": update, "state": ..}` where `state` is the `world_state` view; `--with physics` adds `"physics"`
-//! (the `world_state` physics summary) and `--with events` adds `"events"` (what the world reported since the previous
-//! line; the events of a `--scenario` come before the first line and are not in it). The lines start at `--from`, or
-//! where a `--scenario` left the world when that is later.
+//! Each line is `{"u": update, "state": ..}` where `state` is what `world_step` answers; `--with physics` adds
+//! `"physics"` (the `world_state` physics summary), `--with events` adds `"events"` (what the world reported since the
+//! previous line; the events of a `--scenario` come before the first line and are not in it) and `--with choices` adds
+//! `"choices"` (the picks of the rules since the previous line). The first line of a world with mods has `"mods"`, those
+//! it applies and each one left out with why. The lines start at `--from`, or where a `--scenario` left the world when
+//! that is later.
 use std::{
     error::Error,
     fs::{self, File},
@@ -89,8 +91,13 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: TraceArgs) -> Result<(), B
         let physics = if with_physics { Some(run.physics()?) } else { None };
         let events = with_events.then(|| std::mem::take(&mut run.events));
         let choices = with_choices.then(|| std::mem::take(&mut run.choices));
-        writeln!(file, "{}", line(run.updates(), &run.state, physics, events, choices))
-            .map_err(|error| format!("{}: {error}", out.display()))?;
+        let mut record = line(run.updates(), &run.state, physics, events, choices);
+        if written == 0
+            && let Some(mods) = &run.mods
+        {
+            record["mods"] = mods.clone();
+        }
+        writeln!(file, "{record}").map_err(|error| format!("{}: {error}", out.display()))?;
         written += 1;
         let Some(next) = update.checked_add(args.every) else { break };
         update = next;

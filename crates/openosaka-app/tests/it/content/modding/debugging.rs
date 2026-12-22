@@ -80,6 +80,40 @@ fn the_state_shows_her_face_script_place_and_what_the_rules_read() {
     .expect("session");
 }
 
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_trace_names_the_mods_it_ran_with() {
+    let scratch = openosaka_testkit::Scratch::new("trace-mods");
+    let content = openosaka_testkit::content();
+    let mods = scratch.join("mods");
+    let source = rules_mod(&scratch.join("build"), "quiet", "debugging", "-- nothing");
+    modpack::add(&content, &mods, &source).expect("install the mod");
+    let settings = scratch.join("settings.toml");
+    std::fs::write(&settings, format!("[paths]\nmods = {mods:?}\n")).expect("settings");
+    let first_line = |settings_text: Option<&str>| {
+        if let Some(text) = settings_text {
+            std::fs::write(&settings, text).expect("settings");
+        }
+        let out = scratch.join("trace.jsonl");
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_openosaka"))
+            .args(["debug", "trace", "--seed", "7", "--updates", "1", "--config"])
+            .arg(&settings)
+            .arg("--content")
+            .arg(&content)
+            .arg("--out")
+            .arg(&out)
+            .status()
+            .expect("run debug trace");
+        assert!(status.success(), "{status}");
+        let text = std::fs::read_to_string(&out).expect("the trace");
+        serde_json::from_str::<serde_json::Value>(text.lines().next().expect("a line")).expect("JSON")
+    };
+    assert_eq!(first_line(None)["mods"]["applied"][0]["id"], "quiet");
+    // A run without mods writes what it wrote before mods were named, so traces still compare byte for byte.
+    let without = format!("[paths]\nmods = {:?}\n", scratch.join("none"));
+    assert!(first_line(Some(&without)).get("mods").is_none());
+}
+
 /// The verdict and the mods of the record `name` in the reports of `choice`.
 fn record(picks: &[PickReport], choice: &str, name: &str) -> (Verdict, Vec<String>) {
     let record = picks

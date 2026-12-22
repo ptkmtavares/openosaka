@@ -1,9 +1,10 @@
 //! `debug capture`: frames of a seeded run at chosen updates, once per variant of settings, with a manifest and an
 //! optional contact sheet.
 //!
-//! The output folder holds `<variant>/u<update>.png`, `manifest.json` (`[{variant, update, file, pose_digest}]`) and,
-//! with `--sheet`, `sheet.png` (a row per variant, a column per update) with `sheet.json` (`{rows, cols, cell, gap,
-//! variants, updates}`). The renderer has no font, so the sheet has no labels: `sheet.json` names the rows and columns.
+//! The output folder holds `<variant>/u<update>.png`, `manifest.json` (`[{variant, update, file, pose_digest}]`, and
+//! `mods`, those applied and left out, in each entry of a world with mods) and, with `--sheet`, `sheet.png` (a row per
+//! variant, a column per update) with `sheet.json` (`{rows, cols, cell, gap, variants, updates}`). The renderer has no
+//! font, so the sheet has no labels: `sheet.json` names the rows and columns.
 use std::{
     collections::BTreeSet,
     error::Error,
@@ -106,6 +107,9 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
             });
             if let Some(lighting) = lighting {
                 entry["lighting"] = lighting;
+            }
+            if let Some(mods) = &run.mods {
+                entry["mods"] = mods.clone();
             }
             manifest.push(entry);
             if args.sheet

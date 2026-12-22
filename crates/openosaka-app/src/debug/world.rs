@@ -159,6 +159,9 @@ pub(super) struct Run<'c> {
     pub collect_events: bool,
     /// The picks of the rules of the steps since they were last taken, once [`Self::log_picks`] turned them on.
     pub choices: Vec<Value>,
+    /// The mods of the world as `world_state` names them, for the output of a world that has any; `None` without one, so
+    /// that the output of a run without mods does not change.
+    pub mods: Option<Value>,
 }
 
 impl<'c> Run<'c> {
@@ -184,12 +187,16 @@ impl<'c> Run<'c> {
         let mut state = json_of(client.call(Request::State).map_err(|error| format!("reading the state: {error}"))?)?;
         // A trace line holds what a step answers: what this request adds (the physics summary, the mods, what the actor
         // does and the rules read) is left out; the physics summary is asked for on its own.
+        let mut mods = None;
         if let Some(fields) = state.as_object_mut() {
-            for added in ["physics", "mods", "script", "face", "facts"] {
+            for added in ["physics", "script", "face", "facts"] {
                 fields.remove(added);
             }
+            mods = fields.remove("mods").filter(|mods| {
+                ["applied", "ignored"].iter().any(|list| mods[list].as_array().is_some_and(|list| !list.is_empty()))
+            });
         }
-        Ok(Self { client, state, events: Vec::new(), collect_events: false, choices: Vec::new() })
+        Ok(Self { client, state, events: Vec::new(), collect_events: false, choices: Vec::new(), mods })
     }
 
     /// Has the world report each pick of its rules from here on.
