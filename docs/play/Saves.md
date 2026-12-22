@@ -11,7 +11,8 @@ device name such as `con`. Examples: `main`, `no-spoilers`, `try_2`.
 
 ```sh
 openosaka save list                        # every save: balance, items owned, when it was last saved, which one plays
-openosaka save show [NAME]                 # one save in detail (default: the one that plays)
+openosaka save show [NAME]                 # one save in detail, with the items you bought (default: the one that plays)
+openosaka save grant NAME ITEM... [--money N]  # give a save items, set its balance
 openosaka save use NAME                    # the save that plays from the next start
 openosaka save create NAME                 # a new save from the original's fresh state
 openosaka save copy FROM TO                # a new save with the progress of another: a backup, or a branch
@@ -22,6 +23,10 @@ openosaka save import FILE NAME            # a new save from a file written by `
 ```
 
 `list` and `show` take `--json`.
+
+The commands read a save under the rules of the installed mods, as the game does, so a mod's items have their names.
+`grant` gives items as a purchase does, without taking their price: the content's and the mods' items, by key (`milk`).
+Like a rename, it refuses a save that a running game has open. It keeps the previous file as the backup.
 
 ## The save that plays
 

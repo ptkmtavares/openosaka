@@ -243,6 +243,17 @@ pub(crate) enum SaveCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Give a save items and money, as if it had bought them (the save must not be open in a game)
+    Grant {
+        /// The save
+        name: SaveName,
+        /// The item keys, such as `milk`, of the content and of the installed mods
+        #[arg(required_unless_present = "money")]
+        items: Vec<String>,
+        /// Set the balance
+        #[arg(long)]
+        money: Option<u32>,
+    },
     /// Make a save the one that plays, from the next start
     Use {
         /// The save

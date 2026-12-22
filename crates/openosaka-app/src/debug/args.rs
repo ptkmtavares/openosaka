@@ -279,7 +279,7 @@ pub(crate) struct CaptureArgs {
 }
 
 /// A page of the OpenOsaka menu `debug capture --menu` draws: `settings`, `saves`, `mods`, `shelf`, or a page with
-/// one item selected: `setting:KEY`, `save:NAME`, `mod:ID`.
+/// one item selected: `setting:KEY`, `save:NAME`, `mod:ID`. `shelf:NAME` shows what the save NAME holds on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MenuPage {
     Settings,

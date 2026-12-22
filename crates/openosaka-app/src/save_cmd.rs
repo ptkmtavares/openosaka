@@ -1,15 +1,16 @@
-//! `openosaka save list|show|use|create|copy|rename|delete|export|import`: the named saves of the saves directory. The
-//! work is `openosaka_runtime::saves`; this module formats what it finds, asks before a deletion and keeps `game.save` (the
-//! save that plays) pointing at a save that exists.
+//! `openosaka save list|show|grant|use|create|copy|rename|delete|export|import`: the named saves of the saves directory.
+//! The work is `openosaka_runtime::saves`; this module formats what it finds, asks before a deletion and keeps
+//! `game.save` (the save that plays) pointing at a save that exists.
 
 use std::{
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use openosaka_config::{Change, SaveName, cli::SettingsArgs};
-use openosaka_rules::Ruleset;
-use openosaka_runtime::saves::{Condition, SaveInfo, Saves};
+use openosaka_config::{Change, SaveName, Settings, cli::SettingsArgs};
+use openosaka_content::ContentStore;
+use openosaka_rules::{Resolution, Ruleset};
+use openosaka_runtime::saves::{Condition, OwnedItems, SaveInfo, Saves};
 use openosaka_sim::Tables;
 use serde_json::{Value as Json, json};
 
@@ -24,16 +25,34 @@ const SECONDS_PER_HOUR: u64 = 60 * SECONDS_PER_MINUTE;
 /// Seconds in a day, for save age display.
 const SECONDS_PER_DAY: u64 = 24 * SECONDS_PER_HOUR;
 
-/// Runs one `save` subcommand. It works on the tables of the built-in rules.
+/// The rules the installed mods put in force, as a game resolves them; `None` without imported content, where only the
+/// built-in ones exist.
+fn configured_rules(settings: &Settings) -> Result<Option<Resolution>, AppError> {
+    let content = settings.content_path();
+    if !content.join("base").is_dir() {
+        return Ok(None);
+    }
+    let opened = ContentStore::open_with_mods(&content, &settings.mods_dir())
+        .map_err(|error| format!("content at {}: {error}", content.display()))?;
+    let resolution = openosaka_rules::resolve(&opened).map_err(|error| error.to_string())?;
+    for warning in resolution.content(&opened).warnings() {
+        openosaka_runtime::warning!("mods", "{warning}");
+    }
+    Ok(Some(resolution))
+}
+
+/// Runs one `save` subcommand. It reads saves under the rules of the installed mods, like the game.
 pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppError> {
     let settings = args.load_existing(None)?;
     let dir = settings.saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
-    let tables = Tables::of(Ruleset::builtin());
+    let resolution = configured_rules(&settings)?;
+    let tables = Tables::of(resolution.as_ref().map_or_else(|| Ruleset::builtin(), Resolution::ruleset));
     let saves = Saves::at(&dir, &tables);
     let playing = &settings.game.save;
     match command {
         SaveCommand::List { json } => list(&saves, playing, json),
         SaveCommand::Show { name, json } => show(&saves, name.as_ref().unwrap_or(playing), playing, json),
+        SaveCommand::Grant { name, items, money } => grant(&saves, &name, &items, money),
         SaveCommand::Use { name } => use_save(args, &saves, &name),
         SaveCommand::Create { name } => create(&saves, &name),
         SaveCommand::Copy { from, to } => copy(&saves, &from, &to),
@@ -167,11 +186,39 @@ fn info_json(info: &SaveInfo, playing: &SaveName) -> Json {
     })
 }
 
+/// `save grant NAME ITEM... [--money N]`.
+fn grant(saves: &Saves, name: &SaveName, items: &[String], money: Option<u32>) -> Result<(), AppError> {
+    let dropped = saves.grant(name, items, money)?;
+    if dropped > 0 {
+        openosaka_runtime::warning!(
+            "saves",
+            "{dropped} owned items of mods that are off do not fit in the save and were left out; the previous file is \
+             its backup"
+        );
+    }
+    let mut done = Vec::new();
+    if !items.is_empty() {
+        done.push(format!("given {}", items.join(", ")));
+    }
+    if let Some(money) = money {
+        done.push(format!("balance set to {money}"));
+    }
+    println!("save `{name}`: {}", done.join("; "));
+    Ok(())
+}
+
 /// `save show [NAME]`.
 fn show(saves: &Saves, name: &SaveName, playing: &SaveName, json: bool) -> Result<(), AppError> {
     let info = saves.info(name)?;
+    let owned = match info.condition {
+        Condition::Ready(_) => saves.owned_items(name)?,
+        _ => OwnedItems::default(),
+    };
     if json {
-        println!("{}", serde_json::to_string_pretty(&info_json(&info, playing))?);
+        let mut shown = info_json(&info, playing);
+        shown["owned_items"] = json!(owned.items);
+        shown["kept_items"] = json!(owned.kept);
+        println!("{}", serde_json::to_string_pretty(&shown)?);
         return Ok(());
     }
     println!("{}{}", info.name, if info.name == *playing { " (plays)" } else { "" });
@@ -181,6 +228,10 @@ fn show(saves: &Saves, name: &SaveName, playing: &SaveName, json: bool) -> Resul
             println!("  state:   ready");
             println!("  balance: {}", progress.balance);
             println!("  items:   {} owned of {} the save keeps a state for", progress.owned, progress.items);
+            println!("  bought:  {}", if owned.items.is_empty() { "-".to_owned() } else { owned.items.join(", ") });
+            if !owned.kept.is_empty() {
+                println!("  kept:    {} (of mods that are not applied)", owned.kept.join(", "));
+            }
         }
         _ => println!("  state:   {}", note(&info)),
     }

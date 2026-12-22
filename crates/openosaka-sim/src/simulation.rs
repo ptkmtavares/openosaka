@@ -287,6 +287,14 @@ impl<'a> Items<'a> {
         })
     }
 
+    /// Receiver `vt+14(1)` for a known key: the item is owned, as after a purchase that costs nothing; `false` for an
+    /// unknown key.
+    pub fn grant(&mut self, key: &str) -> bool {
+        let known = self.index(key).is_some();
+        self.activate(key);
+        known
+    }
+
     /// Supplier activation `P(k)`: receiver virtual `+18` (byte `+28`); absent keys are false.
     pub fn active(&self, key: &str) -> bool {
         self.candidates.iter().any(|candidate| candidate.key == key && candidate.owned)
@@ -833,13 +841,9 @@ impl<'a> Simulation<'a> {
     pub fn set_time_ratio(&mut self, ratio: f32) {
         self.clock.ratio = ratio;
     }
-    /// Receiver `vt+14(1)` for a known key; `false` for an unknown one.
+    /// [`Items::grant`] on the running progression.
     pub fn grant_item(&mut self, key: &str) -> bool {
-        let known = self.items.candidates.iter().any(|candidate| candidate.key == key);
-        if known {
-            self.items.activate(key);
-        }
-        known
+        self.items.grant(key)
     }
     /// Receiver `vt+14(0)` for a known key; `false` for an unknown one.
     pub fn revoke_item(&mut self, key: &str) -> bool {

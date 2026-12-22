@@ -313,7 +313,7 @@ impl<'s> Capture<'s> {
     fn open_menu(&mut self, session: &mut Session<'s>, page: MenuPage) -> Result<(), String> {
         let tables = session.tables();
         let state = session.state();
-        let snapshot = menu_data::debug_snapshot(
+        let mut snapshot = menu_data::debug_snapshot(
             &self.settings,
             tables,
             state.money,
@@ -321,6 +321,11 @@ impl<'s> Capture<'s> {
             state.clock.seconds,
             state.items.iter().copied(),
         );
+        // `shelf:NAME` shows what NAME holds on disk, also for the save that plays, whose items the menu otherwise takes
+        // from the running world.
+        if matches!(&page, MenuPage::ShelfOf(name) if name == self.settings.game.save.as_str()) {
+            snapshot.playing = None;
+        }
         let mut menu = Menu::new();
         menu.record_text(true);
         menu.open(snapshot);

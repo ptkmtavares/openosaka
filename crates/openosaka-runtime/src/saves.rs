@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use openosaka_config::SaveName;
-use openosaka_content::native_save::{MAX_FILE_SIZE, parse_native_save};
+use openosaka_content::native_save::{MAX_FILE_SIZE, encode_native_save, parse_native_save};
+use openosaka_content::save::ProgressView;
 use openosaka_scene::scene::SceneSetup;
 use openosaka_sim::Tables;
 use openosaka_sim::items::from_save;
@@ -122,6 +123,11 @@ pub enum SavesError {
         /// The name that is taken.
         name: SaveName,
     },
+    /// No item of this key is declared by the rules in force.
+    UnknownItem {
+        /// The key asked for.
+        key: String,
+    },
     /// The file to import is not a save this version reads.
     Image {
         /// The file.
@@ -160,6 +166,7 @@ impl fmt::Display for SavesError {
                 write!(f, "no save named `{name}`; saves: {}", names.join(", "))
             }
             Self::Exists { name } => write!(f, "a save named `{name}` already exists"),
+            Self::UnknownItem { key } => write!(f, "no item `{key}` in the rules in force"),
             Self::Image { path, error } => write!(f, "{} is not a save this version can read: {error}", path.display()),
             Self::FileExists { path } => write!(f, "{} already exists; it is never replaced", path.display()),
             Self::Store(error) => write!(f, "{error}"),
@@ -176,7 +183,7 @@ impl std::error::Error for SavesError {
             Self::Store(source) => Some(source),
             Self::Profile(error) => Some(error),
             Self::Io { source, .. } => Some(source),
-            Self::Unknown { .. } | Self::Exists { .. } | Self::FileExists { .. } => None,
+            Self::Unknown { .. } | Self::Exists { .. } | Self::UnknownItem { .. } | Self::FileExists { .. } => None,
         }
     }
 }
@@ -261,6 +268,35 @@ impl<'t> Saves<'t> {
             error: ValidationError::Invalid(error.to_string()),
         })?;
         Ok(OwnedItems::of(self.tables, &from_save(self.tables, &save.items)))
+    }
+
+    /// Gives the save `name` the items `keys` and, with `money`, sets its balance, holding the session lock. The previous
+    /// file becomes the backup. Returns how many owned items of mods that are off the new file has no room for.
+    ///
+    /// # Errors
+    ///
+    /// The save is unknown, open in a session, or does not read, or the rules in force declare no item of one of `keys`;
+    /// nothing is written then.
+    pub fn grant(&self, name: &SaveName, keys: &[String], money: Option<u32>) -> Result<usize, SavesError> {
+        self.require(name)?;
+        let dir = self.dir_of(name);
+        let setup = SceneSetup::source();
+        let validate = |bytes: &[u8]| validate_image(self.tables, bytes, &setup);
+        let mut store = ProfileStore::open(&dir, &[], false, validate)?;
+        let image = store.current_image().ok_or_else(|| StoreError::RecoveryRequired { backup: dir.join(BACKUP) })?;
+        let invalid =
+            |reason: String| SavesError::Image { path: dir.join(PRIMARY), error: ValidationError::Invalid(reason) };
+        let save = parse_native_save(&image).map_err(|error| invalid(error.to_string()))?;
+        let mut items = from_save(self.tables, &save.items);
+        if let Some(key) = keys.iter().find(|key| !items.grant(key)) {
+            return Err(SavesError::UnknownItem { key: key.clone() });
+        }
+        let records = items.saved_items();
+        let view =
+            ProgressView { camera_words: save.camera_words, balance: money.unwrap_or(save.balance), items: &records };
+        let granted = encode_native_save(&view).map_err(|error| invalid(error.to_string()))?;
+        store.commit(granted, validate)?;
+        Ok(items.dropped_saved)
     }
 
     /// Makes the save `name` from the original's fresh state.
@@ -585,11 +621,26 @@ mod tests {
         let busy = |result: Result<(), SavesError>| matches!(result, Err(SavesError::Store(StoreError::Busy { .. })));
         assert!(busy(saves.rename(&name("a"), &name("c"))));
         assert!(busy(saves.delete(&name("a"))));
+        assert!(busy(saves.grant(&name("a"), &["milk".to_owned()], None).map(|_| ())));
         assert_eq!(names(&saves), ["a", "b"], "refused operations changed nothing");
 
         drop(held);
         assert!(!saves.info(&name("a")).unwrap().in_use);
         saves.delete(&name("a")).unwrap();
+    }
+
+    #[test]
+    fn grant_gives_items_and_money_and_writes_nothing_when_a_key_is_unknown() {
+        let (_scratch, saves) = saves("saves-grant");
+        seed_items(&saves, "a", &[("milk", 0), ("modHat", 1)]);
+        let keys = ["milk".to_owned(), "nothing".to_owned()];
+        assert!(matches!(saves.grant(&name("a"), &keys, Some(5)), Err(SavesError::UnknownItem { .. })));
+        assert!(saves.owned_items(&name("a")).unwrap().items.is_empty(), "nothing was written");
+
+        saves.grant(&name("a"), &keys[..1], Some(5)).unwrap();
+        let owned = saves.owned_items(&name("a")).unwrap();
+        assert_eq!((owned.items, owned.kept), (vec!["milk".to_owned()], vec!["modHat".to_owned()]));
+        assert_eq!(balance(&saves, "a"), 5);
     }
 
     #[test]

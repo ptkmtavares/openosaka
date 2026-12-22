@@ -243,8 +243,8 @@ pub(super) enum PointerKind {
 #[serde(deny_unknown_fields)]
 pub(super) struct MenuOpen {
     /// The page: `settings`, `presets`, `saves`, `mods`, `shelf`, `sheet`, `toast`, `busy`, `peek`,
-    /// `dialog:delete-save`, `dialog:new-save`, `setting:KEY`, `preset:NAME`, `save:NAME`, `shelf:NAME` or `mod:ID`.
-    /// Default `settings`.
+    /// `dialog:delete-save`, `dialog:new-save`, `setting:KEY`, `preset:NAME`, `save:NAME`, `shelf:NAME` (what the save
+    /// holds on disk) or `mod:ID`. Default `settings`.
     pub page: Option<String>,
 }
 
