@@ -1,7 +1,8 @@
+use super::assets::Asset;
 use super::{
     CameraMatrices, FAR_PLANE, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState,
-    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner, contract,
-    parse_value, strip_instance_suffix,
+    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner, ShaderFamily,
+    contract, parse_value, shader_family, strip_instance_suffix,
 };
 use crate::Catalog;
 use crate::debug::ReferenceInputs;
@@ -31,6 +32,45 @@ pub(crate) struct ResolvedSceneQueue<'source> {
     pub(crate) bucket_count: usize,
     pub(crate) submeshes: Vec<usize>,
     pub(crate) materials: Vec<SceneMaterialOwner>,
+    /// How far the vertices of a rigid row of a mod's model get from their node, in the node's units, so that a node
+    /// shrunk to nothing is left undrawn; `None` for every other row.
+    reach: Option<f32>,
+}
+
+/// World reach under which a mod's row is not drawn: far under a pixel from any of the room's cameras. A mod parks the
+/// parts of an effect between showings by shrinking their nodes (a clip may not scale to zero), and each would still
+/// cost a draw.
+const MIN_DRAWN_REACH: f32 = 0.025;
+
+impl ResolvedSceneQueue<'_> {
+    /// Whether `world`, the matrix of the row's node, shrinks everything the row draws to nothing.
+    pub(crate) fn collapsed(&self, world: &Mat4) -> bool {
+        self.reach.is_some_and(|reach| collapsed(reach, world))
+    }
+}
+
+/// Whether vertices within `reach` of their node all land within [`MIN_DRAWN_REACH`] of it under `world`.
+fn collapsed(reach: f32, world: &Mat4) -> bool {
+    let axis_squared = |row: usize| world[row..row + 3].iter().map(|value| value * value).sum::<f32>();
+    let longest_squared = axis_squared(0).max(axis_squared(4)).max(axis_squared(8));
+    longest_squared * reach * reach < MIN_DRAWN_REACH * MIN_DRAWN_REACH
+}
+
+/// The reach of a row whose node's matrix places its vertices: a mesh of a mod's model with no skinned, simulated or
+/// overlay submesh.
+fn rigid_reach(asset: &Asset, mesh_index: usize) -> Option<f32> {
+    if asset.is_base() {
+        return None;
+    }
+    asset.model.meshes[mesh_index].submeshes.iter().try_fold(0.0_f32, |reach, submesh| {
+        let material = &asset.model.materials[submesh.material_index];
+        let geometry = &asset.model.geometries[submesh.geometry_index];
+        if !matches!(shader_family(geometry, material), Ok(ShaderFamily::Room | ShaderFamily::Static)) {
+            return None;
+        }
+        let [half_extent, x, y, z] = *asset.geometry_bounds.get(submesh.geometry_index)?;
+        Some(reach.max((x * x + y * y + z * z).sqrt() + half_extent * 3.0_f32.sqrt()))
+    })
 }
 
 /// The only geometry whose `+0x41` is 1 in the captures (60/61 snapshots are 0); its
@@ -125,6 +165,7 @@ fn append_scene_node_queues<'source>(
                 bucket_count: QUEUE_BUCKET_COUNT,
                 submeshes,
                 materials,
+                reach: rigid_reach(asset, mesh_index),
             });
         }
     }
@@ -449,4 +490,20 @@ pub(crate) fn argb_rgba(color: u32) -> [f32; 4] {
         (color & 0xff) as f32 / CHANNEL_MAX,
         ((color >> 24) & 0xff) as f32 / CHANNEL_MAX,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_row_shrunk_to_nothing_on_every_axis_is_left_undrawn() {
+        let scaled = |x: f32, y: f32, z: f32| -> Mat4 {
+            [x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, z, 0.0, 500.0, 60.0, 7.0, 1.0]
+        };
+        assert!(collapsed(40.0, &scaled(0.0004, 0.0004, 0.0004)), "parked under a parked parent");
+        assert!(!collapsed(40.0, &scaled(0.02, 0.02, 0.02)), "small but visible");
+        assert!(!collapsed(40.0, &scaled(1.0, 0.0004, 0.0004)), "a thin line still draws");
+        assert!(!collapsed(4000.0, &scaled(0.001, 0.001, 0.001)), "a model in small units is not nothing");
+    }
 }

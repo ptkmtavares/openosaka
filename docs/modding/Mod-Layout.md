@@ -128,6 +128,10 @@ Models must be rigid, with at least one submesh and no skeleton or physics descr
 node translation, rotation and scale channels of their paired model. Resources in the private namespace belong to
 their declaring mod and cannot be patched by another pack.
 
+A clip may not scale a node to zero. To put a part away between showings, scale its node to almost nothing: a rigid
+mesh of a mod that ends up within 0.025 world units of its node's origin is not drawn. A part left small but larger than
+that costs a draw in every frame.
+
 ## Adding versus replacing
 
 A replacement uses a name that the base content already uses. An added resource needs something that refers to it, such

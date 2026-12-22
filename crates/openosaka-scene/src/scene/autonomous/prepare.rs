@@ -122,6 +122,9 @@ impl<'source> AutonomousScene<'source> {
                 continue;
             }
             let world = self.pose.global_at(queue.transform_node, epoch)?;
+            if queue.collapsed(&world) {
+                continue;
+            }
             let signed_depth = math::transform_position([world[12], world[13], world[14]], &camera.view)[2];
             if !signed_depth.is_finite() {
                 return Err(contract(format!(
