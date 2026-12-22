@@ -31,9 +31,12 @@ impl AutonomousScene<'_> {
             let node = queue.transform_node;
             if !self.pose.render_enabled(node)?
                 || self.pose.node_name(node)? == SHADOW_NODE
-                || self.prop_roots.get(queue.asset_index).copied().flatten().is_some_and(|root| {
-                    self.pose.render_gate(root).is_ok_and(|gate| gate == 0.0)
-                })
+                || self
+                    .prop_roots
+                    .get(queue.asset_index)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|root| self.pose.render_gate(root).is_ok_and(|gate| gate == 0.0))
             {
                 continue;
             }
@@ -72,7 +75,8 @@ impl AutonomousScene<'_> {
                     _ => {
                         let world = self.pose.global_at(node, epoch)?;
                         vertices.extend(rows.map(|row| {
-                            let field = |at: usize| f32::from_le_bytes([row[at], row[at + 1], row[at + 2], row[at + 3]]);
+                            let field =
+                                |at: usize| f32::from_le_bytes([row[at], row[at + 1], row[at + 2], row[at + 3]]);
                             project(math::transform_position([field(0), field(4), field(8)], &world))
                         }));
                     }

@@ -435,7 +435,8 @@ impl GpuContext {
                         .map(|((_, resources), uniforms)| (scene, resources, uniforms))
                 });
                 encoded = (|| {
-                    let bundle = primary_uniforms.retained_bundle().filter(|_| self.retain_draws && scene.fade.is_none());
+                    let bundle =
+                        primary_uniforms.retained_bundle().filter(|_| self.retain_draws && scene.fade.is_none());
                     // With a fade, the room first, then the fade over it, then what of the interface is in this pass.
                     let room = match scene.fade {
                         Some(_) => scene.interface_start().unwrap_or(scene.draws.len()).min(world_end),
