@@ -10,6 +10,7 @@ creating a starter, changing order and removing mods do not.
 ```sh
 openosaka mod init <id> <directory> [--template material|decor|sound-event|rules] # create a starter
 openosaka mod targets [prefix]      # list available targets; --model names the model for patch targets
+openosaka mod export <resource> <file> # write a texture, UI image or sound as PNG or WAV
 openosaka mod add <folder|zip>    # copy the mod into the mods directory, convert it, validate it, list it
 openosaka mod build [id]          # convert again after editing the mod in the mods directory (every mod without an id)
 openosaka mod build --check <source> [--pack <zip>] # validate without installing; optionally pack a zip

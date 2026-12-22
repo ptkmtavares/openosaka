@@ -482,6 +482,17 @@ pub(crate) enum ModCommand {
         #[arg(long)]
         model: Option<String>,
     },
+    /// Write a texture, UI image or sound of the content as PNG or WAV, to draw or cut a replacement over it
+    #[command(long_about = "Write a texture, UI image or sound of the content as PNG or WAV, to draw or cut a \
+replacement over it.\n\nWhat is written is what the game plays: the base content with the installed mods applied.\n\n\
+The files derive from the original game you imported. Keep them for your own use; do not publish them, and do not ship \
+them in a mod you share.")]
+    Export {
+        /// The resource, as `textures/<name>`, `ui/<name>` or `sounds/<name>` (`openosaka mod targets` lists them)
+        resource: String,
+        /// The .png or .wav file to write; it must not exist
+        file: PathBuf,
+    },
     /// Create a mod project
     Init {
         /// The new mod's id

@@ -78,6 +78,11 @@ The imported content is plain files under `<content>/base/`. The first line prin
 `<content>/base/content.toml` lists every resource of the base content, one entry per resource, with the `logical`
 name to use.
 
+The images and sounds there are in formats few programs open. `openosaka mod export textures/OSAKA_FACE_1 face.png`
+writes a texture or UI image as PNG, and `openosaka mod export sounds/HELI2 heli.wav` a sound as WAV, as the game
+plays them with the installed mods. Draw or cut your replacement over them. These files derive from the original game:
+keep them for your own use, and do not publish them or ship them in a mod.
+
 After `mod add`, `openosaka mod list` prints `(replaces base)` next to each resource of your mod that the base content
 already has. If a resource you meant to replace is not marked, you probably misspelled its name; it was added as a new
 resource that nothing uses.

@@ -217,6 +217,11 @@ fn run_inner(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Bo
         ModCommand::Targets { prefix, model } => {
             print_targets(&content, &mods, prefix.as_deref(), model.as_deref())?;
         }
+        ModCommand::Export { resource, file } => {
+            let exported = modpack::export(&content, &mods, &resource, &file)?;
+            println!("{} ({}) written to {}", exported.logical, exported.summary, file.display());
+            println!("It derives from the original game: keep it for your own use.");
+        }
         ModCommand::Init { id, directory, template } => {
             let name = match template {
                 ModTemplate::Material => {

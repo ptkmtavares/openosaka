@@ -2,6 +2,7 @@
 
 Read [`Sounds.md`](../../../docs/modding/Sounds.md), [Animation cue nodes](../../../docs/modding/Animations.md#sound-cues) and [Luau audio events](../../../docs/modding/Rules.md#actions-faces-and-audio-events).
 
+- Hear and measure the original before replacing it: `openosaka mod export sounds/<name> <file.wav>`. Keep exports out of the package: they derive from the original game.
 - Replace a stock sound or ending music in `sounds/` at its existing logical name. Use `cue` to retarget a dispatch key
   and `sound_cue` or `sound_element` for scene traversal and gating. Keep required sounds and cue nodes when replacing
   an asset that carries them.

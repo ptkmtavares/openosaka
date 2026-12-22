@@ -15,6 +15,7 @@
 mod anim_in;
 mod author;
 mod build;
+mod export;
 mod install;
 mod lint;
 mod list;
@@ -26,10 +27,12 @@ mod sound_in;
 mod texture_in;
 mod transaction;
 mod wav_in;
+mod wav_out;
 
 pub use anim_in::convert_animation;
 pub use author::{check, init, init_decor, init_rules, init_sound_event};
 pub use build::{BuildOutcome, BuildReport, build};
+pub use export::{Exported, export};
 pub use install::{AddReport, RemovalReport, UpdateReport, add, archive_id, remove, update};
 pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, list};
 pub use model_in::convert_model;

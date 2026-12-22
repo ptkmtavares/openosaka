@@ -2,6 +2,7 @@
 
 Read [`Textures-and-UI.md`](../../../docs/modding/Textures-and-UI.md) and [`Mod-Layout.md`](../../../docs/modding/Mod-Layout.md). Separate model and catalog textures under `textures/` from UI resources under `ui/`.
 
+- Open the original before drawing over it: `openosaka mod export textures/<name> <file.png>` (or `ui/<name>`) writes what the game shows, with its size, alpha and layout. Keep exports out of the package: they derive from the original game.
 - Replace an existing resource by logical name. For a new image, specify its consumer: a material, face slot, shop card, clothing sprite or ending material. Follow the topic for that consumer's exact naming rules.
 - Check the required color or mask encoding, alpha, cursor behavior and dimensions for the specific asset. Keep `ui/clip_<n>` masks distinct from ordinary color images. Check mipmaps and compression in the converted asset when quality at another zoom or device matters.
 

@@ -2,7 +2,7 @@
 
 use super::build::{BuildReport, convert_to, in_mod};
 use super::install::{LIMITS, ModSource};
-use super::reject;
+use super::{reject, wav_out};
 use crate::Result;
 use openosaka_content::{BuildRecord, MANIFEST_FILE, MOD_API};
 use std::collections::HashSet;
@@ -147,25 +147,15 @@ pub fn init_sound_event(id: &str, directory: &Path) -> Result<()> {
     if !openosaka_content::is_valid_slug(id) {
         return Err(reject(format!("invalid mod ID: {id:?}")));
     }
-    let mut wav = Vec::new();
-    let samples = 3840_u32;
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + samples * 2).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16_u32.to_le_bytes());
-    wav.extend_from_slice(&1_u16.to_le_bytes());
-    wav.extend_from_slice(&1_u16.to_le_bytes());
-    wav.extend_from_slice(&48000_u32.to_le_bytes());
-    wav.extend_from_slice(&96000_u32.to_le_bytes());
-    wav.extend_from_slice(&2_u16.to_le_bytes());
-    wav.extend_from_slice(&16_u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&(samples * 2).to_le_bytes());
-    for index in 0..samples {
-        let t = index as f32 / 48000.0;
-        let amplitude = (std::f32::consts::TAU * 660.0 * t).sin() * (1.0 - index as f32 / samples as f32);
-        wav.extend_from_slice(&((amplitude * 2048.0) as i16).to_le_bytes());
-    }
+    let count = 3840_u32;
+    let samples: Vec<i16> = (0..count)
+        .map(|index| {
+            let t = index as f32 / 48000.0;
+            let amplitude = (std::f32::consts::TAU * 660.0 * t).sin() * (1.0 - index as f32 / count as f32);
+            (amplitude * 2048.0) as i16
+        })
+        .collect();
+    let wav = wav_out::pcm16(1, 48_000, &samples)?;
     fs::create_dir(directory)?;
     let mut directories = Vec::new();
     let mut files = Vec::new();

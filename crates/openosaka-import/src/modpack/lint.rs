@@ -175,7 +175,7 @@ fn is_patch(logical: &str) -> bool {
 }
 
 /// ` (did you mean `x`?)` for the candidate closest to `name`, when it is close enough to be a slip of the pen.
-fn suggestion<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> String {
+pub(super) fn suggestion<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> String {
     let file = name.rsplit('/').next().unwrap_or(name).len();
     let limit = (file / 3).clamp(1, 3);
     candidates
