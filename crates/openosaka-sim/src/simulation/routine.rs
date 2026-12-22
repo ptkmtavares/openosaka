@@ -1,5 +1,6 @@
-//! Bounded, renderer-independent routine checkpoints.
+//! Bounded, renderer-independent routine checkpoints, and what she owes across the time the game is closed.
 use super::Simulation;
+use crate::action::{Command, Name};
 use std::fmt;
 
 /// Why a routine image cannot be captured or restored.
@@ -30,6 +31,15 @@ pub const MAX_ROUTINE_IMAGE_SIZE: usize = 4 * 1024 * 1024;
 const MAGIC: &[u8; 8] = b"OSROUT05";
 
 pub(crate) const MAX_ROUTINE_CUES: usize = 4096;
+
+/// What she owes from before the game closed: the gifts and counts still queued and the reactions still waiting. The
+/// catch-up of the time in between runs without them, since it neither gives nor counts; the observed session gets them
+/// back.
+#[derive(Debug, Default)]
+pub struct Owed {
+    cues: Vec<Command>,
+    reactions: Vec<usize>,
+}
 
 pub(crate) struct Writer {
     bytes: Vec<u8>,
@@ -165,6 +175,70 @@ impl<'a> Reader<'a> {
 }
 
 impl<'a> Simulation<'a> {
+    /// Takes what she owes out of the queue and the waiting reactions.
+    pub fn take_owed(&mut self) -> Owed {
+        // `split_off` leaves the queue of reactions the room it was given.
+        Owed { cues: self.controller.take_progression_cues(), reactions: self.brain.pending.split_off(0) }
+    }
+
+    /// Encodes what she owes, which is kept apart from the routine image: it can be written when
+    /// [`Self::routine_image`] cannot, and read by a run that does not resume the image.
+    ///
+    /// # Errors
+    /// Returns [`RoutineError::Invalid`] if it cannot be represented.
+    pub fn owed_image(&self) -> Result<Vec<u8>, RoutineError> {
+        let mut out = Writer::new();
+        out.len(self.brain.pending.len())?;
+        for name in self.reaction_state().1 {
+            out.text(name)?;
+        }
+        out.len(self.controller.progression_cues().count())?;
+        for cue in self.controller.progression_cues() {
+            let (gift, key) = match cue.name.gift() {
+                Some(key) => (true, key),
+                None => (false, cue.name.counter().ok_or(RoutineError::Invalid)?),
+            };
+            out.bool(gift);
+            out.text(key)?;
+            out.params(&cue.params)?;
+        }
+        out.finish()
+    }
+
+    /// Decodes [`Self::owed_image`] of the same content and build.
+    ///
+    /// # Errors
+    /// Returns [`RoutineError`] for a malformed or incompatible image.
+    pub fn read_owed(&self, bytes: &[u8]) -> Result<Owed, RoutineError> {
+        let mut input = Reader::new(bytes)?;
+        let mut owed = Owed::default();
+        for _ in 0..input.len(self.rules.reactions().len())? {
+            owed.reactions.push(self.read_reaction(&mut input)?);
+        }
+        for _ in 0..input.len(MAX_ROUTINE_CUES)? {
+            let gift = input.bool()?;
+            let key = input.text(256)?;
+            let name = if gift { Name::give(key) } else { Name::count(key) };
+            owed.cues.push(Command { name, params: input.params()? });
+        }
+        input.finish()?;
+        Ok(owed)
+    }
+
+    /// The position of the reaction whose name comes next.
+    fn read_reaction(&self, input: &mut Reader<'_>) -> Result<usize, RoutineError> {
+        let name = input.text(256)?;
+        self.rules.reactions().iter().position(|reaction| reaction.name == name).ok_or(RoutineError::Invalid)
+    }
+
+    /// Ends the catch-up: the observed session starts, with what she owes ahead of everything queued.
+    pub fn begin_observed_routine(&mut self, owed: Owed) {
+        self.updates = 0;
+        self.brain.pending.extend(owed.reactions);
+        self.controller.push_front(owed.cues);
+        self.latch_reactions();
+    }
+
     /// Encodes renderer-independent routine state, without the authoritative wallet or inventory. Of the durable
     /// progress it holds only the counters that reset when she wakes.
     ///
@@ -312,14 +386,10 @@ impl<'a> Simulation<'a> {
         };
         self.brain.shop_shown = false;
         self.brain.ending_started = false;
-        let reaction = |input: &mut Reader<'_>| {
-            let name = input.text(256)?;
-            self.rules.reactions().iter().position(|reaction| reaction.name == name).ok_or(RoutineError::Invalid)
-        };
-        self.brain.reacting = if input.bool()? { Some(reaction(&mut input)?) } else { None };
+        self.brain.reacting = if input.bool()? { Some(self.read_reaction(&mut input)?) } else { None };
         self.brain.pending.clear();
         for _ in 0..input.len(self.rules.reactions().len())? {
-            let index = reaction(&mut input)?;
+            let index = self.read_reaction(&mut input)?;
             self.brain.pending.push(index);
         }
         let wake = self.brain.counters.wake_values().count();

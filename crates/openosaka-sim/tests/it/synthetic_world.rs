@@ -180,6 +180,51 @@ fn a_reaction_is_queued_when_the_queue_drains_and_survives_a_routine_image() {
     assert_eq!((sim.rng_state(), sim.updates()), (restored.rng_state(), restored.updates()));
 }
 
+/// A gift or count still queued, or waiting with a reaction, when the game closes is not spent on the catch-up, which
+/// neither gives nor counts: the observed session gets it, whether the catch-up resumed the routine or rebuilt it.
+#[test]
+fn what_she_owes_waits_for_the_observed_session() {
+    let source = r#"data:extend {
+        { type = "counter", name = "owed:visits", max = 9 },
+        { type = "script", name = "owed:later", run = function(a) a.emit("stand", "200t"); a.count("owed:visits", 1) end },
+        { type = "script", name = "owed:parcel", run = function(a) a.give("milk"); a.emit("stand", "2t") end },
+        { type = "reaction", name = "owed:thanks", trigger = "item-worn", item = "greenCap", script = "owed:parcel" },
+    }"#;
+    let mods = [ModRules {
+        id: "owed".to_owned(),
+        files: vec![RuleFile { name: "owed/gift.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let given = |sim: &Simulation<'_>| (sim.items().active("milk"), sim.counters().value("owed:visits", sim.date()));
+
+    let mut live = world.simulation(3);
+    assert!(live.run_script("owed:later", true).unwrap());
+    live.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    live.wear_accessory("greenCap");
+    live.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    assert_eq!(given(&live), (false, Some(0)), "the game closes before either");
+    let (image, owed) = (live.routine_image().unwrap(), live.owed_image().unwrap());
+
+    for resumed in [true, false] {
+        let mut sim = world.simulation(3);
+        sim.wear_accessory("greenCap");
+        if resumed {
+            sim.restore_routine(&image).unwrap();
+        }
+        drop(sim.take_owed());
+        let owed = sim.read_owed(&owed).unwrap();
+        for _ in 0..3000 {
+            sim.step_routine(INTERVAL_MS).unwrap();
+        }
+        sim.begin_observed_routine(owed);
+        for _ in 0..3000 {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        }
+        assert_eq!(given(&sim), (true, Some(1)), "resumed: {resumed}");
+    }
+}
+
 /// `a.wear` puts an owned accessory on with the pieces of its set and takes off the others of their buckets;
 /// `a.unwear` takes the set off, and a `changeAcce` that draws one piece wears the other.
 #[test]

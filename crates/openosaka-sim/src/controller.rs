@@ -460,6 +460,22 @@ impl Controller {
         self.state = ControllerMode::Idle;
         self.blend = false;
     }
+    /// The queued gifts and counts.
+    pub(crate) fn progression_cues(&self) -> impl Iterator<Item = &Command> {
+        self.queue.iter().filter(|command| command.name.changes_progression())
+    }
+    /// Takes [`Self::progression_cues`] out of the queue.
+    pub(crate) fn take_progression_cues(&mut self) -> Vec<Command> {
+        let cues = self.progression_cues().cloned().collect();
+        self.queue.retain(|command| !command.name.changes_progression());
+        cues
+    }
+    /// Puts `cues` ahead of the queue, in their order.
+    pub(crate) fn push_front(&mut self, cues: Vec<Command>) {
+        for cue in cues.into_iter().rev() {
+            self.queue.push_front(cue);
+        }
+    }
     /// True when no command is queued.
     pub fn queue_is_empty(&self) -> bool {
         self.queue.is_empty()

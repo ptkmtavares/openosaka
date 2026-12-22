@@ -32,8 +32,8 @@ pub(crate) use stage::rename_new;
 
 /// Extra space for the runtime header and checksum around the simulation image.
 const ROUTINE_ENVELOPE_LIMIT: usize = 128;
-/// Bounds memory and disk use for an optional simulation checkpoint and its envelope.
-const MAX_ROUTINE_SIZE: usize = openosaka_sim::simulation::MAX_ROUTINE_IMAGE_SIZE + ROUTINE_ENVELOPE_LIMIT;
+/// Bounds memory and disk use for an optional simulation checkpoint, what she owes beside it and their envelope.
+const MAX_ROUTINE_SIZE: usize = 2 * openosaka_sim::simulation::MAX_ROUTINE_IMAGE_SIZE + ROUTINE_ENVELOPE_LIMIT;
 
 /// Reported by `ProfileStore::recovery` after an explicit `recover` open.
 #[derive(Debug, Clone, PartialEq, Eq)]

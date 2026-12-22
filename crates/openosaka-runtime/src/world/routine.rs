@@ -5,7 +5,7 @@ use openosaka_sim::{
     Tables,
     original::DAY_SECONDS,
     scheduler::INTERVAL_MS,
-    simulation::{RoutineError, Simulation},
+    simulation::{Owed, RoutineError, Simulation},
     world::WorldClock,
 };
 
@@ -28,9 +28,11 @@ const SAVE_HASH_END: usize = IDENTITY_END + blake3::OUT_LEN;
 const CLOSED_END: usize = SAVE_HASH_END + size_of::<u64>();
 /// End of the game-day seconds at that time.
 const SECONDS_END: usize = CLOSED_END + size_of::<f32>();
-/// Length of the fixed header; the simulation's routine image follows it and a checksum of everything before closes
-/// the file.
+/// Length of the fixed header. What she owes follows it, after its length, then the simulation's routine image; a
+/// checksum of everything before closes the file.
 const HEADER_LEN: usize = SECONDS_END;
+/// End of the length of what she owes.
+const OWED_START: usize = HEADER_LEN + size_of::<u32>();
 /// Bound catch-up to two game hours (about 3,600 normal simulation updates with no presentation).
 const MAX_SECONDS: f64 = 7200.0;
 /// Largest content manifest or build record read to identify the content.
@@ -57,6 +59,8 @@ struct Record {
     closed_ms: u64,
     /// Game-day seconds then.
     seconds: f32,
+    /// What she owed then ([`Simulation::owed_image`]), which waits however long she was away.
+    owed: Vec<u8>,
     /// The simulation's routine image; empty when the run closed with a transaction in flight (see
     /// [`Publisher::publish`]), which keeps only the clock anchor.
     image: Vec<u8>,
@@ -142,6 +146,15 @@ impl Launch {
             Some(sim) => (sim, elapsed),
             None => (build(Some(add_seconds(target, -MAX_SECONDS)))?, MAX_SECONDS),
         };
+        // The catch-up runs without what she owes, so that it is not spent on time nobody sees. A resumed image holds
+        // it too, and the record has it apart for the runs that resume none.
+        drop(sim.take_owed());
+        let owed = self.former.as_ref().map_or_else(Owed::default, |record| {
+            sim.read_owed(&record.owed).unwrap_or_else(|error| {
+                crate::warning!("saves", "could not read what was waiting from the previous routine: {error}");
+                Owed::default()
+            })
+        });
         // One update advances the clock by `WorldClock::of(tables).ratio` game seconds at normal speed, which is the
         // `quantum` here. Advance whole callbacks, then align the sub-callback remainder without running a truncated
         // actor update or changing the supplier phase.
@@ -152,7 +165,7 @@ impl Launch {
         if seconds > 0.0 {
             sim.set_world_seconds(target);
         }
-        sim.begin_observed_routine();
+        sim.begin_observed_routine(owed);
         Ok(sim)
     }
 }
@@ -161,16 +174,21 @@ impl Launch {
 pub(super) struct Publisher(blake3::Hash);
 
 impl Publisher {
-    /// Writes the routine next to the save: the simulation's image, or only the clock anchor when a transaction was in
-    /// flight. A failure is a `warning:`.
+    /// Writes the routine next to the save: what she owes and the simulation's image, or only what she owes and the clock
+    /// anchor when a transaction was in flight. A failure is a `warning:`.
     pub(super) fn publish(&self, store: &mut ProfileStore, sim: &Simulation<'_>) {
         let Some(save) = store.current_image() else { return };
-        let encoded = |image: &[u8]| encode(&self.0, &save, now_ms(), sim.clock().seconds, image);
-        let result = match sim.routine_image() {
-            Ok(image) => store.write_routine(&encoded(&image)),
+        let images = sim.owed_image().and_then(|owed| match sim.routine_image() {
+            Ok(image) => Ok((owed, image)),
             // If an offer, a consumable or the ending was in flight, keep the clock anchor but do not resume
             // the transaction. Start a new recent routine around that clock at the next visit.
-            Err(RoutineError::UnsafeChain) => store.write_routine(&encoded(&[])),
+            Err(RoutineError::UnsafeChain) => Ok((owed, Vec::new())),
+            Err(error) => Err(error),
+        });
+        let result = match images {
+            Ok((owed, image)) => {
+                store.write_routine(&encode(&self.0, &save, now_ms(), sim.clock().seconds, &owed, &image))
+            }
             Err(error) => {
                 crate::warning!("saves", "routine cannot be resumed: {error}");
                 store.invalidate_routine()
@@ -220,15 +238,17 @@ fn future(bytes: &[u8]) -> bool {
             .is_some_and(|raw| u32::from_le_bytes(raw) > VERSION)
 }
 
-/// The routine file: header, `image`, then the checksum of both.
-fn encode(identity: &blake3::Hash, save: &[u8], closed_ms: u64, seconds: f32, image: &[u8]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(HEADER_LEN + image.len() + blake3::OUT_LEN);
+/// The routine file: header, `owed` after its length, `image`, then the checksum of all of it.
+fn encode(identity: &blake3::Hash, save: &[u8], closed_ms: u64, seconds: f32, owed: &[u8], image: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(OWED_START + owed.len() + image.len() + blake3::OUT_LEN);
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&VERSION.to_le_bytes());
     bytes.extend_from_slice(identity.as_bytes());
     bytes.extend_from_slice(blake3::hash(save).as_bytes());
     bytes.extend_from_slice(&closed_ms.to_le_bytes());
     bytes.extend_from_slice(&seconds.to_le_bytes());
+    bytes.extend_from_slice(&(owed.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(owed);
     bytes.extend_from_slice(image);
     let checksum = blake3::hash(&bytes);
     bytes.extend_from_slice(checksum.as_bytes());
@@ -239,7 +259,7 @@ fn encode(identity: &blake3::Hash, save: &[u8], closed_ms: u64, seconds: f32, im
 /// day.
 fn decode(mut bytes: Vec<u8>, identity: &blake3::Hash, save: &[u8]) -> Option<Record> {
     let end = bytes.len().checked_sub(blake3::OUT_LEN)?;
-    if end < HEADER_LEN
+    if end < OWED_START
         || bytes.get(..MAGIC_LEN)? != MAGIC
         || bytes.get(MAGIC_LEN..PREFIX_LEN)? != VERSION.to_le_bytes()
         || bytes.get(PREFIX_LEN..IDENTITY_END)? != identity.as_bytes()
@@ -253,9 +273,12 @@ fn decode(mut bytes: Vec<u8>, identity: &blake3::Hash, save: &[u8]) -> Option<Re
     if !(0.0..DAY_SECONDS).contains(&seconds) {
         return None;
     }
+    let owed_len = u32::from_le_bytes(bytes.get(HEADER_LEN..OWED_START)?.try_into().ok()?);
+    let image_start = OWED_START.checked_add(usize::try_from(owed_len).ok()?).filter(|&start| start <= end)?;
     bytes.truncate(end);
-    let image = bytes.split_off(HEADER_LEN);
-    Some(Record { closed_ms, seconds, image })
+    let image = bytes.split_off(image_start);
+    let owed = bytes.split_off(OWED_START);
+    Some(Record { closed_ms, seconds, owed, image })
 }
 
 /// `start` moved by `elapsed` seconds, wrapped into the game day.
@@ -269,7 +292,7 @@ mod tests {
 
     #[test]
     fn routine_wall_time_wraps_at_midnight_and_never_runs_backwards() {
-        let record = Record { closed_ms: 30_000, seconds: 86_395.0, image: Vec::new() };
+        let record = Record { closed_ms: 30_000, seconds: 86_395.0, owed: Vec::new(), image: Vec::new() };
         for (now, clock, elapsed) in [(29_999, 86_395.0, 0.0), (40_000, 5.0, 10.0), (90_040_000, 3605.0, 90_010.0)] {
             let (actual_clock, actual_elapsed) = record.target_at(now);
             assert_eq!((actual_clock, actual_elapsed), (clock, elapsed), "wall time {now}");
@@ -283,13 +306,14 @@ mod tests {
     }
 
     fn encoded(seconds: f32, image: &[u8]) -> Vec<u8> {
-        encode(&content_identity(), SAVE, 42_000, seconds, image)
+        encode(&content_identity(), SAVE, 42_000, seconds, b"owed", image)
     }
 
     #[test]
     fn a_record_survives_an_encode_decode_round_trip() {
         let record = decode(encoded(123.5, b"image"), &content_identity(), SAVE).unwrap();
         assert_eq!((record.closed_ms, record.seconds, record.image.as_slice()), (42_000, 123.5, b"image".as_slice()));
+        assert_eq!(record.owed, b"owed");
         let anchor = decode(encoded(0.0, &[]), &content_identity(), SAVE).unwrap();
         assert!(anchor.image.is_empty(), "a clock anchor carries no image");
     }
@@ -307,13 +331,14 @@ mod tests {
             ("save hash", IDENTITY_END),
             ("closed time", SAVE_HASH_END),
             ("seconds", CLOSED_END),
-            ("image", HEADER_LEN),
+            ("owed length", HEADER_LEN),
+            ("owed", OWED_START),
         ] {
             let mut damaged = good.clone();
             damaged[offset] ^= 1;
             assert!(decode(damaged, &identity, SAVE).is_none(), "{field}");
         }
-        assert!(decode(good[..HEADER_LEN].to_vec(), &identity, SAVE).is_none(), "truncated");
+        assert!(decode(good[..OWED_START].to_vec(), &identity, SAVE).is_none(), "truncated");
         assert!(decode(Vec::new(), &identity, SAVE).is_none(), "empty");
     }
 

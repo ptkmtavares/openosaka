@@ -52,7 +52,7 @@ pub use error::SimulationError;
 mod marker;
 mod reactions;
 pub(crate) mod routine;
-pub use routine::{MAX_ROUTINE_IMAGE_SIZE, RoutineError};
+pub use routine::{MAX_ROUTINE_IMAGE_SIZE, Owed, RoutineError};
 mod speech;
 
 /// Capacity the expansion scratch and the controller's queue start at: the commands of the longest script, with room to
@@ -479,12 +479,6 @@ impl<'a> Simulation<'a> {
         Ok(())
     }
 
-    /// The offline updates precede the observed session; online input and journal indices start at zero.
-    pub fn begin_observed_routine(&mut self) {
-        self.updates = 0;
-        self.latch_reactions();
-    }
-
     /// The update half of `00459880`. The ending scene updates first; a frozen frame stops there, skipping the
     /// world tick, shop, actor and camera updates. Otherwise world time advances, the shop update gates
     /// actor dt (`00445630`), then root preparation and the controller update run.
@@ -589,7 +583,7 @@ impl<'a> Simulation<'a> {
         if !offline {
             self.evaluate_decorations()?;
         }
-        self.await_reactions();
+        self.await_reactions(offline);
         self.updates += 1;
         Ok(StepOutcome { frozen: false })
     }

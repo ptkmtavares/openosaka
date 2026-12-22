@@ -1,5 +1,6 @@
 //! `reaction`: the events a world watches for the rules' reactions. What happened in an update is handed to the actor at
-//! its end; she queues the scripts when nothing waits behind what she is doing ([`Brain`](super::Brain)).
+//! its end; she queues the scripts when nothing waits behind what she is doing ([`Brain`](super::Brain)). The catch-up
+//! of the time the game was closed neither fires nor runs any.
 
 use super::Simulation;
 use crate::events::{Trigger, Watcher};
@@ -32,8 +33,12 @@ impl Simulation<'_> {
         self.reactions.watcher = watcher;
     }
 
-    /// Hands the actor the reactions whose events happened in the update just simulated.
-    pub(super) fn await_reactions(&mut self) {
+    /// Hands the actor the reactions whose events happened in the update just simulated; an `offline` one is dropped.
+    pub(super) fn await_reactions(&mut self, offline: bool) {
+        if offline {
+            self.reactions.fired.clear();
+            return;
+        }
         if self.reactions.watcher.is_empty() {
             return;
         }

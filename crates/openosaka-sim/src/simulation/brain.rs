@@ -162,7 +162,8 @@ impl Brain {
         if drained {
             self.reacting = None;
         }
-        let reacted = drained && self.react(world, controller, objects, rng, offline)?;
+        // What waits is for the player to see: the catch-up of the time the game was closed leaves it waiting.
+        let reacted = drained && !offline && self.react(world, controller, objects, rng)?;
         if drained && !reacted && controller.current().is_none() {
             let facts = self.facts(world, hour, offline);
             key = pick_logged(rules, FALLBACK, rules.fallback(), &facts, rng, picks.as_deref_mut())
@@ -197,14 +198,13 @@ impl Brain {
         controller: &mut Controller,
         objects: &Objects<'_>,
         rng: &mut Rng,
-        offline: bool,
     ) -> Result<bool, ExpansionError> {
         let rules = world.rules;
         while !self.pending.is_empty() {
             let index = self.pending.remove(0);
             let Some(reaction) = rules.reactions().get(index) else { continue };
             if let Some(when) = &reaction.when {
-                let facts = self.facts(world, hour_of_day(world.seconds), offline);
+                let facts = self.facts(world, hour_of_day(world.seconds), false);
                 let held =
                     with_facts(rules, &facts, rng, |call| holds(rules, "a reaction's `when`", when, call.table()))
                         .map_err(ExpansionError::Script)?;
@@ -212,7 +212,7 @@ impl Brain {
                     continue;
                 }
             }
-            if self.select(&reaction.script, world, controller, objects, rng, Origin::Game { offline })? {
+            if self.select(&reaction.script, world, controller, objects, rng, Origin::Game { offline: false })? {
                 self.reacting = Some(index);
                 return Ok(true);
             }

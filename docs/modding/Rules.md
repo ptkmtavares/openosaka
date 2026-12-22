@@ -192,6 +192,10 @@ data:extend {
 }
 ```
 
+While the game catches up on the time it was closed, no reaction fires or runs. One still waiting when the player quits
+waits until they are back, however long that takes; so do the `a.give` and `a.count` still queued, which then go ahead of
+the rest of the queue. A change of the mods, the game or the save in between drops them.
+
 `world_state` in `openosaka debug run` and `debug mcp` lists the reaction whose script is queued as `reaction` and the
 ones that wait as `waiting_reactions`. The `poke` tool clicks her there.
 
@@ -270,7 +274,8 @@ data:extend {
   that of its last change. Without it only a script changes it.
 - A change is saved at once. A counter stays in the save while its mod is off and comes back with it; a save has room for
   255 of them. A save that holds a counter is in a newer format than one without.
-- While the game catches up on the time it was closed, scripts neither count nor give.
+- While the game catches up on the time it was closed, scripts neither count nor give. What was queued before the player
+  quit is kept for when they are back, as with [reactions](#reactions).
 - See the values with `openosaka save show` or in `world_state`, and set one with
   `openosaka save grant NAME --count my-mod:days=2`.
 

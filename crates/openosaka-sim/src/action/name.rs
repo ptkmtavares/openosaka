@@ -97,6 +97,11 @@ impl Name {
         }
     }
 
+    /// Whether the name gives or counts, which changes what the save keeps.
+    pub(crate) fn changes_progression(&self) -> bool {
+        matches!(self.0, Repr::Gift(_) | Repr::Count(_))
+    }
+
     /// Changes the counter `key` by the command's parameter.
     pub(crate) fn count(key: impl Into<Arc<str>>) -> Self {
         Self(Repr::Count(key.into()))
