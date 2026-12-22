@@ -16,7 +16,7 @@ use super::{order, reject, rules_in, transaction};
 use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
-use openosaka_content::contract::{validate_model, validate_osaka_model};
+use openosaka_content::contract::{validate_model, validate_osaka_model, validate_shop_model};
 use openosaka_content::model::decode_glb_model;
 use openosaka_content::mods::{
     MAX_DECORATION_BYTES, MAX_DECORATIONS, parse_decoration, validate_decoration_clip, validate_decoration_textures,
@@ -705,8 +705,10 @@ fn write_layer(
         }
     }
     let models = validate_models(store, staging, &outputs)?;
+    // A mod without rules can still replace a model the built-in rules name.
+    let effective = ruleset.as_ref().unwrap_or_else(|| Ruleset::builtin());
+    let assets = rules_in::Staged::new(id, store, effective, &models, &outputs, staging, &decorations);
     if let Some(ruleset) = &ruleset {
-        let assets = rules_in::Staged::new(id, store, ruleset, &models.nodes, &outputs, staging, &decorations);
         for marker in &ruleset.tables().animation_markers {
             let logical = format!("anims/{}", marker.clip);
             if outputs.iter().any(|(name, _)| name.eq_ignore_ascii_case(&logical))
@@ -722,9 +724,9 @@ fn write_layer(
                 )));
             }
         }
-        if let Some(missing) = ruleset.missing_assets(&assets).into_iter().find(|missing| missing.owner == id) {
-            return Err(reject(format!("rules: {}", missing.what)));
-        }
+    }
+    if let Some(missing) = effective.missing_assets(&assets).into_iter().find(|missing| missing.owner == id) {
+        return Err(reject(format!("rules: {}", missing.what)));
     }
     for (slug, decor) in &decorations {
         let file = staging.join(format!("models/{}.glb", decor.model));
@@ -817,6 +819,9 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
         let model = assemble(store, dir, &texture_exists, spec)
             .map_err(|why| reject(format!("models/{}: {why}", spec.name)))?;
         provided.nodes.insert(key.clone(), scene_node_names(&model).map(str::to_owned).collect());
+        if let Err(error) = validate_shop_model(&model) {
+            provided.shop_problems.insert(key.clone(), error.to_string());
+        }
         provided.textures.extend(
             model
                 .textures

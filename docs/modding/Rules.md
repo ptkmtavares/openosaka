@@ -344,6 +344,9 @@ data:extend {
   [Models](Models.md)). The scene loads it with the models it already lists, so no list needs a new entry.
 - The shop draws the node whose name ends in `Handling`, as the content's item models have one, and the whole model
   when there is none. A node hidden at rest stays hidden, except above a `Handling` node.
+- A skinned part of an item the shop sells needs three weights per vertex, the material `source_type` 3
+  ([Model extras](Model-Extras.md)) and every bone at or below the `Handling` node, so parent the skeleton to it.
+  `mod build` refuses a model the shop could not draw, and the game starts without a mod that has one.
 - `element` is the scene element the model's root hangs under. It cannot be the name of a node of the model. Each item
   has its own, and `room_root` and `renderPntLightTransRoom` are taken. A model belongs to one item and cannot be one
   the scene uses for the actor, the room, the shop, the ending or a garment. A file that breaks these is refused.

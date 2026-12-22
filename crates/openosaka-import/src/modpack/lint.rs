@@ -16,6 +16,8 @@ pub(super) struct ProvidedModels {
     pub nodes: HashMap<String, HashSet<String>>,
     /// The lowercase logical names of the textures their materials use.
     pub textures: HashSet<String>,
+    /// Why the TV shop could not draw a model as an item's, by lowercase model name.
+    pub shop_problems: HashMap<String, String>,
 }
 
 /// One built layer with what it was built on.

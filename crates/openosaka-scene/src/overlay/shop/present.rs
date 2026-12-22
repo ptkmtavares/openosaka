@@ -12,6 +12,7 @@ use super::{
 };
 use crate::error::contract;
 use crate::scene::BlendQueueId;
+use openosaka_content::contract::HANDLING_SUFFIX;
 
 /// Asset indices of the shop's models.
 struct ShopAssets {
@@ -265,7 +266,7 @@ impl<'source> AutonomousScene<'source> {
                     let asset = assets.require(name, "shop candidate")?;
                     let model = &assets.assets[asset].model;
                     // Every item of the content has a `*Handling` group; a mod's model without one is shown whole.
-                    let handling = model.nodes.iter().position(|node| node.name.ends_with("Handling"));
+                    let handling = model.nodes.iter().position(|node| node.name.ends_with(HANDLING_SUFFIX));
                     // Receiver constructor 0043767b sets +2a=1. Its vt+10 branch at 00426333 submits
                     // the second bank-4 group `bodyBlade::the`, not a forced bone/mesh visibility gate.
                     let group =

@@ -70,17 +70,26 @@ pub fn resolve(opened: &ContentStore) -> Result<Resolution, ResolveError> {
     let mut skipped = Vec::new();
     loop {
         let current = reduced.as_ref().unwrap_or(opened);
-        if current.mod_rules().is_empty() {
+        if current.mods().is_empty() {
             return Ok(Resolution { reduced, ruleset: None, skipped });
         }
-        let (id, reason, script) = match Ruleset::with_mods(current.mod_rules()) {
+        let rules = current.mod_rules();
+        let loaded = (!rules.is_empty()).then(|| Ruleset::with_mods(rules)).transpose();
+        let (id, reason, script) = match loaded {
             Ok(ruleset) => {
-                let assets = ContentAssets::new(current, &ruleset);
-                let Some(missing) = ruleset.missing_assets(&assets).into_iter().next() else {
-                    return Ok(Resolution { reduced, ruleset: Some(ruleset), skipped });
+                // A mod without rules can still replace a model the built-in rules name.
+                let effective = ruleset.as_ref().unwrap_or_else(|| Ruleset::builtin());
+                let assets = ContentAssets::new(current, effective);
+                let Some(missing) = effective.missing_assets(&assets).into_iter().next() else {
+                    return Ok(Resolution { reduced, ruleset, skipped });
                 };
-                let reason = format!("its rules name an asset the content lacks: {}", missing.what);
-                let owner = ruleset.marker_replacement_owner(current, &missing).unwrap_or(missing.owner);
+                let owner = effective.marker_replacement_owner(current, &missing);
+                let owner = owner.unwrap_or_else(|| missing.owner.clone());
+                let reason = if rules.iter().any(|mine| mine.id == owner) {
+                    format!("its rules name an asset the content lacks: {}", missing.what)
+                } else {
+                    format!("its files do not fit the game: {}", missing.what)
+                };
                 let script = ScriptError::invalid(missing.what);
                 (owner, reason, script)
             }

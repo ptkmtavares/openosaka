@@ -121,8 +121,6 @@ impl ShopOverlay<'_> {
     }
 }
 
-/// Material type code of the overlay's skinned parts (the Skin3 family).
-const OVERLAY_SKIN_TYPE: u32 = 3;
 /// Money dial wheels: one per digit position of `ShopOverlay::dial_positions`.
 const DIAL_WHEELS: usize = 8;
 /// `100` HGM units per client pixel (`004267e0`/`00426820` scale; the overlay camera size follows it).

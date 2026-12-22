@@ -2,9 +2,11 @@
 //! mod build for the layers it converts.
 
 use crate::model::{
-    ClothLayout, GeometryDef, MAX_PALETTE_JOINTS, MaterialDef, MeshDef, SOURCE_TYPE_SKINNED, SubmeshDef, cloth_layout,
+    ClothLayout, GeometryDef, MAX_PALETTE_JOINTS, MaterialDef, MeshDef, NodeReference, SOURCE_TYPE_SKINNED, SubmeshDef,
+    cloth_layout,
 };
 use crate::physics::MAX_LOOSE_POINTS;
+use crate::vertex::{ROOM, SKIN3, STATIC};
 use crate::{ContentError, ModelAsset, Result};
 use std::collections::HashSet;
 
@@ -33,6 +35,96 @@ pub const HAIR_NAMES: [&str; 16] = [
     "hairBackC",
     "hairBackCe",
 ];
+
+/// The suffix of the node of an item model that the TV shop shows and turns.
+pub const HANDLING_SUFFIX: &str = "Handling";
+
+/// The material type the TV shop draws skinned parts of an item with. Source: HGM material type word.
+const SHOP_SKIN_SOURCE_TYPE: u32 = 3;
+
+/// The shader the TV shop draws a submesh of an item with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShopShader {
+    /// Position, normal and UV.
+    Static,
+    /// Static with a vertex colour.
+    Room,
+    /// Skinned with three weights.
+    Skin,
+}
+
+impl ShopShader {
+    /// The shader for `geometry` drawn with `material`; `None` when the shop has none.
+    pub fn of(geometry: &GeometryDef, material: &MaterialDef) -> Option<Self> {
+        let stride = geometry.stride as usize;
+        if stride == STATIC.1 {
+            Some(Self::Static)
+        } else if stride == ROOM.1 {
+            Some(Self::Room)
+        } else if (geometry.mask, stride) == SKIN3 && material.source_type == SHOP_SKIN_SOURCE_TYPE {
+            Some(Self::Skin)
+        } else {
+            None
+        }
+    }
+}
+
+/// Checks that the TV shop can draw `model` as the model of an item it offers. The shop draws the meshes under the
+/// `*Handling` node, or the whole model without one (`BODYBLADE` draws those under `bodyBlade`): each needs a
+/// [`ShopShader`], and a skinned one is placed by its bones, which must be that node or below it.
+///
+/// # Errors
+/// The first mesh or bone the shop could not draw.
+pub fn validate_shop_model(model: &ModelAsset) -> Result<()> {
+    let named = |name: &str| model.nodes.iter().position(|node| node.name == name);
+    let handling = model.nodes.iter().position(|node| node.name.ends_with(HANDLING_SUFFIX));
+    let group = if model.name == "BODYBLADE" { named("bodyBlade") } else { handling };
+    let under = |mut node: usize, ancestor: usize| loop {
+        if node == ancestor {
+            break true;
+        }
+        let Some(parent) = model.nodes[node].parent else { break false };
+        node = parent;
+    };
+    let refuse = |why: String| Err(ContentError::Contract(format!("model {}: {why}", model.name)));
+    for (index, node) in model.nodes.iter().enumerate() {
+        let NodeReference::Mesh(mesh) = node.reference else { continue };
+        if group.is_some_and(|group| !under(index, group)) {
+            continue;
+        }
+        let mesh = &model.meshes[mesh];
+        for submesh in &mesh.submeshes {
+            let geometry = &model.geometries[submesh.geometry_index];
+            let material = &model.materials[submesh.material_index];
+            let Some(shader) = ShopShader::of(geometry, material) else {
+                return refuse(format!(
+                    "the shop cannot draw mesh `{}` (vertex stride {}, material type {}): a skinned part needs three \
+                     weights per vertex and `source_type` {SHOP_SKIN_SOURCE_TYPE}",
+                    mesh.name, geometry.stride, material.source_type
+                ));
+            };
+            let Some(handling) = handling else { continue };
+            if shader != ShopShader::Skin {
+                continue;
+            }
+            let outside = material.bone_names.iter().find(|bone| {
+                !model.nodes.iter().enumerate().any(|(at, node)| {
+                    matches!(node.reference, NodeReference::Transform(_))
+                        && node.name == **bone
+                        && under(at, handling)
+                })
+            });
+            if let Some(bone) = outside {
+                return refuse(format!(
+                    "the bone `{bone}` of mesh `{}` is not under `{}`, so the shop cannot place it; parent the skeleton \
+                     to that node",
+                    mesh.name, model.nodes[handling].name
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 
 /// The node of `OSAKA` that garment cloth is simulated around: it stands apart from her body.
 pub const DYNAMICS_BONE: &str = "DynamicsBone";
@@ -196,4 +288,87 @@ fn check_cloth(here: &str, material: &MaterialDef, geometry: &GeometryDef) -> Re
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{PrimitiveMode, ShaderKind};
+    use crate::{SceneNode, TransformNode};
+
+    /// An item with one mesh under `toyHandling` that binds `bone`, one of `hold` (below that node) and `stray` (beside
+    /// it).
+    fn item(bone: &str, mask: u32, stride: u32, source_type: u32) -> ModelAsset {
+        let node = |name: &str, parent: Option<usize>, reference| SceneNode {
+            name: name.into(),
+            attribute: 1,
+            parent,
+            children: Vec::new(),
+            reference,
+        };
+        let names = ["toyHandling", "hold", "stray"];
+        ModelAsset {
+            name: "TOY".into(),
+            nodes: vec![
+                node("toyHandling", None, NodeReference::Transform(0)),
+                node("hold", Some(0), NodeReference::Transform(1)),
+                node("stray", None, NodeReference::Transform(2)),
+                node("shape", Some(0), NodeReference::Mesh(0)),
+            ],
+            transforms: names
+                .map(|name| TransformNode { name: name.into(), attribute: 1, scalars: [0.0; 9], bind_tail: None })
+                .into(),
+            materials: vec![MaterialDef {
+                name: "skin".into(),
+                shader: ShaderKind::Skinned,
+                source_type,
+                resource: String::new(),
+                source_resource: String::new(),
+                rgba: [1.0; 4],
+                extra: None,
+                bone_names: vec![bone.into()],
+                cloth: None,
+                texture_name: None,
+            }],
+            geometries: vec![GeometryDef {
+                name: "shape".into(),
+                vertex_count: 0,
+                vertex_bytes: Vec::new(),
+                index_bytes: Vec::new(),
+                index_count: 0,
+                mode: PrimitiveMode::Triangles,
+                stride,
+                mask,
+            }],
+            meshes: vec![MeshDef {
+                name: "shape".into(),
+                submeshes: vec![SubmeshDef {
+                    material: "skin".into(),
+                    geometry: "shape".into(),
+                    material_index: 0,
+                    geometry_index: 0,
+                }],
+            }],
+            roots: vec![0, 2],
+            textures: Vec::new(),
+            physics: None,
+        }
+    }
+
+    #[test]
+    fn the_shop_refuses_an_item_it_could_not_draw() {
+        let (mask, stride) = (SKIN3.0, SKIN3.1 as u32);
+        assert!(validate_shop_model(&item("hold", mask, stride, SHOP_SKIN_SOURCE_TYPE)).is_ok());
+        assert!(validate_shop_model(&item("stray", 0, STATIC.1 as u32, 1)).is_ok(), "a rigid mesh needs no bone");
+        for (model, needle) in [
+            (item("stray", mask, stride, SHOP_SKIN_SOURCE_TYPE), "bone `stray`"),
+            (item("hold", mask, stride, SOURCE_TYPE_SKINNED), "material type 4"),
+        ] {
+            let error = validate_shop_model(&model).expect_err(needle).to_string();
+            assert!(error.contains(needle), "{needle}: {error}");
+        }
+        let mut aside = item("stray", mask, stride, SHOP_SKIN_SOURCE_TYPE);
+        aside.nodes[3].parent = Some(2);
+        assert!(validate_shop_model(&aside).is_ok(), "the shop draws nothing outside the node");
+    }
 }

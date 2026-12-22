@@ -9,6 +9,7 @@ use crate::event::EventSelector;
 use crate::ruleset::Ruleset;
 use crate::stage::{Operation, Touch};
 use crate::tables::{AccessoryLook, ActionKindDef};
+use openosaka_content::contract::validate_shop_model;
 use openosaka_content::mods::validate_rigid_model;
 use openosaka_content::{
     ClipGroup, ContentStore, MUSIC_MEMBER, Member, ModelAsset, NodeReference, SceneNode, TargetKind,
@@ -30,6 +31,8 @@ pub trait Assets {
     fn model_mod(&self, model: &str) -> Option<&str>;
     /// Why the model `model` cannot be drawn as a rigid model of its own; `None` when it can, or is not held.
     fn rigid_model_problem(&self, model: &str) -> Option<String>;
+    /// Why the TV shop cannot draw `model` as the model of an item; `None` when it can, or is not held.
+    fn shop_model_problem(&self, model: &str) -> Option<String>;
     /// Each transform of the model `model` with the transform above it; empty when the content does not hold it.
     fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)>;
     /// Whether the content holds this clip group.
@@ -290,6 +293,16 @@ impl Ruleset {
                         item.name, item.element, item.model
                     ),
                 });
+            }
+        }
+        // The shop draws the model of an item it offers; one it cannot draw would end the game at the offer.
+        for item in &tables.catalog.item_models {
+            if !tables.items.iter().any(|sold| sold.name == item.name && sold.offered) {
+                continue;
+            }
+            let Some(owner) = assets.model_mod(&item.model) else { continue };
+            if let Some(why) = assets.shop_model_problem(&item.model) {
+                missing.push(MissingAsset { owner: owner.to_owned(), what: format!("item_model `{}`: {why}", item.name) });
             }
         }
         // A bound accessory hangs from a node of the actor's model and is drawn as it is, without skin or physics.
@@ -682,6 +695,11 @@ impl Assets for ContentAssets<'_> {
         validate_rigid_model(&model).err().map(|error| error.to_string())
     }
 
+    fn shop_model_problem(&self, model: &str) -> Option<String> {
+        let model = self.store.load_model(model).ok()?;
+        validate_shop_model(&model).err().map(|error| error.to_string())
+    }
+
     fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)> {
         self.store.load_model(model).map(|model| transform_parents(&model)).unwrap_or_default()
     }
@@ -743,11 +761,15 @@ mod tests {
         fn model_has_node(&self, _model: &str, name: &str) -> bool {
             self.nodes.contains(&name)
         }
-        fn model_mod(&self, _model: &str) -> Option<&str> {
-            None
+        /// The model `BROKEN` is one the mod `toys` brings and the shop cannot draw.
+        fn model_mod(&self, model: &str) -> Option<&str> {
+            (model == "BROKEN").then_some("toys")
         }
         fn rigid_model_problem(&self, _model: &str) -> Option<String> {
             None
+        }
+        fn shop_model_problem(&self, model: &str) -> Option<String> {
+            (model == "BROKEN").then(|| "no shader for it".to_owned())
         }
         /// A hand of the actor, and the carton of the milk under its resting node.
         fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)> {
@@ -845,6 +867,25 @@ mod tests {
             groups: &["tsu_hanTV", "tsu_hanTVEnding", "noSuchClip"],
         };
         assert!(ruleset.missing_assets(&kept).is_empty());
+    }
+
+    /// The model of a gift is never offered, so only an item the shop sells needs one it can draw.
+    #[test]
+    fn an_item_of_the_shop_needs_a_model_the_shop_can_draw() {
+        let toys = |offered: &str| {
+            let source = format!(
+                r#"data:extend {{
+                    {{ type = "item", name = "toy", class = "room", {offered} }},
+                    {{ type = "item_model", name = "toy", model = "BROKEN", element = "toy_root" }},
+                }}"#
+            );
+            let ruleset = Ruleset::with_mods(&[mod_with("toys", &source)]).expect("the rules load");
+            ruleset.missing_assets(&Listed { nodes: &[], textures: &[], models: &["BROKEN"], groups: &[] })
+        };
+        let sold = toys("price = 1");
+        assert!(sold.len() == 1 && sold[0].owner == "toys", "{sold:?}");
+        assert!(sold[0].what.contains("item_model `toy`: no shader for it"), "{sold:?}");
+        assert_eq!(toys("offered = false"), []);
     }
 
     #[test]

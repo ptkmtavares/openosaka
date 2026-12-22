@@ -2,8 +2,10 @@
 //! with the mod's files added to the layers before it, the way the game will run them, and keeps the text.
 
 use super::install::ModSource;
+use super::lint::ProvidedModels;
 use super::reject;
 use crate::Result;
+use openosaka_content::contract::validate_shop_model;
 use openosaka_content::mods::{RoomDecoration, validate_rigid_model};
 use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, model::decode_glb_model, sound::decode_opus_sound};
 use openosaka_content::{ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile, is_valid_slug};
@@ -98,8 +100,8 @@ pub(super) struct Staged<'a> {
     models: Vec<String>,
     staging: &'a Path,
     decorations: &'a BTreeMap<String, RoomDecoration>,
-    /// The scene nodes of each model this mod provides, by lowercase model name.
-    provided: &'a HashMap<String, HashSet<String>>,
+    /// What the models this mod provides hold.
+    provided: &'a ProvidedModels,
     /// The lowercase logical names this mod produced.
     outputs: HashMap<String, &'a str>,
     nodes: OnceCell<HashSet<String>>,
@@ -110,7 +112,7 @@ impl<'a> Staged<'a> {
         id: &'a str,
         store: &'a ContentStore,
         ruleset: &Ruleset,
-        provided: &'a HashMap<String, HashSet<String>>,
+        provided: &'a ProvidedModels,
         outputs: &'a [(String, &'static str)],
         staging: &'a Path,
         decorations: &'a BTreeMap<String, RoomDecoration>,
@@ -143,7 +145,7 @@ impl Assets for Staged<'_> {
             .get_or_init(|| {
                 let mut names = HashSet::new();
                 for model in &self.models {
-                    match self.provided.get(&model.to_ascii_lowercase()) {
+                    match self.provided.nodes.get(&model.to_ascii_lowercase()) {
                         Some(provided) => names.extend(provided.iter().cloned()),
                         None => {
                             if let Ok(model) = self.store.load_model(model) {
@@ -166,14 +168,14 @@ impl Assets for Staged<'_> {
     }
 
     fn model_has_node(&self, model: &str, name: &str) -> bool {
-        match self.provided.get(&model.to_ascii_lowercase()) {
+        match self.provided.nodes.get(&model.to_ascii_lowercase()) {
             Some(provided) => provided.contains(name),
             None => self.store.load_model(model).is_ok_and(|model| scene_node_names(&model).any(|node| node == name)),
         }
     }
 
     fn model_mod(&self, model: &str) -> Option<&str> {
-        if self.provided.contains_key(&model.to_ascii_lowercase()) {
+        if self.provided.nodes.contains_key(&model.to_ascii_lowercase()) {
             return Some(self.id);
         }
         match self.store.model_origin(&format!("models/{model}"))? {
@@ -190,6 +192,15 @@ impl Assets for Staged<'_> {
             self.store.load_model(model).ok()?
         };
         validate_rigid_model(&model).err().map(|error| error.to_string())
+    }
+
+    fn shop_model_problem(&self, model: &str) -> Option<String> {
+        let key = model.to_ascii_lowercase();
+        if self.provided.nodes.contains_key(&key) {
+            return self.provided.shop_problems.get(&key).cloned();
+        }
+        let model = self.store.load_model(model).ok()?;
+        validate_shop_model(&model).err().map(|error| error.to_string())
     }
 
     fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)> {

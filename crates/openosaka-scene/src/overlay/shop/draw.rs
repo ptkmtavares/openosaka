@@ -2,12 +2,13 @@
 //! speech balloon.
 use super::stage::object_light;
 use super::{
-    BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, OVERLAY_SKIN_TYPE, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw,
+    BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw,
     QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive, shader_rows,
 };
 use crate::Catalog;
 use crate::animation::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
 use crate::error::contract;
+use openosaka_content::contract::ShopShader;
 use std::sync::LazyLock;
 
 /// Per-target UV channels (`TVAnimateTexture`), written into `channels` (emptied first): `(texture name, [tu, tv, rw, su,
@@ -140,14 +141,14 @@ pub(crate) fn push_mesh_draws<'source>(
     for (submesh_index, submesh) in mesh_data.submeshes.iter().enumerate() {
         let geometry = &model.geometries[submesh.geometry_index];
         let material = &model.materials[submesh.material_index];
-        let shader_family = match geometry.stride {
-            32 => ShaderFamily::OverlayStatic,
-            48 => ShaderFamily::OverlayRoom,
-            60 if geometry.mask == 0x0dc3 && material.source_type == OVERLAY_SKIN_TYPE => ShaderFamily::Skin3,
-            stride => {
+        let shader_family = match ShopShader::of(geometry, material) {
+            Some(ShopShader::Static) => ShaderFamily::OverlayStatic,
+            Some(ShopShader::Room) => ShaderFamily::OverlayRoom,
+            Some(ShopShader::Skin) => ShaderFamily::Skin3,
+            None => {
                 return Err(contract(format!(
-                    "{}/{}: shop overlay geometry stride {stride} has no captured shader family",
-                    asset_data.name, geometry.name
+                    "{}/{}: shop overlay geometry stride {} has no captured shader family",
+                    asset_data.name, geometry.name, geometry.stride
                 )));
             }
         };
