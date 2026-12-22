@@ -1,6 +1,6 @@
 # Animation and faces
 
-Read [`Animations.md`](../../../docs/modding/Animations.md) and [Actions, faces and audio events](../../../docs/modding/Rules.md#actions-faces-and-audio-events).
+Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-and-Faces.md) before rendering any. Read [`Animations.md`](../../../docs/modding/Animations.md) and [Actions, faces and audio events](../../../docs/modding/Rules.md#actions-faces-and-audio-events).
 
 - Choose between replacing an existing clip, changing an existing `action` binding, and adding a qualified `action`
   with a uniquely named clip. Wire a script or other consumer. Preserve required stock actions and check references

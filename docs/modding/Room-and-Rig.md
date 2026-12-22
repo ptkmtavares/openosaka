@@ -65,20 +65,7 @@ eyes span rows 38 to 80 around columns 35 and 93, and the mouth is around row 10
 The image is seen mirrored: its left half is on her left side, which is on your right when she faces you. Draw an
 asymmetric detail on the side opposite to where you want it on screen.
 
-| Face | Shows |
-|---|---|
-| 1 | eyes open, mouth open in a smile |
-| 2 | eyes closed, small mouth |
-| 3 | eyes squeezed shut as `> <`, mouth open |
-| 4 | small round eyes and mouth |
-| 5 | eyes open, mouth a flat line |
-| 6 | eyes closed, mouth open in a smile |
-| 7 | heavy half-shut eyes, teeth showing |
-| 8 | eyes closed, mouth wide open |
-| 9 | eyes open, blushing |
-| 10 | eyes open, cat mouth |
-| 11 | scribbled closed eyes, mouth open |
-| 12 | `> <` with a shadow over the forehead |
+[Clips and faces](Clips-and-Faces.md#faces) says what each of the twelve shows.
 
 Export one with `openosaka mod export textures/OSAKA_FACE_1 face.png` and draw over it. A clip chooses the face with the
 [`osaka_face` selector](Animations.md#the-osaka_face-selector), and a script shows one with the `face` command. A
