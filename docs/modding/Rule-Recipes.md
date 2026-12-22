@@ -90,7 +90,7 @@ To find out why your record was not picked, ask `explain_choices`. It lists ever
 {"tool": "explain_choices", "args": {"choice": "supplier_awake"}}
 ```
 
-A verdict is `candidate`, `when_false` (the condition returned false), `other_layer`, or `not_reached`. A stage that is not `used` explains a record that never takes part. The answer uses the facts as they are now and leaves the game's random draws alone. To see the picks the game really makes over time, record them in a trace and filter for your mod:
+A verdict is `candidate`, `when_false` (the condition returned false), `other_layer`, `other_key` (a replacement of another key than the one picked), or `not_reached`. A stage that is not `used` explains a record that never takes part. The answer uses the facts as they are now and leaves the game's random draws alone. To see the picks the game really makes over time, record them in a trace and filter for your mod:
 
 ```sh
 openosaka debug trace --config recipe-settings.toml --set paths.mods=./recipe-mods --seed 7 --updates 3600 --with choices --out picks.jsonl
