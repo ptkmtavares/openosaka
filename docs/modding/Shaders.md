@@ -51,7 +51,12 @@ colour of the pixel.
 The same seed and the same inputs give the same `time`.
 
 Names starting with `oo_` belong to the game. Do not declare them, `Effect`, or the helper of the place your shader
-runs in.
+runs in. A function, constant, variable, struct or alias at module scope may not take the name of a WGSL function or
+type (`min`, `length`, `vec3f`): the game's code calls them. Locals and struct members may.
+
+To keep the compiler from running out of stack, `mod build` also refuses brackets nested more than 32 deep, a statement
+with more than 256 operators (counting `(`, `[` and `.`), more than 64 `else` and more than 256 declarations at module
+scope. Split a long expression with `let`.
 
 ## On a material
 

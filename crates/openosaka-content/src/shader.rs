@@ -10,6 +10,182 @@ pub const MAX_SHADER_BYTES: usize = 64 * 1024;
 /// Most shaders in one mod.
 pub const MAX_SHADERS: usize = 16;
 
+/// Deepest nesting of `()`, `[]` and `{}`.
+pub const MAX_NESTING: usize = 32;
+/// Most operators in one statement (between `;`, `{` and `}`), counting `(`, `[` and `.`.
+pub const MAX_OPERATORS: usize = 256;
+/// Most `else` in one shader.
+pub const MAX_ELSE: usize = 64;
+/// Most declarations at module scope (functions, constants, variables, structs and aliases).
+pub const MAX_DECLARATIONS: usize = 256;
+
+/// The names WGSL declares (its functions and types): one an author declared again at module scope would replace the one
+/// the game's own code calls. Aliases such as `vec3f` follow [`is_predeclared_alias`].
+const PREDECLARED: &[&str] = &[
+    // Types.
+    "array",
+    "atomic",
+    "bool",
+    "f16",
+    "f32",
+    "i32",
+    "u32",
+    "ptr",
+    "sampler",
+    "sampler_comparison",
+    "texture_1d",
+    "texture_2d",
+    "texture_2d_array",
+    "texture_3d",
+    "texture_cube",
+    "texture_cube_array",
+    "texture_external",
+    "texture_multisampled_2d",
+    "texture_depth_2d",
+    "texture_depth_2d_array",
+    "texture_depth_cube",
+    "texture_depth_cube_array",
+    "texture_depth_multisampled_2d",
+    "texture_storage_1d",
+    "texture_storage_2d",
+    "texture_storage_2d_array",
+    "texture_storage_3d",
+    "vec2",
+    "vec3",
+    "vec4",
+    "mat2x2",
+    "mat2x3",
+    "mat2x4",
+    "mat3x2",
+    "mat3x3",
+    "mat3x4",
+    "mat4x2",
+    "mat4x3",
+    "mat4x4",
+    // Functions.
+    "abs",
+    "acos",
+    "acosh",
+    "all",
+    "any",
+    "arrayLength",
+    "asin",
+    "asinh",
+    "atan",
+    "atan2",
+    "atanh",
+    "bitcast",
+    "ceil",
+    "clamp",
+    "cos",
+    "cosh",
+    "countLeadingZeros",
+    "countOneBits",
+    "countTrailingZeros",
+    "cross",
+    "degrees",
+    "determinant",
+    "distance",
+    "dot",
+    "dot4I8Packed",
+    "dot4U8Packed",
+    "dpdx",
+    "dpdxCoarse",
+    "dpdxFine",
+    "dpdy",
+    "dpdyCoarse",
+    "dpdyFine",
+    "exp",
+    "exp2",
+    "extractBits",
+    "faceForward",
+    "firstLeadingBit",
+    "firstTrailingBit",
+    "floor",
+    "fma",
+    "fract",
+    "frexp",
+    "fwidth",
+    "fwidthCoarse",
+    "fwidthFine",
+    "insertBits",
+    "inverseSqrt",
+    "ldexp",
+    "length",
+    "log",
+    "log2",
+    "max",
+    "min",
+    "mix",
+    "modf",
+    "normalize",
+    "pack2x16float",
+    "pack2x16snorm",
+    "pack2x16unorm",
+    "pack4x8snorm",
+    "pack4x8unorm",
+    "pack4xI8",
+    "pack4xI8Clamp",
+    "pack4xU8",
+    "pack4xU8Clamp",
+    "pow",
+    "quantizeToF16",
+    "radians",
+    "reflect",
+    "refract",
+    "reverseBits",
+    "round",
+    "saturate",
+    "select",
+    "sign",
+    "sin",
+    "sinh",
+    "smoothstep",
+    "sqrt",
+    "step",
+    "tan",
+    "tanh",
+    "textureDimensions",
+    "textureGather",
+    "textureGatherCompare",
+    "textureLoad",
+    "textureNumLayers",
+    "textureNumLevels",
+    "textureNumSamples",
+    "textureSample",
+    "textureSampleBaseClampToEdge",
+    "textureSampleBias",
+    "textureSampleCompare",
+    "textureSampleCompareLevel",
+    "textureSampleGrad",
+    "textureSampleLevel",
+    "textureStore",
+    "transpose",
+    "trunc",
+    "unpack2x16float",
+    "unpack2x16snorm",
+    "unpack2x16unorm",
+    "unpack4x8snorm",
+    "unpack4x8unorm",
+    "unpack4xI8",
+    "unpack4xU8",
+];
+
+/// Whether `name` is a predeclared vector or matrix alias: `vec3f`, `mat4x4h`.
+fn is_predeclared_alias(name: &str) -> bool {
+    let Some((base, suffix)) = name.split_at_checked(name.len().saturating_sub(1)) else { return false };
+    match suffix {
+        "f" | "h" => base.starts_with("mat") && PREDECLARED.contains(&base) || matches!(base, "vec2" | "vec3" | "vec4"),
+        "i" | "u" => matches!(base, "vec2" | "vec3" | "vec4"),
+        _ => false,
+    }
+}
+
+/// Whether an author may not declare `name` at module scope.
+pub fn is_predeclared(name: &str) -> bool {
+    PREDECLARED.contains(&name) || is_predeclared_alias(name)
+}
+
 /// Attributes that declare a binding or an entry point, which only the renderer writes.
 const REFUSED_ATTRIBUTES: [&str; 5] = ["binding", "group", "vertex", "fragment", "compute"];
 
@@ -29,8 +205,12 @@ pub fn is_shader_name(name: &str, owner: &str) -> bool {
     name.strip_prefix(owner).and_then(|rest| rest.strip_prefix("--")).is_some_and(crate::is_valid_slug)
 }
 
-/// Checks an author's source: at most [`MAX_SHADER_BYTES`], no binding and no entry point of its own, and a function
-/// named `effect`. `label` names the file in the errors.
+/// Checks an author's source: at most [`MAX_SHADER_BYTES`], no binding and no entry point of its own, a function named
+/// `effect`, no module-scope declaration of a [predeclared](is_predeclared) name, and nesting within [`MAX_NESTING`],
+/// [`MAX_OPERATORS`], [`MAX_ELSE`] and [`MAX_DECLARATIONS`]. `label` names the file in the errors.
+///
+/// The last four bound how deep the GPU compiler recurses over the text: a shader past what its stack holds would end
+/// the game instead of failing.
 ///
 /// # Errors
 /// [`ContentError::Contract`] for a source that breaks one of these.
@@ -41,6 +221,9 @@ pub fn check_shader_source(label: &str, source: &str) -> Result<()> {
     }
     let mut has_effect = false;
     let mut previous = "";
+    let (mut nesting, mut braces, mut operators, mut elses, mut declarations) = (0usize, 0usize, 0usize, 0, 0);
+    // At module scope, after a keyword that declares, and inside the `<...>` of a `var`.
+    let (mut declaring, mut template) = (false, 0usize);
     for token in (Tokens { rest: source }) {
         if previous == "@" && REFUSED_ATTRIBUTES.contains(&token) {
             return Err(fail(format!(
@@ -50,11 +233,73 @@ pub fn check_shader_source(label: &str, source: &str) -> Result<()> {
         }
         has_effect |= previous == "fn" && token == "effect";
         previous = token;
+        match token {
+            "(" | "[" | "{" => {
+                nesting += 1;
+                if nesting > MAX_NESTING {
+                    return Err(fail(format!("brackets may nest at most {MAX_NESTING} deep")));
+                }
+            }
+            ")" | "]" | "}" => nesting = nesting.saturating_sub(1),
+            _ => {}
+        }
+        match token {
+            ";" | "{" | "}" => operators = 0,
+            "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "!" | "~" | "<" | ">" | "=" | "." | "[" | "(" => {
+                operators += 1;
+                if operators > MAX_OPERATORS {
+                    return Err(fail(format!(
+                        "a statement may have at most {MAX_OPERATORS} operators, `(`, `[` and `.`: split it with `let`"
+                    )));
+                }
+            }
+            "else" => {
+                elses += 1;
+                if elses > MAX_ELSE {
+                    return Err(fail(format!("a shader may have at most {MAX_ELSE} `else`")));
+                }
+            }
+            _ => {}
+        }
+        match token {
+            "{" => braces += 1,
+            "}" => braces = braces.saturating_sub(1),
+            "fn" | "struct" | "const" | "var" | "override" | "alias" if braces == 0 => declaring = true,
+            "<" if declaring => template += 1,
+            ">" if declaring => template = template.saturating_sub(1),
+            _ if declaring && template == 0 && token.starts_with(is_word) => {
+                declaring = false;
+                declarations += 1;
+                if declarations > MAX_DECLARATIONS {
+                    return Err(fail(format!(
+                        "a shader may declare at most {MAX_DECLARATIONS} things at module scope"
+                    )));
+                }
+                if is_predeclared(token) {
+                    return Err(fail(format!(
+                        "`{token}` is a name of WGSL, which the game's code uses: give it another name"
+                    )));
+                }
+            }
+            _ => {}
+        }
     }
     if !has_effect {
         return Err(fail("no `fn effect(in: Effect) -> vec4<f32>`".into()));
     }
     Ok(())
+}
+
+/// The line breaks of WGSL, which end a `//` comment.
+const LINE_BREAKS: [char; 7] = ['\n', '\u{b}', '\u{c}', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
+
+/// The blankspace of WGSL: a space, a tab, the line breaks and the two direction marks.
+fn is_blank(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\u{200e}' | '\u{200f}') || LINE_BREAKS.contains(&c)
+}
+
+fn is_word(c: char) -> bool {
+    c == '_' || c.is_alphanumeric()
 }
 
 /// The identifiers, numbers and punctuation of WGSL text, comments skipped (block comments nest).
@@ -67,9 +312,9 @@ impl<'a> Iterator for Tokens<'a> {
 
     fn next(&mut self) -> Option<&'a str> {
         loop {
-            self.rest = self.rest.trim_start();
+            self.rest = self.rest.trim_start_matches(is_blank);
             if let Some(line) = self.rest.strip_prefix("//") {
-                self.rest = line.find(['\n', '\r']).map_or("", |end| &line[end..]);
+                self.rest = line.find(LINE_BREAKS).map_or("", |end| &line[end..]);
                 continue;
             }
             if self.rest.starts_with("/*") {
@@ -79,9 +324,10 @@ impl<'a> Iterator for Tokens<'a> {
             break;
         }
         let first = self.rest.chars().next()?;
-        let word = |c: char| c == '_' || c.is_alphanumeric();
+        // A number keeps its `.`, which is no member access.
+        let part = |c: char| is_word(c) || (c == '.' && first.is_ascii_digit());
         let length =
-            if word(first) { self.rest.find(|c| !word(c)).unwrap_or(self.rest.len()) } else { first.len_utf8() };
+            if is_word(first) { self.rest.find(|c| !part(c)).unwrap_or(self.rest.len()) } else { first.len_utf8() };
         let (token, rest) = self.rest.split_at(length);
         self.rest = rest;
         Some(token)
@@ -137,6 +383,46 @@ mod tests {
         ] {
             let error = check(&source).expect_err("refused");
             assert!(error.contains("shaders/a--b.wgsl: ") && error.contains(said), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_shader_that_would_nest_the_compiler_too_deep_or_redeclare_a_wgsl_name_is_refused() {
+        let check = |source: String| check_shader_source("shaders/a--b.wgsl", &source).map_err(|e| e.to_string());
+        let body = |body: &str| format!("fn effect(in: Effect) -> vec4<f32> {{ {body} return in.color; }}");
+        for (source, said) in [
+            (body(&format!("let y = 1{};", "+1".repeat(30_000))), "at most 256 operators"),
+            (body(&format!("let y = {}1{};", "(".repeat(100), ")".repeat(100))), "nest at most 32"),
+            (body(&"if true { } else ".repeat(100)), "at most 64 `else`"),
+            (body("") + &"const a = 1;".repeat(300), "at most 256 things"),
+        ] {
+            let error = check(source).expect_err("refused");
+            assert!(error.contains(said), "{error}");
+        }
+        for name in ["min", "length", "vec3f", "mat4x4h", "f32", "textureSample"] {
+            for declaration in [format!("fn {name}() {{}}"), format!("var<private> {name}: f32;")] {
+                let error = check(format!("{declaration} {EFFECT}")).expect_err("refused");
+                assert!(error.contains(&format!("`{name}` is a name of WGSL")), "{error}");
+            }
+        }
+        // Locals and members may take those names; long flat lists and several statements are not deep.
+        let fine = body(&format!(
+            "let min = 1.5; let mix = min * 0.5; let w = array<f32, 200>({});",
+            vec!["0.25"; 200].join(", ")
+        ));
+        assert_eq!(check(format!("struct P {{ length: f32 }} {fine}")), Ok(()));
+    }
+
+    #[test]
+    fn comments_end_and_words_split_where_wgsl_says() {
+        let check = |source: String| check_shader_source("shaders/a--b.wgsl", &source);
+        for blank in ['\u{b}', '\u{c}', '\u{85}', '\u{200e}', '\u{200f}', '\u{2028}', '\u{2029}'] {
+            let split = format!("@{blank}fragment fn main() {{}}\n{EFFECT}");
+            assert!(check(split).is_err(), "{blank:?} between `@` and the attribute");
+            if LINE_BREAKS.contains(&blank) {
+                let after = format!("// x{blank}@fragment fn main() {{}}\n{EFFECT}");
+                assert!(check(after).is_err(), "{blank:?} ends the comment");
+            }
         }
     }
 

@@ -28,6 +28,7 @@ single byte of it, and the game only ever reads the converted result.
 | Animation segments per component | 16 384 |
 | Rule files in one mod / one rule file | 32 / 256 KiB |
 | Shaders in one mod / one shader file | 16 / 64 KiB |
+| In one shader: bracket depth / operators in a statement / `else` / module-scope declarations | 32 / 256 / 64 / 256 ([The file](Shaders.md#the-file)) |
 
 The limits on images are in [Textures-and-UI](Textures-and-UI.md), on sounds in [Sounds](Sounds.md), on models in
 [Models](Models.md), on animations in [Animations](Animations.md) and on physics (capsules, volumes, profiles, cloth
