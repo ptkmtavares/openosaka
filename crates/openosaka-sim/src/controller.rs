@@ -897,6 +897,7 @@ impl Controller {
                         None if cue.len() > 1 && cue.starts_with('>') => Name::prop_change(&cue[1..], true),
                         None if cue.len() > 1 && cue.starts_with('<') => Name::prop_change(&cue[1..], false),
                         None if cue.len() > 1 && cue.starts_with('!') => Name::say(&cue[1..]),
+                        None if cue.len() > 1 && cue.starts_with('@') => Name::shot(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('*') => Name::give(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('#') => Name::count(&cue[1..]),
                         None if cue.split_once(':').is_some_and(|(owner, slug)| {

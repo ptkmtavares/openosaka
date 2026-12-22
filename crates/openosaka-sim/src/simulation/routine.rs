@@ -549,6 +549,37 @@ mod tests {
         assert_eq!(restored.parent(0), Some(2));
     }
 
+    #[test]
+    fn every_queued_cue_survives_a_routine_image() {
+        use crate::action::{Command, Name};
+        use crate::controller::{Controller, Objects};
+
+        let mut objects = Objects::new(Vec::new());
+        let mut original = Controller::default();
+        for name in [
+            Name::audio_event("tako:pop"),
+            Name::wardrobe_change("greenCap", true),
+            Name::wardrobe_change("greenCap", false),
+            Name::prop_change("pick_root", true),
+            Name::prop_change("pick_root", false),
+            Name::say("TAKO_YUM"),
+            Name::shot("tako:close"),
+            Name::give("milk"),
+            Name::count("tako:visits"),
+        ] {
+            assert!(original.push(&Command { name, params: Params::floats(&[2.0]) }, &objects));
+        }
+        let mut out = Writer::new();
+        original.write_routine(&objects, &mut out).unwrap();
+        let image = out.finish().unwrap();
+        let mut restored = Controller::default();
+        restored.read_routine(&mut objects, &mut Reader::new(&image).unwrap()).unwrap();
+        // A cue read back as another kind, or without its parameters, is written differently.
+        let mut out = Writer::new();
+        restored.write_routine(&objects, &mut out).unwrap();
+        assert_eq!(out.finish().unwrap(), image);
+    }
+
     fn face(actor: &ActorState<'_>) -> f32 {
         actor.shown_texture_selectors().find(|(name, _)| *name == "osaka_face").unwrap().1
     }
