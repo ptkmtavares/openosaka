@@ -15,12 +15,14 @@ pub(super) struct Decor {
     hours: u64,
     /// The answer of each condition, in declaration order.
     shown: Vec<bool>,
+    /// Whether each loop plays, in declaration order.
+    playing: Vec<bool>,
 }
 
 impl Decor {
-    /// No condition read yet; `conditions` is how many the rules declare.
-    pub(super) fn new(seed: u32, conditions: usize) -> Self {
-        Self { seed, hour: -1, hours: 0, shown: vec![false; conditions] }
+    /// No condition read yet; `conditions` and `loops` are how many the rules declare of each.
+    pub(super) fn new(seed: u32, conditions: usize, loops: usize) -> Self {
+        Self { seed, hour: -1, hours: 0, shown: vec![false; conditions], playing: vec![false; loops] }
     }
 }
 
@@ -31,7 +33,7 @@ impl Simulation<'_> {
     /// # Errors
     /// A condition failed or answered something else than a boolean.
     pub fn evaluate_decorations(&mut self) -> Result<(), SimulationError> {
-        if self.decor.shown.is_empty() {
+        if self.decor.shown.is_empty() && self.decor.playing.is_empty() {
             return Ok(());
         }
         let hour = hour_of_day(self.clock.seconds);
@@ -49,9 +51,21 @@ impl Simulation<'_> {
             for (condition, shown) in rules.decor_conditions().iter().zip(&mut decor.shown) {
                 *shown = holds(rules, "a decoration's `when`", &condition.when, call.next_table())?;
             }
+            for (ambience, playing) in rules.ambiences().iter().zip(&mut decor.playing) {
+                *playing = match &ambience.when {
+                    Some(when) => holds(rules, "an ambience's `when`", when, call.next_table())?,
+                    None => true,
+                };
+            }
             Ok(())
         })
         .map_err(SimulationError::Condition)
+    }
+
+    /// Each loop of the mods as `(name, sound, whether it plays)`, in declaration order.
+    pub fn ambiences(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        let declared = self.rules.ambiences().iter().zip(&self.decor.playing);
+        declared.map(|(ambience, &playing)| (ambience.name.as_str(), ambience.sound.as_str(), playing))
     }
 
     /// Whether the decoration `<mod>:<slug>` is shown: what its condition answered last, or `true` when it has none.

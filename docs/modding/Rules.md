@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, prop or speech. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, ambience, prop or speech. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 

@@ -267,6 +267,20 @@ fn play_audio_events(audio: &mut Audio<'_>, events: &[AudioEvent<'_>]) {
 #[cfg(not(feature = "audio"))]
 fn play_audio_events(_audio: &mut Audio<'_>, _events: &[AudioEvent<'_>]) {}
 
+/// Starts and stops the loops of the mods on `audio`'s engine, as their conditions answered.
+#[cfg(feature = "audio")]
+fn play_ambiences(audio: &Audio<'_>, sim: &Simulation<'_>) {
+    if let Some(engine) = &audio.engine {
+        for (slot, (_, sound, playing)) in sim.ambiences().enumerate() {
+            engine.set_loop(slot, sound, playing);
+        }
+    }
+}
+
+/// Without the `audio` feature nothing loops.
+#[cfg(not(feature = "audio"))]
+fn play_ambiences(_audio: &Audio<'_>, _sim: &Simulation<'_>) {}
+
 impl Autonomous<'_> {
     #[cfg(feature = "audio")]
     /// Pauses or resumes the audio engine, if one is open; applied with every pause request.
@@ -764,6 +778,7 @@ impl Autonomous<'_> {
         }
         play_audio_events(&mut self.audio, audio_events);
         self.sim.clear_audio_events();
+        play_ambiences(&self.audio, &self.sim);
     }
 
     /// `false` skips building the frame of later passes (the simulation is unaffected); `true` is the default.

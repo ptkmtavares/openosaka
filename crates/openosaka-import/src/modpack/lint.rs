@@ -85,7 +85,7 @@ fn unused(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
         let Some((directory, name)) = logical.split_once('/') else { continue };
         let why = match directory {
             "textures" => "no model material and no rule names this new texture",
-            "sounds" => "no `audio_event` plays this new sound",
+            "sounds" => "no `audio_event` or `ambience` plays this new sound",
             "anims" => "no action or rule names this new clip",
             "models" if !is_patch(name) => "no `item_model`, model set or decoration names this new model",
             "ui" => "the game reads no image of this name",

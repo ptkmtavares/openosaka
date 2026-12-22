@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `obstacle`, `counter`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `reaction`, `obstacle`, `counter`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -77,6 +77,15 @@ When a room decoration a mod adds is shown. The name is the decoration's id, `<m
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `when` | `(f: Facts) -> boolean` | yes | The decoration is shown while this returns true. |
+
+### `ambience`
+
+A sound that plays over and over, such as rain or a ticking clock, while its condition holds. It mixes with every other sound, holds still with the game and follows the volume. The condition is read as that of `decor_visibility`.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `sound` | string | yes | The sound to loop, a file of the mod's `sounds/` without extension. |
+| `when` | `(f: Facts) -> boolean` | no | It plays while this returns true; always when there is none. |
 
 ### `reaction`
 

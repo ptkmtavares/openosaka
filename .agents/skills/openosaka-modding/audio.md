@@ -9,6 +9,7 @@ Read [`Sounds.md`](../../../docs/modding/Sounds.md), [Animation cue nodes](../..
   an asset that carries them.
 - Register a qualified `audio_event` in `rules/` and put its clip in `sounds/`. Bind it to a selector or queue a
   manual event with `a.sound(name)`. Check the selector fields and case-sensitive references against the guide.
+- For a sound that keeps going (rain, a fridge hum), declare an [`ambience`](../../../docs/modding/Sounds.md#looping-ambience) with a seamless loop and a quiet level, and an `option` to turn it off. `world_state`'s `ambiences` proves its condition; listen to the seam and to it under the stock cues.
 - For a sound tied to a movement inside a clip, call a manual event from an
   [animation marker script](../../../docs/modding/Animations.md#animation-markers). Verify the crossing against the
   movement itself and check that it repeats with the clip.

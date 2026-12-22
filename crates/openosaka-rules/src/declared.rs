@@ -27,7 +27,7 @@ mod rules;
 mod script;
 
 pub use choice::{ChoiceDef, MAX_STAGE_RECORDS, Outcome, RecordDef, StageDef, WeightDef};
-pub use decor::DecorCondition;
+pub use decor::{AmbienceDef, DecorCondition};
 pub use reaction::ReactionDef;
 pub use replace::ReplaceDef;
 pub use rules::{FALLBACK, Rules, SECOND_SUPPLIER, SUPPLIER_ASLEEP, SUPPLIER_AWAKE, SUPPLIER_GUARD};
@@ -67,6 +67,8 @@ pub(crate) struct Declared {
     scripts: Vec<ScriptDef>,
     /// The conditions of room decorations, in declaration order.
     decor: Vec<DecorCondition>,
+    /// The loops of the mods, in declaration order.
+    ambiences: Vec<AmbienceDef>,
     /// The reactions, in declaration order.
     reactions: Vec<ReactionDef>,
     /// The command names scripts may queue, each shared by every command queued under it.
@@ -142,6 +144,7 @@ impl Declared {
             "script" => self.declare_script(prototype, what),
             "command" => self.declare_command(table, name, what),
             "decor_visibility" => self.declare_decor_visibility(prototype, what),
+            "ambience" => self.declare_ambience(prototype, what),
             "reaction" => self.declare_reaction(prototype, what),
             kind => Err(ScriptError::invalid(format!("{what}: the type `{kind}` is not read by the rules"))),
         }

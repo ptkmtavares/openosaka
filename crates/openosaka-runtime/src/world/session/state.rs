@@ -168,6 +168,8 @@ pub struct WorldState<'r> {
     pub reaction: Option<String>,
     /// The reactions whose events happened and that wait for the queue to drain, in the order they run.
     pub waiting_reactions: Vec<String>,
+    /// The loops of the mods that play, by `<mod>:<slug>`, in declaration order.
+    pub ambiences: Vec<String>,
     /// Receiver keys that are owned (active), in registry order.
     pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.

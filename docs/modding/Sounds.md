@@ -91,6 +91,24 @@ sound.
 Event sounds play alongside stock cues. Use the [sound recipe](Asset-Recipes.md#make-an-effect-and-play-it-on-an-event)
 to install a starter and check when it plays.
 
+## Looping ambience
+
+An `ambience` is a sound that plays over and over, such as rain on the window or a clock, while its `when` holds (always
+without one):
+
+```lua
+data:extend {
+  { type = "ambience", name = "rain:evening", sound = "rain", when = function(f) return f.hour >= 18 end },
+}
+```
+
+- The `sound` is a file of `sounds/`, played from start to end and again, so make its end meet its start. It may be as
+  long as any sound.
+- The condition is read after every update, like a decoration's (see [Rules](Rules.md)): it draws nothing from the game,
+  and `f.option` lets the player turn the sound off.
+- The loop mixes with every other sound, holds still while the game is paused and follows the volume. `world_state`
+  lists the loops that play under `ambiences`.
+
 ## Example
 
 `sounds/HELI2.wav`: a mono, 22 050 Hz, 16-bit WAV of half a second. `mod build` converts it to a 48 kHz Opus sound

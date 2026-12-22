@@ -367,6 +367,36 @@ impl Iterator for Pcm16 {
 
 impl ExactSizeIterator for Pcm16 {}
 
+/// The PCM from its start again each time it ends, with no copy and no buffer of its own. An empty member never loads.
+struct Looping(Pcm16);
+
+impl Iterator for Looping {
+    type Item = f32;
+
+    #[inline]
+    fn next(&mut self) -> Option<f32> {
+        if self.0.pos >= self.0.data.len() {
+            self.0.pos = 0;
+        }
+        self.0.next()
+    }
+}
+
+impl Source for Looping {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> ChannelCount {
+        self.0.channels
+    }
+    fn sample_rate(&self) -> SampleRate {
+        self.0.sample_rate
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
 impl Pcm16 {
     /// The same PCM from `position` on, at a whole frame (at the end when the position is past it): what a track
     /// that played for `position` has left.
@@ -578,6 +608,24 @@ impl Audio {
         }
         let Some(buffer) = self.buffer(name) else { return false };
         self.join(buffer, None, false, VoiceRole::Supplementary)
+    }
+
+    /// Keeps the member `name` playing over and over under `slot` while `on`, and stops it otherwise. A frontend says
+    /// so after every update: a loop that a mute, a `stop_all` or a reopened device dropped starts again, and an unknown
+    /// member plays nothing. A muted engine starts none; a paused one holds it with the other voices.
+    pub fn set_loop(&self, slot: usize, name: &str, on: bool) {
+        let role = VoiceRole::Ambient(slot);
+        let playing = self.voices.borrow().iter().any(|voice| voice.role == role);
+        if !on {
+            if playing {
+                self.voices.borrow_mut().retain(|voice| voice.role != role);
+            }
+        } else if !playing
+            && !self.muted.get()
+            && let Some(buffer) = self.buffer(name)
+        {
+            self.join(Looping(buffer), None, self.paused.get(), role);
+        }
     }
 
     /// Source `PlayMusic` at `now`: plays ED_MIX_MASTER once. A decode started by [`Audio::load_music`] that is still
@@ -862,7 +910,7 @@ impl Audio {
 
     /// Plays `source` as a new voice on the output (opened again when it was closed), after making room for it by
     /// the policy; paused when `held`. False when the device cannot be opened again.
-    fn join(&self, source: Pcm16, track: Option<Track>, held: bool, role: VoiceRole) -> bool {
+    fn join(&self, source: impl Source + Send + 'static, track: Option<Track>, held: bool, role: VoiceRole) -> bool {
         let Some(output) = self.device() else { return false };
         if !output.resume() {
             return false;
@@ -870,12 +918,9 @@ impl Audio {
         let Some(mixer) = output.mixer() else { return false };
         self.idle_since.set(None);
         let mut voices = self.voices.borrow_mut();
-        make_room(
-            self.policy,
-            &mut *voices,
-            |voice| voice.player.empty(),
-            |voice| role == VoiceRole::Supplementary || voice.role == VoiceRole::Supplementary,
-        );
+        // Mod sounds mix with everything: they make no room and nothing makes room over them.
+        let mixes = |role| matches!(role, VoiceRole::Supplementary | VoiceRole::Ambient(_));
+        make_room(self.policy, &mut *voices, |voice| voice.player.empty(), |voice| mixes(role) || mixes(voice.role));
         if role == VoiceRole::Supplementary
             && voices.iter().filter(|voice| voice.role == VoiceRole::Supplementary).count() >= MAX_MOD_EFFECT_VOICES
             && let Some(oldest) = voices.iter().position(|voice| voice.role == VoiceRole::Supplementary)
@@ -1010,6 +1055,28 @@ mod tests {
         assert!(!audio.play_cue(MUSIC_MEMBER));
         assert!(!audio.play_menu_cue(MUSIC_MEMBER));
         assert_eq!(audio.playing(), 0);
+    }
+
+    #[test]
+    fn a_loop_plays_once_until_turned_off_and_comes_back_after_a_stop() {
+        let audio = Audio::open_virtual(100, VoicePolicy::ReplacePrimary, members()).unwrap();
+        let [first, second] = [CUES[0].1, CUES[1].1];
+        audio.set_loop(0, first, true);
+        audio.set_loop(0, first, true);
+        audio.set_loop(1, "no such member", true);
+        assert_eq!(audio.playing(), 1, "a loop starts once and an unknown member plays nothing");
+        audio.set_loop(1, second, true);
+        assert!(audio.play_cue(first));
+        assert!(audio.play_cue(first));
+        assert_eq!(audio.playing(), 3, "a cue replaces a cue and leaves the loops");
+        audio.stop_all();
+        audio.set_loop(0, first, true);
+        assert_eq!(audio.playing(), 1);
+        audio.set_loop(0, first, false);
+        assert_eq!(audio.playing(), 0);
+        audio.set_muted(true, Instant::now());
+        audio.set_loop(0, first, true);
+        assert_eq!(audio.playing(), 0, "a muted engine starts none");
     }
 
     #[test]

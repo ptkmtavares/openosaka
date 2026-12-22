@@ -529,6 +529,7 @@ impl<'s> Session<'s> {
             script: sim.latest_script().map(str::to_owned),
             reaction: reaction.map(str::to_owned),
             waiting_reactions: waiting.map(str::to_owned).collect(),
+            ambiences: sim.ambiences().filter(|(.., on)| *on).map(|(name, ..)| name.to_owned()).collect(),
             face: sim.face().map(|(slot, name)| Face { slot, name: name.map(str::to_owned) }),
             clock: GameClock { seconds: clock.seconds, ratio: clock.ratio },
             speed: self.speed,

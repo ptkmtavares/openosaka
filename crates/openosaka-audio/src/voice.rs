@@ -16,6 +16,8 @@ pub(crate) enum VoiceRole {
     Menu,
     /// A mod effect independent of the stock replacement policy.
     Supplementary,
+    /// A mod's loop, by the slot its caller gives it, which plays until it is turned off.
+    Ambient(usize),
 }
 
 /// A sound that plays on the output. Dropping it stops the sound.

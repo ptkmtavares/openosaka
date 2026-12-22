@@ -687,8 +687,9 @@ impl Ruleset {
         for prop in &catalog.props {
             push("models", &prop.model);
         }
-        for event in &tables.audio_events {
-            push("sounds", &event.sound);
+        let loops = self.loop_sounds.iter();
+        for sound in tables.audio_events.iter().map(|event| &event.sound).chain(loops) {
+            push("sounds", sound);
         }
         for item in &tables.items {
             push("ui", &format!("sticker_{}", item.name));

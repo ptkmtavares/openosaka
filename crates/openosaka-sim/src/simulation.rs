@@ -363,7 +363,7 @@ impl<'a> Simulation<'a> {
             .map(|&(name, _)| tables.receivers().iter().position(|&(key, _, _)| key == name))
             .collect();
         let marker_scripts = marker::MarkerScripts::new(tables, &registry.objects, start.layers, &rules);
-        let decor = decor::Decor::new(start.seed, rules.decor_conditions().len());
+        let decor = decor::Decor::new(start.seed, rules.decor_conditions().len(), rules.ambiences().len());
         let mut simulation = Self {
             tables,
             rng,

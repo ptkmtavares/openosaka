@@ -241,6 +241,18 @@ pub(crate) const KINDS: &[Kind] = &[
         fields: &[field("when", CONDITION, true, "The decoration is shown while this returns true.")],
     },
     Kind {
+        name: "ambience",
+        family: Family::Rules,
+        moddable: true,
+        summary: "A sound that plays over and over, such as rain or a ticking clock, while its condition holds. It mixes \
+                  with every other sound, holds still with the game and follows the volume. The condition is read as \
+                  that of `decor_visibility`.",
+        fields: &[
+            field("sound", Shape::Text, true, "The sound to loop, a file of the mod's `sounds/` without extension."),
+            field("when", CONDITION, false, "It plays while this returns true; always when there is none."),
+        ],
+    },
+    Kind {
         name: "reaction",
         family: Family::Rules,
         moddable: true,
@@ -848,6 +860,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "replace"
             | "script"
             | "decor_visibility"
+            | "ambience"
             | "reaction"
             | "counter"
             | "obstacle"
