@@ -198,15 +198,15 @@ impl ModernHair {
     }
 
     /// One update: the roots move to `anchors`, the free guides integrate and, after each substep, `world` (the body
-    /// is drawn) holds them and the segment middles out of the shoulders, arms, torso and the room. `wind` is the air
-    /// that moves the free guides in its stream off their rest. Returns how many strands were carried along with
-    /// a relocating root.
+    /// is drawn) holds them and the segment middles out of the shoulders, arms, torso and the room. `winds` is the air
+    /// that moves the free guides in its streams off their rest; together they are no stronger than one full stream.
+    /// Returns how many strands were carried along with a relocating root.
     pub(crate) fn step(
         &mut self,
         hair: &mut Hair,
         anchors: [Vec3; ROOTS],
         head_world: &Mat4,
-        wind: &Wind,
+        winds: &[Wind],
         mut world: Option<&mut ColliderWorld>,
     ) -> usize {
         let (points, previous) = hair.state_mut();
@@ -214,9 +214,14 @@ impl ModernHair {
         self.gust = (self.gust + GUST_FREQUENCY) % core::f32::consts::TAU;
         for (guide, (rest, kept)) in self.rest.iter_mut().zip(&self.rest_in_head).enumerate() {
             *rest = math::transform_position(*kept, head_world);
-            if self.loose[guide] && !wind.is_calm() {
+            if self.loose[guide] && winds.iter().any(|wind| !wind.is_calm()) {
                 let gust = 1.0 + GUST_SHARE * (self.gust + guide as f32 * GUST_SPREAD).sin();
-                *rest = math::add(*rest, math::scale(wind.at(*rest, self.wind_reach), push * gust));
+                let air = winds
+                    .iter()
+                    .filter(|wind| !wind.is_calm())
+                    .fold([0.0; 3], |air, wind| math::add(air, wind.at(*rest, self.wind_reach)));
+                let air = math::scale(air, math::length(air).max(1.0).recip());
+                *rest = math::add(*rest, math::scale(air, push * gust));
             }
         }
         // The first update seeds the free guides where the head carries them, at rest: not in the pose the hair was built in
@@ -690,8 +695,8 @@ mod tests {
             let mut world = ColliderWorld::synthetic(&[], &[], BASE_ACTOR_REFERENCE);
             let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
             let mut modern = ModernHair::new(&hair, rest, clearance, face, world.reference_length());
-            modern.step(&mut hair, start, &identity, &Wind::CALM, Some(&mut world));
-            assert_eq!(modern.step(&mut hair, moved, &head, &Wind::CALM, Some(&mut world)), 1);
+            modern.step(&mut hair, start, &identity, &[], Some(&mut world));
+            assert_eq!(modern.step(&mut hair, moved, &head, &[], Some(&mut world)), 1);
             hair.points()[tip][0]
         };
         assert!(solve(None) < 1.0, "without a sweep the tip stays behind the moving face");
@@ -716,7 +721,7 @@ mod tests {
             let mut world = ColliderWorld::synthetic(&[], &[], BASE_ACTOR_REFERENCE);
             let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
             let mut modern = ModernHair::new(&hair, rest, clearance, face, world.reference_length());
-            modern.step(&mut hair, anchors, &head, &Wind::CALM, Some(&mut world));
+            modern.step(&mut hair, anchors, &head, &[], Some(&mut world));
             *hair.points()
         };
         let without = solve(None);
@@ -744,7 +749,7 @@ mod tests {
             let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
             let mut modern = ModernHair::new(&hair, rest, clearance, None, BASE_ACTOR_REFERENCE);
             for _ in 0..200 {
-                modern.step(&mut hair, anchors, &head, &wind, None);
+                modern.step(&mut hair, anchors, &head, &[wind], None);
             }
             *hair.points()
         };
@@ -775,7 +780,7 @@ mod tests {
             let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
             let mut modern = ModernHair::new(&hair, rest, clearance, None, BASE_ACTOR_REFERENCE);
             for _ in 0..200 {
-                modern.step(&mut hair, anchors, &head, &wind, None);
+                modern.step(&mut hair, anchors, &head, &[wind], None);
             }
             hair.points()[tip][0]
         };
@@ -788,7 +793,7 @@ mod tests {
         let tilted = blown(fan_wind(1.0, [0.939_692_6, 0.342_020_1, 0.0]));
         assert!(tilted > 0.0 && tilted < facing, "{tilted} {facing}");
         // A fan far across the room does not reach it.
-        let far = Wind { origin: [-5.0 * BASE_ACTOR_REFERENCE, -1.0, 0.0], ..fan_wind(1.0, [1.0, 0.0, 0.0]) };
+        let far = Wind { origin: Some([-5.0 * BASE_ACTOR_REFERENCE, -1.0, 0.0]), ..fan_wind(1.0, [1.0, 0.0, 0.0]) };
         assert!(blown(far).abs() < 1e-4);
     }
 
@@ -811,7 +816,7 @@ mod tests {
             let mut modern = ModernHair::new(&hair, rest, clearance, None, BASE_ACTOR_REFERENCE);
             let mut tips = Vec::new();
             for update in 0..400 {
-                modern.step(&mut hair, anchors, &head, &fan_wind(wind, [1.0, 0.0, 0.0]), None);
+                modern.step(&mut hair, anchors, &head, &[fan_wind(wind, [1.0, 0.0, 0.0])], None);
                 if update >= 100 {
                     tips.push(hair.points()[tip][0]);
                 }
@@ -828,7 +833,7 @@ mod tests {
 
     /// A fan three units to the side of the strand the tests blow on, level with its middle guide.
     fn fan_wind(strength: f32, axis: Vec3) -> Wind {
-        Wind { origin: [-3.0, -1.0, 0.0], axis, strength }
+        Wind { origin: Some([-3.0, -1.0, 0.0]), axis, strength }
     }
 
     fn face_wall() -> HairFace {

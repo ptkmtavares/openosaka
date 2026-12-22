@@ -1,6 +1,6 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
-use super::{AmbienceDef, ChoiceDef, Declared, DecorCondition, ReactionDef, ReplaceDef, ScriptDef};
+use super::{AmbienceDef, ChoiceDef, Declared, DecorCondition, ReactionDef, ReplaceDef, ScriptDef, WindDef};
 use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
@@ -300,6 +300,11 @@ impl Rules {
     /// The loops of the mods, in declaration order.
     pub fn ambiences(&self) -> &[AmbienceDef] {
         self.declared.ambiences()
+    }
+
+    /// The winds of the mods, in declaration order.
+    pub fn winds(&self) -> &[WindDef] {
+        self.declared.winds()
     }
 
     /// The reactions, in declaration order.

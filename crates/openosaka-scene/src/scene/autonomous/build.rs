@@ -8,6 +8,7 @@ use super::{
     resolve_time_of_day_gate,
 };
 use crate::Catalog;
+use crate::physics::wind::Wind;
 
 /// Name of the root a bound accessory's model hangs under.
 const BOUND_ROOT: &str = "__openosaka_bound";
@@ -374,6 +375,7 @@ impl<'source> AutonomousScene<'source> {
                 hair_rest_in_head,
                 fk_memo: Vec::new(),
                 fan,
+                winds: vec![Wind::CALM],
             },
             garments: super::GarmentState { cloths, cloth_parents, body: BodyEvent::Authoritative },
             overlays: super::Overlays { shop, ending, smoke_camera: None, pre_update_camera: None },

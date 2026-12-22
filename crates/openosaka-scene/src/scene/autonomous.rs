@@ -256,6 +256,8 @@ pub(super) struct HairState {
     pub(super) fk_memo: Vec<(usize, Mat4)>,
     /// The electric fan whose wind the modern hair feels; `None` without its model.
     fan: Option<Fan>,
+    /// The air the modern hair feels: the fan's, then the winds of the mods that blow.
+    winds: Vec<Wind>,
 }
 
 pub(super) struct GarmentState {
@@ -684,6 +686,13 @@ impl<'source> AutonomousScene<'source> {
         self.camera.auto_enabled() && self.camera.state().timer <= 0.0
     }
 
+    /// The winds of the mods that blow now, each `(origin, unit direction, strength)` in the world of the room, which the
+    /// modern hair feels with the fan's; a `None` origin blows everywhere.
+    pub fn set_winds(&mut self, winds: impl Iterator<Item = (Option<Vec3>, Vec3, f32)>) {
+        self.hair_state.winds.truncate(1);
+        self.hair_state.winds.extend(winds.map(|(origin, axis, strength)| Wind { origin, axis, strength }));
+    }
+
     /// Restores the saved committed camera words (scalar, targetXYZ) through the verified setter math;
     /// the constructor FSM is untouched. See [`CameraController::load_committed`].
     pub fn load_committed_camera(&mut self, words: [u32; 4]) -> Result<(), SceneError> {
@@ -850,11 +859,11 @@ impl<'source> AutonomousScene<'source> {
                 if drawn {
                     world.begin_tick(&self.pose, epoch, &mut self.hair_state.fk_memo)?;
                 }
-                let wind = match self.hair_state.fan.as_mut() {
-                    Some(fan) => fan.wind(&self.pose)?,
-                    None => Wind::CALM,
-                };
-                hair.step(&mut self.hair_state.hair, anchors, &head_world, &wind, drawn.then_some(&mut *world));
+                if let Some(fan) = self.hair_state.fan.as_mut() {
+                    self.hair_state.winds[0] = fan.wind(&self.pose)?;
+                }
+                let winds = &self.hair_state.winds;
+                hair.step(&mut self.hair_state.hair, anchors, &head_world, winds, drawn.then_some(&mut *world));
                 world.record(started.elapsed(), true);
             }
             None => {

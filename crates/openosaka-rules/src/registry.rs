@@ -253,6 +253,33 @@ pub(crate) const KINDS: &[Kind] = &[
         ],
     },
     Kind {
+        name: "wind",
+        family: Family::Rules,
+        moddable: true,
+        summary: "Air that moves her hair, as the fan's does, while its condition holds: a draught through the window, a \
+                  storm, a fan of the mod's own. It moves nothing else, and only with `modern.secondary_physics` on. The \
+                  condition is read as that of `decor_visibility`.",
+        fields: &[
+            field(
+                "yaw",
+                Shape::Number,
+                true,
+                "Where it blows toward, in degrees around the vertical: 0 toward +z, 90 toward +x.",
+            ),
+            field("strength", Shape::Number, false, "From 0 to 1, 1 by default, which the fan reaches at full speed."),
+            field(
+                "x",
+                Shape::Number,
+                false,
+                "Room X of the point a stream like the fan's starts from, with `y` and `z`: it opens as a cone and fades \
+                 with the distance. Without the three it blows the same everywhere.",
+            ),
+            field("y", Shape::Number, false, "Height of that point in room units."),
+            field("z", Shape::Number, false, "Room Z of that point."),
+            field("when", CONDITION, false, "It blows while this returns true; always when there is none."),
+        ],
+    },
+    Kind {
         name: "reaction",
         family: Family::Rules,
         moddable: true,
@@ -885,6 +912,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "script"
             | "decor_visibility"
             | "ambience"
+            | "wind"
             | "reaction"
             | "counter"
             | "obstacle"

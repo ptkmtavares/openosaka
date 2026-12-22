@@ -61,7 +61,7 @@ impl Fan {
         }
         let blade = pose.fresh_actor_fk(self.blade)?;
         Ok(Wind {
-            origin: [blade[12], blade[13], blade[14]],
+            origin: Some([blade[12], blade[13], blade[14]]),
             axis: math::normalize([blade[8], blade[9], blade[10]], AXIS_EPSILON),
             strength: self.strength,
         })

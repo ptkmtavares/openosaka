@@ -530,6 +530,7 @@ impl<'s> Session<'s> {
             reaction: reaction.map(str::to_owned),
             waiting_reactions: waiting.map(str::to_owned).collect(),
             ambiences: sim.ambiences().filter(|(.., on)| *on).map(|(name, ..)| name.to_owned()).collect(),
+            winds: sim.winds().filter(|(_, on)| *on).map(|(wind, _)| wind.name.clone()).collect(),
             face: sim.face().map(|(slot, name)| Face { slot, name: name.map(str::to_owned) }),
             clock: GameClock { seconds: clock.seconds, ratio: clock.ratio },
             speed: self.speed,

@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, ambience, camera shot, prop or speech. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, ambience, wind, camera shot, prop or speech. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
@@ -521,6 +521,26 @@ data:extend {
   it.
 - The player wins: nothing moves while the camera is set to manual, or after a drag or wheel turn until the camera
   returns on its own. The ending scene wins too.
+
+### Wind
+
+A `wind` moves her hair, as the electric fan does, while its `when` holds (always without one): a draught through the
+window, a storm, the fan of a decoration of your own. It moves nothing else, and only with the
+`modern.secondary_physics` setting on, which it is by default.
+
+```lua
+data:extend {
+  { type = "wind", name = "tako:draught", yaw = 90, strength = 0.5,
+    when = function(f) return f.hour >= 18 end },
+  { type = "wind", name = "tako:fan", x = 60, y = 30, z = -40, yaw = 0 },
+}
+```
+
+- `yaw` is where it blows toward, in degrees around the vertical: 0 toward +z, 90 toward +x.
+- With `x`, `y` and `z` it is a stream like the fan's, which opens from that point and fades with the distance; without
+  them it blows the same everywhere. Winds that blow together are no stronger than one at full strength.
+- Its condition is read as a decoration's, so `f.option` can turn it off; `world_state` lists the winds that blow under
+  `winds`.
 
 ## Obstacles
 

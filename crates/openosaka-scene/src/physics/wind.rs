@@ -1,6 +1,7 @@
-//! The stream of air of the electric fan: a cone that opens from the blade along its axis and thins out with the
-//! distance, so only what stands in front of the fan feels it. The fan sweeps its head, so the stream sweeps across the
-//! room and the hair sways in it when it passes.
+//! The air the modern hair feels. The stream of the electric fan is a cone that opens from the blade along its axis and
+//! thins out with the distance, so only what stands in front of the fan feels it; the fan sweeps its head, so the stream
+//! sweeps across the room and the hair sways in it when it passes. A mod's wind is such a cone from a point of the room,
+//! or a draught that blows everywhere.
 use openosaka_core::math::{self, Vec3};
 
 /// Cosine of the half-angle inside which the stream blows at full strength (20 degrees). A modern-only presentation value:
@@ -16,30 +17,31 @@ const SPREAD: f32 = 0.3;
 /// modern-only presentation value.
 const NEAR_SHARE: f32 = 0.5;
 
-/// The air of the fan in one update.
+/// The air of one source in one update.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Wind {
-    /// The blade, in the world of the hair.
-    pub(crate) origin: Vec3,
+    /// Where the stream starts, in the world of the hair; `None` blows the same everywhere.
+    pub(crate) origin: Option<Vec3>,
     /// Unit direction the air flows along (zero when the fan has no axis).
     pub(crate) axis: Vec3,
-    /// How fast the blade turns, 0 to 1.
+    /// How strong it is, 0 to 1: for the fan, how fast the blade turns.
     pub(crate) strength: f32,
 }
 
 impl Wind {
     /// No air.
-    pub(crate) const CALM: Self = Self { origin: [0.0; 3], axis: [0.0; 3], strength: 0.0 };
+    pub(crate) const CALM: Self = Self { origin: None, axis: [0.0; 3], strength: 0.0 };
 
     /// Whether no air blows anywhere.
     pub(crate) fn is_calm(&self) -> bool {
         self.strength == 0.0
     }
 
-    /// The air at `at`: its length is the strength (0 to 1) the stream has there, zero behind the blade, outside the
-    /// cone and beyond `reach` (world units).
+    /// The air at `at`: its length is the strength (0 to 1) the stream has there, zero behind its origin, outside the
+    /// cone and beyond `reach` (world units). A source with no origin is as strong everywhere.
     pub(crate) fn at(&self, at: Vec3, reach: f32) -> Vec3 {
-        let offset = math::sub(at, self.origin);
+        let Some(origin) = self.origin else { return math::scale(self.axis, self.strength) };
+        let offset = math::sub(at, origin);
         let along = math::dot(offset, self.axis);
         if along <= 0.0 {
             return [0.0; 3];
@@ -65,7 +67,7 @@ mod tests {
     const REACH: f32 = 100.0;
 
     fn fan() -> Wind {
-        Wind { origin: [0.0; 3], axis: [1.0, 0.0, 0.0], strength: 0.8 }
+        Wind { origin: Some([0.0; 3]), axis: [1.0, 0.0, 0.0], strength: 0.8 }
     }
 
     /// The point `distance` away from the fan, `degrees` off its axis.

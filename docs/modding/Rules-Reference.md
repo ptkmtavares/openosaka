@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `reaction`, `obstacle`, `counter`, `camera_shot`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `wind`, `reaction`, `obstacle`, `counter`, `camera_shot`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -86,6 +86,19 @@ A sound that plays over and over, such as rain or a ticking clock, while its con
 |---|---|---|---|
 | `sound` | string | yes | The sound to loop, a file of the mod's `sounds/` without extension. |
 | `when` | `(f: Facts) -> boolean` | no | It plays while this returns true; always when there is none. |
+
+### `wind`
+
+Air that moves her hair, as the fan's does, while its condition holds: a draught through the window, a storm, a fan of the mod's own. It moves nothing else, and only with `modern.secondary_physics` on. The condition is read as that of `decor_visibility`.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `yaw` | number | yes | Where it blows toward, in degrees around the vertical: 0 toward +z, 90 toward +x. |
+| `strength` | number | no | From 0 to 1, 1 by default, which the fan reaches at full speed. |
+| `x` | number | no | Room X of the point a stream like the fan's starts from, with `y` and `z`: it opens as a cone and fades with the distance. Without the three it blows the same everywhere. |
+| `y` | number | no | Height of that point in room units. |
+| `z` | number | no | Room Z of that point. |
+| `when` | `(f: Facts) -> boolean` | no | It blows while this returns true; always when there is none. |
 
 ### `reaction`
 

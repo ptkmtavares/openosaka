@@ -170,6 +170,8 @@ pub struct WorldState<'r> {
     pub waiting_reactions: Vec<String>,
     /// The loops of the mods that play, by `<mod>:<slug>`, in declaration order.
     pub ambiences: Vec<String>,
+    /// The winds of the mods that blow, by `<mod>:<slug>`, in declaration order.
+    pub winds: Vec<String>,
     /// Receiver keys that are owned (active), in registry order.
     pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.
