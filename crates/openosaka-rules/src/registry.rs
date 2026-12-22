@@ -308,6 +308,14 @@ pub(crate) const KINDS: &[Kind] = &[
                 "`false` keeps the item out of the shop, the completion percent and what the ending waits for: she owns it \
                  only when a script gives it with `a.give`. `true` when absent; the item `ending` cannot be.",
             ),
+            field(
+                "label",
+                Shape::Text,
+                false,
+                "The name the menus show, up to 64 characters of any script, such as a Japanese one; the menu draws Latin, \
+                 kana and the common kanji. When absent the menus spell the key out. The save keeps the key, so a label can \
+                 change.",
+            ),
         ],
     },
     Kind {

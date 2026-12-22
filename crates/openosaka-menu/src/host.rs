@@ -369,6 +369,8 @@ pub struct Owned {
 /// One item of the catalogue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogueItem {
+    /// The name the rules give the item; `None` spells out the key.
+    pub label: Option<String>,
     /// The game's key: `clothCheerLeader`.
     pub key: String,
     /// What kind of item it is.

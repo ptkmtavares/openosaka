@@ -266,6 +266,7 @@ pub(super) fn items(items: &[ItemInfo]) -> Value {
         .map(|item| {
             json!({
                 "key": item.key,
+                "label": item.label,
                 "price": item.price,
                 "wearable": item.wearable,
                 "clothing": item.clothing,

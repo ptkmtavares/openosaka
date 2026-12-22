@@ -1064,7 +1064,12 @@ mod tests {
         let mut player = Player::new();
         let mut shown = snapshot();
         shown.catalogue = ["akazukinCap", "bodyBlade", "chair"]
-            .map(|key| host::CatalogueItem { key: key.into(), class: host::ItemClass::Accessory, price: 100 })
+            .map(|key| host::CatalogueItem {
+                label: None,
+                key: key.into(),
+                class: host::ItemClass::Accessory,
+                price: 100,
+            })
             .to_vec();
         shown.playing = Some(host::Playing {
             balance: 0,

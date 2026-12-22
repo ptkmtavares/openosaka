@@ -778,8 +778,8 @@ mod tests {
     fn fixture() -> State {
         let mut state = State::new();
         let catalogue = vec![
-            CatalogueItem { key: "clothUniform".into(), class: ItemClass::Clothes, price: 100 },
-            CatalogueItem { key: "hatRed".into(), class: ItemClass::Accessory, price: 200 },
+            CatalogueItem { label: None, key: "clothUniform".into(), class: ItemClass::Clothes, price: 100 },
+            CatalogueItem { label: None, key: "hatRed".into(), class: ItemClass::Accessory, price: 200 },
         ];
         let owned = Owned { items: vec!["clothUniform".into()], kept: Vec::new() };
         state.open(Snapshot {

@@ -1224,7 +1224,12 @@ mod tests {
     fn the_icons_of_the_list_wait_for_every_save_and_then_differ() {
         let mut state = state();
         let catalogue: Vec<_> = ["a", "b", "c"]
-            .map(|key| crate::host::CatalogueItem { key: key.into(), class: crate::host::ItemClass::Room, price: 1 })
+            .map(|key| crate::host::CatalogueItem {
+                label: None,
+                key: key.into(),
+                class: crate::host::ItemClass::Room,
+                price: 1,
+            })
             .to_vec();
         state.snapshot.as_mut().expect("opened").catalogue = catalogue;
         let names = ["one", "two"].map(|text| SaveName::new(text).expect("valid name"));

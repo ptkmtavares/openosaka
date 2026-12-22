@@ -164,14 +164,16 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
                 tiles(
                     ui,
                     ctx,
-                    items.iter().map(|item| (item.key.as_str(), saves::class(item.class), Some(item.price), false)),
+                    items.iter().map(|item| {
+                        (item.key.as_str(), item.label.as_deref(), saves::class(item.class), Some(item.price), false)
+                    }),
                 );
             }
             if shelf.class == ShelfClass::All && !owned.kept.is_empty() {
                 let title = format!("From mods · {}", owned.kept.len());
                 let note = Some("kept in the save");
                 headings.push((saves::section(ui, ctx.style, &title, note, Some(spread)), title, note));
-                tiles(ui, ctx, owned.kept.iter().map(|key| (key.as_str(), StickerClass::Room, None, true)));
+                tiles(ui, ctx, owned.kept.iter().map(|key| (key.as_str(), None, StickerClass::Room, None, true)));
             }
             saves::sticky_section(ui, ctx.style, &headings, Some(spread));
             if owned.items.is_empty() && owned.kept.is_empty() {
@@ -192,8 +194,9 @@ fn shelf_class_id(class: ShelfClass) -> &'static str {
     }
 }
 
-/// One tile to draw: the item's key, its class, its price (none for an item kept from a mod) and whether it waits.
-type TileItem<'a> = (&'a str, StickerClass, Option<u32>, bool);
+/// One tile to draw: the item's key, the name its rules give it, its class, its price (none for an item kept from a mod)
+/// and whether it waits.
+type TileItem<'a> = (&'a str, Option<&'a str>, StickerClass, Option<u32>, bool);
 
 /// Padding around a tile grid: 8 above, 10 below and at the sides. Source: the menu design.
 const GRID_PAD: egui::Vec2 = vec2(10.0, 8.0);
@@ -210,9 +213,9 @@ fn tiles<'a>(ui: &mut Ui, ctx: &mut Ctx<'_>, items: impl Iterator<Item = TileIte
     let origin = ui.cursor().min + vec2(GRID_PAD.x, GRID_PAD.y);
     let mut tile_height = 0.0;
     let mut count = 0;
-    for (index, (key, class, price, dormant)) in items.enumerate() {
+    for (index, (key, label, class, price, dormant)) in items.enumerate() {
         count = index + 1;
-        let name = catalog::item_name(key);
+        let name = label.map_or_else(|| catalog::item_name(key), str::to_owned);
         let price = price.map_or_else(|| "waits for its mod".to_owned(), saves::yen);
         let id = Id::unique(("shelf-hover", key));
         let active = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);

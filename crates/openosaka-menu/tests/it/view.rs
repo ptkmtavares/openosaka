@@ -27,9 +27,9 @@ fn fixture(text_size: u8, theme: MenuTheme) -> Snapshot {
         save: SaveName::default(),
         playing: None,
         catalogue: vec![
-            CatalogueItem { key: "clothSummer".into(), class: ItemClass::Clothes, price: 100 },
-            CatalogueItem { key: "bodyHat".into(), class: ItemClass::Accessory, price: 200 },
-            CatalogueItem { key: "roomFan".into(), class: ItemClass::Room, price: 300 },
+            CatalogueItem { label: None, key: "clothSummer".into(), class: ItemClass::Clothes, price: 100 },
+            CatalogueItem { label: None, key: "bodyHat".into(), class: ItemClass::Accessory, price: 200 },
+            CatalogueItem { label: None, key: "roomFan".into(), class: ItemClass::Room, price: 300 },
         ],
     }
 }

@@ -297,6 +297,9 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
   give it a model and a card.
 - The name of an item is 1 to 255 printable ASCII characters, and the game and its mods declare at most 255 items
   together: the save stores them that way. `openosaka mod build` refuses a mod that breaks either limit.
+- `label` is the name the menu's shelf shows, of up to 64 characters on one line: `{ type = "item", name = "omamori",
+  label = "お守り", class = "room", price = 300 }`. The menu draws Latin letters, kana and the common kanji. Without it the
+  shelf spells the key out. The save keeps the `name`, so a mod can change a label at any time.
 - The game keeps items in key order. The wardrobe and the accessories keep their declaration order, and the wardrobe
   holds at most 32 garments.
 - The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must

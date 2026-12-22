@@ -62,7 +62,8 @@ fn list_items(text: &mut String, ruleset: &Ruleset) {
             openosaka_rules::tables::ItemClass::Ending => "ending",
         };
         let price = if item.offered { item.price.to_string() } else { "gift".to_owned() };
-        let _ = writeln!(text, "{:width$}  {class:<9}  {price:>7}  ({added_by})", item.name);
+        let label = item.label.as_deref().map(|label| format!("  {label}")).unwrap_or_default();
+        let _ = writeln!(text, "{:width$}  {class:<9}  {price:>7}  ({added_by}){label}", item.name);
     }
 }
 

@@ -36,7 +36,12 @@ pub struct ItemDef {
     /// Whether the shop offers it. One it does not offer is not counted in the completion percent nor needed for the
     /// ending: a script gives it with `a.give`.
     pub offered: bool,
+    /// The name the menus show, of any script; `None` shows the key, spelled out. The save keeps the key.
+    pub label: Option<String>,
 }
+
+/// The longest `label` of an item, in characters: a tile of the menu cuts a longer one short.
+const MAX_LABEL: usize = 64;
 
 /// An accessory's look and `changeAcce` bucket.
 #[derive(Debug, Clone)]
@@ -236,10 +241,18 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
             native_save::MAX_KEY
         )));
     }
+    let label = text(prototype, "label", what)?;
+    if label.as_deref().is_some_and(|label| {
+        label.trim().is_empty() || label.chars().count() > MAX_LABEL || label.chars().any(char::is_control)
+    }) {
+        return Err(ScriptError::invalid(format!(
+            "{what}: `label` is 1 to {MAX_LABEL} characters on one line, not all spaces"
+        )));
+    }
     if defs.items.iter().any(|item| item.name == name) {
         return Err(declared_twice(what));
     }
-    defs.items.push(ItemDef { name: name.to_owned(), class, price, offered });
+    defs.items.push(ItemDef { name: name.to_owned(), class, price, offered, label });
     Ok(())
 }
 

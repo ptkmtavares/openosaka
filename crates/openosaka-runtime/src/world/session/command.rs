@@ -207,6 +207,8 @@ pub struct ItemInfo<'r> {
     pub clothing: bool,
     /// The ending receiver: buying it starts the ending scene.
     pub ending: bool,
+    /// The name the menus show, when the rules give the item one.
+    pub label: Option<&'r str>,
 }
 
 /// Every item receiver, sorted by key.
@@ -220,6 +222,7 @@ pub fn items<'r>(tables: &Tables<'r>) -> Vec<ItemInfo<'r>> {
             wearable: class == ItemKind::Accessory,
             clothing: class == ItemKind::Clothing,
             ending: class == ItemKind::Ending,
+            label: tables.label(key),
         })
         .collect()
 }

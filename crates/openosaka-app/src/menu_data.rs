@@ -82,6 +82,7 @@ pub(crate) fn catalogue(tables: &Tables<'_>) -> Vec<CatalogueItem> {
         .filter(|&&(_, kind, price)| price > 0 && kind != ItemKind::Ending)
         .map(|&(key, kind, price)| CatalogueItem {
             key: key.to_owned(),
+            label: tables.label(key).map(str::to_owned),
             class: match kind {
                 ItemKind::Clothing => ItemClass::Clothes,
                 ItemKind::Accessory => ItemClass::Accessory,

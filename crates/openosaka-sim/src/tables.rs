@@ -197,6 +197,11 @@ impl<'r> Tables<'r> {
             .any(|touch| touch.operation == Operation::Add && touch.kind == "item" && touch.name == key)
     }
 
+    /// The name the menus show for the item `key`, when the rules give it one.
+    pub fn label(&self, key: &str) -> Option<&'r str> {
+        self.ruleset.tables().items.iter().find(|item| item.name == key).and_then(|item| item.label.as_deref())
+    }
+
     /// Whether the shop offers the item `key`: a mod's item with `offered = false` is only given.
     pub fn is_offered(&self, key: &str) -> bool {
         !self.unoffered.contains(&key)
