@@ -116,12 +116,14 @@ impl<'a> Preview<'a> {
 
     /// Puts her on the spot, standing and idle, turned `turn` degrees from the camera.
     fn place(&self, run: &mut Run<'_>, turn: f32) -> Result<(), String> {
+        call_tool(self.client, "force_action", json!({ "action": "stand", "params": [STAND_UP] }))?;
+        run_until_idle(run)?;
+        // Placed once she has stood: getting up can move and turn her.
         let [x, z] = self.args.at;
         let towards_camera = (CAMERA_EYE[0] - x).atan2(CAMERA_EYE[1] - z);
         let heading = towards_camera + turn.to_radians();
         call_tool(self.client, "set_actor", json!({ "position": [x, z], "heading": heading }))?;
-        call_tool(self.client, "force_action", json!({ "action": "stand", "params": [STAND_UP] }))?;
-        run_until_idle(run).map(drop)
+        step(run, 1)
     }
 
     fn shot(&self, label: Option<u64>, file: String) -> Result<Shot, String> {
