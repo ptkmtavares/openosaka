@@ -6,7 +6,7 @@ use crate::Catalog;
 use openosaka_content::{
     Origin,
     anim::ClipGroup,
-    model::NO_TEXTURE,
+    model::{NO_TEXTURE, NodeReference},
     mods::{RoomDecoration, validate_rigid_model},
 };
 
@@ -472,27 +472,27 @@ impl SceneAssets {
         self.texture_file_indices.get(filename).copied()
     }
 
-    /// What one model asks of a frame at most: its draws (every submesh, since a change of gates can bring any of them into
-    /// view) and its skin palette rows (the bones of each submesh's material).
+    /// What one model asks of a frame at most: its draws (every submesh of every node that shows its mesh, since a change of
+    /// gates can bring any of them into view) and its skin palette rows (the bones of each drawn submesh's material). A
+    /// mesh no node shows counts once, for the paths that draw meshes directly.
     pub(crate) fn demand(&self, asset: usize) -> (usize, usize) {
         let model = &self.assets[asset].model;
-        let submeshes = model.meshes.iter().flat_map(|mesh| &mesh.submeshes);
-        submeshes.fold((0, 0), |(draws, rows), submesh| {
-            (
-                draws + 1,
-                rows + model.materials.get(submesh.material_index).map_or(0, |material| material.bone_names.len()),
-            )
+        model.meshes.iter().enumerate().fold((0, 0), |total, (index, mesh)| {
+            let shown = model.nodes.iter().filter(|node| node.reference == NodeReference::Mesh(index)).count().max(1);
+            mesh.submeshes.iter().fold(total, |(draws, rows), submesh| {
+                let bones = model.materials.get(submesh.material_index).map_or(0, |material| material.bone_names.len());
+                (draws + shown, rows + shown * bones)
+            })
         })
     }
 
-    /// How many draws one frame of these assets can hold: every submesh of every model, and the speech balloon when the
-    /// rules declare one. The renderer sizes its constant buffer for it and a presenter its blend plan.
+    /// How many draws one frame of these assets can hold: what every model [asks](Self::demand), and the speech balloon
+    /// when the rules declare one. The renderer sizes its constant buffer for it and a presenter its blend plan.
     pub fn draw_capacity(&self) -> usize {
         (0..self.assets.len()).map(|asset| self.demand(asset).0).sum::<usize>() + usize::from(self.speeches)
     }
 
-    /// How many skin palette rows one frame of these assets can hold: the bones of every submesh's material, counted once
-    /// per submesh.
+    /// How many skin palette rows one frame of these assets can hold: the bones of every drawn submesh's material.
     pub fn palette_capacity(&self) -> usize {
         (0..self.assets.len()).map(|asset| self.demand(asset).1).sum()
     }
@@ -553,6 +553,58 @@ impl SceneAssets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_content::model::{MeshDef, SceneNode, SubmeshDef};
+
+    #[test]
+    fn a_frame_holds_a_draw_for_every_node_that_shows_a_mesh() {
+        let node = |name: &str, mesh| SceneNode {
+            name: name.into(),
+            attribute: 2,
+            parent: None,
+            children: Vec::new(),
+            reference: NodeReference::Mesh(mesh),
+        };
+        let mesh = |name: &str| MeshDef {
+            name: name.into(),
+            submeshes: vec![SubmeshDef {
+                material: "paint".into(),
+                geometry: name.into(),
+                material_index: 0,
+                geometry_index: 0,
+            }],
+        };
+        let model = ModelAsset {
+            name: "sparks".into(),
+            nodes: vec![node("a", 0), node("b", 0), node("c", 0)],
+            transforms: Vec::new(),
+            materials: Vec::new(),
+            geometries: Vec::new(),
+            meshes: vec![mesh("spark"), mesh("unused")],
+            roots: vec![0, 1, 2],
+            textures: Vec::new(),
+            physics: None,
+        };
+        let assets = SceneAssets {
+            assets: vec![Asset {
+                name: "sparks".into(),
+                layer: Origin::Base,
+                model,
+                resources: Vec::new(),
+                material_bones: Vec::new(),
+                material_resources: Vec::new(),
+                geometry_bounds: Vec::new(),
+            }],
+            textures: Vec::new(),
+            texture_file_indices: Default::default(),
+            texture_name_indices: Default::default(),
+            decorations: Vec::new(),
+            source_asset_count: 1,
+            worn_start: 1,
+            speeches: false,
+            actor_asset: None,
+        };
+        assert_eq!(assets.draw_capacity(), 4);
+    }
 
     #[test]
     fn a_triangle_strip_needs_three_indices() {
