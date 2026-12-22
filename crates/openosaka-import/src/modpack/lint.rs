@@ -1,8 +1,10 @@
-//! What `mod build` warns about without refusing: a new resource that nothing names, and a clip track on a node that no
-//! model has. Both load and then do nothing, which is how a misspelled name shows.
+//! What `mod build` warns about without refusing: a new resource that nothing names, a clip track on a node that no model
+//! has (both load and then do nothing, which is how a misspelled name shows) and a removed base item, which ties the
+//! saves made with the mod to it.
 
 use openosaka_content::mods::RoomDecoration;
 use openosaka_content::{ContentStore, TargetKind, anim::decode_glb_anim};
+use openosaka_rules::stage::Operation;
 use openosaka_rules::{Ruleset, node_lookup_name, scene_node_names};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -35,7 +37,32 @@ pub(super) fn warnings(layer: &Layer<'_>) -> Vec<String> {
     outputs.sort_unstable();
     let mut warnings = unused(layer, &outputs);
     warnings.extend(dead_tracks(layer, &outputs));
+    warnings.extend(removed_items(layer));
     warnings
+}
+
+/// Items of the base content the mod removes. A save made while the mod is on has no record of such an item, and the game
+/// refuses a save that lacks one of its own items.
+fn removed_items(layer: &Layer<'_>) -> impl Iterator<Item = String> {
+    let kept = &layer.ruleset.tables().items;
+    let mut removed: Vec<&str> = layer
+        .ruleset
+        .touches()
+        .iter()
+        .filter(|touch| touch.owner == layer.id && touch.operation == Operation::Remove && touch.kind == "item")
+        .map(|touch| touch.name.as_str())
+        .filter(|name| Ruleset::builtin().tables().items.iter().any(|item| item.name == *name))
+        .filter(|name| !kept.iter().any(|item| item.name == *name))
+        .collect();
+    removed.sort_unstable();
+    removed.dedup();
+    removed.into_iter().map(|name| {
+        format!(
+            "mod `{}`: removes the base item `{name}`: a save made while this mod is on has no record of it, and the game \
+             refuses that save without the mod",
+            layer.id
+        )
+    })
 }
 
 /// New resources that no material, rule, decoration or catalog names. A file with the name of a resource the earlier

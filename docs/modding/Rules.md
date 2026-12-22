@@ -167,6 +167,10 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
 - The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must
   stay, with their classes, because the game reads them by name. Only `ending` is of the class `ending`.
 - Removing an item takes away its model, its card and its picture in the shop. Remove its `accessory` or `garment` too.
+  A save made while a mod that removes a base item is on has no record of that item, and the game refuses the save
+  without the mod; `openosaka mod build` warns about it.
+- The ending is offered when every other item has been bought, so every item a mod adds postpones it until the actor has
+  bought that one too.
 - `shop` and `ending` are one prototype each, named `shop` and `ending`: change them with `data:modify`.
 
 A node, a texture, a model or a clip group that a rule names must exist. The game looks for a node in the models it loads,
