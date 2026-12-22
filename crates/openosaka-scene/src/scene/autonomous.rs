@@ -16,6 +16,7 @@ use openosaka_rules::tables::FADES;
 use crate::physics::wind::Wind;
 
 mod build;
+mod controls;
 mod fan;
 mod hit;
 mod observe;
@@ -664,44 +665,6 @@ impl<'source> AutonomousScene<'source> {
     pub fn node_global(&self, name: &str) -> Option<Mat4> {
         let node = (0..self.assets.source_asset_count()).find_map(|asset| self.pose.find_node(asset, name))?;
         self.pose.fresh_actor_fk(node).ok()
-    }
-
-    /// Ending-scene camera override (`cam+0x37c`); `None` clears it. See [`CameraController::set_forced`].
-    pub fn set_camera_override(&mut self, forced: Option<(Vec3, f32)>) {
-        self.camera.set_forced(forced);
-    }
-
-    /// Menu `CameraMode` setter: enables or disables the Automatic camera. See [`CameraController::set_auto_enabled`].
-    pub fn set_camera_auto(&mut self, enabled: bool) {
-        self.camera.set_auto_enabled(enabled);
-    }
-
-    /// Whether the menu enables the automatic camera.
-    pub fn camera_auto(&self) -> bool {
-        self.camera.auto_enabled()
-    }
-
-    /// Whether the camera frames on its own: the automatic camera is on and no drag or wheel of the player holds it.
-    pub fn camera_is_free(&self) -> bool {
-        self.camera.auto_enabled() && self.camera.state().timer <= 0.0
-    }
-
-    /// The winds of the mods that blow now, each `(origin, unit direction, strength)` in the world of the room, which the
-    /// modern hair feels with the fan's; a `None` origin blows everywhere.
-    pub fn set_winds(&mut self, winds: impl Iterator<Item = (Option<Vec3>, Vec3, f32)>) {
-        self.hair_state.winds.truncate(1);
-        self.hair_state.winds.extend(winds.map(|(origin, axis, strength)| Wind { origin, axis, strength }));
-    }
-
-    /// Restores the saved committed camera words (scalar, targetXYZ) through the verified setter math;
-    /// the constructor FSM is untouched. See [`CameraController::load_committed`].
-    pub fn load_committed_camera(&mut self, words: [u32; 4]) -> Result<(), SceneError> {
-        self.camera.load_committed(words)
-    }
-
-    /// The committed camera words as the source save writer reads them (`0040d410`).
-    pub fn committed_camera_words(&self) -> [u32; 4] {
-        self.camera.committed_words()
     }
 
     /// Writes one complete OSAKA pose and the actor instance: per [`PoseWrite`], the scalars when `written` (a source
