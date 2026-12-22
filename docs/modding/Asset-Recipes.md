@@ -115,8 +115,13 @@ whole.
 - `--script KEY` draws a script of the rules, walks included.
 - `--item KEY` puts an accessory or clothes on her and turns her to four sides, numbered in degrees. For a room object
   it draws the room without it and with it, cut to what changes.
+- `--grant KEY` gives her an item first; repeat it for more than one. A script that uses a room item shows nothing of it
+  without this.
 - `--count N` or `--frames 1,30,60` chooses the frames, `--turn DEG` turns her away from the camera, `--at X,Z` stands
   her elsewhere and `--whole` keeps the whole picture. `openosaka debug preview --help` lists the rest.
+
+For something she holds, look at her hands in frames from the take to the put-back, from the side as well: a contact
+sheet of the whole room is too small to show a thing floating beside her fingers.
 
 ## Turn a check into a test
 

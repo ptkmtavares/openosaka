@@ -110,6 +110,9 @@ impl<'a> Preview<'a> {
             },
         )?;
         call_tool(self.client, "set_autonomy", json!({ "enabled": false }))?;
+        for key in &self.args.grant {
+            call_tool(self.client, "item_grant", json!({ "key": key }))?;
+        }
         self.place(&mut run, turn)?;
         Ok(run)
     }

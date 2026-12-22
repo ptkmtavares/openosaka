@@ -59,6 +59,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
   a visual glitch at an update: openosaka debug capture --seed N --at U1,U2 --variant NAME:KEY=VALUE --out DIR
   physics numbers over time: openosaka debug trace --seed N --updates U --with physics --out FILE
   what a mod's action, script or item looks like: openosaka debug preview --action NAME|--script KEY|--item KEY --out DIR
+  (--grant KEY gives her an item the script uses, to see it in the room or in her hand)
   before and after a change: run `debug capture` or `debug trace` on both builds, then openosaka debug compare A B
     to see it: openosaka debug compare A B --crop X,Y,W,H --out DIR --strip --zoom 4 (A, B and their difference side by side)
   the original layer unchanged (traces of seeds 1, 7, 42 and their frames, byte for byte, with the `original` preset):

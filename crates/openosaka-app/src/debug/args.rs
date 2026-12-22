@@ -90,6 +90,9 @@ pub(crate) struct PreviewArgs {
     /// An item: an accessory or clothes are put on her and seen from four sides; a room object is cut out of the frame
     #[arg(long, value_name = "KEY")]
     pub item: Option<String>,
+    /// Give her this item first, so that what an action or script uses is in the room or in her hand; repeatable
+    #[arg(long, value_name = "KEY")]
+    pub grant: Vec<String>,
     /// Directory for `sheet.png`, `sheet.json` and the whole frames
     #[arg(long, value_name = "DIR")]
     pub out: PathBuf,
