@@ -6,8 +6,8 @@ use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
 use openosaka_sim::choice::{Facts, pick};
 use openosaka_sim::declared::Rules;
-use openosaka_sim::layer::Layers;
-use openosaka_sim::supplier::{History, Needs};
+use openosaka_sim::supplier::History;
+use std::sync::LazyLock;
 
 /// The gate and the three choices the simulation always reads, as small as the schema allows, and the scripts their keys
 /// name (a key no script has is refused at load).
@@ -58,21 +58,8 @@ fn picked(rules: &Rules) -> Result<String, ScriptError> {
 
 fn picked_from(rules: &Rules, name: &str) -> Result<String, ScriptError> {
     let history = History::default();
-    let facts = Facts {
-        layers: Layers::ORIGINAL,
-        offline: false,
-        sleeping: false,
-        in_nightwear: false,
-        hour: 12,
-        needs: Needs::default(),
-        context_flag: false,
-        offers_suppressed: false,
-        balance: 0,
-        candidate_registry: &[],
-        chiyo_mimi: None,
-        active: &|_| false,
-        history: &history,
-    };
+    let mut facts = Facts::at_rest(&history);
+    facts.hour = 12;
     let choice = rules.choice(name).expect("the probe choice");
     pick(rules, choice, &facts, &mut Rng::new(1)).map(str::to_owned)
 }
@@ -109,14 +96,8 @@ fn a_call_that_never_ends_spends_its_budget_and_fails() {
 }
 
 fn actor(rules: &Rules) -> Actor<'_> {
-    Actor {
-        sleeping: false,
-        in_nightwear: false,
-        kotatsu_active: false,
-        layers: Layers::ORIGINAL,
-        rules,
-        action_origins: &[],
-    }
+    static NO_HISTORY: LazyLock<History> = LazyLock::new(History::default);
+    Actor { facts: Facts::at_rest(&NO_HISTORY), rules, action_origins: &[] }
 }
 
 fn run_script(body: &str) -> Result<Vec<Command>, ExpansionError> {
@@ -385,21 +366,7 @@ fn a_pick_gives_the_scan_its_draw_after_the_conditions_made_theirs() {
     // `f.draw` takes one draw the first time it is asked for and reuses it: the scan's own draw is the second.
     let rules = load(&probe("return f.draw(\"s\") < 2 and f.draw(\"s\") < 2")).expect("the rules load");
     let history = History::default();
-    let facts = Facts {
-        layers: Layers::ORIGINAL,
-        offline: false,
-        sleeping: false,
-        in_nightwear: false,
-        hour: 0,
-        needs: Needs::default(),
-        context_flag: false,
-        offers_suppressed: false,
-        balance: 0,
-        candidate_registry: &[],
-        chiyo_mimi: None,
-        active: &|_| false,
-        history: &history,
-    };
+    let facts = Facts::at_rest(&history);
     let mut rng = Rng::new(7);
     pick(&rules, rules.choice("probe").unwrap(), &facts, &mut rng).unwrap();
     let mut expected = Rng::new(7);
@@ -408,15 +375,48 @@ fn a_pick_gives_the_scan_its_draw_after_the_conditions_made_theirs() {
     assert_eq!(rng.state(), expected.state());
 }
 
+/// What a script reads of the world without a draw: the clock, the money, and what she wears, a garment or an accessory.
+#[test]
+fn a_script_reads_the_facts_of_the_moment_without_a_draw() {
+    let rules = load(
+        r#"data:extend { { type = "script", name = "probe", run = function(a)
+            a.emit("wait", a.hour * 100 + a.minute)
+            if a.money < 500 and a.worn("clothPink") and a.worn("nenekoCap") and not a.worn("chiyoMimi") then
+                a.cue(a.clothing())
+            end
+        end } }
+        data:extend {
+          { type = "item", name = "clothPink", class = "clothing", price = 1 },
+          { type = "item", name = "nenekoCap", class = "accessory", price = 1 },
+          { type = "item", name = "chiyoMimi", class = "accessory", price = 1 },
+          { type = "command", name = "clothPink" },
+        }"#,
+    )
+    .expect("the rules load");
+    let history = History::default();
+    let mut facts = Facts::at_rest(&history);
+    (facts.hour, facts.minute, facts.balance) = (21, 7, 499);
+    facts.clothing = "clothPink";
+    facts.worn = &|key| key == "nenekoCap";
+    let mut rng = Rng::new(9);
+    let actor = Actor { facts, rules: &rules, action_origins: &[] };
+    let commands = expand_script("probe", &actor, &mut rng).expect("the script runs");
+    let queued: Vec<&str> = commands.iter().map(|command| command.name.as_str()).collect();
+    assert_eq!(queued, ["wait", "clothPink"]);
+    assert_eq!(commands[0].params, openosaka_sim::action::Params::floats(&[2107.0]));
+    assert_eq!(rng.state(), 9);
+}
+
 /// Every member the reference documents for the facts `f` and the actor `a` exists in the table a rule function receives.
 #[test]
 fn the_documented_facts_and_actor_members_exist() {
-    for member in openosaka_rules::reference::FACTS {
+    use openosaka_rules::reference::{ACTOR, FACTS, SHARED};
+    for member in SHARED.iter().chain(FACTS) {
         let body = format!("if f.{} == nil then error(\"missing\") end return true", member.name);
         let rules = load(&probe(&body)).expect("the rules load");
         picked(&rules).unwrap_or_else(|error| panic!("f.{} is documented but missing: {error}", member.name));
     }
-    for member in openosaka_rules::reference::ACTOR {
+    for member in SHARED.iter().chain(ACTOR) {
         let body = format!("if a.{} == nil then error(\"missing\") end", member.name);
         run_script(&body).unwrap_or_else(|error| panic!("a.{} is documented but missing: {error}", member.name));
     }

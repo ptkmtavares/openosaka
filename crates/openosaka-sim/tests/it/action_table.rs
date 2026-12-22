@@ -3,7 +3,26 @@
 use crate::action::norm as normalized;
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
-use openosaka_sim::layer::Layers;
+use openosaka_sim::choice::Facts;
+use openosaka_sim::supplier::History;
+use std::sync::LazyLock;
+
+/// The actor the scripts of the dispatch expand for: the flags they branch on, everything else at rest.
+fn actor<'a>(
+    sleeping: bool,
+    in_nightwear: bool,
+    kotatsu_active: bool,
+    action_origins: &'a [ActionOrigin<'a>],
+) -> Actor<'a> {
+    static NO_HISTORY: LazyLock<History> = LazyLock::new(History::default);
+    let mut facts = Facts::at_rest(&NO_HISTORY);
+    facts.sleeping = sleeping;
+    facts.in_nightwear = in_nightwear;
+    if kotatsu_active {
+        facts.active = &|key| key == "kotatsu";
+    }
+    Actor { facts, rules: crate::support::rules(), action_origins }
+}
 
 /// Every key of the built-in scripts (`rules/scripts_original.luau`): the keys of the original's dispatch `00445990`.
 pub(crate) const KEYS: [&str; 37] = [
@@ -200,14 +219,7 @@ impl State {
     }
 
     fn actor(&self) -> Actor<'_> {
-        Actor {
-            sleeping: self.sleeping,
-            in_nightwear: self.in_nightwear,
-            kotatsu_active: self.kotatsu_active,
-            layers: Layers::ORIGINAL,
-            rules: crate::support::rules(),
-            action_origins: &self.origins,
-        }
+        actor(self.sleeping, self.in_nightwear, self.kotatsu_active, &self.origins)
     }
 }
 
@@ -301,14 +313,7 @@ fn the_origin_names_of_the_sweep_are_the_ones_the_scripts_look_up() {
             for flags in 0..8u8 {
                 let mut origins: Vec<ActionOrigin<'static>> = Vec::new();
                 loop {
-                    let actor = Actor {
-                        sleeping: flags & 1 != 0,
-                        in_nightwear: flags & 2 != 0,
-                        kotatsu_active: flags & 4 != 0,
-                        layers: Layers::ORIGINAL,
-                        rules: crate::support::rules(),
-                        action_origins: &origins,
-                    };
+                    let actor = actor(flags & 1 != 0, flags & 2 != 0, flags & 4 != 0, &origins);
                     let mut rng = Rng::new(seed.wrapping_mul(0x9e37_79b9));
                     match expand_script(key, &actor, &mut rng) {
                         Ok(commands) => {
@@ -345,14 +350,7 @@ fn every_dispatch_key_expands_and_every_other_key_does_not() {
         .iter()
         .map(|&action_name| ActionOrigin { action_name, stored_origin: [1.0, 2.0, 3.0], clip_period: None })
         .collect();
-    let actor = Actor {
-        sleeping: false,
-        in_nightwear: true,
-        kotatsu_active: false,
-        layers: Layers::ORIGINAL,
-        rules: crate::support::rules(),
-        action_origins: &origins,
-    };
+    let actor = actor(false, true, false, &origins);
     for key in KEYS {
         let mut rng = Rng::new(42);
         assert!(!expand_script(key, &actor, &mut rng).unwrap().is_empty(), "{key} expands to nothing");

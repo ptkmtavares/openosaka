@@ -4,7 +4,7 @@
 //! walk formatter `0044c630`, expansion `00445990`.
 //! Arithmetic follows the sampled live x87 control word `007f` (24-bit, nearest).
 use crate::Rng;
-use crate::layer::Layers;
+use crate::choice::Facts;
 use crate::script::ActionCall;
 use openosaka_rules::ScriptError;
 use openosaka_rules::declared::{Rules, Selection};
@@ -99,17 +99,13 @@ impl std::error::Error for ExpansionError {
 }
 
 /// Actor inputs read by the reached selection and expansion branches.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Actor<'a> {
-    /// Actor byte `+5c`.
-    pub sleeping: bool,
-    /// Actor byte `+5d`, selecting the change script variant.
-    pub in_nightwear: bool,
-    /// The layers played: the OpenOsaka layer also uses content the original stores and never reaches (the clips of
-    /// `Tables::hidden_entries`, the rarer variants).
-    pub layers: Layers,
-    /// Registry `kotatsu` receiver activation (virtual `+18`).
-    pub kotatsu_active: bool,
+    /// The facts of the moment, which a script reads as a choice does. Byte `+5c` (asleep) sends a walk to the sleeping
+    /// walk, byte `+5d` (nightwear) selects the change script variant and the `kotatsu` receiver's activation (virtual
+    /// `+18`) narrows the drawn walk. The OpenOsaka layer also uses content the original stores and never reaches (the
+    /// clips of `Tables::hidden_entries`, the rarer variants).
+    pub facts: Facts<'a>,
     /// Exact action-name to stored `+18` construction-matrix origin table used by `0044c840`.
     pub action_origins: &'a [ActionOrigin<'a>],
     /// The rules the scripts and choices read: their gates and weighted records.

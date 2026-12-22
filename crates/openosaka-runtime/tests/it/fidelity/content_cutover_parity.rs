@@ -19,10 +19,12 @@ use openosaka_import::original::save::SaveFile;
 use openosaka_rules::Ruleset;
 use openosaka_scene::Catalog;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, Params, expand_script};
+use openosaka_sim::choice::Facts;
 use openosaka_sim::registry::{self, Kind};
 use openosaka_sim::scheduler::INTERVAL_MS;
 use openosaka_sim::shop::ShopInput;
 use openosaka_sim::simulation::{Simulation, Start};
+use openosaka_sim::supplier::History;
 use openosaka_sim::world::WorldClock;
 use openosaka_sim::{AudioEvent, Rng, Tables};
 use serde_json::json;
@@ -235,14 +237,10 @@ fn run_flow(flow: Flow) -> Trace {
             let mut rng = Rng::new(seed);
             let rules = TABLES.ruleset().rules().expect("the built-in rules load");
             for &(key, sleeping) in keys {
-                let actor = Actor {
-                    sleeping,
-                    in_nightwear: false,
-                    kotatsu_active: false,
-                    layers: Layers::ORIGINAL,
-                    rules: &rules,
-                    action_origins: &ORIGINS,
-                };
+                let history = History::default();
+                let mut facts = Facts::at_rest(&history);
+                facts.sleeping = sleeping;
+                let actor = Actor { facts, rules: &rules, action_origins: &ORIGINS };
                 for command in expand_script(key, &actor, &mut rng).expect("expand script") {
                     assert!(sim.push_command(&command), "{key}: {} rejected", command.name);
                 }

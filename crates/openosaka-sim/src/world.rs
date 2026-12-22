@@ -56,6 +56,11 @@ fn breakdown(seconds: f32) -> (i32, i32) {
     (hour, 60 * minute + second)
 }
 
+/// The minute of the hour at `seconds` of the day, as `0045bbc0` truncates it.
+pub(crate) fn minute_of_hour(seconds: f32) -> i32 {
+    breakdown(seconds).1 / 60
+}
+
 impl WorldClock {
     /// Tick `0045b5f0` with the effective callback dt: advance the clock, then derive lighting.
     pub fn tick(&mut self, tables: &Tables<'_>, dt_ms: f32) -> Lighting {

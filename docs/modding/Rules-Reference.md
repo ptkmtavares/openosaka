@@ -304,39 +304,48 @@ A sound played by a script or by a supported event.
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
 
-## Facts
+## Facts and actor
 
-A condition, a weight and a stage receive the facts `f`.
+A condition, a weight and a stage receive the facts `f`, and the `run` function of a script receives the actor `a`. Both have these members, none of which draws from the random stream.
 
 | Member | Type | Meaning |
 |---|---|---|
-| `hour` | `number` | The hour of the game day. |
-| `hunger` | `number` | The hunger of the actor, which eating resets. |
-| `sleepiness` | `number` | The sleepiness of the actor. |
-| `restlessness` | `number` | The restlessness of the actor, which waking up resets and grooming lowers. |
+| `hour` | `number` | The hour of the game day, 0 to 23. |
+| `minute` | `number` | The minute of the hour, 0 to 59. |
+| `money` | `number` | The money the actor has, which the shop takes from. |
+| `hunger` | `number` | The hunger of the actor, 0 to 100, which eating resets. |
+| `sleepiness` | `number` | The sleepiness of the actor, 0 to 100. |
+| `restlessness` | `number` | The restlessness of the actor, 0 to 100, which waking up resets and grooming lowers. |
 | `sleeping` | `boolean` | The actor is asleep. |
 | `in_nightwear` | `boolean` | The actor wears nightwear. |
 | `context_flag` | `boolean` | The context flag of the session, which the original never sets. |
 | `offers_suppressed` | `boolean` | A shop offer was shown since the actor last woke up. |
-| `offline` | `boolean` | The pick is made while catching up offline: the original makes some draws only for a live session. |
+| `offline` | `boolean` | The rules run while catching up offline: the original makes some draws only for a live session. |
 | `chiyo_mimi_worn` | `boolean` | The accessory `chiyoMimi` is worn. |
 | `active` | `(key: string) -> boolean` | Whether the item `key` is owned, for example `kotatsu`. |
+| `worn` | `(key: string) -> boolean` | Whether she wears the accessory or the garment `key` now. |
+| `clothing` | `() -> string` | The item key of the garment she wears. |
+| `layer` | `(name: Layer) -> boolean` | Whether the layer `"original"` or `"openosaka"` is played. |
 | `repetition` | `(key: string) -> number` | `1` for a script that has not run since the actor last woke up, `0` for the latest one, and `0.1`, `0.05` or `0.02` for one that ran once, twice or more. |
 | `repeated` | `(key: string, factor: number) -> number` | `repetition(key)` times `factor`, truncated. |
 | `latest_is` | `(key: string) -> boolean` | Whether the latest script was `key`. |
-| `shop_offer` | `() -> string?` | The kind of offer the shop would make, `"regular"` or `"ending"`, or `nil`. It is drawn once per pick. |
-| `draw` | `(stream: string) -> number` | A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick uses at most 16 streams. |
 
-## Actor
+## Facts only
 
-The `run` function of a script receives the actor `a`.
+Only `f` has these, which draw.
 
 | Member | Type | Meaning |
 |---|---|---|
-| `sleeping` | `boolean` | The actor is asleep. |
-| `in_nightwear` | `boolean` | The actor wears nightwear. |
+| `shop_offer` | `() -> string?` | The kind of offer the shop would make, `"regular"` or `"ending"`, or `nil`. It is drawn once per pick. |
+| `draw` | `(stream: string) -> number` | A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick uses at most 16 streams. |
+
+## Actor only
+
+Only `a` has these, which queue commands and draw.
+
+| Member | Type | Meaning |
+|---|---|---|
 | `kotatsu_active` | `boolean` | The kotatsu is active. |
-| `layer` | `(name: Layer) -> boolean` | Whether the layer `"original"` or `"openosaka"` is played. |
 | `emit` | `(name: string, ...(string | number)) -> ()` | Queues the command `name` with parameters, which are strings or numbers. |
 | `cue` | `(name: string) -> ()` | Queues the command `name` without parameters. |
 | `sound` | `(name: string) -> ()` | Queues a manual `audio_event` for playback in command order. |

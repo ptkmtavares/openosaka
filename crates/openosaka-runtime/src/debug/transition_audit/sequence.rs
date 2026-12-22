@@ -3,7 +3,6 @@
 use crate::debug::builtin_entries;
 use openosaka_sim::Tables;
 use openosaka_sim::action::{Command, Name, Params};
-use openosaka_sim::layer::Layers;
 use openosaka_sim::registry::Kind;
 use std::collections::HashMap;
 
@@ -101,14 +100,11 @@ pub(in crate::debug) fn scripts(
         let mut seen: HashMap<Vec<(Name, Vec<String>)>, usize> = HashMap::new();
         for in_nightwear in [false, true] {
             for draw in 0..SEQUENCE_DRAWS {
-                let actor = openosaka_sim::action::Actor {
-                    sleeping,
-                    in_nightwear,
-                    kotatsu_active: false,
-                    layers: Layers::ORIGINAL,
-                    rules: &rules,
-                    action_origins: origins,
-                };
+                let history = openosaka_sim::supplier::History::default();
+                let mut facts = openosaka_sim::choice::Facts::at_rest(&history);
+                facts.sleeping = sleeping;
+                facts.in_nightwear = in_nightwear;
+                let actor = openosaka_sim::action::Actor { facts, rules: &rules, action_origins: origins };
                 let mut rng = openosaka_sim::Rng::new(natural_seed(draw));
                 let mut commands = openosaka_sim::action::expand_script(key, &actor, &mut rng).map_err(|error| {
                     AuditError::World { context: format!("expanding script {key}"), cause: error.to_string() }

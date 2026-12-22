@@ -19,6 +19,7 @@ use openosaka_rules::declared::{
 use openosaka_rules::{RuleFunction, ScriptError};
 
 /// What a pick knows of the actor and the world: the facts a function of the rules reads.
+#[derive(Clone, Copy)]
 pub struct Facts<'a> {
     /// The layers played; a record of another layer is no candidate.
     pub layers: Layers,
@@ -30,6 +31,8 @@ pub struct Facts<'a> {
     pub in_nightwear: bool,
     /// Current hour of day.
     pub hour: i32,
+    /// Minute of the current hour.
+    pub minute: i32,
     /// Actor needs.
     pub needs: Needs,
     /// Provider context byte `+14` (virtual `+80`).
@@ -46,6 +49,35 @@ pub struct Facts<'a> {
     pub active: &'a dyn Fn(&str) -> bool,
     /// Supplier history of past keys.
     pub history: &'a History,
+    /// The garment she wears, by its item key.
+    pub clothing: &'a str,
+    /// Whether the accessory of this item key is worn.
+    pub worn: &'a dyn Fn(&str) -> bool,
+}
+
+impl<'a> Facts<'a> {
+    /// The facts of an actor at rest in the original layer, for tools and tests that run a rule outside a world: awake at
+    /// midnight in her default clothes, with no need, no money and no item.
+    pub fn at_rest(history: &'a History) -> Self {
+        Self {
+            layers: Layers::ORIGINAL,
+            offline: false,
+            sleeping: false,
+            in_nightwear: false,
+            hour: 0,
+            minute: 0,
+            needs: Needs::default(),
+            context_flag: false,
+            offers_suppressed: false,
+            balance: 0,
+            candidate_registry: &[],
+            chiyo_mimi: None,
+            active: &|_| false,
+            history,
+            clothing: "clothDefault",
+            worn: &|_| false,
+        }
+    }
 }
 
 /// Whether a stage of a choice was the one picked from.

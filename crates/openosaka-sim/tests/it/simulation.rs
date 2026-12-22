@@ -4,7 +4,7 @@ use openosaka_sim::action::{Command, Params};
 use openosaka_sim::controller::Controller;
 use openosaka_sim::layer::Layers;
 use openosaka_sim::simulation::{Brain, World};
-use openosaka_sim::supplier::Needs;
+use openosaka_sim::supplier::{History, Needs};
 
 use crate::support::synthetic;
 
@@ -55,14 +55,13 @@ fn every_selectable_key_expands_to_registered_commands() {
     ];
     for key in keys {
         for (sleeping, in_nightwear) in [(false, false), (true, true)] {
-            let actor = openosaka_sim::action::Actor {
-                sleeping,
-                in_nightwear,
-                kotatsu_active: true,
-                layers: Layers::ORIGINAL,
-                rules: crate::support::rules(),
-                action_origins: &built.origins,
-            };
+            let history = History::default();
+            let mut facts = openosaka_sim::choice::Facts::at_rest(&history);
+            facts.sleeping = sleeping;
+            facts.in_nightwear = in_nightwear;
+            facts.active = &|key| key == "kotatsu";
+            let actor =
+                openosaka_sim::action::Actor { facts, rules: crate::support::rules(), action_origins: &built.origins };
             let commands = openosaka_sim::action::expand_script(key, &actor, &mut openosaka_sim::Rng::new(7)).unwrap();
             assert!(!commands.is_empty(), "{key}");
             for command in &commands {
@@ -93,6 +92,8 @@ fn wakeup_selection_matches_the_live_wake_receipt() {
         candidate_registry: &[],
         chiyo_mimi: None,
         action_origins: &built.origins,
+        worn: &active,
+        clothing: "clothDefault",
     };
     let mut rng = Rng::new(0x701b_f641); // first draw 32767: passes the one-queued-command supplier guard
     let mut brain = Brain::new();

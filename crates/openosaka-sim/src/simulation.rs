@@ -16,7 +16,7 @@ use crate::supplier::{
     ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, hour_of_day, second_supplier,
 };
 use crate::tables::Tables;
-use crate::world::{Lighting, WorldClock};
+use crate::world::{Lighting, WorldClock, minute_of_hour};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
 use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
 use openosaka_core::math::Vec3;
@@ -25,13 +25,15 @@ use openosaka_rules::declared::{FALLBACK, Rules, Selection};
 /// The [`World`] the decisions of `$sim` read now, borrowed field by field so that the brain, the queue and the
 /// generator stay free to change.
 macro_rules! world_of {
-    ($sim:ident, $active:ident) => {
+    ($sim:ident, $active:ident, $worn:ident) => {
         World {
             seconds: $sim.clock.seconds,
             context_flag: $sim.context_flag,
             active: &$active,
             candidate_registry: &$sim.items.candidates,
             chiyo_mimi: $sim.items.chiyo_mimi(),
+            worn: &$worn,
+            clothing: $sim.clothing,
             action_origins: &$sim.origins,
             layers: $sim.layers,
             rules: &$sim.rules,
@@ -101,6 +103,10 @@ pub struct World<'a> {
     pub candidate_registry: &'a [RegistryCandidate<'a>],
     /// `chiyoMimi` predicates, if the lookup succeeds.
     pub chiyo_mimi: Option<ChiyoMimiPredicates>,
+    /// Whether the accessory of this item key is worn.
+    pub worn: &'a dyn Fn(&str) -> bool,
+    /// The garment she wears, by its item key.
+    pub clothing: &'a str,
     /// Stored action origins.
     pub action_origins: &'a [ActionOrigin<'a>],
     /// The layers played.
@@ -215,7 +221,7 @@ impl Brain {
         let mut commands = std::mem::take(&mut self.commands);
         commands.clear();
         commands.reserve(COMMANDS_HINT);
-        let expanded = expand_selection(key, &decision(self, world), rng, &mut commands);
+        let expanded = expand_selection(key, &decision(self, world, offline), rng, &mut commands);
         let result = expanded.map(|selected| {
             let Some((key, selection)) = selected.filter(|_| !commands.is_empty()) else { return false };
             if interrupt {
@@ -243,6 +249,7 @@ impl Brain {
             sleeping: self.sleeping,
             in_nightwear: self.in_nightwear,
             hour,
+            minute: minute_of_hour(world.seconds),
             needs: self.needs,
             context_flag: world.context_flag,
             offers_suppressed: self.offers_suppressed,
@@ -251,18 +258,17 @@ impl Brain {
             chiyo_mimi: world.chiyo_mimi,
             active: world.active,
             history: &self.history,
+            clothing: world.clothing,
+            worn: world.worn,
         }
     }
 }
 
 /// Actor inputs for script expansion at this moment.
-fn decision<'a>(brain: &'a Brain, world: &'a World<'a>) -> Actor<'a> {
+fn decision<'a>(brain: &'a Brain, world: &'a World<'a>, offline: bool) -> Actor<'a> {
     Actor {
-        sleeping: brain.sleeping,
-        kotatsu_active: (world.active)("kotatsu"),
+        facts: brain.facts(world, hour_of_day(world.seconds), offline),
         action_origins: world.action_origins,
-        in_nightwear: brain.in_nightwear,
-        layers: world.layers,
         rules: world.rules,
     }
 }
@@ -742,7 +748,8 @@ impl<'a> Simulation<'a> {
 
         let items = &self.items;
         let active = |key: &str| items.active(key);
-        let world = world_of!(self, active);
+        let worn = |key: &str| items.is_worn(key);
+        let world = world_of!(self, active, worn);
         if !self.scripted_only {
             let logged = self.picks.as_ref().map_or(0, Vec::len);
             self.brain.prepare_with_policy(

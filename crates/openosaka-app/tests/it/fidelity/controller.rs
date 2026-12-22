@@ -78,6 +78,8 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
             candidate_registry: &[],
             chiyo_mimi: None,
             action_origins: &origins,
+            worn: &|_| false,
+            clothing: "clothDefault",
         };
         let before = controller.queue_len();
         brain.prepare(&world, &mut controller, &objects, &mut rng).unwrap();

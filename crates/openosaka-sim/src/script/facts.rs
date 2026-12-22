@@ -2,7 +2,8 @@
 //!
 //! `f` carries the scalar facts as fields and the ones that need the engine as functions. A function that draws from the
 //! generator draws once per pick and keeps its answer (`shop_offer`, `draw`), so the order of the calls is the order of
-//! the draws and two records that ask the same question see the same answer.
+//! the draws and two records that ask the same question see the same answer. What draws nothing, a script's `a` has too
+//! ([`Shared`]).
 //!
 //! The table and its functions are built once per VM and kept in its application data; a pick refreshes the fields and
 //! installs its state in the [`Ambient`] slot the functions read, so a pick allocates nothing once the VM has run one.
@@ -12,6 +13,7 @@ use super::fields::{Scalar, overwrite, populate, refuse_unknown_members};
 use super::word::{INLINE_BYTES, Word};
 use crate::Rng;
 use crate::choice::Facts;
+use crate::layer::Layer;
 use crate::supplier::pick_candidate;
 use mlua::{AppDataRef, FromLuaMulti, Function, IntoLuaMulti, Lua, Table};
 use openosaka_rules::ScriptError;
@@ -33,9 +35,36 @@ struct Stream {
 /// The draws of a pick, one entry per stream name the VM has seen. A pick resets the answers and keeps the names.
 type DrawMemo = RefCell<Vec<Stream>>;
 
-/// The state of a pick the functions of `f` read: the facts, the generator and what the pick has drawn so far.
+/// What `f` and `a` both read of the call in progress: the facts of the moment and the names the rules declare.
+pub(super) struct Shared<'a> {
+    pub(super) rules: &'a Rules,
+    pub(super) facts: &'a Facts<'a>,
+}
+
+impl Shared<'_> {
+    /// `key` when it names an item; `method` is the member of `table` that was given it.
+    fn item<'k>(&self, table: &str, method: &str, key: &'k str) -> mlua::Result<&'k str> {
+        if self.rules.names_item(key) {
+            return Ok(key);
+        }
+        Err(mlua::Error::runtime(format!("`{table}.{method}(\"{key}\")` names no item")))
+    }
+
+    /// `key` when it names a script, which a history counts; `method` is the member of `table` that was given it.
+    fn script<'k>(&self, table: &str, method: &str, key: &'k str) -> mlua::Result<&'k str> {
+        if self.rules.names_script(key) {
+            return Ok(key);
+        }
+        Err(mlua::Error::runtime(format!("`{table}.{method}(\"{key}\")` names no script")))
+    }
+
+    fn repetition(&self, table: &str, method: &str, key: &str) -> mlua::Result<f32> {
+        Ok(self.facts.history.repetition(self.script(table, method, key)?))
+    }
+}
+
+/// The state of a pick the functions only `f` has read: the facts, the generator and what the pick has drawn so far.
 struct PickState<'a> {
-    rules: &'a Rules,
     facts: &'a Facts<'a>,
     rng: RefCell<&'a mut Rng>,
     shop: Cell<Option<Option<bool>>>,
@@ -43,22 +72,6 @@ struct PickState<'a> {
 }
 
 impl PickState<'_> {
-    /// `key` when it names an item; `method` is the function of `f` that was given it.
-    fn item<'k>(&self, method: &str, key: &'k str) -> mlua::Result<&'k str> {
-        if self.rules.names_item(key) {
-            return Ok(key);
-        }
-        Err(mlua::Error::runtime(format!("`f.{method}(\"{key}\")` names no item")))
-    }
-
-    /// `key` when it names a script, which a history counts; `method` is the function of `f` that was given it.
-    fn script<'k>(&self, method: &str, key: &'k str) -> mlua::Result<&'k str> {
-        if self.rules.names_script(key) {
-            return Ok(key);
-        }
-        Err(mlua::Error::runtime(format!("`f.{method}(\"{key}\")` names no script")))
-    }
-
     /// The draw of `stream` in this pick: taken the first time it is asked for, then reused.
     fn draw(&self, stream: &str) -> mlua::Result<f64> {
         let mut draws = self.draws.borrow_mut();
@@ -108,14 +121,17 @@ impl PickState<'_> {
     }
 }
 
-/// The table `f` and the slot its functions read, kept in the application data of the VM.
+/// The table `f` and the slots its functions read, kept in the application data of the VM.
 struct FactsApi {
     table: Table,
+    /// The state of the functions that draw.
     ambient: Rc<Ambient>,
+    /// The [`Shared`] state of the others.
+    shared: Rc<Ambient>,
     draws: DrawMemo,
 }
 
-/// A function of `f` that reads the state of the pick in progress.
+/// A function of `f` that draws, which reads the state of the pick in progress.
 fn function<A, R>(
     lua: &Lua,
     ambient: &Rc<Ambient>,
@@ -129,10 +145,80 @@ where
     lua.create_function(move |_, args: A| ambient.with(|state: &PickState<'_>| body(state, args)))
 }
 
-/// The numbers and booleans among the facts of the moment, in the order the table is given them.
-pub(crate) fn scalars(facts: &Facts<'_>) -> [(&'static CStr, Scalar); 10] {
+/// A function of both tables, which reads the [`Shared`] state of the call in progress.
+fn shared_function<A, R>(
+    lua: &Lua,
+    ambient: &Rc<Ambient>,
+    body: impl Fn(&Shared<'_>, A) -> mlua::Result<R> + 'static,
+) -> mlua::Result<Function>
+where
+    A: FromLuaMulti,
+    R: IntoLuaMulti,
+{
+    let ambient = Rc::clone(ambient);
+    lua.create_function(move |_, args: A| ambient.with(|state: &Shared<'_>| body(state, args)))
+}
+
+/// Gives `table`, named `name` in the errors, the functions `f` and `a` both have; they read what `ambient` holds.
+pub(super) fn add_shared(lua: &Lua, ambient: &Rc<Ambient>, table: &Table, name: &'static str) -> mlua::Result<()> {
+    table.set(
+        "active",
+        shared_function(lua, ambient, move |state, key: Word| {
+            Ok((state.facts.active)(state.item(name, "active", &key)?))
+        })?,
+    )?;
+    table.set(
+        "worn",
+        shared_function(lua, ambient, move |state, key: Word| {
+            let key = state.item(name, "worn", &key)?;
+            Ok(state.facts.clothing == key || (state.facts.worn)(key))
+        })?,
+    )?;
+    // The string is borrowed from the call, so it is made a Lua value inside it.
+    let worn_now = Rc::clone(ambient);
+    table.set(
+        "clothing",
+        lua.create_function(move |lua, (): ()| {
+            worn_now.with(|state: &Shared<'_>| lua.create_string(state.facts.clothing))
+        })?,
+    )?;
+    table.set(
+        "layer",
+        shared_function(lua, ambient, |state, layer: Word| {
+            Layer::from_name(&layer)
+                .map(|layer| state.facts.layers.includes(layer))
+                .ok_or_else(|| mlua::Error::runtime(format!("`{}` is not a layer", layer.as_str())))
+        })?,
+    )?;
+    table.set(
+        "repetition",
+        shared_function(lua, ambient, move |state, key: Word| {
+            Ok(f64::from(state.repetition(name, "repetition", &key)?))
+        })?,
+    )?;
+    // `trunc(repetition * factor)` with the f32 product (`004abc70`).
+    table.set(
+        "repeated",
+        shared_function(lua, ambient, move |state, (key, factor): (Word, f64)| {
+            Ok((state.repetition(name, "repeated", &key)? * factor as f32).trunc() as i32)
+        })?,
+    )?;
+    // Whether the key of the latest action is `key`; false when there is none.
+    table.set(
+        "latest_is",
+        shared_function(lua, ambient, move |state, key: Word| {
+            Ok(state.facts.history.latest() == Some(state.script(name, "latest_is", &key)?))
+        })?,
+    )?;
+    Ok(())
+}
+
+/// The numbers and booleans among the facts of the moment, in the order the tables are given them.
+pub(crate) fn scalars(facts: &Facts<'_>) -> [(&'static CStr, Scalar); 12] {
     [
         (c"hour", Scalar::Number(f64::from(facts.hour))),
+        (c"minute", Scalar::Number(f64::from(facts.minute))),
+        (c"money", Scalar::Number(f64::from(facts.balance))),
         (c"hunger", Scalar::Number(f64::from(facts.needs.hunger))),
         (c"sleepiness", Scalar::Number(f64::from(facts.needs.sleepiness))),
         (c"restlessness", Scalar::Number(f64::from(facts.needs.restlessness))),
@@ -152,37 +238,14 @@ impl FactsApi {
     /// The table `f` with its functions and, for the fields, the facts of the first pick.
     fn new(lua: &Lua, facts: &Facts<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`f` can be used only during the pick it was given for"));
-        let table = lua.create_table_with_capacity(0, 20)?;
+        let shared = Rc::new(Ambient::new("`f` can be used only during the pick it was given for"));
+        let table = lua.create_table_with_capacity(0, 24)?;
         populate(&table, &scalars(facts))?;
-        table.set(
-            "active",
-            function(lua, &ambient, |state, key: Word| Ok((state.facts.active)(state.item("active", &key)?)))?,
-        )?;
-        table.set(
-            "repetition",
-            function(lua, &ambient, |state, key: Word| {
-                Ok(f64::from(state.facts.history.repetition(state.script("repetition", &key)?)))
-            })?,
-        )?;
-        // `trunc(repetition * factor)` with the f32 product (`004abc70`).
-        table.set(
-            "repeated",
-            function(lua, &ambient, |state, (key, factor): (Word, f64)| {
-                let key = state.script("repeated", &key)?;
-                Ok((state.facts.history.repetition(key) * factor as f32).trunc() as i32)
-            })?,
-        )?;
+        add_shared(lua, &shared, &table, "f")?;
         table.set("shop_offer", function(lua, &ambient, |state, (): ()| Ok(state.shop_offer()))?)?;
-        // Whether the key of the latest action is `key`; false when there is none.
-        table.set(
-            "latest_is",
-            function(lua, &ambient, |state, key: Word| {
-                Ok(state.facts.history.latest() == Some(state.script("latest_is", &key)?))
-            })?,
-        )?;
         table.set("draw", function(lua, &ambient, |state, stream: Word| state.draw(&stream))?)?;
         refuse_unknown_members(lua, &table, "f")?;
-        Ok(Self { table, ambient, draws: RefCell::new(Vec::with_capacity(MAX_DRAW_STREAMS)) })
+        Ok(Self { table, ambient, shared, draws: RefCell::new(Vec::with_capacity(MAX_DRAW_STREAMS)) })
     }
 
     /// Writes the facts of the moment into the table, which scripts can only read.
@@ -233,7 +296,9 @@ pub(crate) fn with_facts<R>(
     for stream in api.draws.borrow_mut().iter_mut() {
         stream.drawn = None;
     }
-    let state = PickState { rules, facts, rng: RefCell::new(rng), shop: Cell::new(None), draws: &api.draws };
+    let shared = Shared { rules, facts };
+    let state = PickState { facts, rng: RefCell::new(rng), shop: Cell::new(None), draws: &api.draws };
+    let _shared = api.shared.install(&shared);
     let _installed = api.ambient.install(&state);
     body(&PickCall { state: &state, table: &api.table })
 }

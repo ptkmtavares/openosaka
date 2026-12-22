@@ -10,7 +10,6 @@ mod sleep;
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script};
 use openosaka_sim::choice::{Facts, pick};
-use openosaka_sim::layer::Layers;
 use openosaka_sim::supplier::{History, Needs};
 use std::sync::LazyLock;
 
@@ -74,33 +73,32 @@ fn target_walk_prefix(action_name: &str, origins: &[ActionOrigin<'_>]) -> Vec<(S
     action_group(origins, action_name, true, true)
 }
 
+/// An awake actor at rest with the kotatsu active.
 fn actor<'a>(action_origins: &'a [ActionOrigin<'a>]) -> Actor<'a> {
-    Actor {
-        sleeping: false,
-        in_nightwear: false,
-        kotatsu_active: true,
-        layers: Layers::ORIGINAL,
-        rules: crate::support::rules(),
-        action_origins,
-    }
+    static NO_HISTORY: LazyLock<History> = LazyLock::new(History::default);
+    let mut facts = Facts::at_rest(&NO_HISTORY);
+    facts.active = &|key| key == "kotatsu";
+    Actor { facts, rules: crate::support::rules(), action_origins }
+}
+
+/// `actor` with the facts `change` sets.
+fn with<'a>(mut actor: Actor<'a>, change: impl FnOnce(&mut Facts<'a>)) -> Actor<'a> {
+    change(&mut actor.facts);
+    actor
+}
+
+fn kotatsu_active(actor: &Actor<'_>) -> bool {
+    (actor.facts.active)("kotatsu")
 }
 
 /// The facts the fallback choice reads for `setup`: its latest history entry and its sleepiness; the rest is at rest.
 fn facts<'a>(setup: &Actor<'_>, history: &'a History, sleepiness: f32) -> Facts<'a> {
     Facts {
-        layers: setup.layers,
-        offline: false,
-        sleeping: setup.sleeping,
-        in_nightwear: setup.in_nightwear,
-        hour: 0,
+        layers: setup.facts.layers,
+        sleeping: setup.facts.sleeping,
+        in_nightwear: setup.facts.in_nightwear,
         needs: Needs { sleepiness, ..Needs::default() },
-        context_flag: false,
-        offers_suppressed: false,
-        balance: 0,
-        candidate_registry: &[],
-        chiyo_mimi: None,
-        active: &|_| false,
-        history,
+        ..Facts::at_rest(history)
     }
 }
 

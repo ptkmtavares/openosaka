@@ -8,6 +8,7 @@
 //! installs its state in the [`Ambient`] slot the functions read, so a call allocates nothing once the VM has run one.
 
 use super::ambient::Ambient;
+use super::facts::{Shared, add_shared, scalars};
 use super::fields::{Scalar, overwrite, populate, refuse_unknown_members};
 use super::word::{Word, text_at};
 use crate::Rng;
@@ -18,7 +19,6 @@ use crate::action::{
 };
 use crate::actor::valid_face;
 use crate::controller::Clip;
-use crate::layer::Layer;
 use mlua::state::RawLua;
 use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
 use openosaka_rules::ScriptError;
@@ -61,7 +61,7 @@ impl ActionState<'_> {
         if self.from_mod {
             check_params("walk", Params::floats(&[x, z]), None)?;
         }
-        walk_commands(&mut self.out.borrow_mut(), x, z, self.actor.sleeping, blend);
+        walk_commands(&mut self.out.borrow_mut(), x, z, self.actor.facts.sleeping, blend);
         Ok(())
     }
 
@@ -70,7 +70,7 @@ impl ActionState<'_> {
     fn check_command(&self, name: &str) -> mlua::Result<()> {
         let qualified = name.contains(':');
         if (qualified || self.from_mod)
-            && !self.rules.has_action(name, self.actor.layers)
+            && !self.rules.has_action(name, self.actor.facts.layers)
             && (qualified || self.rules.command(name).is_none())
         {
             return Err(mlua::Error::runtime(format!("unavailable action or command `{name}`")));
@@ -214,10 +214,13 @@ fn blend_of(name: &str) -> mlua::Result<Blend> {
         .ok_or_else(|| mlua::Error::runtime(format!("the blend `{name}` is not both, before, after or neither")))
 }
 
-/// The table `a` and the slot its functions read, kept in the application data of the VM.
+/// The table `a` and the slots its functions read, kept in the application data of the VM.
 struct ActionApi {
     table: Table,
+    /// The state of the functions that queue and draw.
     ambient: Rc<Ambient>,
+    /// The [`Shared`] state of the others.
+    shared: Rc<Ambient>,
 }
 
 /// A function of `a` that reads the state of the call in progress.
@@ -238,16 +241,11 @@ impl ActionApi {
     /// The table `a` with its functions and, for the fields, the actor of the first call.
     fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
-        let a = lua.create_table_with_capacity(0, 16)?;
-        populate(&a, &scalars(actor))?;
-        a.set(
-            "layer",
-            function(lua, &ambient, |state, name: Word| {
-                Layer::from_name(&name)
-                    .map(|layer| state.actor.layers.includes(layer))
-                    .ok_or_else(|| mlua::Error::runtime(format!("`{}` is not a layer", name.as_str())))
-            })?,
-        )?;
+        let shared = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
+        let a = lua.create_table_with_capacity(0, 32)?;
+        populate(&a, &scalars(&actor.facts))?;
+        populate(&a, &own_scalars(actor))?;
+        add_shared(lua, &shared, &a, "a")?;
         a.set(
             "emit",
             function(lua, &ambient, |state, (name, arguments): (Word, Arguments)| {
@@ -280,8 +278,9 @@ impl ActionApi {
             "walk_drawn",
             function(lua, &ambient, |state, blend: Word| {
                 let blend = blend_of(&blend)?;
-                let (x, z) = coordinate_target(state.actor.kotatsu_active, &mut state.rng.borrow_mut());
-                walk_commands(&mut state.out.borrow_mut(), x, z, state.actor.sleeping, blend);
+                let facts = &state.actor.facts;
+                let (x, z) = coordinate_target((facts.active)("kotatsu"), &mut state.rng.borrow_mut());
+                walk_commands(&mut state.out.borrow_mut(), x, z, facts.sleeping, blend);
                 Ok(())
             })?,
         )?;
@@ -316,22 +315,19 @@ impl ActionApi {
             })?,
         )?;
         refuse_unknown_members(lua, &a, "a")?;
-        Ok(Self { table: a, ambient })
+        Ok(Self { table: a, ambient, shared })
     }
 
     /// Writes the facts of the actor into the table, which scripts can only read.
     fn fill(&self, lua: &Lua, actor: &Actor<'_>) -> mlua::Result<()> {
-        overwrite(lua, &self.table, &scalars(actor))
+        overwrite(lua, &self.table, &scalars(&actor.facts))?;
+        overwrite(lua, &self.table, &own_scalars(actor))
     }
 }
 
-/// The booleans among the facts of the actor, in the order the table is given them.
-fn scalars(actor: &Actor<'_>) -> [(&'static CStr, Scalar); 3] {
-    [
-        (c"sleeping", Scalar::Boolean(actor.sleeping)),
-        (c"in_nightwear", Scalar::Boolean(actor.in_nightwear)),
-        (c"kotatsu_active", Scalar::Boolean(actor.kotatsu_active)),
-    ]
+/// The fields `a` has and `f` does not.
+fn own_scalars(actor: &Actor<'_>) -> [(&'static CStr, Scalar); 1] {
+    [(c"kotatsu_active", Scalar::Boolean((actor.facts.active)("kotatsu")))]
 }
 
 /// The API of the VM, built by the first call.
@@ -366,7 +362,9 @@ impl ActionCall<'_> {
             from_mod: script.run.mod_file.is_some(),
             missing: RefCell::new(None),
         };
+        let shared = Shared { rules, facts: &actor.facts };
         let result = {
+            let _shared = api.shared.install(&shared);
             let _installed = api.ambient.install(&state);
             vm.begin_call();
             script.run.function.call::<()>(api.table.clone())

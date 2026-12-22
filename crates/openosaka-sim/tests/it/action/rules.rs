@@ -1,7 +1,6 @@
 //! The built-in ruleset against what the original does: the fallback choice and the gates of the original layer.
-use super::{actor, fallback, seed_for_draw_at, source_action_origins};
+use super::{actor, fallback, seed_for_draw_at, source_action_origins, with};
 use openosaka_sim::Rng;
-use openosaka_sim::action::Actor;
 use openosaka_sim::choice::weighted_index;
 use openosaka_sim::layer::Layers;
 
@@ -34,7 +33,7 @@ fn the_fallback_choice_picks_what_the_original_picks_at_every_edge_of_the_scan()
     for layers in [Layers::ORIGINAL, Layers::ALL] {
         for latest in [None, Some("chair"), Some("hechyo"), Some("hiji"), Some("roll"), Some("dance")] {
             for sleepiness in [0.0_f32, 10.0, 10.000_001, 40.0] {
-                let setup = Actor { layers, ..actor(origins) };
+                let setup = with(actor(origins), |facts| facts.layers = layers);
                 let edges = (0..=32_767_u16).filter(|&draw| {
                     draw == 0
                         || draw == 32_767
@@ -61,7 +60,7 @@ fn the_fallback_choice_picks_what_the_original_picks_at_every_edge_of_the_scan()
 #[test]
 fn a_sleeping_actor_gets_its_key_without_a_draw_and_an_awake_one_makes_one() {
     let origins = source_action_origins();
-    let asleep = Actor { sleeping: true, ..actor(origins) };
+    let asleep = with(actor(origins), |facts| facts.sleeping = true);
     let mut rng = Rng::new(42);
     assert_eq!(fallback(&asleep, None, 0.0, &mut rng), "sleeping");
     assert_eq!(rng.state(), 42);

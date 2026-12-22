@@ -133,6 +133,8 @@ impl Simulation<'_> {
                 active: &|key| items.active(key),
                 candidate_registry: &items.candidates,
                 chiyo_mimi: items.chiyo_mimi(),
+                worn: &|key| items.is_worn(key),
+                clothing: self.clothing,
                 action_origins: &self.origins,
                 layers: self.layers,
                 rules: &self.rules,
@@ -140,7 +142,7 @@ impl Simulation<'_> {
             let mut commands = std::mem::take(&mut markers.commands);
             markers.crossed(index, from, to, |script| {
                 commands.clear();
-                let actor = decision(&self.brain, &world);
+                let actor = decision(&self.brain, &world, offline);
                 crate::script::ActionCall { rules: &self.rules, actor: &actor }.run(
                     script,
                     &mut self.rng,

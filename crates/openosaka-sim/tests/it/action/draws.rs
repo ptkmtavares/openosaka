@@ -1,6 +1,6 @@
 //! The draw rules of the script expansion: the weighted scan, the target coordinates, the first fallback after a
 //! natural startup and the keys that expand to nothing.
-use super::{Case, actor, fallback, seed_for_draw_at};
+use super::{Case, actor, fallback, seed_for_draw_at, with};
 use openosaka_sim::Rng;
 use openosaka_sim::action::{Actor, ExpansionError, coordinate_target, expand_script};
 use openosaka_sim::choice::weighted_index;
@@ -60,7 +60,7 @@ fn weighted_threshold_uses_pc24_product_and_inclusive_scan() {
 /// The final hidden record receives the last two residuals of the inclusive weighted scan.
 #[test]
 fn the_doorbell_is_a_rare_fallback_of_hidden_content() {
-    let hidden = Actor { layers: Layers::ALL, ..actor(&[]) };
+    let hidden = with(actor(&[]), |facts| facts.layers = Layers::ALL);
     let ordinary = actor(&[]);
     // The eight ordinary weights total 220; adding doorbell gives 223.
     // With the inclusive scan the first doorbell residual is 221, reached at draw 32474.

@@ -5,7 +5,7 @@ use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, expand_script_into};
 use openosaka_sim::choice::{Facts, pick, replace};
 use openosaka_sim::layer::Layers;
-use openosaka_sim::supplier::{History, Needs};
+use openosaka_sim::supplier::History;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -85,7 +85,15 @@ fn a_script_allocates_nothing_once_the_vm_has_run_one() {
     let mut out: Vec<Command> = Vec::with_capacity(64);
     for (layers, key) in LAYERS.into_iter().flat_map(|layers| KEYS.into_iter().map(move |key| (layers, key))) {
         for (sleeping, in_nightwear, kotatsu_active) in [(false, false, false), (true, true, true)] {
-            let actor = Actor { sleeping, in_nightwear, kotatsu_active, layers, rules, action_origins: &origins };
+            let history = History::default();
+            let mut facts = Facts::at_rest(&history);
+            facts.layers = layers;
+            facts.sleeping = sleeping;
+            facts.in_nightwear = in_nightwear;
+            if kotatsu_active {
+                facts.active = &|key| key == "kotatsu";
+            }
+            let actor = Actor { facts, rules, action_origins: &origins };
             let mut run = |seed: u64| {
                 out.clear();
                 let mut rng = Rng::new(seed as u32);
@@ -117,21 +125,7 @@ fn a_pick_allocates_nothing_once_the_vm_has_run_one() {
     for (layers, hour) in LAYERS.into_iter().flat_map(|layers| [3, 12, 22].map(move |hour| (layers, hour))) {
         let facts: Vec<Facts<'_>> = histories
             .iter()
-            .map(|history| Facts {
-                layers,
-                offline: false,
-                sleeping: false,
-                in_nightwear: false,
-                hour,
-                needs: Needs::default(),
-                context_flag: false,
-                offers_suppressed: false,
-                balance: 1000,
-                candidate_registry: &[],
-                chiyo_mimi: None,
-                active: &|_| true,
-                history,
-            })
+            .map(|history| Facts { layers, hour, balance: 1000, active: &|_| true, ..Facts::at_rest(history) })
             .collect();
         let mut run = |seed: u64| {
             let facts = &facts[seed as usize % facts.len()];

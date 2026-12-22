@@ -148,7 +148,7 @@ fn check_fact_keys(rules: &Rules, mods: &[ModRules]) -> Result<(), ModRulesError
     for owner in mods {
         for file in &owner.files {
             for call in fact_keys(&file.source) {
-                let (known, what) = if call.method == "active" {
+                let (known, what) = if matches!(call.method, "active" | "worn") {
                     (rules.names_item(call.key), "item")
                 } else {
                     (rules.names_script(call.key), "script")

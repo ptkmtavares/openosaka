@@ -27,6 +27,7 @@ fn inputs<'a>(active: &'a dyn Fn(&str) -> bool, history: &'a History) -> Facts<'
         balance: 0,
         candidate_registry: &[],
         chiyo_mimi: None,
+        ..Facts::at_rest(history)
     }
 }
 
@@ -313,6 +314,7 @@ fn the_built_in_suppliers_match_the_original_over_a_sweep_of_states() {
             ]),
             active: &active,
             history,
+            ..Facts::at_rest(history)
         };
         let queue_len = [0, 0, 0, 0, 0, 0, 1, 2][stream.below(8)];
         let seed = stream.next() as u32;

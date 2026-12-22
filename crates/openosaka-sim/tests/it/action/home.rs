@@ -1,11 +1,11 @@
 //! The everyday routines of the room: eating and the bath, the kotatsu, the TV, changing clothes, washing, sitting,
 //! rolling and the conga line.
 use super::{
-    Case, actor, append, expected_walk_prefix, first_draw_at_or_above, float_token, norm, seed_for_draw_at,
-    seed_for_first_draw, seed_where, target_walk_prefix,
+    Case, actor, append, expected_walk_prefix, first_draw_at_or_above, float_token, kotatsu_active, norm,
+    seed_for_draw_at, seed_for_first_draw, seed_where, target_walk_prefix, with,
 };
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target};
+use openosaka_sim::action::{ActionOrigin, coordinate_target};
 use openosaka_sim::layer::Layers;
 
 fn furo_expected(origins: &[ActionOrigin<'_>], draws: [u16; 4]) -> Vec<(String, Vec<String>)> {
@@ -138,7 +138,7 @@ fn kotatsu_and_papa_makura<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>>
 /// The draws before the arm (settling in) and after the crawl (rising) are at or above 0.35, so no face is queued.
 #[expect(clippy::type_complexity, reason = "one-off tuple shape; an alias would only hide it")]
 fn hidden_kotatsu<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
-    let setup = Actor { layers: Layers::ALL, ..actor(origins) };
+    let setup = with(actor(origins), |facts| facts.layers = Layers::ALL);
     let step = |name: &str, params: &[&str]| (name.to_string(), params.iter().map(|p| p.to_string()).collect());
     // The draw, the draws the script makes, the arm of the draw, and the steps that stand in for the original's first `wait`.
     let arms: [(u16, usize, fn(f32) -> bool, Vec<_>); 2] = [
@@ -212,7 +212,7 @@ fn expected_change(in_nightwear: bool, select_accessory: bool) -> Vec<(String, V
 
 fn change<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let base = actor(origins);
-    let awake_change = Actor { in_nightwear: false, ..base };
+    let awake_change = with(base, |facts| facts.in_nightwear = false);
     let mut cases = vec![Case {
         key: "change",
         setup: awake_change,
@@ -221,7 +221,7 @@ fn change<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
         expected_rng: 42,
     }];
 
-    let change = Actor { in_nightwear: true, ..base };
+    let change = with(base, |facts| facts.in_nightwear = true);
     let first_at_or_above = first_draw_at_or_above(f32::from_bits(0x3f4c_cccd));
     for (draw, selects_accessory) in [(first_at_or_above - 1, true), (first_at_or_above, false)] {
         let seed = seed_for_first_draw(draw);
@@ -242,7 +242,7 @@ fn wash<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let actor = actor(origins);
     let seed = 12_345_678;
     let mut expected_rng = Rng::new(seed);
-    let (x, z) = coordinate_target(actor.kotatsu_active, &mut expected_rng);
+    let (x, z) = coordinate_target(kotatsu_active(&actor), &mut expected_rng);
     let mut expected = expected_walk_prefix(x, z);
     append(&mut expected, "washHands00", &[]);
     append(&mut expected, "washHands01", &["15000t"]);
@@ -272,7 +272,7 @@ fn box_action<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
     let actor = actor(origins);
     let seed = 2_856_187_457;
     let mut expected_rng = Rng::new(seed);
-    let (x, z) = coordinate_target(actor.kotatsu_active, &mut expected_rng);
+    let (x, z) = coordinate_target(kotatsu_active(&actor), &mut expected_rng);
     let variant_draw = expected_rng.next_u15();
     assert!(norm(variant_draw) >= 0.1);
 
@@ -283,7 +283,7 @@ fn box_action<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 
     let low_seed = 3_175_359_823;
     let mut low_draws = Rng::new(low_seed);
-    let (x, z) = coordinate_target(actor.kotatsu_active, &mut low_draws);
+    let (x, z) = coordinate_target(kotatsu_active(&actor), &mut low_draws);
     let variant_draw = low_draws.next_u15();
     assert!(norm(variant_draw) < 0.1);
     let mut expected_low = expected_walk_prefix(x, z);
@@ -320,7 +320,7 @@ fn doorbell<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
             append(&mut expected, "doorOut00", &[]);
             append(&mut expected, "roomOut", &["in"]);
             append(&mut expected, "doorIn00", &[]);
-            let setup = Actor { layers: Layers::ALL, ..actor(origins) };
+            let setup = with(actor(origins), |facts| facts.layers = Layers::ALL);
             Case { key: "doorbell", setup, seed, expected, expected_rng: rng.state() }
         })
         .collect()

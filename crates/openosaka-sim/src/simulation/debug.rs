@@ -96,7 +96,8 @@ impl Simulation<'_> {
     pub fn explain_choices(&self) -> Result<Vec<PickReport>, ScriptError> {
         let items = &self.items;
         let active = |key: &str| items.active(key);
-        let world = world_of!(self, active);
+        let worn = |key: &str| items.is_worn(key);
+        let world = world_of!(self, active, worn);
         let facts = self.brain.facts(&world, hour_of_day(self.clock.seconds), false);
         let mut reports = choice::explain(&self.rules, &facts, &self.rng)?;
         for report in &mut reports {
@@ -108,7 +109,8 @@ impl Simulation<'_> {
     pub fn rule_facts(&self) -> Vec<(&'static str, FactValue)> {
         let items = &self.items;
         let active = |key: &str| items.active(key);
-        let world = world_of!(self, active);
+        let worn = |key: &str| items.is_worn(key);
+        let world = world_of!(self, active, worn);
         let facts = self.brain.facts(&world, hour_of_day(self.clock.seconds), false);
         scalars(&facts)
             .into_iter()
@@ -159,7 +161,8 @@ impl Simulation<'_> {
     pub fn run_script(&mut self, key: &str, interrupt: bool) -> Result<bool, ExpansionError> {
         let items = &self.items;
         let active = |key: &str| items.active(key);
-        let world = world_of!(self, active);
+        let worn = |key: &str| items.is_worn(key);
+        let world = world_of!(self, active, worn);
         let origin = Origin::Debug { interrupt };
         self.brain.select(key, &world, &mut self.controller, &self.objects, &mut self.rng, origin)
     }

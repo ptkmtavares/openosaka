@@ -20,12 +20,18 @@ const fn member(name: &'static str, luau: &'static str, doc: &'static str) -> Me
     Member { name, luau, doc }
 }
 
-/// The facts `f` that a condition, a weight or a stage receives.
-pub const FACTS: &[Member] = &[
-    member("hour", "number", "The hour of the game day."),
-    member("hunger", "number", "The hunger of the actor, which eating resets."),
-    member("sleepiness", "number", "The sleepiness of the actor."),
-    member("restlessness", "number", "The restlessness of the actor, which waking up resets and grooming lowers."),
+/// The members that both the facts `f` and the actor `a` have: what they read draws nothing.
+pub const SHARED: &[Member] = &[
+    member("hour", "number", "The hour of the game day, 0 to 23."),
+    member("minute", "number", "The minute of the hour, 0 to 59."),
+    member("money", "number", "The money the actor has, which the shop takes from."),
+    member("hunger", "number", "The hunger of the actor, 0 to 100, which eating resets."),
+    member("sleepiness", "number", "The sleepiness of the actor, 0 to 100."),
+    member(
+        "restlessness",
+        "number",
+        "The restlessness of the actor, 0 to 100, which waking up resets and grooming lowers.",
+    ),
     member("sleeping", "boolean", "The actor is asleep."),
     member("in_nightwear", "boolean", "The actor wears nightwear."),
     member("context_flag", "boolean", "The context flag of the session, which the original never sets."),
@@ -33,10 +39,13 @@ pub const FACTS: &[Member] = &[
     member(
         "offline",
         "boolean",
-        "The pick is made while catching up offline: the original makes some draws only for a live session.",
+        "The rules run while catching up offline: the original makes some draws only for a live session.",
     ),
     member("chiyo_mimi_worn", "boolean", "The accessory `chiyoMimi` is worn."),
     member("active", "(key: string) -> boolean", "Whether the item `key` is owned, for example `kotatsu`."),
+    member("worn", "(key: string) -> boolean", "Whether she wears the accessory or the garment `key` now."),
+    member("clothing", "() -> string", "The item key of the garment she wears."),
+    member("layer", "(name: Layer) -> boolean", "Whether the layer `\"original\"` or `\"openosaka\"` is played."),
     member(
         "repetition",
         "(key: string) -> number",
@@ -44,6 +53,11 @@ pub const FACTS: &[Member] = &[
     ),
     member("repeated", "(key: string, factor: number) -> number", "`repetition(key)` times `factor`, truncated."),
     member("latest_is", "(key: string) -> boolean", "Whether the latest script was `key`."),
+];
+
+/// The members only the facts `f` have, which a condition, a weight or a stage receives: they draw from the random
+/// stream, once per pick.
+pub const FACTS: &[Member] = &[
     member(
         "shop_offer",
         "() -> string?",
@@ -56,12 +70,9 @@ pub const FACTS: &[Member] = &[
     ),
 ];
 
-/// The actor `a` that the `run` function of a script receives.
+/// The members only the actor `a` has, which the `run` function of a script receives.
 pub const ACTOR: &[Member] = &[
-    member("sleeping", "boolean", "The actor is asleep."),
-    member("in_nightwear", "boolean", "The actor wears nightwear."),
     member("kotatsu_active", "boolean", "The kotatsu is active."),
-    member("layer", "(name: Layer) -> boolean", "Whether the layer `\"original\"` or `\"openosaka\"` is played."),
     member(
         "emit",
         "(name: string, ...(string | number)) -> ()",
@@ -227,8 +238,14 @@ pub fn markdown() -> String {
         out.push('\n');
     }
     for (title, intro, members) in [
-        ("Facts", "A condition, a weight and a stage receive the facts `f`.", FACTS),
-        ("Actor", "The `run` function of a script receives the actor `a`.", ACTOR),
+        (
+            "Facts and actor",
+            "A condition, a weight and a stage receive the facts `f`, and the `run` function of a script receives the \
+             actor `a`. Both have these members, none of which draws from the random stream.",
+            SHARED,
+        ),
+        ("Facts only", "Only `f` has these, which draw.", FACTS),
+        ("Actor only", "Only `a` has these, which queue commands and draw.", ACTOR),
         ("Helpers", "Functions of the game's own rules that a script calls with its `a`.", HELPERS),
     ] {
         let _ = writeln!(out, "## {title}\n\n{intro}\n");
@@ -254,9 +271,9 @@ pub fn luau_definitions() -> String {
     );
     let _ = writeln!(out, "type Layer = \"original\" | \"openosaka\"");
     let _ = writeln!(out, "type Blend = \"both\" | \"before\" | \"after\" | \"neither\"\n");
-    for (name, members) in [("Facts", FACTS), ("Actor", ACTOR)] {
+    for (name, own) in [("Facts", FACTS), ("Actor", ACTOR)] {
         let _ = writeln!(out, "type {name} = {{");
-        for member in members {
+        for member in SHARED.iter().chain(own) {
             let _ = writeln!(out, "\t-- {}\n\t{}: {},", member.doc, member.name, member.luau);
         }
         let _ = writeln!(out, "}}\n");
@@ -304,7 +321,8 @@ mod tests {
     /// The names of the facts and of the actor are listed once each.
     #[test]
     fn a_member_is_documented_once() {
-        for members in [FACTS, ACTOR, HELPERS] {
+        let tables = [[SHARED, FACTS].concat(), [SHARED, ACTOR].concat(), HELPERS.to_vec()];
+        for members in &tables {
             for (at, member) in members.iter().enumerate() {
                 assert!(!members[..at].iter().any(|earlier| earlier.name == member.name), "{} twice", member.name);
                 assert!(!member.doc.is_empty(), "{} has no documentation", member.name);

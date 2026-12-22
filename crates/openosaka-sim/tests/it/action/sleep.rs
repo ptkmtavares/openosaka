@@ -1,10 +1,10 @@
 //! Sleeping: lying down, waking up, sleeping in place, the sleeping moves and the half-asleep walk.
 use super::{
-    Case, action_group, actor, append, fallback, first_draw_at_or_above, float_token, numeric_pair,
-    seed_for_first_draw, seed_where, sleep_out_prefix, target_walk_prefix, walk_group,
+    Case, action_group, actor, append, fallback, first_draw_at_or_above, float_token, kotatsu_active, numeric_pair,
+    seed_for_first_draw, seed_where, sleep_out_prefix, target_walk_prefix, walk_group, with,
 };
 use openosaka_sim::Rng;
-use openosaka_sim::action::{ActionOrigin, Actor, coordinate_target};
+use openosaka_sim::action::{ActionOrigin, coordinate_target};
 use openosaka_sim::layer::Layers;
 
 fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
@@ -59,7 +59,7 @@ fn basic_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 /// and stands there before going to bed (with `FACE_GLOOM` while she stands when one more draw is below 0.7), else the
 /// original's bed-in on the stream after that draw.
 fn hidden_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
-    let setup = Actor { layers: Layers::ALL, ..actor(origins) };
+    let setup = with(actor(origins), |facts| facts.layers = Layers::ALL);
     let boundary = first_draw_at_or_above(0.2);
     let bed_in = |tail: &[(&str, &[&str])]| {
         let mut expected = target_walk_prefix("sleepIn", origins);
@@ -76,7 +76,7 @@ fn hidden_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
         let seed = hesitating_seed(gloomy);
         let mut rng = Rng::new(seed);
         rng.next_u15();
-        let (x, z) = coordinate_target(setup.kotatsu_active, &mut rng);
+        let (x, z) = coordinate_target(kotatsu_active(&setup), &mut rng);
         rng.next_u15();
         let mut sit = bed_in(&[("sleepIn", &["2250t"]), ("sleepOut", &[])]);
         sit.extend(walk_group(x, z, true, false));
@@ -98,14 +98,10 @@ fn hidden_sleep<'a>(origins: &'a [ActionOrigin<'a>]) -> Vec<Case<'a>> {
 #[test]
 fn sleeping_fallback_consumes_no_rng() {
     let mut rng = Rng::new(42);
-    let asleep = Actor {
-        sleeping: true,
-        in_nightwear: false,
-        kotatsu_active: false,
-        layers: Layers::ORIGINAL,
-        rules: crate::support::rules(),
-        action_origins: &[],
-    };
+    let asleep = with(actor(&[]), |facts| {
+        facts.sleeping = true;
+        facts.active = &|_| false;
+    });
     assert_eq!(fallback(&asleep, None, 0.0, &mut rng), "sleeping");
     assert_eq!(rng.state(), 42);
 }
