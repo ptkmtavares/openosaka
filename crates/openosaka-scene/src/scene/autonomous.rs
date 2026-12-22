@@ -608,6 +608,37 @@ impl<'source> AutonomousScene<'source> {
         Ok(())
     }
 
+    /// The rectangle `[left, top, right, bottom]` of the prepared frame, in fractions of its width and height, that holds
+    /// the actor's drawn transforms; `None` while she is hidden or nothing is prepared. Joints sit inside the body, so
+    /// whoever frames her adds a margin.
+    ///
+    /// # Errors
+    /// A transform of the actor has no pose node.
+    pub fn actor_rect(&self) -> Result<Option<[f32; 4]>, SceneError> {
+        let Some(camera) = self.current_camera else { return Ok(None) };
+        let clip = math::multiply(&camera.view, &camera.projection);
+        let mut rect: Option<[f32; 4]> = None;
+        let transforms = &self.assets.assets[self.osaka_asset].model.transforms;
+        // Only the joints that move a skin of her body: locators and the cloth's anchor stand apart from it.
+        let joints = transforms.iter().enumerate().filter(|(_, transform)| {
+            transform.bind_tail.is_some() && transform.name != openosaka_content::contract::DYNAMICS_BONE
+        });
+        for (transform, _) in joints {
+            let node = self.pose.node_for_transform(self.osaka_asset, transform)?;
+            if !self.pose.render_enabled(node)? {
+                continue;
+            }
+            let origin = math::transform_position([0.0; 3], &self.pose.fresh_actor_fk(node)?);
+            let [x, y, _] = math::transform_position(origin, &clip);
+            // Normalized device coordinates, with y upwards, to fractions of the frame from its top left corner.
+            let (x, y) = (f32::midpoint(x, 1.0), f32::midpoint(-y, 1.0));
+            rect = Some(rect.map_or([x, y, x, y], |[left, top, right, bottom]| {
+                [left.min(x), top.min(y), right.max(x), bottom.max(y)]
+            }));
+        }
+        Ok(rect)
+    }
+
     /// Actor-attached global (`G`, no epoch cache) of the first transform of any model named `name`.
     pub fn node_global(&self, name: &str) -> Option<Mat4> {
         let node = (0..self.assets.source_asset_count()).find_map(|asset| self.pose.find_node(asset, name))?;

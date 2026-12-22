@@ -47,7 +47,7 @@ pub fn change_cloth<'r>(
 }
 
 /// `0044ca50`: every receiver with `vt+04` and `vt+18` true, in map order, gets `vt+28` (unwear).
-fn unwear_active(items: &mut Items<'_>) {
+pub(crate) fn unwear_active(items: &mut Items<'_>) {
     for (candidate, worn) in items.candidates.iter().zip(items.worn.iter_mut()) {
         if candidate.is_accessory && candidate.owned {
             *worn = false;

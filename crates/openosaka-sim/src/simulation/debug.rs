@@ -42,6 +42,16 @@ impl Simulation<'_> {
     pub fn grant_item(&mut self, key: &str) -> bool {
         self.items.grant(key)
     }
+    /// Owns the accessory `key` and wears it alone, as `changeAcce` would had it drawn that one.
+    pub fn wear_accessory(&mut self, key: &str) {
+        self.items.grant(key);
+        callbacks::unwear_active(&mut self.items);
+        self.items.set_worn(key, true);
+        // An update syncs the scene gates only for what it changes itself.
+        for &(other, node) in self.tables.accessory_nodes() {
+            self.actor.pose.set_gate(node, if self.items.is_worn(other) { 1.0 } else { 0.0 });
+        }
+    }
     /// Receiver `vt+14(0)` for a known key; `false` for an unknown one.
     pub fn revoke_item(&mut self, key: &str) -> bool {
         let known = self.items.candidates.iter().any(|candidate| candidate.key == key);

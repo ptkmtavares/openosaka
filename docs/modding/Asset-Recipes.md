@@ -99,6 +99,25 @@ openosaka debug trace --config recipe-settings.toml --set paths.mods=./recipe-mo
 
 For a stock sound replacement, export under that sound's logical name in `sounds/` and omit the event binding. For a sound explicitly queued by a Luau script, use a named [audio event](Rules.md#actions-faces-and-audio-events). [Sounds](Sounds.md) lists the formats and selectors.
 
+## See what a mod adds
+
+With a debug-enabled build, one command draws an action, a script or an item with the installed mods. Osaka stands on
+open floor facing a camera that does not move:
+
+```sh
+openosaka debug preview --action head-nod:nod --duration 1000 --config recipe-settings.toml --set paths.mods=./recipe-mods --out ./nod-preview
+```
+
+`sheet.png` holds the frames side by side, each numbered with its update after the start and cut to the space she moved
+through. `sheet.json` names the frames and the mods that applied or were left out, and `frames/` keeps every frame
+whole.
+
+- `--script KEY` draws a script of the rules, walks included.
+- `--item KEY` puts an accessory or clothes on her and turns her to four sides, numbered in degrees. For a room object
+  it draws the room without it and with it, cut to what changes.
+- `--count N` or `--frames 1,30,60` chooses the frames, `--turn DEG` turns her away from the camera, `--at X,Z` stands
+  her elsewhere and `--whole` keeps the whole picture. `openosaka debug preview --help` lists the rest.
+
 ## Turn a check into a test
 
 A scenario is a file with one call per line. A line may also say what the call must answer: `expect` names fields of

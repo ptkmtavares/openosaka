@@ -10,6 +10,7 @@
 //!   `live`: the same files driving the window of `play --scenario`; `mcp`: the MCP server over stdio.
 //! - `bundle`: a recorded session (folder or report zip) read into memory; `replay`: `debug replay` and the cursor
 //!   that feeds a recording back into a world.
+//! - `preview`: `debug preview`, a contact sheet of one action, script or item.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` supplies shared world-driving
 //!   and argument helpers to the debug commands.
 //! - `guard`: `debug guard`, the standard equivalence guard of the original layer, built from `trace`, `capture` and
@@ -37,6 +38,7 @@ pub(crate) mod live;
 pub(crate) mod mcp;
 mod params;
 pub(crate) mod power;
+pub(crate) mod preview;
 #[cfg(feature = "window")]
 pub(crate) mod reference;
 pub(crate) mod replay;
@@ -56,6 +58,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
     the frame the player saw at update U, with the player's graphics settings (--set graphics.room_shadows=true ...): openosaka debug replay <zip> --until U --capture-at U
   a visual glitch at an update: openosaka debug capture --seed N --at U1,U2 --variant NAME:KEY=VALUE --out DIR
   physics numbers over time: openosaka debug trace --seed N --updates U --with physics --out FILE
+  what a mod's action, script or item looks like: openosaka debug preview --action NAME|--script KEY|--item KEY --out DIR
   before and after a change: run `debug capture` or `debug trace` on both builds, then openosaka debug compare A B
     to see it: openosaka debug compare A B --crop X,Y,W,H --out DIR --strip --zoom 4 (A, B and their difference side by side)
   the original layer unchanged (traces of seeds 1, 7, 42 and their frames, byte for byte, with the `original` preset):

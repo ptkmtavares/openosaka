@@ -261,6 +261,11 @@ impl Server {
         self.call(p.into_request(Command::GrantItem)).await
     }
 
+    #[tool(description = "Gives the actor an accessory and puts it on her, taking the others off.")]
+    async fn item_wear(&self, Parameters(p): Parameters<params::ItemKey>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request(Command::WearItem)).await
+    }
+
     #[tool(description = "Takes an item away from the actor.")]
     async fn item_revoke(&self, Parameters(p): Parameters<params::ItemKey>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request(Command::RevokeItem)).await

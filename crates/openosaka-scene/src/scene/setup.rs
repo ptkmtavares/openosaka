@@ -153,13 +153,17 @@ pub(crate) fn camera_chain(
 /// `ClearMode = 1` startups of the original.
 pub const CONSTRUCTOR_CAMERA_WORDS: [u32; 4] = [1200.0f32.to_bits(), 0, 0, 0];
 
+/// Where the camera stands on the floor, world `[x, z]`: it turns and zooms from there and never walks. Source: the
+/// camera constructor `00409ae0`.
+pub const CAMERA_EYE: [f32; 2] = [950.0, 850.0];
+
 /// Camera scene constants: S constructor `00409ae0` literals, wrapper constructor `0040d1f9`, element
 /// defaults `00408da0` (aspect/near/far, replaced by the projection callback) and the SSE normalize
 /// epsilon `0x52f014`.
 pub(super) fn source_camera_config() -> CameraConfig {
     CameraConfig {
-        eye_x: 950.0,
-        eye_z: 850.0,
+        eye_x: CAMERA_EYE[0],
+        eye_z: CAMERA_EYE[1],
         minimum_radial_distance: 500.0,
         eye_height_numerator: 650_000.0,
         eye_height_offset: -50.0,

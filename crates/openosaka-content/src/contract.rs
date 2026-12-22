@@ -34,13 +34,16 @@ pub const HAIR_NAMES: [&str; 16] = [
     "hairBackCe",
 ];
 
+/// The node of `OSAKA` that garment cloth is simulated around: it stands apart from her body.
+pub const DYNAMICS_BONE: &str = "DynamicsBone";
+
 /// `osakaRoot` instance scale: `0x418547ae` pushed three times at `0042e5b7/5bc/5c1`; the HGM rest scale is 1.
 pub const OSAKA_ROOT_SCALE: [f32; 3] = [16.66; 3];
 
 /// Names OSAKA must define for the scene contract: the actor root, the cloth anchor and the 16 hair
 /// guide nodes.
 pub fn validate_osaka_model(model: &ModelAsset) -> Result<()> {
-    for required in ["osakaRoot", "DynamicsBone"].into_iter().chain(HAIR_NAMES) {
+    for required in ["osakaRoot", DYNAMICS_BONE].into_iter().chain(HAIR_NAMES) {
         if !model.nodes.iter().any(|node| node.name == required) {
             return Err(ContentError::Contract(format!(
                 "{}: required contract node {required} is missing",

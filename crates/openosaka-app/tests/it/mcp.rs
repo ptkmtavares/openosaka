@@ -35,6 +35,7 @@ fn the_server_handshakes_lists_its_tools_and_keeps_stdout_to_the_protocol() {
         "set_simulation",
         "item_grant",
         "item_revoke",
+        "item_wear",
         "shop_offer",
         "shop_expire",
         "shop_buy",

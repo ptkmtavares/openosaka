@@ -59,4 +59,5 @@ mod actions;
 mod effects;
 
 pub use actions::{CallbackAction, FadeAction};
+pub(crate) use effects::unwear_active;
 pub use effects::{change_acce, change_cloth, eaten, ending, japanet, room_out};

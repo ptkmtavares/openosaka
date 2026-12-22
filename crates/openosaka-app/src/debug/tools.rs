@@ -48,6 +48,7 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
         "set_simulation" => arguments::<params::SetSimulation>(tool, args)?.into_request(),
         "item_grant" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::GrantItem),
         "item_revoke" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::RevokeItem),
+        "item_wear" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::WearItem),
         "shop_offer" => arguments::<params::ItemKey>(tool, args)?.into_request(Command::ForceOffer),
         "shop_expire" => {
             arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::just(Command::ExpireOffer))?

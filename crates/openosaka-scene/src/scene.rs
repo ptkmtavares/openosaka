@@ -53,8 +53,8 @@ pub(crate) use queue::{
     resolve_time_of_day_gate, sequence_list, source_name_matches,
 };
 pub use setup::{
-    AuthoritativePose, CONSTRUCTOR_CAMERA_WORDS, CameraProjection, FAR_PLANE, FOV_FACTOR, NEAR_PLANE, PoseWrite,
-    SceneSetup, model_source,
+    AuthoritativePose, CAMERA_EYE, CONSTRUCTOR_CAMERA_WORDS, CameraProjection, FAR_PLANE, FOV_FACTOR, NEAR_PLANE,
+    PoseWrite, SceneSetup, model_source,
 };
 pub(crate) use setup::{
     CLEAR_ARGB, CLEAR_DEPTH, CLEAR_FLAGS, HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, QUEUE_BUCKET_COUNT,

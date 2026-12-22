@@ -382,8 +382,9 @@ fn handle<'s>(
         Request::ConfigGet => ok(config(setup, Some(session))),
         Request::Capture => {
             let (png, (width, height)) = capture.png(session).map_err(Failure::Refused)?;
+            let actor = session.actor_rect()?.map(|rect| view::pixels(rect, (width, height)));
             Ok(Output::Image {
-                info: json!({ "width": width, "height": height, "updates": session.state().updates }),
+                info: json!({ "width": width, "height": height, "updates": session.state().updates, "actor": actor }),
                 png,
             })
         }

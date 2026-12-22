@@ -226,6 +226,15 @@ pub(super) fn event(event: &Event) -> Value {
     json!({ "update": event.update, "kind": kind, "detail": detail })
 }
 
+/// A rectangle given as fractions `[left, top, right, bottom]` of a frame, as `[x, y, width, height]` in its pixels,
+/// cut to the frame.
+pub(super) fn pixels([left, top, right, bottom]: [f32; 4], (width, height): (u32, u32)) -> [u32; 4] {
+    // Saturating float to integer: a point off the frame lands on its edge.
+    let at = |fraction: f32, size: u32| ((fraction * size as f32).max(0.0) as u32).min(size);
+    let (x, y) = (at(left, width), at(top, height));
+    [x, y, at(right, width).saturating_sub(x), at(bottom, height).saturating_sub(y)]
+}
+
 pub(super) fn actions(actions: &[ActionInfo], clips_only: bool) -> Value {
     let rows = actions
         .iter()
@@ -248,7 +257,15 @@ pub(super) fn actions(actions: &[ActionInfo], clips_only: bool) -> Value {
 pub(super) fn items(items: &[ItemInfo]) -> Value {
     let rows = items
         .iter()
-        .map(|item| json!({ "key": item.key, "price": item.price, "wearable": item.wearable, "ending": item.ending }))
+        .map(|item| {
+            json!({
+                "key": item.key,
+                "price": item.price,
+                "wearable": item.wearable,
+                "clothing": item.clothing,
+                "ending": item.ending,
+            })
+        })
         .collect::<Vec<_>>();
     json!(rows)
 }

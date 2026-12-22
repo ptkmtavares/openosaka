@@ -311,6 +311,14 @@ impl<'s> Session<'s> {
                 self.world.sim.grant_item(key);
                 Ok(())
             }
+            Command::WearItem(key) => {
+                let key = known_item(self.world.tables, &key)?;
+                if !command::items(self.world.tables).iter().any(|item| item.key == key && item.wearable) {
+                    return Err(CommandError::NotWearable(key.to_owned()));
+                }
+                self.world.sim.wear_accessory(key);
+                Ok(())
+            }
             Command::RevokeItem(key) => {
                 let key = known_item(self.world.tables, &key)?;
                 self.world.sim.revoke_item(key);
@@ -466,6 +474,15 @@ impl<'s> Session<'s> {
         });
         self.shown = Some(PreviousFrame { scene: frame.scene.clone(), real_us: frame.real_us, updates, canvas });
         Ok(frame)
+    }
+
+    /// The rectangle `[left, top, right, bottom]` of the latest [`Self::frame`], in fractions of its width and height,
+    /// that holds the actor's joints; `None` before a frame and while she is hidden. Her body reaches past them.
+    ///
+    /// # Errors
+    /// The scene's actor has a transform without a pose node.
+    pub fn actor_rect(&self) -> Result<Option<[f32; 4]>, SessionError> {
+        self.world.scene.actor_rect().map_err(failed)
     }
 
     /// The physics and transition summary of the world as it is now; see [`Physics`]. `&mut` because measuring the

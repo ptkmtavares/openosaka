@@ -56,6 +56,8 @@ pub enum CommandError {
     IdleScript(String),
     /// The script failed; the message names its file.
     Script(String),
+    /// The item is not an accessory, which is what [`super::Command::WearItem`] puts on.
+    NotWearable(String),
     /// `name` is a registry action but not an animation clip; `valid` lists the clips.
     NotAClip {
         /// The name the command gave.
@@ -100,6 +102,7 @@ impl fmt::Display for CommandError {
             }
             Self::IdleScript(name) => write!(f, "script {name:?} queued nothing for the actor as she is"),
             Self::Script(error) => f.write_str(error),
+            Self::NotWearable(key) => write!(f, "{key:?} is not an accessory she can wear"),
             Self::NotAClip { name, valid } => {
                 write!(f, "{name:?} is not an animation clip; clips: {}", valid.join(", "))
             }

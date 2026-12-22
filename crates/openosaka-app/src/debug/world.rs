@@ -263,7 +263,7 @@ impl<'c> Run<'c> {
 }
 
 /// Calls the tool `name` with `args`, for the requests a command builds itself.
-fn call_tool(client: &Client, name: &str, args: Value) -> Result<(), String> {
+pub(super) fn call_tool(client: &Client, name: &str, args: Value) -> Result<(), String> {
     let request = tools::request(name, args)?;
     client.call(request).map(drop).map_err(|error| format!("{name}: {error}"))
 }

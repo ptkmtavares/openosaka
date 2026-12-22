@@ -3,7 +3,7 @@
 #![expect(dead_code, reason = "the argument tree is present even when a handler is compiled out")]
 use std::{ffi::OsString, path::PathBuf};
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 
 /// The text of `openosaka debug mcp --help`.
 const MCP_ABOUT: &str = "Run the MCP debug server over stdio (JSON-RPC on stdin/stdout; diagnostics go to stderr).\n\n\
@@ -25,6 +25,8 @@ pub(crate) enum DebugCommand {
     Reference(ReferenceArgs),
     /// List the debug tools with their parameters
     Tools(ToolsArgs),
+    /// Draw a contact sheet of one action, script or item with the installed mods
+    Preview(PreviewArgs),
     /// Run a scenario file (one tool call per line)
     #[command(
         long_about = "Run a scenario file (one tool call per line).\n\nWhen a settings path is available, creates a missing settings file with defaults; if creation fails, warns and uses defaults."
@@ -73,6 +75,55 @@ pub(crate) struct ToolsArgs {
     /// Print JSON with the parameter schemas
     #[arg(long)]
     pub json: bool,
+}
+
+/// `openosaka debug preview`.
+#[derive(Args, Clone, Debug)]
+#[command(group(ArgGroup::new("subject").required(true).args(["action", "script", "item"])))]
+pub(crate) struct PreviewArgs {
+    /// A registry action or clip, as `list_actions` names it (a mod's is `<mod>:<slug>`)
+    #[arg(long, value_name = "NAME")]
+    pub action: Option<String>,
+    /// A script of the rules, by key, as `force_script` takes it
+    #[arg(long, value_name = "KEY")]
+    pub script: Option<String>,
+    /// An item: an accessory or clothes are put on her and seen from four sides; a room object is cut out of the frame
+    #[arg(long, value_name = "KEY")]
+    pub item: Option<String>,
+    /// Directory for `sheet.png`, `sheet.json` and the whole frames
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// Seed of the world
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    pub seed: u32,
+    /// Run the action for this long (the command token `<MS>t`); without it the action decides
+    #[arg(long, value_name = "MS", requires = "action")]
+    pub duration: Option<u32>,
+    /// How many frames of an action or script to draw, evenly spread over the time it takes
+    #[arg(long, value_name = "N", default_value_t = 8, value_parser = clap::value_parser!(u32).range(1..=64))]
+    pub count: u32,
+    /// Draw these updates after the start instead (comma separated), for an action or script
+    #[arg(long, value_name = "U1,U2,...", value_delimiter = ',', conflicts_with_all = ["count", "item"])]
+    pub frames: Vec<u64>,
+    /// Turn her this many degrees away from facing the camera
+    #[arg(long, value_name = "DEG", default_value_t = 0.0, allow_negative_numbers = true)]
+    pub turn: f32,
+    /// Where she stands, world `X,Z`
+    #[arg(long, value_name = "X,Z", default_value = "0,0", value_parser = parse_floor, allow_hyphen_values = true)]
+    pub at: [f32; 2],
+    /// Keep the whole frame in each cell instead of cutting to what the preview is of
+    #[arg(long)]
+    pub whole: bool,
+    #[command(flatten)]
+    pub world: WorldOptions,
+}
+
+/// `X,Z` of `--at`.
+fn parse_floor(text: &str) -> Result<[f32; 2], String> {
+    let invalid = || format!("`{text}` is not X,Z");
+    let (x, z) = text.split_once(',').ok_or_else(invalid)?;
+    let number = |part: &str| part.trim().parse::<f32>().ok().filter(|value| value.is_finite()).ok_or_else(invalid);
+    Ok([number(x)?, number(z)?])
 }
 
 /// `openosaka debug run`.

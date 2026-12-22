@@ -129,6 +129,8 @@ pub enum Command {
     GrantItem(String),
     /// Removes the receiver `key` the way eating or wasting does.
     RevokeItem(String),
+    /// Owns the accessory `key` and wears it, taking the others off.
+    WearItem(String),
     /// Opens the TV shop on the receiver `key` at its catalogue price, replacing an open offer.
     ForceOffer(String),
     /// Lets a waiting offer run out.
@@ -196,6 +198,8 @@ pub struct ItemInfo<'r> {
     pub price: u32,
     /// An accessory the actor wears.
     pub wearable: bool,
+    /// A set of clothes the actor changes into (`changeCloth`).
+    pub clothing: bool,
     /// The ending receiver: buying it starts the ending scene.
     pub ending: bool,
 }
@@ -209,6 +213,7 @@ pub fn items<'r>(tables: &Tables<'r>) -> Vec<ItemInfo<'r>> {
             key,
             price,
             wearable: class == ItemKind::Accessory,
+            clothing: class == ItemKind::Clothing,
             ending: class == ItemKind::Ending,
         })
         .collect()
