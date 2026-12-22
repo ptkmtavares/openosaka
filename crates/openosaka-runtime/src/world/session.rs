@@ -532,6 +532,7 @@ impl<'s> Session<'s> {
             ambiences: sim.ambiences().filter(|(.., on)| *on).map(|(name, ..)| name.to_owned()).collect(),
             winds: sim.winds().filter(|(_, on)| *on).map(|(wind, _)| wind.name.clone()).collect(),
             speech: sim.speech().map(str::to_owned),
+            room_light: sim.room_light(),
             face: sim.face().map(|(slot, name)| Face { slot, name: name.map(str::to_owned) }),
             clock: GameClock { seconds: clock.seconds, ratio: clock.ratio },
             speed: self.speed,

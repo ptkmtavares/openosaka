@@ -109,6 +109,7 @@ impl<'source> SceneState<'source> {
             clear_depth: clear.depth,
             ambient,
             lights: self.phase_lights.clone().into(),
+            mod_lights: Default::default(),
             fade: None,
             overlay: None,
             ui: None,

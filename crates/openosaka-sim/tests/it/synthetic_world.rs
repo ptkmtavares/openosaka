@@ -411,6 +411,49 @@ fn a_speech_balloon_lasts_its_time_and_survives_a_routine_image() {
     }
 }
 
+/// `a.roomlight` (or its `a.emit` form) multiplies the room light until its time runs out, a routine image keeps what is
+/// left of it, and a value out of range stops the script.
+#[test]
+fn a_room_light_lasts_its_time_and_refuses_values_out_of_range() {
+    let source = r#"data:extend {
+        { type = "script", name = "tako:dim", run = function(a) a.roomlight(0.25, 0.5, 2, 1500) a.emit("stand", "1t") end },
+        { type = "script", name = "tako:emit", run = function(a) a.emit("roomlight", 0, 0, 0, 2000) a.emit("stand", "1t") end },
+        { type = "script", name = "tako:bright", run = function(a) a.roomlight(4.5, 0, 0, 1000) end },
+        { type = "script", name = "tako:forever", run = function(a) a.roomlight(1, 1, 1, 60001) end },
+        { type = "script", name = "tako:short", run = function(a) a.emit("roomlight", 1, 1, 1) end },
+    }"#;
+    let mods = [ModRules {
+        id: "tako".to_owned(),
+        files: vec![RuleFile { name: "tako/dim.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let mut sim = world.simulation(3);
+    for (key, said) in [("tako:bright", "0 to 4"), ("tako:forever", "1 to 60000 ms"), ("tako:short", "four numbers")] {
+        let error = sim.run_script(key, true).unwrap_err().to_string();
+        assert!(error.contains("tako/dim.luau") && error.contains(said), "{key}: {error}");
+    }
+    let run = |sim: &mut Simulation<'_>, updates: u32| {
+        for _ in 0..updates {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        }
+    };
+    assert_eq!(sim.room_light(), None);
+    assert!(sim.run_script("tako:dim", true).unwrap());
+    run(&mut sim, 60);
+    assert_eq!(sim.room_light(), Some([0.25, 0.5, 2.0]), "held at the middle");
+    let mut restored = world.simulation(3);
+    restored.restore_routine(&sim.routine_image().unwrap()).unwrap();
+    assert_eq!(restored.room_light(), Some([0.25, 0.5, 2.0]));
+    for sim in [&mut sim, &mut restored] {
+        run(sim, 40);
+        assert_eq!(sim.room_light(), None, "past 1500 ms");
+    }
+    assert!(sim.run_script("tako:emit", true).unwrap());
+    run(&mut sim, 60);
+    assert_eq!(sim.room_light(), Some([0.0; 3]));
+}
+
 /// What the world did on one update: the running action and the numbers a determinism check compares.
 #[derive(Debug, Clone, PartialEq)]
 struct Observation {

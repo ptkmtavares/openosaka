@@ -319,6 +319,15 @@ impl<'source> AutonomousScene<'source> {
             .map_err(|error| {
                 SceneError::within(format!("light owner transform {:?}", catalog.light_owner().transform), error)
             })?;
+        let in_room = receivers
+            .iter()
+            .chain(&garment_assets)
+            .copied()
+            .chain([osaka_asset])
+            .chain((0..assets.decorations.len()).map(|offset| assets.source_asset_count() + offset))
+            .chain(catalog.bound_accessories().iter().filter_map(|accessory| assets.index_of(accessory.model)))
+            .collect();
+        let light_nodes = super::lights::light_nodes(assets, &pose, in_room)?;
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
@@ -381,6 +390,8 @@ impl<'source> AutonomousScene<'source> {
             overlays: super::Overlays { shop, ending, smoke_camera: None, pre_update_camera: None },
             gates: super::Gates { time_of_day_vectors, fade_gate_nodes, item_gate_nodes },
             fade: None,
+            room_light: None,
+            light_nodes,
         })
     }
 }

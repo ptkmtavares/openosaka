@@ -43,6 +43,9 @@ material and the bone. A patch for a model without a skeleton (a garment) is che
 
 ## No physics in a patch
 
+A mesh patch cannot carry `extras.openosaka.light` either: [lights](Rules.md#lights) belong to nodes, which a patch does not
+add.
+
 A mesh patch cannot carry `extras.openosaka.physics` (capsules, volumes, body or cloth profile). The physics description
 belongs to the whole model, so a model that needs it must ship `models/<MODEL>.glb`. The build says so in the error.
 

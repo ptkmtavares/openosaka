@@ -105,6 +105,79 @@ pub enum VertexSource {
     Speech,
 }
 
+/// Most lights of mods that act in one frame.
+pub const MAX_MOD_LIGHTS: usize = 8;
+
+/// A point light a mod's model adds to the room this frame. Not in the original.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PreparedModLight {
+    /// Which of the scene's light nodes it is: the same node has the same number in every frame of one scene.
+    pub id: u32,
+    /// Position in world space.
+    pub world_position: [f32; 3],
+    /// Distance at which it has faded to nothing, in room units.
+    pub radius: f32,
+    /// Red, green and blue times how bright it is.
+    pub color: [f32; 3],
+}
+
+/// The lights of mods a frame shows, strongest first.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ModLights {
+    list: [PreparedModLight; MAX_MOD_LIGHTS],
+    count: usize,
+}
+
+impl ModLights {
+    /// The lights that show.
+    pub fn as_slice(&self) -> &[PreparedModLight] {
+        &self.list[..self.count]
+    }
+
+    /// Whether no light of a mod shows.
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Puts `light` among the chosen ones, after every one at least as strong; a light weaker than all of a full list is
+    /// left out, and the weakest makes room. `strengths` are those of the lights chosen so far, in the same order.
+    pub(crate) fn insert(&mut self, strengths: &mut [f32; MAX_MOD_LIGHTS], strength: f32, light: PreparedModLight) {
+        let at = strengths[..self.count].iter().position(|&other| strength > other).unwrap_or(self.count);
+        if at == MAX_MOD_LIGHTS {
+            return;
+        }
+        let kept = self.count.min(MAX_MOD_LIGHTS - 1);
+        self.list.copy_within(at..kept, at + 1);
+        strengths.copy_within(at..kept, at + 1);
+        self.list[at] = light;
+        strengths[at] = strength;
+        self.count = kept + 1;
+    }
+
+    /// Mixes each light that `from` also had towards where it was there: `t` of 0 is `from`, 1 is `self`.
+    pub(crate) fn blend_from(&mut self, from: &Self, t: f32) {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        for light in &mut self.list[..self.count] {
+            let Some(before) = from.as_slice().iter().find(|other| other.id == light.id) else { continue };
+            light.world_position =
+                std::array::from_fn(|axis| mix(before.world_position[axis], light.world_position[axis]));
+            light.color = std::array::from_fn(|channel| mix(before.color[channel], light.color[channel]));
+        }
+    }
+}
+
+/// The first [`MAX_MOD_LIGHTS`] of the lights given, in their order.
+impl FromIterator<PreparedModLight> for ModLights {
+    fn from_iter<I: IntoIterator<Item = PreparedModLight>>(lights: I) -> Self {
+        let mut chosen = Self::default();
+        for (slot, light) in chosen.list.iter_mut().zip(lights) {
+            *slot = light;
+            chosen.count += 1;
+        }
+        chosen
+    }
+}
+
 /// One light as the vertex shaders read it, in world and view space.
 #[derive(Clone, Copy)]
 pub struct PreparedLight<'source> {
@@ -276,6 +349,8 @@ pub struct PreparedScene<'scene, 'source> {
     pub ambient: [f32; 4],
     /// Lights draws select by `light_index`: the main light, then the overlay light when an overlay is drawn.
     pub lights: FrameVec<PreparedLight<'source>>,
+    /// The point lights of mods that add to the draws of the main light.
+    pub mod_lights: ModLights,
     /// The first of `cloths`, kept for callers that handle a single garment.
     pub cloth: Option<PreparedCloth>,
     /// Deformed vertex output of every dynamic garment; draws select one by `cloth_index`.

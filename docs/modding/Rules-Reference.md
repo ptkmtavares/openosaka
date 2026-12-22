@@ -475,6 +475,7 @@ Only `a` has these, which queue commands and draw.
 | `hide` | `(prop: string) -> ()` | Queues hiding the `prop`, in command order. |
 | `shot` | `(shot: string, ms: number) -> ()` | Queues framing the camera as the `camera_shot` says for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing, and the player's own camera wins over it. |
 | `say` | `(speech: string, ms: number) -> ()` | Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing. |
+| `roomlight` | `(r: number, g: number, b: number, ms: number) -> ()` | Queues multiplying the room's own light by `r`, `g` and `b`, each 0 to 4, for `ms` milliseconds of the game, up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it replaces the one holding. The lights of mods, the TV shop, the speech balloon and the menu keep theirs. `a.emit("roomlight", r, g, b, ms)` queues the same. |
 | `give` | `(item: string) -> ()` | Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one she already owns. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |

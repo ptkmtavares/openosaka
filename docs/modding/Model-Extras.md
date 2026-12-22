@@ -67,9 +67,11 @@ on a primitive from Blender; the converter infers all three.
 | `attribute` | integer | 1 | The node's attribute word in the original game. Mesh nodes are written with 2. `visible` is written as `attribute != 0` by the converter and is not read |
 | `external_bone` | boolean | false | The node is a placeholder for the bone of the same name of `OSAKA`. A skin that only has bones of `OSAKA` makes this automatic (see [Models](Models.md)) |
 | `physics` | object | none | A body capsule, a room volume or the body mesh of this node. See [Secondary Physics](Secondary-Physics.md) |
+| `light` | object | none | A coloured point light at this node: `{ "color": [r, g, b], "radius": R }`, both required and no other key. `color` is three numbers from 0 to 1, `radius` a number above 0 and at most 10000, in room units. See [Lights](Rules.md#lights) |
 
 A node that has a mesh is written as a transform node and a mesh node under it named `<name>Shape`. The capsule of its `physics`
-stays on the transform (the bone) and `volume` and `body` go to the mesh node.
+stays on the transform (the bone) and `volume` and `body` go to the mesh node. Its `light` stays on the transform, whose
+x scale a clip can animate. An external bone cannot carry `physics` or `light`.
 
 For GLBs already in the game's format, a transform node without `rest` may use `translation` and `scale`, but must
 not contain `rotation` or `matrix`; supply `rest` for those transforms. The mod converter supplies it for ordinary glTF.
@@ -78,7 +80,7 @@ not contain `rotation` or `matrix`; supply `rest` for those transforms. The mod 
 
 - A GLB written by `openosaka import` (its `asset.generator` starts with `openosaka-import`) is in the game's format already and is only
   validated, unless any `extras.openosaka` in it is a String, in which case it goes through the reader like any other glTF.
-- A mesh patch (`<MODEL>.meshes.glb`) is read the same way but cannot carry `physics`.
+- A mesh patch (`<MODEL>.meshes.glb`) is read the same way but cannot carry `physics` or `light`.
 
 For worked examples, see the skirt in the [Blender Guide](Blender-Guide.md) and the physics blocks in
 [Secondary Physics](Secondary-Physics.md).

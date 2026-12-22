@@ -1,13 +1,25 @@
 use std::ops::Range;
 
-use openosaka_scene::scene::{PreparedDraw, PreparedScene};
+use openosaka_scene::scene::{PreparedDraw, PreparedScene, ShaderFamily, VertexSource};
 use wgpu::util::RenderEncoder;
 
 use crate::{
     RenderError,
-    pipelines::pipeline_index,
+    pipelines::{PipelineSet, light_pipeline_index, pipeline_index},
     resources::{SceneResources, draw_buffers},
 };
+
+/// Whether the lights of mods light `draw`: a surface the room's light lights, not the interface, the speech balloon or
+/// generated geometry.
+pub(crate) fn takes_mod_lights(draw: &PreparedDraw<'_, '_>) -> bool {
+    draw.light_index == 0
+        && !draw.generated
+        && draw.vertex_source != VertexSource::Speech
+        && !matches!(
+            draw.shader_family,
+            ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat
+        )
+}
 
 /// The error of a range of draws that reaches past the `len` the scene (or its palette windows) has.
 fn outside(range: &Range<usize>, len: usize) -> RenderError {
@@ -35,7 +47,7 @@ pub(crate) fn encode_draws<'a>(
     encoder: &mut impl RenderEncoder<'a>,
     scene: &PreparedScene<'_, '_>,
     resources: &'a SceneResources,
-    pipelines: &'a [wgpu::RenderPipeline],
+    pipelines: &'a PipelineSet,
     bindings: DrawBindings<'a>,
     range: Range<usize>,
 ) -> Result<(), RenderError> {
@@ -65,6 +77,7 @@ pub(crate) fn encode_draws<'a>(
             .and_then(|offset| u32::try_from(offset).ok())
             .ok_or_else(|| RenderError(format!("draw {index} dynamic offset exceeds wgpu's limit")))?;
         let pipeline = pipelines
+            .draws
             .get(pipeline_index(draw))
             .ok_or_else(|| RenderError(format!("draw {index} has no matching pipeline")))?;
         let group = groups
@@ -75,6 +88,15 @@ pub(crate) fn encode_draws<'a>(
         encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
         encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
+        // Right after the draw, so what is drawn over it later covers its light as it covers its colour.
+        if !scene.mod_lights.is_empty() && takes_mod_lights(draw) {
+            let lights = pipelines
+                .lights
+                .get(light_pipeline_index(draw))
+                .ok_or_else(|| RenderError(format!("draw {index} has no light pipeline")))?;
+            encoder.set_pipeline(lights);
+            encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
+        }
     }
     Ok(())
 }
@@ -92,11 +114,14 @@ struct DrawShape {
     index_count: u32,
     /// The palette window (dynamic offset of the frame group's palette binding) the draw is drawn with.
     palette_window: u32,
+    /// Whether the draw is followed by the lights of mods.
+    lit: bool,
 }
 
 impl DrawShape {
-    fn of(draw: &PreparedDraw<'_, '_>, palette_window: u32) -> Self {
+    fn of(scene: &PreparedScene<'_, '_>, draw: &PreparedDraw<'_, '_>, palette_window: u32) -> Self {
         Self {
+            lit: !scene.mod_lights.is_empty() && takes_mod_lights(draw),
             generated: draw.generated,
             asset: draw.asset_index,
             geometry: draw.geometry_index,
@@ -163,10 +188,10 @@ impl RetainedDraws {
                 .iter()
                 .zip(draws)
                 .zip(windows)
-                .all(|((shape, draw), &window)| *shape == DrawShape::of(draw, window));
+                .all(|((shape, draw), &window)| *shape == DrawShape::of(scene, draw, window));
         if !repeated {
             self.shapes.clear();
-            self.shapes.extend(draws.iter().zip(windows).map(|(draw, &window)| DrawShape::of(draw, window)));
+            self.shapes.extend(draws.iter().zip(windows).map(|(draw, &window)| DrawShape::of(scene, draw, window)));
             self.generated = generated.cloned();
             self.shadow = bindings.shadow.cloned();
             self.bundle = None;
@@ -193,5 +218,48 @@ impl RetainedDraws {
     /// The recorded commands, when [`sync`](Self::sync) has recorded them for the scene about to be drawn.
     pub(crate) fn bundle(&self) -> Option<&wgpu::RenderBundle> {
         self.bundle.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::with_prepared_scene;
+    use openosaka_scene::scene::PreparedModLight;
+
+    /// A light of a mod reddens the lit surfaces within its radius, and none of them changes the picture by a bit.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn a_mod_light_reddens_the_room_and_none_leaves_it_alone() {
+        with_prepared_scene(false, |assets, scene| {
+            let (mut context, mut presenter) = crate::GpuContext::headless(
+                (320, 240),
+                openosaka_config::Backend::Vulkan,
+                crate::GpuProfile::Interactive,
+                &openosaka_config::Gpu::Auto,
+                crate::SceneQuality::LEVEL_ZERO,
+            )
+            .unwrap();
+            let mut capture = |frame: &_| {
+                context.draw(&mut presenter, assets, frame, None).unwrap();
+                context.readback_rgba(&mut presenter).unwrap()
+            };
+            assert!(scene.draws.iter().any(takes_mod_lights), "the room takes the light");
+            let dark = capture(scene);
+            let light =
+                PreparedModLight { world_position: [0.0, 60.0, 0.0], radius: 600.0, color: [1.0, 0.0, 0.0], id: 0 };
+            scene.mod_lights = std::iter::once(light).collect();
+            scene.revision += 1;
+            let lit = capture(scene);
+            let sum = |image: &[u8], channel| {
+                image.as_chunks::<4>().0.iter().map(|pixel| u64::from(pixel[channel])).sum::<u64>()
+            };
+            assert!(sum(&lit, 0) > sum(&dark, 0), "the room reddens");
+            assert_eq!(sum(&lit, 1), sum(&dark, 1), "and only reddens");
+            assert_eq!(sum(&lit, 2), sum(&dark, 2), "and only reddens");
+            scene.mod_lights = Default::default();
+            scene.revision += 1;
+            assert!(capture(scene) == dark, "without the light the picture is what it was");
+        });
     }
 }

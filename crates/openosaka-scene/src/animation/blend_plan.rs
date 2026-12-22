@@ -332,6 +332,8 @@ impl BlendPlan {
         out.camera = CameraMatrices { projection, view };
         out.clear_rgba = blend::mix_all(&from.clear_rgba, &to.clear_rgba, t);
         out.ambient = blend::mix_all(&from.ambient, &to.ambient, t);
+        out.mod_lights = to.mod_lights;
+        out.mod_lights.blend_from(&from.mod_lights, t);
         for (((palette, a), b), ends) in
             out.palette_rows.make_mut().iter_mut().zip(&from.palette_rows).zip(&to.palette_rows).zip(&self.palette)
         {
@@ -458,6 +460,7 @@ mod tests {
                 clear_depth: 1.0,
                 ambient: [0.0; 4],
                 lights: Vec::new().into(),
+                mod_lights: Default::default(),
                 fade: None,
                 cloth: None,
                 cloths: Vec::new().into(),

@@ -13,11 +13,12 @@ use super::fields::{Scalar, overwrite, populate, refuse_unknown_members};
 use super::word::{Word, text_at};
 use crate::Rng;
 use crate::action::{
-    Actor, Blend, Command, ExpansionError, MAX_PARAMS, Name, Params, ParamsError, Token, coordinate_target,
+    Actor, Blend, Command, ExpansionError, MAX_PARAMS, Name, Params, ParamsError, ROOM_LIGHT, Token, coordinate_target,
     walk_commands,
 };
 use crate::actor::valid_face;
 use crate::controller::Clip;
+use crate::simulation::{ROOM_LIGHT_MAX, ROOM_LIGHT_MAX_MS};
 use mlua::state::RawLua;
 use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
 use openosaka_rules::ScriptError;
@@ -102,6 +103,34 @@ impl ActionState<'_> {
         }
         self.out.borrow_mut().push(Command { name: Name::shot(name), params: Params::floats(&[ms as f32]) });
         Ok(())
+    }
+
+    /// Queues multiplying the room's own light by `color` for `ms` milliseconds.
+    fn roomlight(&self, color: [f64; 3], ms: f64) -> mlua::Result<()> {
+        let [r, g, b] = color;
+        if !color.iter().all(|channel| (0.0..=f64::from(ROOM_LIGHT_MAX)).contains(channel)) {
+            return Err(mlua::Error::runtime(format!(
+                "`a.roomlight({r}, {g}, {b}, {ms})` multiplies each channel by 0 to {ROOM_LIGHT_MAX}"
+            )));
+        }
+        if !(1.0..=f64::from(ROOM_LIGHT_MAX_MS)).contains(&ms) {
+            return Err(mlua::Error::runtime(format!(
+                "`a.roomlight({r}, {g}, {b}, {ms})` holds from 1 to {ROOM_LIGHT_MAX_MS} ms"
+            )));
+        }
+        let params = Params::floats(&[r as f32, g as f32, b as f32, ms as f32]);
+        self.out.borrow_mut().push(Command { name: Name::room_light(), params });
+        Ok(())
+    }
+
+    /// `a.emit("roomlight", r, g, b, ms)`: the same four numbers, checked the same way.
+    fn emit_roomlight(&self, arguments: &Arguments) -> mlua::Result<()> {
+        match &arguments.list[..arguments.count] {
+            &[Argument::Number(r), Argument::Number(g), Argument::Number(b), Argument::Number(ms)] => {
+                self.roomlight([f64::from(r), f64::from(g), f64::from(b)], f64::from(ms))
+            }
+            _ => Err(mlua::Error::runtime(format!("`{ROOM_LIGHT}` takes four numbers: r, g, b and milliseconds"))),
+        }
     }
 
     /// Queues giving her the item `key`.
@@ -321,13 +350,16 @@ impl ActionApi {
     fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
         let shared = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
-        let a = lua.create_table_with_capacity(0, 37)?;
+        let a = lua.create_table_with_capacity(0, 38)?;
         populate(&a, &scalars(&actor.facts))?;
         populate(&a, &own_scalars(actor))?;
         add_shared(lua, &shared, &a, "a")?;
         a.set(
             "emit",
             function(lua, &ambient, |state, (name, arguments): (Word, Arguments)| {
+                if &*name == ROOM_LIGHT {
+                    return state.emit_roomlight(&arguments);
+                }
                 state.check_command(&name)?;
                 state.queue(&name, arguments.params(&name, state.rules)?)
             })?,
@@ -357,6 +389,10 @@ impl ActionApi {
         }
         a.set("say", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.say(&name, ms))?)?;
         a.set("shot", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.shot(&name, ms))?)?;
+        a.set(
+            "roomlight",
+            function(lua, &ambient, |state, (r, g, b, ms): (f64, f64, f64, f64)| state.roomlight([r, g, b], ms))?,
+        )?;
         a.set(
             "count",
             function(lua, &ambient, |state, (name, delta): (Word, Option<f64>)| match delta {

@@ -1,11 +1,11 @@
 use std::{num::NonZeroU64, ops::Range};
 
-use openosaka_scene::scene::{PreparedDraw, PreparedScene};
+use openosaka_scene::scene::{MAX_MOD_LIGHTS, PreparedDraw, PreparedScene};
 
 use crate::{
     RenderError,
     context::with_error_scopes,
-    draws::{DrawBindings, RetainedDraws},
+    draws::{DrawBindings, RetainedDraws, takes_mod_lights},
     resources::SceneResources,
     shadow::{casters::Receiver, frame::SHADOW_FRAME_BYTES, inverse_view, lit_to_world, maps::MovingCasters},
     uploads::Uploads,
@@ -64,11 +64,17 @@ const FRAME_UPPER_CLAMP: usize = FRAME_LIGHT_PARAMS + ROW_BYTES;
 const FRAME_LIGHTS: usize = FRAME_UPPER_CLAMP + ROW_BYTES;
 /// Bytes of one light: colour (`c81`), view position (`c83`) and world position (`c84`) rows.
 const LIGHT_BYTES: usize = 3 * ROW_BYTES;
+/// Offset of the number of mod lights that show, a row of words.
+const FRAME_MOD_COUNT: usize = FRAME_LIGHTS + MAX_LIGHTS * LIGHT_BYTES;
+/// Offset of the mod light array.
+const FRAME_MOD_LIGHTS: usize = FRAME_MOD_COUNT + ROW_BYTES;
+/// Bytes of one mod light: position and radius, then colour.
+const MOD_LIGHT_BYTES: usize = 2 * ROW_BYTES;
 /// Lights one frame may carry: the main light, the shop's overlay light, an overlay skin's light and the ending
 /// indicator's (`PreparedScene::lights`), with room to spare.
 pub(crate) const MAX_LIGHTS: usize = 8;
 /// Bytes of the frame constants binding.
-pub(crate) const FRAME_BLOCK_BYTES: u64 = (FRAME_LIGHTS + MAX_LIGHTS * LIGHT_BYTES) as u64;
+pub(crate) const FRAME_BLOCK_BYTES: u64 = (FRAME_MOD_LIGHTS + MAX_MOD_LIGHTS * MOD_LIGHT_BYTES) as u64;
 /// Rows of the palette window a draw is drawn with: 16 KiB, the largest uniform binding the GLES 3.0 baseline
 /// guarantees. A frame's palette may hold any number of rows; draws reach it through windows of this size.
 pub(crate) const PALETTE_BINDING_ROWS: usize = 1024;
@@ -479,7 +485,8 @@ impl UniformSlots {
             put_rows(vertices, 0, deforming.iter().chain(moved))?;
         }
         let pass = self.shadow.as_ref().and(resources.shadow.as_ref());
-        let inverse_view = pass.map(|_| inverse_view(scene));
+        let lit = !scene.mod_lights.is_empty();
+        let inverse_view = (pass.is_some() || lit).then(|| inverse_view(scene));
         let stride = usize::try_from(resources.uniform_stride)
             .map_err(|_| RenderError("uniform stride does not fit host address space".into()))?;
         for (index, draw) in scene.draws.iter().enumerate() {
@@ -496,11 +503,15 @@ impl UniformSlots {
                 .draw_scratch
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
-            let shadow = pass.zip(inverse_view.as_ref()).and_then(|(pass, inverse)| {
-                let receiver = pass.receiver(index);
-                (receiver != Receiver::None).then(|| (receiver.word(pass.actor(index)), lit_to_world(draw, inverse)))
+            let receiver = pass.map_or(0, |pass| match pass.receiver(index) {
+                Receiver::None => 0,
+                receiver => receiver.word(pass.actor(index)),
             });
-            write_draw_block(dest, scene, draw, clip_scale, window, shadow)?;
+            let rows = inverse_view
+                .as_ref()
+                .filter(|_| receiver != 0 || (lit && takes_mod_lights(draw)))
+                .map(|inverse| lit_to_world(draw, inverse));
+            write_draw_block(dest, scene, draw, clip_scale, window, (receiver, rows.unwrap_or_default()))?;
         }
         Ok(())
     }
@@ -653,19 +664,27 @@ pub(crate) fn write_frame_constants(
     for (index, light) in scene.lights.iter().enumerate() {
         put_rows(dest, FRAME_LIGHTS + index * LIGHT_BYTES, [&light.rgba, &light.view_position, &light.world_position])?;
     }
+    let mod_lights = scene.mod_lights.as_slice();
+    put_bytes(dest, FRAME_MOD_COUNT, [mod_lights.len() as u32, 0, 0, 0].map(u32::to_ne_bytes))?;
+    for (index, light) in mod_lights.iter().enumerate() {
+        let [x, y, z] = light.world_position;
+        let [r, g, b] = light.color;
+        put_rows(dest, FRAME_MOD_LIGHTS + index * MOD_LIGHT_BYTES, [&[x, y, z, light.radius], &[r, g, b, 0.0]])?;
+    }
     Ok(())
 }
 
 /// The block of `draw` into `dest` (the `DrawBlock`, `DRAW_BLOCK_BYTES` long; the rest of the slot is left alone).
-/// `palette_origin` is the first row of the palette window the draw is drawn with (see [`palette_windows`]); `shadow`
-/// is how the draw receives room shadows (`Receiver::word`) and its rows to the world, `None` when it does not.
+/// `palette_origin` is the first row of the palette window the draw is drawn with (see [`palette_windows`]);
+/// `receiver` is how the draw receives room shadows (`Receiver::word`, 0 for not at all) and `lit_to_world` its rows to
+/// the world, zero for a draw that neither receives shadows nor takes the lights of mods.
 pub(crate) fn write_draw_block(
     dest: &mut [u8],
     scene: &PreparedScene<'_, '_>,
     draw: &PreparedDraw<'_, '_>,
     clip_scale: [f32; 2],
     palette_origin: usize,
-    shadow: Option<(u32, [[f32; 4]; 3])>,
+    (receiver, lit_to_world): (u32, [[f32; 4]; 3]),
 ) -> Result<(), RenderError> {
     let dest = dest
         .get_mut(..DRAW_BLOCK_BYTES as usize)
@@ -692,7 +711,6 @@ pub(crate) fn write_draw_block(
     put_words(dest, DRAW_AMBIENT, std::array::from_fn::<f32, 4, _>(|lane| draw.ambient[lane] + extra[lane]))?;
     put_words(dest, DRAW_OBJECT_LIGHT, draw.object_light_position)?;
     put_rows(dest, DRAW_UV, &draw.uv_rows)?;
-    let (receiver, lit_to_world) = shadow.unwrap_or_default();
     put_bytes(dest, DRAW_INDICES, [palette_row, light_index, receiver, 0].map(u32::to_ne_bytes))?;
     put_words(dest, DRAW_RASTER, [clip_scale[0], clip_scale[1], 0.0, 0.0])?;
     put_words(dest, DRAW_MATERIAL_EXTRA, extra)?;

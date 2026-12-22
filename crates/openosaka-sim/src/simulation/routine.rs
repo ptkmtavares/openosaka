@@ -318,6 +318,7 @@ impl<'a> Simulation<'a> {
         self.actor.write_face_routine(&mut out)?;
         self.write_speech(&mut out)?;
         self.write_shot(&mut out)?;
+        self.write_room_light(&mut out)?;
         out.finish()
     }
 
@@ -443,6 +444,7 @@ impl<'a> Simulation<'a> {
         self.actor.read_face_routine(&mut input)?;
         self.read_speech(&mut input)?;
         self.read_shot(&mut input)?;
+        self.read_room_light(&mut input)?;
         input.finish()?;
         self.actor.accumulator = crate::root::RootAccumulator::default();
         self.actor.callbacks.clear();

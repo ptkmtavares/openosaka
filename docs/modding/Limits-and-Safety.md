@@ -22,6 +22,7 @@ single byte of it, and the game only ever reads the converted result.
 | Vertices in one primitive | 65 535 |
 | Indices in one primitive | 4 Mi (4 194 304) |
 | Joints in the palette of one material | 28 |
+| Light nodes in one model / lights acting at once | 64 / 8 ([Lights](Rules.md#lights)) |
 | Nodes, meshes, primitives, materials, images, buffers in one model | 100 000, 10 000, 100 000, 10 000, 1 024, 64 |
 | `extras.openosaka` written as a String (what Blender exports) | 1 MiB of JSON |
 | Animation segments per component | 16 384 |

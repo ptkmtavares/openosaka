@@ -34,6 +34,14 @@ struct Light {
     world_position: vec4<f32>,
 }
 
+// One point light of a mod. Not in the original.
+struct ModLight {
+    // Position in the world; w is the radius at which it has faded to nothing.
+    position: vec4<f32>,
+    // Red, green and blue times how bright it is; w is 0.
+    color: vec4<f32>,
+}
+
 // Per frame.
 struct FrameConstants {
     // API raster-origin conversion in canonical wgpu/D3D clip coordinates:
@@ -46,6 +54,9 @@ struct FrameConstants {
     // c76: upper clamp for the lit colour; its `.x`, written as 1, is also the `w` of skinned positions and normals.
     upper_clamp: vec4<f32>,
     lights: array<Light, __MAX_LIGHTS__>,
+    // x: how many of `mod_lights` show.
+    mod_count: vec4<u32>,
+    mod_lights: array<ModLight, __MAX_MOD_LIGHTS__>,
 }
 
 @group(0) @binding(0) var<uniform> draw: DrawBlock;
@@ -317,6 +328,33 @@ struct FlatInput {
 @fragment fn fs_modulate(input: VertexOutput) -> @location(0) vec4<f32> {
     // Stage 0 modulates both colour and alpha using linear UNORM source pixels.
     return __SAMPLE_SOURCE__ * input.diffuse;
+}
+
+// What the lights of mods add to a surface the room's light lights, drawn over the draw with additive blending: a
+// half-Lambert towards each light, fading smoothly to nothing at its radius, on the colour of the surface (texel,
+// material and vertex colour), in the alpha the draw itself has. Evaluated per pixel: the room's triangles are large.
+@fragment fn fs_mod_lights(input: PixelLitOutput) -> @location(0) vec4<f32> {
+    let texel = __SAMPLE_SOURCE__;
+    let lit = vec4<f32>(input.lit_position, 1.0);
+    let position = vec3<f32>(dot(draw.lit_to_world[0], lit), dot(draw.lit_to_world[1], lit),
+                             dot(draw.lit_to_world[2], lit));
+    let turned = vec3<f32>(dot(draw.lit_to_world[0].xyz, input.normal.xyz),
+                           dot(draw.lit_to_world[1].xyz, input.normal.xyz),
+                           dot(draw.lit_to_world[2].xyz, input.normal.xyz));
+    let normal = turned * inverseSqrt(max(dot(turned, turned), 1e-12));
+    var sum = vec3<f32>(0.0);
+    for (var i = 0u; i < frame.mod_count.x; i++) {
+        let light = frame.mod_lights[i];
+        let delta = light.position.xyz - position;
+        let distance_squared = dot(delta, delta);
+        let reach = max(1.0 - distance_squared / (light.position.w * light.position.w), 0.0);
+        let facing = 0.5 + 0.5 * dot(normal, delta * inverseSqrt(max(distance_squared, 1e-8)));
+        sum += light.color.rgb * (reach * reach * facing);
+    }
+    let alpha = clamp(min(input.color.a * frame.lights[draw.indices.y].rgba.a, frame.upper_clamp.a) * draw.material.a,
+                      0.0, 1.0);
+    let surface = clamp(input.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * draw.material.rgb;
+    return vec4<f32>(texel.rgb * surface * sum * frame.raster_origin.z, texel.a * alpha);
 }
 
 // The source's lighting evaluated for every pixel instead of every vertex: the same formula and clamps, on the

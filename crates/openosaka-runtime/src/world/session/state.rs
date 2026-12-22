@@ -174,6 +174,8 @@ pub struct WorldState<'r> {
     pub winds: Vec<String>,
     /// The speech whose balloon shows over the actor, by `<mod>:<slug>`; `None` while none does.
     pub speech: Option<String>,
+    /// What a script multiplies the room's own light by now, red, green and blue; `None` while none does.
+    pub room_light: Option<[f32; 3]>,
     /// Receiver keys that are owned (active), in registry order.
     pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.

@@ -86,6 +86,13 @@ pub enum CallbackEvent {
         /// How long it shows, in milliseconds.
         ms: f32,
     },
+    /// A script's `a.roomlight`. Not in the original.
+    RoomLight {
+        /// What the red, green and blue of the room's own light are multiplied by.
+        color: [f32; 3],
+        /// How long, in milliseconds.
+        ms: f32,
+    },
     /// A script's `a.give`. Not in the original.
     Gift {
         /// The item key.
@@ -114,6 +121,9 @@ impl CallbackEvent {
             Self::Speech { speech: Arc::clone(speech), ms: number() }
         } else if let Some(shot) = name.camera_shot() {
             Self::Shot { name: Arc::clone(shot), ms: number() }
+        } else if name.is_room_light() {
+            let at = |index| command.params.get(index).map_or(0.0, Token::number);
+            Self::RoomLight { color: [at(0), at(1), at(2)], ms: at(3) }
         } else if let Some(key) = name.gift() {
             Self::Gift { key: Arc::clone(key) }
         } else {

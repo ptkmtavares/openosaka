@@ -286,7 +286,7 @@ mod tests {
                     .find(|offset| !(storage.as_ptr() as usize + offset).is_multiple_of(std::mem::align_of::<f32>()))
                     .unwrap();
                 let slot = &mut storage[offset..offset + 256];
-                write_draw_block(slot, frame, &draw, clip_scale, 0, None).unwrap();
+                write_draw_block(slot, frame, &draw, clip_scale, 0, Default::default()).unwrap();
                 let block = &storage[offset..offset + DRAW_BLOCK_BYTES as usize];
                 let row = |index: usize| floats(&block[index * 16..index * 16 + 16]);
                 let context = format!("palette {first_entry}, light {light_index}");

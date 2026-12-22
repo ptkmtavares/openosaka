@@ -26,7 +26,12 @@ enum Repr {
     Gift(Arc<str>),
     /// A counter that changes by the command's one parameter.
     Count(Arc<str>),
+    /// The room's own light multiplied by the command's parameters: red, green, blue and the milliseconds.
+    RoomLight,
 }
+
+/// The name of the command that multiplies the room's own light, which `a.emit` takes too.
+pub(crate) const ROOM_LIGHT: &str = "roomlight";
 
 impl Name {
     /// A literal, usable in a `const` table.
@@ -99,6 +104,16 @@ impl Name {
         }
     }
 
+    /// Multiplies the room's own light by the command's parameters.
+    pub(crate) const fn room_light() -> Self {
+        Self(Repr::RoomLight)
+    }
+
+    /// Whether the name multiplies the room's light.
+    pub(crate) fn is_room_light(&self) -> bool {
+        matches!(self.0, Repr::RoomLight)
+    }
+
     /// Gives her the item `key`.
     pub(crate) fn give(key: impl Into<Arc<str>>) -> Self {
         Self(Repr::Gift(key.into()))
@@ -142,6 +157,7 @@ impl Name {
                 | Repr::Shot(_)
                 | Repr::Gift(_)
                 | Repr::Count(_)
+                | Repr::RoomLight
         )
     }
 
@@ -158,6 +174,7 @@ impl Name {
             Repr::Prop(_, true) => 7,
             Repr::Speech(_) => 8,
             Repr::Shot(_) => 9,
+            Repr::RoomLight => 10,
         }
     }
 
@@ -173,6 +190,7 @@ impl Name {
             | Repr::Shot(text)
             | Repr::Gift(text)
             | Repr::Count(text) => text,
+            Repr::RoomLight => ROOM_LIGHT,
         }
     }
 }

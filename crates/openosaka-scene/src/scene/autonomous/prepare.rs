@@ -46,9 +46,12 @@ impl<'source> AutonomousScene<'source> {
             draws.append(&mut work.main);
         }
         sort_draws(draws, &mut self.cache.order);
+        let mut room_light = light;
+        self.tint_room(&mut room_light, draws);
+        let mod_lights = self.mod_lights(epoch)?;
         let mut light_buffer = self.cache.lights.checkout();
         let lights = light_buffer.make_mut();
-        lights.push(light);
+        lights.push(room_light);
         let ending_shown = ending.is_some();
         let (mut ui, mut overlay) = self.append_overlays(&light, ending, draws, palette_rows, lights)?;
         if !ending_shown && let Some(mut speech) = self.speech_draw(&camera)? {
@@ -82,6 +85,7 @@ impl<'source> AutonomousScene<'source> {
             clear_depth: CLEAR_DEPTH,
             ambient: self.gates.time_of_day_vectors[1],
             lights: self.cache.lights.finish(light_buffer),
+            mod_lights,
             fade: self.fade,
             overlay,
             ui,

@@ -534,6 +534,55 @@ data:extend {
 - The player wins: nothing moves while the camera is set to manual, or after a drag or wheel turn until the camera
   returns on its own. The ending scene wins too.
 
+### Lights
+
+A mod can put coloured lights in the room, and dim the room's own light while they show.
+
+A light is a node of a mod's model with `extras.openosaka.light` ([Model Extras](Model-Extras.md#node-nodesextrasopenosaka)).
+The model can be anything the room shows: a prop, a room item, a decoration, an accessory or a model you replace.
+
+```json
+{ "name": "lanternLight",
+  "extras": { "openosaka": { "light": { "color": [1.0, 0.3, 0.2], "radius": 150 } } } }
+```
+
+- The light is where the node is and moves with it. The node needs no mesh.
+- It is on while the node shows: while she owns the item, while the decoration's condition holds, between `a.show` and
+  `a.hide` of a prop, and as a clip's render-gate track says.
+- Its brightness is the node's x scale: 1 as modelled, 0 off, at most 100. A clip animates it with an `sx` track. A node
+  with a mesh is scaled with its light, so put the light on an empty child node to dim it without squashing the mesh.
+- It lights the room, her, the items, the props and the decorations: the colour is multiplied by the surface's own, fades
+  smoothly to nothing at `radius` [room units](Room-and-Rig.md#the-floor), and is brighter on surfaces that face it. It
+  casts no shadow. The TV shop, the speech balloon and the menu are not lit.
+- At most 8 lights act at once. With more, the strongest do, by brightness times the largest of `color` times `radius`;
+  equal ones go by the order of the models and their nodes.
+
+`a.roomlight(r, g, b, ms)` in a script multiplies the room's own light, its lamp and its ambient light, by `r`, `g` and
+`b` (0 to 4, `1, 1, 1` being as it is) for `ms` milliseconds of the game, up to 60000:
+
+```lua
+data:extend {
+  { type = "prop", name = "fest:lantern", model = "LANTERN", element = "lantern_root" },
+  { type = "script", name = "fest:night", run = function(a)
+    a.roomlight(0.2, 0.2, 0.3, 4000)
+    a.show("fest:lantern")
+    a.emit("stand", "4000t")
+    a.hide("fest:lantern")
+  end },
+}
+```
+
+- It takes effect in command order and does not wait. The colour eases in and out over half a second (over half of `ms`
+  each when that is shorter than a second), and the light is the room's own again once `ms` has passed, also if the
+  script is interrupted after it.
+- One holds at a time. Another `a.roomlight` replaces it, starting from the colour that shows.
+- The lights of mods keep their own brightness, so a dark room shows their colours best.
+- `a.emit("roomlight", r, g, b, ms)` queues the same.
+- `world_state` gives the colour that shows under `room_light`, or `null`, so a scenario can expect it.
+
+The `fadeColor` action ([Sound, lighting and the clock](#sound-lighting-and-the-clock)) is different: it multiplies the
+whole picture of the room, lights included, and stays until another fade.
+
 ### Wind
 
 A `wind` moves her hair, as the electric fan does, while its `when` holds (always without one): a draught through the
@@ -602,6 +651,7 @@ data:modify { type = "palette", name = "night", vectors = {
 - A `sound_element` is a scene element the sound walker visits. Its place in the list is the order simultaneous cues play in.
   The actor's `osaka_mdl_root` must stay.
 - The colours change only the picture. The clock's start changes `f.hour`, so it changes what the actor picks too.
+- [Lights](#lights) adds coloured lights and dims the room's own light under them.
 - A script can dim or tint the room for a moment with the `fadeColor` action: red, green and blue it starts from, those
   it ends on, and the milliseconds it takes. `a.emit("fadeColor", 1, 1, 1, 0.25, 0.25, 0.6, 800)` turns it night blue and
   `a.emit("fadeColor", 0.25, 0.25, 0.6, 1, 1, 1, 800)` brings it back. A time of 0 changes the colour at once. The

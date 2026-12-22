@@ -115,6 +115,14 @@ pub const ACTOR: &[Member] = &[
          command order. It replaces the one showing.",
     ),
     member(
+        "roomlight",
+        "(r: number, g: number, b: number, ms: number) -> ()",
+        "Queues multiplying the room's own light by `r`, `g` and `b`, each 0 to 4, for `ms` milliseconds of the game, \
+         up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it replaces \
+         the one holding. The lights of mods, the TV shop, the speech balloon and the menu keep theirs. \
+         `a.emit(\"roomlight\", r, g, b, ms)` queues the same.",
+    ),
+    member(
         "give",
         "(item: string) -> ()",
         "Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one \

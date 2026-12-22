@@ -19,6 +19,7 @@ mod build;
 mod controls;
 mod fan;
 mod hit;
+mod lights;
 mod observe;
 mod pass;
 mod prepare;
@@ -241,6 +242,10 @@ pub struct AutonomousScene<'source> {
     pub(crate) gates: Gates,
     /// The screen fade the picture of the room is multiplied by.
     fade: Option<[f32; 3]>,
+    /// What a script multiplies the room's own light by.
+    room_light: Option<[f32; 3]>,
+    /// The light nodes of the mods' models in the room.
+    light_nodes: Vec<lights::SceneLight>,
 }
 
 pub(super) struct HairState {

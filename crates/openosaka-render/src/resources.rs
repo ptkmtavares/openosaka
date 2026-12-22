@@ -9,8 +9,8 @@ use crate::{
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     pipelines::{
-        TRIANGLE_LIST, create_clamp_sampler, create_scene_pipelines, draw_layout, frame_bind_layout, scene_bind_layout,
-        vertex_stride,
+        PipelineSet, TRIANGLE_LIST, create_clamp_sampler, create_light_pipelines, create_scene_pipelines, draw_layout,
+        frame_bind_layout, scene_bind_layout, vertex_stride,
     },
     shadow::{ShadowPass, shadow_bind_layout},
     transcode::{Prepared, for_each_ordered, prepare_texture},
@@ -56,15 +56,16 @@ pub(crate) struct SceneResources {
     /// Unique per built instance; `UniformSlots` record it so they never outlive the resources they bind.
     pub(crate) id: u64,
     /// The pipelines of passes with one sample per pixel (the interface's pass over the stage).
-    pub(crate) pipelines: Vec<wgpu::RenderPipeline>,
+    pub(crate) pipelines: PipelineSet,
     /// The same pipelines for the multisampled scene pass; `None` with one sample per pixel, where `pipelines` serve it.
-    multisampled_pipelines: Option<Vec<wgpu::RenderPipeline>>,
+    multisampled_pipelines: Option<PipelineSet>,
     depth_format: wgpu::TextureFormat,
     mip_bias: i32,
     pixel_lighting: bool,
     pub(crate) shadow: Option<ShadowPass>,
     shadow_layout: Option<wgpu::BindGroupLayout>,
     has_list_pipelines: bool,
+    has_light_pipelines: bool,
     /// The samples per pixel of the scene pass these resources were built for.
     pub(crate) samples: u32,
     pub(crate) scene_layout: wgpu::BindGroupLayout,
@@ -179,8 +180,9 @@ impl SceneResources {
             &[false],
         )
         .into_iter();
-        let pipelines = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
-        let multisampled_pipelines = sets.next();
+        let draws = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
+        let pipelines = PipelineSet { draws, lights: Vec::new() };
+        let multisampled_pipelines = sets.next().map(|draws| PipelineSet { draws, lights: Vec::new() });
         // CONFIRMED in the original's effective pipeline: every texture is bound with mip count 1, so it samples
         // level 0 only. `mipmaps=off` keeps exactly that: one uploaded level, `lod_max_clamp` 0 and no
         // anisotropy. `mipmaps=on` is opt-in: scene textures upload the content's whole
@@ -258,6 +260,7 @@ impl SceneResources {
             shadow,
             shadow_layout,
             has_list_pipelines: false,
+            has_light_pipelines: false,
             samples,
             scene_layout,
             frame_layout,
@@ -280,8 +283,8 @@ impl SceneResources {
     }
 
     /// The pipelines for the scene pass, which draws at the context's sample count.
-    pub(crate) fn scene_pass_pipelines(&self) -> &[wgpu::RenderPipeline] {
-        self.multisampled_pipelines.as_deref().unwrap_or(&self.pipelines)
+    pub(crate) fn scene_pass_pipelines(&self) -> &PipelineSet {
+        self.multisampled_pipelines.as_ref().unwrap_or(&self.pipelines)
     }
 
     /// What the scene's textures occupy on the GPU.
@@ -331,31 +334,71 @@ impl SceneResources {
                 let buffers = draw_buffers(self.generated.as_ref(), self.speech.as_ref(), &self.geometry_buffers, draw);
                 validate_draw(scene, draw, self.textures.len(), buffers)?;
             }
-            if !self.has_list_pipelines && scene.draws.iter().any(|draw| draw.primitive_type == TRIANGLE_LIST) {
-                let sample_counts: &[u32] = if self.samples > 1 { &[1, self.samples] } else { &[1] };
-                let sets = with_error_scopes(device, "creating triangle-list pipelines", || {
-                    Ok(create_scene_pipelines(
-                        device,
-                        self.depth_format,
-                        &self.scene_layout,
-                        &self.frame_layout,
-                        self.mip_bias,
-                        self.pixel_lighting,
-                        self.shadow_layout.as_ref(),
-                        sample_counts,
-                        &[true],
-                    ))
-                })?;
-                for (pipelines, list) in
-                    std::iter::once(&mut self.pipelines).chain(self.multisampled_pipelines.iter_mut()).zip(sets)
-                {
-                    pipelines.extend(list);
-                }
-                self.has_list_pipelines = true;
-            }
+            self.add_pipelines(device, scene)?;
             self.validated_revision = Some(revision);
         }
         Ok(())
+    }
+
+    /// Makes the pipelines `scene` needs that no scene needed before: those of triangle lists, and those of the lights
+    /// of mods.
+    fn add_pipelines(&mut self, device: &wgpu::Device, scene: &PreparedScene<'_, '_>) -> Result<(), RenderError> {
+        let new_lists = !self.has_list_pipelines && scene.draws.iter().any(|draw| draw.primitive_type == TRIANGLE_LIST);
+        let new_lights = !self.has_light_pipelines && !scene.mod_lights.is_empty();
+        if !new_lists && !new_lights {
+            return Ok(());
+        }
+        let sample_counts: &[u32] = if self.samples > 1 { &[1, self.samples] } else { &[1] };
+        let has_lists = self.has_list_pipelines || new_lists;
+        let (lists, lights) = with_error_scopes(device, "creating scene pipelines", || {
+            let lists = new_lists.then(|| {
+                create_scene_pipelines(
+                    device,
+                    self.depth_format,
+                    &self.scene_layout,
+                    &self.frame_layout,
+                    self.mip_bias,
+                    self.pixel_lighting,
+                    self.shadow_layout.as_ref(),
+                    sample_counts,
+                    &[true],
+                )
+            });
+            // With the lists new to lit resources, only their light pipelines are missing.
+            let topologies: &[bool] = match (new_lights, has_lists) {
+                (true, true) => &[false, true],
+                (true, false) => &[false],
+                (false, _) if self.has_light_pipelines && new_lists => &[true],
+                (false, _) => &[],
+            };
+            let lights = (!topologies.is_empty()).then(|| {
+                create_light_pipelines(
+                    device,
+                    self.depth_format,
+                    &self.scene_layout,
+                    &self.frame_layout,
+                    self.mip_bias,
+                    self.shadow_layout.as_ref(),
+                    sample_counts,
+                    topologies,
+                )
+            });
+            Ok((lists, lights))
+        })?;
+        for (set, lists) in self.pipeline_sets().zip(lists.into_iter().flatten()) {
+            set.draws.extend(lists);
+        }
+        for (set, lights) in self.pipeline_sets().zip(lights.into_iter().flatten()) {
+            set.lights.extend(lights);
+        }
+        self.has_list_pipelines = has_lists;
+        self.has_light_pipelines |= new_lights;
+        Ok(())
+    }
+
+    /// The pipeline sets, in the order of the sample counts they are built with.
+    fn pipeline_sets(&mut self) -> impl Iterator<Item = &mut PipelineSet> {
+        std::iter::once(&mut self.pipelines).chain(self.multisampled_pipelines.iter_mut())
     }
 
     /// Space for the cloth uploads of this scene in the frame's staging chunk.

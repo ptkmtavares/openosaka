@@ -55,6 +55,8 @@ mod marker;
 mod reactions;
 pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, Owed, RoutineError};
+mod room_light;
+pub(crate) use room_light::{ROOM_LIGHT_MAX, ROOM_LIGHT_MAX_MS};
 mod shot;
 mod speech;
 
@@ -302,6 +304,8 @@ pub struct Simulation<'a> {
     balloon: Option<speech::Balloon>,
     /// The camera shot a script shows.
     shot: Option<shot::Shot>,
+    /// What a script multiplies the room's own light by.
+    room_light: Option<room_light::RoomLight>,
     decor: decor::Decor,
     reactions: reactions::Reactions,
     /// A click on the actor, which the next update takes.
@@ -403,6 +407,7 @@ impl<'a> Simulation<'a> {
             scripted_only: false,
             picks: None,
             balloon: None,
+            room_light: None,
             shot: None,
             decor,
             reactions: reactions::Reactions::default(),
@@ -515,6 +520,7 @@ impl<'a> Simulation<'a> {
         self.lighting = self.clock.tick(self.tables, dt);
         self.age_speech(dt);
         self.age_shot(dt);
+        self.age_room_light(dt);
         self.remember_worn();
 
         let was_open = self.shop.is_open();
@@ -616,6 +622,7 @@ impl<'a> Simulation<'a> {
             }
             CallbackEvent::Speech { speech, ms } => return self.say(speech, *ms),
             CallbackEvent::Shot { name, ms } => return self.show_shot(name, *ms),
+            CallbackEvent::RoomLight { color, ms } => return self.set_room_light(*color, *ms),
             CallbackEvent::Prop { element, shown } => {
                 self.actor.pose.set_gate(element, if *shown { 1.0 } else { 0.0 });
                 return;
