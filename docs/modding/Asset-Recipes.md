@@ -99,6 +99,28 @@ openosaka debug trace --config recipe-settings.toml --set paths.mods=./recipe-mo
 
 For a stock sound replacement, export under that sound's logical name in `sounds/` and omit the event binding. For a sound explicitly queued by a Luau script, use a named [audio event](Rules.md#actions-faces-and-audio-events). [Sounds](Sounds.md) lists the formats and selectors.
 
+## Turn a check into a test
+
+A scenario is a file with one call per line. A line may also say what the call must answer: `expect` names fields of
+the game's state, and `expect_event` names fields of one of the events the call reports (`world_step` and
+`events_drain` report events). Save this as `test-tap.jsonl` to fail if the tap stops playing:
+
+```jsonl
+{"tool":"world_start","args":{"seed":7}}
+{"tool":"set_autonomy","args":{"enabled":false}}
+{"tool":"force_action","args":{"action":"stand","params":["500t"],"timing":"now"}}
+{"tool":"world_step","args":{"passes":10},"expect":{"action":"stand"},"expect_event":{"kind":"mod_sound","detail":{"binding":"stand-tap:tap"}}}
+```
+
+```sh
+openosaka debug run test-tap.jsonl --config recipe-settings.toml --set paths.mods=./recipe-mods
+```
+
+The run stops at the first call that is refused or does not meet its expectations, prints what it expected and what it
+got, and exits with a non-zero status. Only the fields you name are compared. An array must hold every element you list,
+so `"expect":{"items":["milk"]}` passes when Osaka owns milk and more; `[]` requires an empty array.
+`openosaka debug tools` lists the calls and their arguments.
+
 ## Place a decoration
 
 ```sh

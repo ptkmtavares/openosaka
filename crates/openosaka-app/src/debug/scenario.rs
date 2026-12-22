@@ -7,9 +7,11 @@
 //! {"tool": "frame_capture", "save": "u{i}.png", "repeat": 1}
 //! ```
 //!
-//! `args`, `save` and `repeat` are optional. `save` is a path inside the output directory (`{i}` stands for the
-//! 0-based repetition index): the PNG of `frame_capture`, the pretty JSON result of any other tool. The commands that
-//! start a world of their own (`trace`, `capture`) reuse [`parse`] and [`execute`] to play a scenario inside it.
+//! `args`, `save`, `repeat`, `expect` and `expect_event` are optional. `save` is a path inside the output directory
+//! (`{i}` stands for the 0-based repetition index): the PNG of `frame_capture`, the pretty JSON result of any other
+//! tool. `expect` names fields the state the call answers must have, `expect_event` the fields one of the events it
+//! reports must have (see [`Expect`]); a call that does not meet them fails. The commands that start a world of their
+//! own (`trace`, `capture`) reuse [`parse`] and [`execute`] to play a scenario inside it.
 use std::{
     error::Error,
     fs::{self, File},
@@ -24,6 +26,7 @@ use serde_json::{Value, json};
 use super::{
     client::Client,
     engine::{Output, Setup},
+    expect::Expect,
     tools, world,
 };
 use crate::debug_args::RunArgs;
@@ -43,6 +46,8 @@ struct Line {
     args: Value,
     save: Option<String>,
     repeat: Option<u32>,
+    expect: Option<Value>,
+    expect_event: Option<Value>,
 }
 
 /// One validated scenario line.
@@ -57,6 +62,8 @@ pub(super) struct Step {
     pub repeat: u32,
     /// Whether the line named `repeat` (its results then carry the repetition index).
     repeated: bool,
+    /// What the line's answer must hold, checked after every call.
+    pub expect: Expect,
 }
 
 /// Parses a scenario, checking its JSON shape, tool arguments and save paths before it runs.
@@ -78,6 +85,8 @@ pub(super) fn parse(text: &str) -> Result<Vec<Step>, String> {
         if repeat == 0 {
             return Err(format!("line {line}: `repeat` must be at least 1"));
         }
+        let expect = Expect::new(&parsed.tool, parsed.expect, parsed.expect_event)
+            .map_err(|error| format!("line {line}: {error}"))?;
         steps.push(Step {
             line,
             tool: parsed.tool,
@@ -85,6 +94,7 @@ pub(super) fn parse(text: &str) -> Result<Vec<Step>, String> {
             save: parsed.save,
             repeat,
             repeated: parsed.repeat.is_some(),
+            expect,
         });
     }
     Ok(steps)
@@ -101,8 +111,9 @@ fn check_save(save: &str) -> Result<(), String> {
 
 /// Plays `steps` on `client`, writing one line per call to `results` and the saved files under `out`.
 ///
-/// Prints `line <n> <tool> ok` or `failed: <error>` to stderr for each call. A failed call stops the run unless
-/// `keep_going`. Returns how many calls failed; an `Err` is a problem with the output files, which always ends the run.
+/// Prints `line <n> <tool> ok` or `failed: <error>` to stderr for each call. A call fails when it is refused or its
+/// answer does not meet the line's expectations; a failed call stops the run unless `keep_going`. Returns how many
+/// calls failed; an `Err` is a problem with the output files, which always ends the run.
 pub(super) fn execute(
     client: &Client,
     steps: &[Step],
@@ -119,33 +130,35 @@ pub(super) fn execute(
             if step.repeated {
                 entry["i"] = json!(repetition);
             }
-            match result {
-                Ok(output) => {
-                    entry["ok"] = json!(true);
-                    match output {
-                        Output::Json(value) => {
-                            if let Some(save) = &save {
-                                write_file(
-                                    out,
-                                    save,
-                                    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?.as_bytes(),
-                                )?;
-                            }
-                            entry["result"] = value;
-                        }
-                        Output::Image { png, info } => {
-                            if let Some(save) = &save {
-                                write_file(out, save, &png)?;
-                            }
-                            entry["result"] = json!({ "image": save, "info": info });
-                        }
+            let outcome = match result {
+                Ok(Output::Json(value)) => {
+                    if let Some(save) = &save {
+                        write_file(
+                            out,
+                            save,
+                            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?.as_bytes(),
+                        )?;
                     }
-                    eprintln!("line {} {} ok", step.line, step.tool);
+                    let checked = step.expect.check(&value);
+                    entry["result"] = value;
+                    checked
                 }
+                Ok(Output::Image { png, info }) => {
+                    if let Some(save) = &save {
+                        write_file(out, save, &png)?;
+                    }
+                    let checked = step.expect.check(&info);
+                    entry["result"] = json!({ "image": save, "info": info });
+                    checked
+                }
+                Err(error) => Err(error),
+            };
+            entry["ok"] = json!(outcome.is_ok());
+            match outcome {
+                Ok(()) => eprintln!("line {} {} ok", step.line, step.tool),
                 Err(error) => {
                     failed += 1;
                     eprintln!("line {} {} failed: {error}", step.line, step.tool);
-                    entry["ok"] = json!(false);
                     entry["error"] = json!(error);
                 }
             }
@@ -273,8 +286,17 @@ mod tests {
                 save: None,
                 repeat: 1,
                 repeated: false,
+                expect: Expect::default(),
             },
-            Step { line: 2, tool: "list_actions".into(), args: json!({}), save: None, repeat: 1, repeated: false },
+            Step {
+                line: 2,
+                tool: "list_actions".into(),
+                args: json!({}),
+                save: None,
+                repeat: 1,
+                repeated: false,
+                expect: Expect::default(),
+            },
         ];
         for (keep_going, count) in [(false, 1), (true, 2)] {
             let mut results = Vec::new();

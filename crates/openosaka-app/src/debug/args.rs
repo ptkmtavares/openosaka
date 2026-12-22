@@ -78,7 +78,8 @@ pub(crate) struct ToolsArgs {
 /// `openosaka debug run`.
 #[derive(Args, Clone, Debug)]
 pub(crate) struct RunArgs {
-    /// The scenario: JSON lines `{"tool": NAME, "args": {..}, "save": PATH, "repeat": N}`
+    /// The scenario: JSON lines `{"tool": NAME, "args": {..}, "save": PATH, "repeat": N, "expect": {..},
+    /// "expect_event": {..}}`; a call that is refused or does not meet its expectations fails the run
     pub scenario: PathBuf,
     /// Directory for the results and saved files (default: a new directory under the system temp directory, printed
     /// when the run ends)
