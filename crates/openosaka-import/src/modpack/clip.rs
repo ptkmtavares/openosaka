@@ -250,6 +250,9 @@ pub fn compile_clip(content_dir: &Path, mods_dir: &Path, file: &Path, out: &Path
     let source: Value = serde_json::from_str(&text).map_err(|e| reject(format!("{}: {e}", file.display())))?;
     let compiled =
         compile_bytes(content_dir, mods_dir, &source, group).map_err(|e| reject(format!("{}: {e}", file.display())))?;
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| shown(e, parent))?;
+    }
     std::fs::write(out, &compiled.bytes).map_err(|e| shown(e, out))?;
     Ok(CompiledClip {
         clip: group.to_owned(),

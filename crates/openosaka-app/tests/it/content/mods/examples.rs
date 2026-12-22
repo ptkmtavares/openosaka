@@ -6,6 +6,8 @@ use super::{
     split_glb,
 };
 use openosaka_content::{ContentStore, Origin, vertex_layout};
+use openosaka_import::modpack;
+use openosaka_runtime::session::{Command, EventKind, Session, SessionConfig, Timing};
 use openosaka_runtime::{CameraPointer, WorldError, with_world};
 use serde_json::json;
 use std::io::Write;
@@ -329,4 +331,53 @@ fn the_valid_example_mods_install_together_and_the_invalid_ones_are_refused() {
     assert_eq!(ids, ["garment-swap", "hair-mesh", "material-tweak", "sound-texture"]);
     // All four layers together in the running game, 600 passes.
     run_game(&store, PASSES as u64);
+}
+
+/// Copies the folder `from`, with its subfolders, to `to`.
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("create the copy");
+    for entry in std::fs::read_dir(from).expect("read the example") {
+        let entry = entry.expect("an entry of the example");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("file type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copy a file of the example");
+        }
+    }
+}
+
+/// The behaviour example the guide ships as sources: its clips compile, it installs as the guide says, and its script
+/// puts the leaf on, makes the seal with the sound on its marker and ends with her looking around.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_tanuki_leaf_example_installs_and_plays() {
+    let env = Env::new("tanuki");
+    let source = env.src("tanuki-leaf");
+    copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/modding/examples/tanuki-leaf"), &source);
+    for (file, clip) in [("seal.clip.json", "tanukiSeal"), ("check.clip.json", "tanukiCheck")] {
+        let out = source.join(format!("anims/{clip}.glb"));
+        let compiled = modpack::compile_clip(&env.content(), &env.mods(), &source.join(file), &out).expect(file);
+        assert!(compiled.warnings.is_empty(), "{file}: {:?}", compiled.warnings);
+    }
+    env.add(&source).expect("the example installs");
+    let store = env.store();
+    let (sounded, looked) = Session::with(&store, &SessionConfig::new(1), |session| {
+        session.command(Command::GrantItem("tanukiLeaf".into())).expect("the leaf is an item");
+        let script = Command::ForceScript { script: "tanuki-leaf:nothing".into(), timing: Timing::Now };
+        session.command(script).expect("the example's script runs");
+        session.step(300)?;
+        let (mut sounded, mut looked) = (false, false);
+        for event in session.drain_events() {
+            match event.kind {
+                EventKind::ModSound { binding, .. } => sounded |= binding == "tanuki-leaf:poof",
+                EventKind::ActionStarted(name) => looked |= name == "tanuki-leaf:check",
+                _ => {}
+            }
+        }
+        Ok((sounded, looked))
+    })
+    .expect("a world with the example");
+    assert!(sounded, "the marker on the seal plays the game sound");
+    assert!(looked, "after the seal she looks herself over");
 }

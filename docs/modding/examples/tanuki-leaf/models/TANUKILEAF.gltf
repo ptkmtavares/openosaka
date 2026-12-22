@@ -1,0 +1,137 @@
+{
+ "asset": {
+  "version": "2.0"
+ },
+ "buffers": [
+  {
+   "byteLength": 576,
+   "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAmpmZv7x0kz0AAAAAO6iDv8VLnj2rsGI+t21bv4hq1z1n3L0++Yovv5utED43DPk+O6gDvxlLND4YbBI/+YqvvmJHTz513CA/+Yovvt/5XD49+yc/AAAAAB+FWz4AACg/+YovPv7ESz4cQyE/+YqvPljyMD6ePhQ/O6gDP0UIED4ChwE/+YovP90I3j2idNM+t21bP8BNqD2Xs5o+O6iDP4bfij3/OjE+mpmZP7x0kz27FOwpO6iDP4bfij3/OjG+t21bP8BNqD2Xs5q++YovP90I3j2idNO+O6gDP0UIED4ChwG/+YqvPljyMD6ePhS/+YovPv7ESz4cQyG/AAAAAB+FWz4AACi/+Yovvt/5XD49+ye/+YqvvmJHTz513CC/O6gDvxlLND4YbBK/+Yovv5utED43DPm+t21bv4hq1z1n3L2+O6iDv8VLnj2rsGK+AAABAAIAAAACAAMAAAADAAQAAAAEAAUAAAAFAAYAAAAGAAcAAAAHAAgAAAAIAAkAAAAJAAoAAAAKAAsAAAALAAwAAAAMAA0AAAANAA4AAAAOAA8AAAAPABAAAAAQABEAAAARABIAAAASABMAAAATABQAAAAUABUAAAAVABYAAAAWABcAAAAXABgAAAAYABkAAAAZABoAAAAaABsAAAAbABwAAAAcAAEAZmbGvylcDz4AAAAAmpmZv83MzD0pXI89zcyMP4/C9T0AAAAAmpmZv83MzD0pXI+9AAABAAIAAAACAAMA"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 348
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 348,
+   "byteLength": 168
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 516,
+   "byteLength": 48
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 564,
+   "byteLength": 12
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 29,
+   "type": "VEC3",
+   "min": [
+    -1.2000000476837158,
+    0.0,
+    -0.65625
+   ],
+   "max": [
+    1.2000000476837158,
+    0.21579693257808685,
+    0.65625
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5123,
+   "count": 84,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3",
+   "min": [
+    -1.5499999523162842,
+    0.10000000149011612,
+    -0.07000000029802322
+   ],
+   "max": [
+    1.100000023841858,
+    0.14000000059604645,
+    0.07000000029802322
+   ]
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 6,
+   "type": "SCALAR"
+  }
+ ],
+ "materials": [
+  {
+   "name": "tanukiLeaf_blade",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.16,
+     0.45,
+     0.1,
+     1
+    ]
+   }
+  },
+  {
+   "name": "tanukiLeaf_rib",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.55,
+     0.62,
+     0.2,
+     1
+    ]
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "indices": 1,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 2
+     },
+     "indices": 3,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "tanukiLeaf",
+   "mesh": 0
+  }
+ ],
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "scene": 0
+}

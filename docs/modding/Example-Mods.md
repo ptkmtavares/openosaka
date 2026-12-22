@@ -1,7 +1,8 @@
 # Example mods
 
-Five example mods show how a mod looks. Four of them install; `invalid` is refused by design. A test run from a repository
-checkout generates them. One of them, the text-only `material-tweak`, is transcribed below so you can copy it.
+Five small example mods show how a mod looks. Four of them install; `invalid` is refused by design. A test run from a
+repository checkout generates them. One of them, the text-only `material-tweak`, is transcribed below so you can copy it.
+[`tanuki-leaf`](#tanuki-leaf) is a whole behaviour, with its sources in the repository.
 
 An end-to-end test of the project generates the examples by code from your imported base content (no Blender
 involved). The binary files (GLB, PNG, WAV, zip) are not stored in the repository: the test writes them on demand.
@@ -65,6 +66,61 @@ rgba = [0.2, 0.4, 0.6, 1]
 ```
 
 The first steps of [Your-First-Mod](Your-First-Mod.md) build this same mod by hand.
+
+## `tanuki-leaf`
+
+A tanuki changes shape with a leaf on its head, and Osaka has a leaf and a head. The TV shop sells the leaf for 300 yen.
+Once she owns it she sometimes puts it on, makes a seal with her hands and waits for something to happen. Usually she
+then looks herself over, looks around and takes it off. Now and then she is sure it worked, and does the monkey dance
+with a cat's mouth.
+
+The folder is
+[`docs/modding/examples/tanuki-leaf`](https://github.com/ptkmtavares/openosaka/tree/main/docs/modding/examples/tanuki-leaf)
+in the repository. Its clips are poses over clips of the game, so compile them from your imported content before you
+install:
+
+```sh
+cd docs/modding/examples/tanuki-leaf
+openosaka mod clip compile seal.clip.json anims/tanukiSeal.glb
+openosaka mod clip compile check.clip.json anims/tanukiCheck.glb
+openosaka mod add .
+```
+
+To watch the trick without waiting for it, put these calls in `leaf.jsonl`, outside the mod folder, and play them in the
+window with `openosaka play --scenario leaf.jsonl`:
+
+```json
+{"tool": "world_start", "args": {"seed": 1}}
+{"tool": "item_grant", "args": {"key": "tanukiLeaf"}}
+{"tool": "force_script", "args": {"script": "tanuki-leaf:nothing"}}
+{"tool": "world_step", "args": {"passes": 600}}
+```
+
+| File | What it shows |
+|---|---|
+| `rules/tanuki.luau` | A shop item, an accessory with its own model on a joint, `a.wear` and `a.unwear`, two actions, a marker that plays a sound of the game, a choice of the mod's own and a condition on what she owns and did last |
+| `models/TANUKILEAF.gltf` | The leaf, a text glTF in rig units |
+| `seal.clip.json`, `check.clip.json` | Two clips written as [keys over a base pose](Animations.md#editing-a-clip-as-json) |
+| `textures/TV_ITEM_TANUKILEAF.png`, `ui/sticker_tanukiLeaf.png` | The card of the shop and the sticker of the menu |
+
+The rules:
+
+```lua
+{{#include examples/tanuki-leaf/rules/tanuki.luau}}
+```
+
+The seal starts from the pose of a clip where her hands are already at her chest, so the file only tilts her head, shakes
+her and closes her eyes:
+
+```json
+{{#include examples/tanuki-leaf/seal.clip.json}}
+```
+
+The `position` and `rotation` of the accessory were set by looking at it from four sides:
+
+```sh
+openosaka debug preview --item tanukiLeaf --out preview
+```
 
 ## Other tests of the same file
 
