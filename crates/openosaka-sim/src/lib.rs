@@ -29,6 +29,7 @@ pub mod registry;
 pub mod root;
 pub mod scheduler;
 mod script;
+pub use script::Scalar as FactValue;
 pub mod shop;
 pub mod simulation;
 pub mod sound;

@@ -182,11 +182,12 @@ impl<'c> Run<'c> {
             }
         }
         let mut state = json_of(client.call(Request::State).map_err(|error| format!("reading the state: {error}"))?)?;
-        // The physics summary and the mods come with the state of this request; a trace line asks for the first on its
-        // own, and the second never changes.
+        // A trace line holds what a step answers: what this request adds (the physics summary, the mods, what the actor
+        // does and the rules read) is left out; the physics summary is asked for on its own.
         if let Some(fields) = state.as_object_mut() {
-            fields.remove("physics");
-            fields.remove("mods");
+            for added in ["physics", "mods", "script", "face", "facts"] {
+                fields.remove(added);
+            }
         }
         Ok(Self { client, state, events: Vec::new(), collect_events: false, choices: Vec::new() })
     }

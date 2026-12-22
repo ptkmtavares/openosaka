@@ -2,9 +2,12 @@
 //! controller queue, the item setters, the shop open, the `ending` callback's flag), so a changed state evolves by the
 //! normal rules; the queries change nothing.
 use super::{Simulation, World};
+use crate::FactValue;
 use crate::action::ExpansionError;
 use crate::callbacks;
 use crate::choice::{self, PickReport};
+use crate::original::TAU;
+use crate::script::scalars;
 use crate::supplier::hour_of_day;
 use openosaka_rules::ScriptError;
 
@@ -90,6 +93,47 @@ impl Simulation<'_> {
             report.update = self.updates;
         }
         Ok(reports)
+    }
+    /// Each value the rules read now as a field of `f`, then `a.kotatsu_active`.
+    pub fn rule_facts(&self) -> Vec<(&'static str, FactValue)> {
+        let items = &self.items;
+        let active = |key: &str| items.active(key);
+        let world = world_of!(self, active);
+        let facts = self.brain.facts(&world, hour_of_day(self.clock.seconds), false);
+        scalars(&facts)
+            .into_iter()
+            .map(|(name, value)| (name.to_str().unwrap_or_default(), value))
+            .chain([("kotatsu_active", FactValue::Boolean(active("kotatsu")))])
+            .collect()
+    }
+    /// What `f.repetition` answers for each script selected since the actor woke.
+    pub fn repetitions(&self) -> impl Iterator<Item = (&str, f32)> {
+        let history = &self.brain.history;
+        history.counted().map(|key| (key, history.repetition(key)))
+    }
+    /// The script selected last, which `f.latest_is` asks about; `None` since the actor woke without one.
+    pub fn latest_script(&self) -> Option<&str> {
+        self.brain.history.latest()
+    }
+    /// The face she shows: its selector value and, when the rules declare a face there, its name.
+    pub fn face(&self) -> Option<(u32, Option<&str>)> {
+        // The selector of the face texture. Source: the `osaka_face` track target of the clips.
+        let (_, value) = self.actor.shown_texture_selectors().find(|(target, _)| *target == "osaka_face")?;
+        let slot = value as u32;
+        Some((slot, self.rules.face_name(slot)))
+    }
+    /// Debug hook: abandons the running action and the queue, which would move her again, and puts the actor at the room
+    /// position `position` (`x, z`) facing `heading` radians; what is `None` stays.
+    pub fn place_actor(&mut self, position: Option<[f32; 2]>, heading: Option<f32>) {
+        self.interrupt_action();
+        if let Some([x, z]) = position {
+            self.actor.instance[0] = x;
+            self.actor.instance[2] = z;
+        }
+        if let Some(heading) = heading {
+            let turned = heading.rem_euclid(TAU);
+            self.actor.instance[4] = if turned > TAU / 2.0 { turned - TAU } else { turned };
+        }
     }
     /// The key of every script of the rules, in the order declared.
     pub fn script_names(&self) -> impl Iterator<Item = &str> {

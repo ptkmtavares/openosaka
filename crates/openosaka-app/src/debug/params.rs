@@ -174,6 +174,11 @@ pub(super) struct SetActor {
     pub sleeping: Option<bool>,
     /// The actor's money.
     pub money: Option<u32>,
+    /// Room position `[x, z]` to put her at. Like `heading`, it abandons the running action and the queue, which would
+    /// move her again; switch autonomy off to keep her there.
+    pub position: Option<[f32; 2]>,
+    /// Which way she faces, radians about the vertical axis, as `world_state`'s `heading`.
+    pub heading: Option<f32>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -519,6 +524,9 @@ impl SetActor {
             }
             commands.extend(self.sleeping.map(Command::SetSleeping));
             commands.extend(self.money.map(Command::SetMoney));
+            if self.position.is_some() || self.heading.is_some() {
+                commands.push(Command::PlaceActor { position: self.position, heading: self.heading });
+            }
             commands
         })
     }

@@ -130,7 +130,7 @@ where
 }
 
 /// The numbers and booleans among the facts of the moment, in the order the table is given them.
-fn scalars(facts: &Facts<'_>) -> [(&'static CStr, Scalar); 10] {
+pub(crate) fn scalars(facts: &Facts<'_>) -> [(&'static CStr, Scalar); 10] {
     [
         (c"hour", Scalar::Number(f64::from(facts.hour))),
         (c"hunger", Scalar::Number(f64::from(facts.needs.hunger))),

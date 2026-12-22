@@ -98,6 +98,14 @@ pub enum Command {
         /// Whether the walk starts now or after the queue.
         timing: Timing,
     },
+    /// Abandons the running action and the queue, which would move her again, and puts the actor at the room position
+    /// `position` (`x, z`) facing `heading` radians; what is `None` stays. With autonomy on she chooses again at once.
+    PlaceActor {
+        /// Room X and Z.
+        position: Option<[f32; 2]>,
+        /// Rotation about the vertical axis, radians.
+        heading: Option<f32>,
+    },
     /// With `false` the actor stops choosing its own actions: only forced ones run, and it idles in between.
     SetAutonomy(bool),
     /// The three needs (sleepiness, hunger, restlessness) the supplier reads.

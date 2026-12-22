@@ -1,9 +1,9 @@
 //! JSON views of the session's typed values (the runtime has no serde; the wire shape is this adapter's).
 use openosaka_runtime::session::{
-    ActionInfo, ActionKind, Canvas, Declaration, Event, EventKind, ItemInfo, ModReport, Offer, OfferPhase, Options,
-    Physics, PickReport, StageReport, StageState, Verdict, WorldState,
+    ActionInfo, ActionKind, Canvas, Declaration, Event, EventKind, FactValue, ItemInfo, ModReport, Offer, OfferPhase,
+    Options, Physics, PickReport, RuleFacts, StageReport, StageState, Verdict, WorldState,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 fn canvas(canvas: Canvas) -> &'static str {
     match canvas {
@@ -111,6 +111,35 @@ pub(super) fn state(state: &WorldState) -> Value {
         "pose_digest": format!("{:016x}", state.pose_digest),
         "seed": state.seed,
     })
+}
+
+/// What `world_state` adds to [`state`] to tell what the actor does and what the rules read: her script, her face and
+/// the facts. A trace line leaves them out.
+pub(super) fn actor(state: &mut Value, snapshot: &WorldState, facts: &RuleFacts) {
+    state["script"] = json!(snapshot.script);
+    state["face"] = snapshot.face.as_ref().map_or(Value::Null, |face| {
+        let mut value = json!({ "slot": face.slot });
+        if let Some(name) = &face.name {
+            value["name"] = json!(name);
+        }
+        value
+    });
+    let mut values: Map<String, Value> = facts
+        .values
+        .iter()
+        .map(|&(name, value)| {
+            let value = match value {
+                FactValue::Number(number) => json!(number),
+                FactValue::Boolean(boolean) => json!(boolean),
+            };
+            (name.to_owned(), value)
+        })
+        .collect();
+    values.insert(
+        "repetition".to_owned(),
+        Value::Object(facts.repetition.iter().map(|(key, value)| (key.clone(), json!(value))).collect()),
+    );
+    state["facts"] = Value::Object(values);
 }
 
 /// The mods of a world: those it runs, and why each other one was left out.

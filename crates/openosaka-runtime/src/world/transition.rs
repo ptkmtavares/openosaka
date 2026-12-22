@@ -341,6 +341,8 @@ pub(crate) struct Transition {
     /// Updates left in which a controller boundary is a cut (see [`Self::request_cut`]); it counts updates, not
     /// boundaries.
     cut_window: u8,
+    /// The actor was put somewhere else: the next update is a cut ([`Self::request_placement_cut`]).
+    placed: bool,
     /// Where the body was at the previous update: koshi's world position with the gameplay instance
     /// ([`Self::body_position`]); `None` until a pose is presented, and for a pose that cannot be evaluated in order.
     body: Option<[f32; 3]>,
@@ -442,6 +444,7 @@ impl Transition {
             initialized: false,
             event: visual::VisualEvent::Reset,
             cut_window: 0,
+            placed: false,
             body: None,
         })
     }
@@ -452,13 +455,19 @@ impl Transition {
         self.cut_window = updates;
     }
 
+    /// The next update is a cut whether or not it holds a boundary: the actor was put somewhere else.
+    pub(super) fn request_placement_cut(&mut self) {
+        self.placed = true;
+    }
+
     /// Whether this update's `boundary` is the forced cut that [`Self::request_cut`] asked for. Every call inside the
     /// window spends one update of it, whether or not it holds a boundary.
     pub(super) fn cut_at(&mut self, boundary: bool) -> bool {
-        self.cut_window > 0 && {
+        let forced = self.cut_window > 0 && {
             self.cut_window -= 1;
             boundary
-        }
+        };
+        std::mem::take(&mut self.placed) || forced
     }
 
     /// Restarts the presentation from the authoritative pose at the next update (smoothing was just switched on: the

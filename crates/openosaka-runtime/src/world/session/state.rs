@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use openosaka_sim::{AudioEvent, action::Name, ending::Phase, shop::ShopStage};
+use openosaka_sim::{AudioEvent, FactValue, action::Name, ending::Phase, shop::ShopStage};
 
 use super::{Canvas, Needs};
 
@@ -113,6 +113,24 @@ pub struct Options {
     pub clip: bool,
 }
 
+/// The face the actor shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Face {
+    /// The value of the face selector, as a `face` command and a clip name it.
+    pub slot: u32,
+    /// The name the rules give the face of that slot, a mod's `<mod>:<slug>` among them.
+    pub name: Option<String>,
+}
+
+/// What the rules read of the actor and the world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RuleFacts {
+    /// Each field of `f` by name, then `a.kotatsu_active`.
+    pub values: Vec<(&'static str, FactValue)>,
+    /// What `f.repetition` answers for each script selected since the actor woke.
+    pub repetition: Vec<(String, f32)>,
+}
+
 /// A typed snapshot of the world between two updates. The names borrow the ruleset the session plays.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorldState<'r> {
@@ -140,6 +158,10 @@ pub struct WorldState<'r> {
     pub heading: f32,
     /// Whether the actor is asleep ([`super::Command::SetSleeping`]).
     pub sleeping: bool,
+    /// The script selected last, drawn or forced; `None` since the actor woke without one.
+    pub script: Option<String>,
+    /// The face she shows; `None` before anything selected one.
+    pub face: Option<Face>,
     /// The three needs (sleepiness, hunger, restlessness) the supplier reads.
     pub needs: Needs,
     /// Receiver keys that are owned (active), in registry order.

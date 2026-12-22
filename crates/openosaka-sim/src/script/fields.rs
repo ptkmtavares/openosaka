@@ -8,10 +8,12 @@
 use mlua::{IntoLua, Lua, Table, Value, ffi};
 use std::ffi::{CStr, c_int};
 
-/// The value of a field: the kinds that take no memory in the VM to store.
-#[derive(Clone, Copy)]
-pub(super) enum Scalar {
+/// The value of a field a rule reads: the kinds that take no memory in the VM to store.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scalar {
+    /// A number.
     Number(f64),
+    /// A boolean.
     Boolean(bool),
 }
 

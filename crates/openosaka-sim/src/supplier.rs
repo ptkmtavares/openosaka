@@ -80,6 +80,10 @@ impl History {
     pub fn latest(&self) -> Option<&str> {
         self.latest.as_deref()
     }
+    /// The keys recorded since the last reset, in the order they first were.
+    pub fn counted(&self) -> impl Iterator<Item = &str> {
+        self.counts.iter().map(|(name, _)| &**name)
+    }
     /// Records one key and updates its count.
     pub fn append(&mut self, key: impl Into<Arc<str>>) {
         let key = key.into();

@@ -96,4 +96,6 @@ A verdict is `candidate`, `when_false` (the condition returned false), `other_la
 openosaka debug trace --config recipe-settings.toml --set paths.mods=./recipe-mods --seed 7 --updates 3600 --with choices --out picks.jsonl
 ```
 
+`world_state` shows what the rules read at that moment under `facts`, next to the script picked last (`script`) and the face Osaka shows (`face`), so a test can `expect` them without looking at a picture. `set_actor` takes `position` (`[x, z]`) and `heading` (radians) to put her where the behavior starts.
+
 For other rule families, see [Items, clothes, the shop and the ending](Rules.md#items-clothes-the-shop-and-the-ending), [Models, cards and images](Rules.md#models-cards-and-images), and [Sound, lighting and the clock](Rules.md#sound-lighting-and-the-clock). For declarations that pass the build but fail in play, see [Troubleshooting](Troubleshooting.md).

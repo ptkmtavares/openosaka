@@ -451,7 +451,9 @@ fn explain_answer(session: &Session<'_>, choice: Option<&str>) -> Result<Value, 
 
 /// What `world_state` answers.
 pub(super) fn state_answer(session: &mut Session<'_>) -> Value {
-    let mut state = view::state(&session.state());
+    let snapshot = session.state();
+    let mut state = view::state(&snapshot);
+    view::actor(&mut state, &snapshot, &session.rule_facts());
     state["physics"] = view::physics(&session.physics());
     state["mods"] = view::mods(session.mods());
     state

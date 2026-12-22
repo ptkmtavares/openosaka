@@ -142,7 +142,7 @@ impl Server {
     }
 
     #[tool(
-        description = "The world as it is now: action and queue, clock, money, needs, items, shop offer, ending, options, the mods applied and left out, and the physics summary (per-garment reach, presented-body deviation, contact counters)."
+        description = "The world as it is now: action and queue, clock, money, needs, items, shop offer, ending, options, her script and face, the facts the rules read, the mods applied and left out, and the physics summary (per-garment reach, presented-body deviation, contact counters)."
     )]
     async fn world_state(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::State).await
@@ -232,7 +232,9 @@ impl Server {
         self.call(p.into_request()).await
     }
 
-    #[tool(description = "Sets the actor's need words, sleeping flag and money; only the given fields change.")]
+    #[tool(
+        description = "Sets the actor's need words, sleeping flag, money, room position and heading; only the given fields change."
+    )]
     async fn set_actor(&self, Parameters(p): Parameters<params::SetActor>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await
     }

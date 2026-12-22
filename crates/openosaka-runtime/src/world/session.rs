@@ -98,8 +98,11 @@ pub use director::{Director, DirectorError};
 pub use openosaka_content::ModInfo;
 pub use openosaka_rules::declared::Declaration;
 pub use openosaka_scene::physics::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
-pub use openosaka_sim::choice::{PickReport, RecordReport, StageReport, StageState, Verdict};
-pub use state::{Event, EventKind, GameClock, Offer, OfferPhase, Options, Reach, WorldState};
+pub use openosaka_sim::{
+    FactValue,
+    choice::{PickReport, RecordReport, StageReport, StageState, Verdict},
+};
+pub use state::{Event, EventKind, Face, GameClock, Offer, OfferPhase, Options, Reach, RuleFacts, WorldState};
 
 /// Updates after a [`Timing::Now`] command in which the next controller boundary is a presentation cut. The controller
 /// retires the interrupted action at the next update and starts the forced one at the one after.
@@ -258,6 +261,17 @@ impl<'s> Session<'s> {
                 finite("walk x", x)?;
                 finite("walk z", z)?;
                 self.force("walk", Params::floats(&[x, z]), timing);
+                Ok(())
+            }
+            Command::PlaceActor { position, heading } => {
+                for value in position.into_iter().flatten() {
+                    finite("position", value)?;
+                }
+                if let Some(heading) = heading {
+                    finite("heading", heading)?;
+                }
+                self.world.sim.place_actor(position, heading);
+                self.world.transition.request_placement_cut();
                 Ok(())
             }
             Command::SetAutonomy(on) => {
@@ -480,6 +494,8 @@ impl<'s> Session<'s> {
         let [x, y, z, ..] = sim.actor().instance;
         WorldState {
             updates: sim.updates(),
+            script: sim.latest_script().map(str::to_owned),
+            face: sim.face().map(|(slot, name)| Face { slot, name: name.map(str::to_owned) }),
             clock: GameClock { seconds: clock.seconds, ratio: clock.ratio },
             speed: self.speed,
             paused: self.paused,
@@ -528,6 +544,15 @@ impl<'s> Session<'s> {
     /// The mods the world runs, and why each other one was left out.
     pub fn mods(&self) -> &ModReport<'s> {
         &self.mods
+    }
+
+    /// What the rules read of the actor and the world now.
+    pub fn rule_facts(&self) -> RuleFacts {
+        let sim = &self.world.sim;
+        RuleFacts {
+            values: sim.rule_facts(),
+            repetition: sim.repetitions().map(|(key, value)| (key.to_owned(), value)).collect(),
+        }
     }
 
     /// The reports of the picks of the rules made since the last call ([`Command::LogPicks`]), in order.

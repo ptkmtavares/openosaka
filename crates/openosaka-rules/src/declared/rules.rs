@@ -136,6 +136,11 @@ impl Rules {
         self.faces.get(name).copied()
     }
 
+    /// The name of the face in `slot`, when the rules declare one there.
+    pub fn face_name(&self, slot: u32) -> Option<&str> {
+        self.faces.iter().find(|&(_, &held)| held == slot).map(|(name, _)| name.as_str())
+    }
+
     /// Whether `key` names an item: one the rules declare, or one a mod removed.
     pub fn names_item(&self, key: &str) -> bool {
         self.items.contains(key)

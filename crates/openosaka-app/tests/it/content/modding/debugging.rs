@@ -4,7 +4,9 @@ use std::path::Path;
 
 use openosaka_content::ContentStore;
 use openosaka_import::modpack;
-use openosaka_runtime::session::{Command, CommandError, PickReport, Session, SessionConfig, Timing, Verdict};
+use openosaka_runtime::session::{
+    Command, CommandError, FactValue, PickReport, Session, SessionConfig, Timing, Verdict,
+};
 
 use super::rules_mod;
 
@@ -39,6 +41,40 @@ fn a_mod_left_out_of_the_world_is_named_with_why() {
             "{:?}",
             report.ignored
         );
+        Ok(())
+    })
+    .expect("session");
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_state_shows_her_face_script_place_and_what_the_rules_read() {
+    let scratch = openosaka_testkit::Scratch::new("debug-state");
+    let store = with_mod(
+        scratch.as_ref(),
+        "wink",
+        r#"data:extend {
+  { type = "script", name = "wink:wink", run = function(a) a.emit("face", 0, 4, 60000); a.emit("stand", "infinit") end },
+}"#,
+    );
+    Session::with(&store, &SessionConfig::new(7), |session| {
+        session.command(Command::SetAutonomy(false)).expect("autonomy");
+        session
+            .command(Command::ForceScript { script: "wink:wink".into(), timing: Timing::Now })
+            .expect("the script runs");
+        session.step(5)?;
+        assert_eq!(session.state().face.map(|face| face.slot), Some(4));
+        assert_eq!(session.state().script.as_deref(), Some("wink:wink"));
+        let facts = session.rule_facts();
+        assert!(facts.values.contains(&("hour", FactValue::Number(18.0))), "{facts:?}");
+        assert!(facts.repetition.iter().any(|(key, value)| key == "wink:wink" && *value == 0.0), "{facts:?}");
+
+        let place = Command::PlaceActor { position: Some([120.0, 90.0]), heading: Some(1.0) };
+        session.command(place).expect("place her");
+        // The interrupted action is retired over the next updates and writes her place no more.
+        session.step(5)?;
+        let state = session.state();
+        assert_eq!([state.position[0], state.position[2], state.heading], [120.0, 90.0, 1.0]);
         Ok(())
     })
     .expect("session");
