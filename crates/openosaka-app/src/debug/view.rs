@@ -117,6 +117,8 @@ pub(super) fn state(state: &WorldState) -> Value {
 /// the facts. A trace line leaves them out.
 pub(super) fn actor(state: &mut Value, snapshot: &WorldState, facts: &RuleFacts) {
     state["script"] = json!(snapshot.script);
+    state["reaction"] = json!(snapshot.reaction);
+    state["waiting_reactions"] = json!(snapshot.waiting_reactions);
     state["face"] = snapshot.face.as_ref().map_or(Value::Null, |face| {
         let mut value = json!({ "slot": face.slot });
         if let Some(name) = &face.name {

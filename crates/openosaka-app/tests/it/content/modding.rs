@@ -3,6 +3,7 @@ mod ambience;
 mod catalog;
 mod debugging;
 mod items;
+mod reactions;
 mod rules;
 mod sounds;
 

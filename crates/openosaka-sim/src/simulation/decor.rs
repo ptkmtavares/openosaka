@@ -8,8 +8,8 @@ use crate::supplier::hour_of_day;
 
 /// What the conditions answered last.
 pub(super) struct Decor {
-    /// The seed `f.draw` is fixed by, with the number of the hour.
-    seed: u32,
+    /// The seed of the world: with the number of the hour it fixes what `f.draw` answers.
+    pub(super) seed: u32,
     /// The hour of day last read, and how many times it has changed.
     hour: i32,
     hours: u64,

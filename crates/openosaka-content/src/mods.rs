@@ -171,43 +171,6 @@ pub struct ModRules {
     pub files: Vec<RuleFile>,
 }
 
-/// A presentation event and its exact selector.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SoundEventSelector {
-    /// An accepted action dispatch.
-    ActionStart {
-        /// Case-sensitive registry action.
-        action: String,
-    },
-    /// A decoration selects a variant at a cycle boundary.
-    DecorCycle {
-        /// Qualified decoration ID.
-        decor: String,
-        /// Variant slug.
-        clip: String,
-    },
-    /// A shop offer appears.
-    ShopOffer {
-        /// Case-sensitive receiver key.
-        item: String,
-    },
-    /// A shop purchase is charged.
-    ShopPurchase {
-        /// Case-sensitive receiver key.
-        item: String,
-    },
-    /// Clothing or an accessory becomes worn.
-    ItemWorn {
-        /// Case-sensitive receiver key.
-        item: String,
-    },
-    /// A room item becomes visible.
-    ItemShown {
-        /// Case-sensitive receiver key.
-        item: String,
-    },
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawDecoration {

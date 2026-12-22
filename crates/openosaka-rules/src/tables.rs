@@ -28,11 +28,11 @@ pub use overlay::{
 pub use shop::{EndingTuning, ShopTuning};
 pub use world::{FADES, FadeDef, PALETTES, PaletteDef, WorldDef};
 
+use crate::event::EventSelector;
 use crate::registry::{Family, family_of};
 use crate::stage::{DataStage, Operation, Prototypes, SourceFile, Touch};
 use crate::vm::{ScriptError, Vm};
 use mlua::Table;
-use openosaka_content::mods::SoundEventSelector;
 use openosaka_content::native_save;
 
 /// The events the simulation raises a cue for.
@@ -226,29 +226,7 @@ impl TableDefs {
             }
         }
         for event in &self.audio_events {
-            let invalid_reference = match &event.selector {
-                Some(SoundEventSelector::ActionStart { action }) => {
-                    (!self.actions.iter().any(|entry| entry.name == *action)).then_some(("action", action))
-                }
-                Some(
-                    SoundEventSelector::ShopOffer { item }
-                    | SoundEventSelector::ShopPurchase { item }
-                    | SoundEventSelector::ItemWorn { item }
-                    | SoundEventSelector::ItemShown { item },
-                ) => (!self.items.iter().any(|entry| {
-                    entry.name == *item
-                        && match &event.selector {
-                            Some(SoundEventSelector::ItemWorn { .. }) => {
-                                matches!(entry.class, ItemClass::Accessory | ItemClass::Clothing)
-                            }
-                            Some(SoundEventSelector::ItemShown { .. }) => entry.class == ItemClass::RoomItem,
-                            _ => true,
-                        }
-                }))
-                .then_some(("item", item)),
-                _ => None,
-            };
-            if let Some((kind, name)) = invalid_reference {
+            if let Some((kind, name)) = event.selector.as_ref().and_then(|on| self.unavailable_reference(on)) {
                 return invalid(format!("audio_event `{}` names an unavailable {kind} `{name}`", event.name));
             }
         }
@@ -261,6 +239,28 @@ impl TableDefs {
             }
         }
         Ok(())
+    }
+
+    /// The kind and name of the action or item `selector` names that these tables do not have. An item event needs an
+    /// item of a class the event can happen to.
+    pub(crate) fn unavailable_reference<'s>(&self, selector: &'s EventSelector) -> Option<(&'static str, &'s str)> {
+        let item_of = |item: &str, admits: fn(ItemClass) -> bool| {
+            self.items.iter().any(|entry| entry.name == item && admits(entry.class))
+        };
+        let (known, kind, name) = match selector {
+            EventSelector::ActionStart { action } => {
+                (self.actions.iter().any(|entry| entry.name == *action), "action", action)
+            }
+            EventSelector::ShopOffer { item } | EventSelector::ShopPurchase { item } => {
+                (item_of(item, |_| true), "item", item)
+            }
+            EventSelector::ItemWorn { item } => {
+                (item_of(item, |class| matches!(class, ItemClass::Accessory | ItemClass::Clothing)), "item", item)
+            }
+            EventSelector::ItemShown { item } => (item_of(item, |class| class == ItemClass::RoomItem), "item", item),
+            EventSelector::DecorCycle { .. } => return None,
+        };
+        (!known).then_some((kind, name))
     }
 }
 

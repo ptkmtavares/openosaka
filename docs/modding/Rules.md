@@ -98,8 +98,8 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker or marker script. The slug is up to 64 lowercase letters, digits,
-`-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
+replacement, script, action, face, audio event, animation marker, marker script or reaction. The slug is up to 64
+lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
 An item, its `accessory` or `garment`, and the other types are named after what the game or the save looks up, such as an
@@ -151,6 +151,35 @@ data:extend {
 
 Remove or change references before you remove the entry they name. References in data fields are checked when a mod
 loads. A name computed by a script is checked when that command runs.
+
+## Reactions
+
+A `reaction` runs a script after something happens. Its `trigger` and the fields that go with it are the ones of an
+[event sound](Sounds.md#event-sounds), without `manual`: `action-start`, `shop-offer`, `shop-purchase`, `item-worn`,
+`item-shown` and `decor-cycle`.
+
+```lua
+data:extend {
+  { type = "script", name = "unbox:open", run = function(a)
+    a.emit("face", 0, 4, 3000)
+    a.emit("stand", "3000t")
+  end },
+  { type = "reaction", name = "unbox:parcel", trigger = "shop-purchase", item = "greenCap", script = "unbox:open",
+    when = function(f) return not f.sleeping end },
+}
+```
+
+She does not drop what she is doing. The reaction waits until no command is queued behind the action she is doing, then
+its script is queued to run after it, ahead of the next pick she would make. A script that queues a long chain, such as a
+visit to the shop, finishes first. While a reaction waits, and while its script is queued, further events of the same
+reaction are ignored. Reactions that wait together run one after the other, in the order their events happened.
+
+`when` is optional and is read when the script is about to be queued, with the facts `f` as a record's `when` has them. A
+false answer drops the reaction until its event happens again. A reaction can run while she sleeps, so guard a script
+that gets her up with `not f.sleeping`.
+
+`world_state` in `openosaka debug run` and `debug mcp` lists the reaction whose script is queued as `reaction` and the
+ones that wait as `waiting_reactions`.
 
 ## Layers
 

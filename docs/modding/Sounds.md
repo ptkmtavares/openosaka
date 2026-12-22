@@ -84,6 +84,9 @@ The `trigger` field selects when it plays. Action and item names are case-sensit
 To play a sound at a point inside a clip, call a manual event from a
 [marker script](Animations.md#animation-markers).
 
+The same selectors, except `manual`, start a [reaction](Rules.md#reactions), which runs a script instead of playing a
+sound.
+
 Event sounds play alongside stock cues. Use the [sound recipe](Asset-Recipes.md#make-an-effect-and-play-it-on-an-event)
 to install a starter and check when it plays.
 

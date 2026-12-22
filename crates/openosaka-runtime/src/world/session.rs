@@ -509,9 +509,12 @@ impl<'s> Session<'s> {
         let items = sim.items();
         let clock = sim.clock();
         let [x, y, z, ..] = sim.actor().instance;
+        let (reaction, waiting) = sim.reaction_state();
         WorldState {
             updates: sim.updates(),
             script: sim.latest_script().map(str::to_owned),
+            reaction: reaction.map(str::to_owned),
+            waiting_reactions: waiting.map(str::to_owned).collect(),
             face: sim.face().map(|(slot, name)| Face { slot, name: name.map(str::to_owned) }),
             clock: GameClock { seconds: clock.seconds, ratio: clock.ratio },
             speed: self.speed,

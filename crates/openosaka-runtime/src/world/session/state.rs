@@ -164,6 +164,10 @@ pub struct WorldState<'r> {
     pub face: Option<Face>,
     /// The three needs (sleepiness, hunger, restlessness) the supplier reads.
     pub needs: Needs,
+    /// The reaction whose script she queued and has not finished queueing through; `None` otherwise.
+    pub reaction: Option<String>,
+    /// The reactions whose events happened and that wait for the queue to drain, in the order they run.
+    pub waiting_reactions: Vec<String>,
     /// Receiver keys that are owned (active), in registry order.
     pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.

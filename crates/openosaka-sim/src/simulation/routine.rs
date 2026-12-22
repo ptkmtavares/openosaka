@@ -27,7 +27,7 @@ impl std::error::Error for RoutineError {}
 /// Maximum encoded checkpoint size, independent of input lengths.
 pub const MAX_ROUTINE_IMAGE_SIZE: usize = 4 * 1024 * 1024;
 /// Format identifier for the checkpoint, including its active face cues.
-const MAGIC: &[u8; 8] = b"OSROUT02";
+const MAGIC: &[u8; 8] = b"OSROUT03";
 
 pub(crate) const MAX_ROUTINE_CUES: usize = 4096;
 
@@ -206,6 +206,15 @@ impl<'a> Simulation<'a> {
         if let Some(value) = self.brain.saved_seconds {
             out.f32(value);
         }
+        let (reacting, pending) = self.reaction_state();
+        out.bool(reacting.is_some());
+        if let Some(name) = reacting {
+            out.text(name)?;
+        }
+        out.len(self.brain.pending.len())?;
+        for name in pending {
+            out.text(name)?;
+        }
         out.text(self.clothing)?;
         self.appearance.write_routine(&mut out)?;
         out.len(self.items.worn.len())?;
@@ -296,6 +305,16 @@ impl<'a> Simulation<'a> {
         };
         self.brain.shop_shown = false;
         self.brain.ending_started = false;
+        let reaction = |input: &mut Reader<'_>| {
+            let name = input.text(256)?;
+            self.rules.reactions().iter().position(|reaction| reaction.name == name).ok_or(RoutineError::Invalid)
+        };
+        self.brain.reacting = if input.bool()? { Some(reaction(&mut input)?) } else { None };
+        self.brain.pending.clear();
+        for _ in 0..input.len(self.rules.reactions().len())? {
+            let index = reaction(&mut input)?;
+            self.brain.pending.push(index);
+        }
         self.clothing = self.tables.clothing(input.text(256)?).ok_or(RoutineError::Invalid)?;
         self.appearance.read_routine(self.tables, &mut input)?;
         if input.len(self.items.worn.len())? != self.items.worn.len() {
@@ -341,6 +360,7 @@ impl<'a> Simulation<'a> {
         self.actor.accumulator = crate::root::RootAccumulator::default();
         self.actor.callbacks.clear();
         self.audio.clear();
+        self.latch_reactions();
         Ok(())
     }
 }

@@ -13,7 +13,7 @@ description: Use when creating, editing, packaging, testing, or troubleshooting 
 |---|---|
 | Designing a new behaviour, animation or sound: beats, motion, odds | [Comedy and tone](creative.md) |
 | Manifest, API, dependencies, templates, packaging, install, load order, profiles, recovery | [Packages](packages.md) |
-| Gates, decisions, conditions, weights, action scripts, replacements, commands, RNG | [Actor behavior](behavior.md) |
+| Gates, decisions, conditions, weights, action scripts, reactions to events, replacements, commands, RNG | [Actor behavior](behavior.md) |
 | Actor clips, animation conversion, action registration, animation markers, root motion and faces | [Animation and faces](animation-faces.md) |
 | Which clip or face shows what, and how long it lasts | [Clips and faces](../../../docs/modding/Clips-and-Faces.md) |
 | Inventory, accessories, garments, TV shop, room items, item models and cards, ending and credits | [Items, shop and ending](items-shop-ending.md) |

@@ -189,6 +189,24 @@ fn a_declaration_nothing_consumes_is_refused() {
     }
 }
 
+/// A reaction that could never run is refused with its mod: an unknown event, script, action or item.
+#[test]
+fn a_reaction_that_names_nothing_is_refused() {
+    for (fields, named) in [
+        (r#"trigger = "manual", script = "eat""#, "unknown reaction trigger `manual`"),
+        (r#"trigger = "action-start", action = "stand", script = "react:gone""#, "unavailable script `react:gone`"),
+        (r#"trigger = "action-start", action = "fly", script = "eat""#, "unavailable action `fly`"),
+        (r#"trigger = "shop-purchase", item = "cape", script = "eat""#, "unavailable item `cape`"),
+        (r#"trigger = "item-shown", item = "greenCap", script = "eat""#, "unavailable item `greenCap`"),
+        (r#"trigger = "item-shown", action = "stand", script = "eat""#, "`action` is not a field here"),
+    ] {
+        let source = format!(r#"data:extend {{ {{ type = "reaction", name = "react:one", {fields} }} }}"#);
+        let error = refusal(&[mod_rules("react", &[("rules", &source)])]);
+        assert_eq!(error.mod_id(), Some("react"), "{fields}: {error}");
+        assert!(error.to_string().contains(named), "{fields}: {error}");
+    }
+}
+
 /// Choices that pick from each other, or from one nobody declared, would have no answer: the mod is refused.
 #[test]
 fn a_record_picks_from_a_declared_choice_without_a_loop() {

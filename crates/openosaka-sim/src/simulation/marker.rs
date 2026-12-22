@@ -1,5 +1,6 @@
 //! Marker scripts resolved against the action objects of this world.
-use super::{Simulation, SimulationError, World, decision};
+use super::brain::decision;
+use super::{Simulation, SimulationError, World};
 use crate::action::Command;
 use crate::callbacks::CallbackEvent;
 use crate::controller::{ActionWitness, Objects};
@@ -106,11 +107,16 @@ impl Simulation<'_> {
         };
         let mut frame = None;
         let has_markers = self.marker_scripts.is_some();
-        if self.action_witnesses.is_some() || has_markers {
+        let reacts_to_actions = self.reactions.watcher.watches_actions();
+        if self.action_witnesses.is_some() || has_markers || reacts_to_actions {
             let events = &mut self.action_witnesses;
+            let reactions = &mut self.reactions;
             let mut observe = |event| {
                 if has_markers && let ActionWitness::Frame { index, from, to } = &event {
                     frame = Some((*index, *from, *to));
+                }
+                if let ActionWitness::Dispatch { index } = &event {
+                    reactions.watcher.action_started(*index, &mut reactions.fired);
                 }
                 if let Some(events) = events {
                     events.push(event);

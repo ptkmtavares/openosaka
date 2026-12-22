@@ -1,7 +1,8 @@
 //! Debug hooks of a running [`Simulation`]. Each change goes through a mechanism the simulation already has (the
 //! controller queue, the item setters, the shop open, the `ending` callback's flag), so a changed state evolves by the
 //! normal rules; the queries change nothing.
-use super::{Origin, Simulation, World};
+use super::brain::Origin;
+use super::{Simulation, World};
 use crate::FactValue;
 use crate::action::ExpansionError;
 use crate::callbacks;

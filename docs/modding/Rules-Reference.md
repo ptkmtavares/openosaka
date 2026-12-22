@@ -4,9 +4,9 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
-`data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
+`data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
 ### `gate`
 
@@ -77,6 +77,20 @@ When a room decoration a mod adds is shown. The name is the decoration's id, `<m
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `when` | `(f: Facts) -> boolean` | yes | The decoration is shown while this returns true. |
+
+### `reaction`
+
+A script she runs after an event, as soon as no command waits behind the action she is doing. An event whose reaction already waits, or whose script is still queued, is ignored. Reactions waiting together run one after the other, in the order their events happened.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `trigger` | `"action-start"`, `"shop-offer"`, `"shop-purchase"`, `"item-worn"`, `"item-shown"`, `"decor-cycle"` | yes | The event it waits for. |
+| `action` | the name of a `action` | no | The registered action for an action trigger. |
+| `item` | the name of a `item` | no | The item for a shop or item trigger. |
+| `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
+| `clip` | string | no | The clip slug for a decor-cycle trigger. |
+| `script` | the name of a `script` | yes | The script to run. |
+| `when` | `(f: Facts) -> boolean` | no | Read when she is about to queue the script: a false answer drops the reaction. |
 
 ### `item`
 

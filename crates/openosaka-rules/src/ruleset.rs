@@ -7,6 +7,7 @@
 //! ones, so a session with mods owns its own ruleset.
 
 use crate::declared::Rules;
+use crate::event::EventSelector;
 use crate::literals::fact_keys;
 use crate::stage::{SourceFile, Touch};
 use crate::tables::{self, TableDefs};
@@ -52,6 +53,8 @@ pub struct Ruleset {
     tables: TableDefs,
     files: Vec<OwnedFile>,
     touches: Vec<Touch>,
+    /// The name and event of each reaction, which the assets of a decoration are checked against.
+    pub(crate) reaction_events: Vec<(String, EventSelector)>,
 }
 
 /// Why the rules with the mods' files do not load.
@@ -125,12 +128,23 @@ fn assemble(mods: &[ModRules]) -> Result<(Ruleset, Rules), ScriptError> {
     }
     let (tables, touches) = tables::load_files(&sources(&files))?;
     tables.check_complete()?;
-    let ruleset = Ruleset { tables, files, touches };
+    let mut ruleset = Ruleset { tables, files, touches, reaction_events: Vec::new() };
     // A mod that breaks the functions' references is refused before a world runs them.
     let rules = ruleset.rules()?;
     rules.check_gates_read_by_the_game()?;
     rules.check_choices_are_read(&ruleset.touches)?;
     rules.check_removed_actions(&ruleset.tables, &ruleset.touches)?;
+    for reaction in rules.reactions() {
+        let invalid = |what: String| ScriptError::invalid(format!("reaction `{}` names {what}", reaction.name));
+        if rules.script_key(&reaction.script).is_none() {
+            return Err(invalid(format!("an unavailable script `{}`", reaction.script)));
+        }
+        if let Some((kind, name)) = ruleset.tables.unavailable_reference(&reaction.selector) {
+            return Err(invalid(format!("an unavailable {kind} `{name}`")));
+        }
+    }
+    ruleset.reaction_events =
+        rules.reactions().iter().map(|reaction| (reaction.name.clone(), reaction.selector.clone())).collect();
     for binding in &ruleset.tables.marker_scripts {
         if rules.script_key(&binding.script).is_none() {
             return Err(ScriptError::invalid(format!(

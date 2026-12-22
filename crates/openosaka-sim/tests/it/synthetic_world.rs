@@ -76,6 +76,56 @@ fn decoration_conditions_follow_the_facts_without_drawing() {
     assert_eq!(run(&world, 7, 600), run(&World::new(), 7, 600), "conditions change nothing the actor does");
 }
 
+/// A reaction waits for the queue to drain, runs once for an event, drops when its `when` is false, and stays in the
+/// routine image while it waits.
+#[test]
+fn a_reaction_is_queued_when_the_queue_drains_and_survives_a_routine_image() {
+    let source = r#"data:extend {
+        { type = "script", name = "hats:proud", run = function(a) a.emit("face", 0, 4, 500); a.emit("stand", "30t") end },
+        { type = "script", name = "hats:never", run = function(a) a.emit("stand", "30t") end },
+        { type = "reaction", name = "hats:refused", trigger = "item-worn", item = "greenCap", script = "hats:never",
+          when = function(f) return f.money == 0 end },
+        { type = "reaction", name = "hats:worn", trigger = "item-worn", item = "greenCap", script = "hats:proud" },
+    }"#;
+    let mods = [ModRules {
+        id: "hats".to_owned(),
+        files: vec![RuleFile { name: "hats/react.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let step = |sim: &mut Simulation<'_>| sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    let state = |sim: &Simulation<'_>| {
+        let (running, waiting) = sim.reaction_state();
+        (running.map(str::to_owned), waiting.map(str::to_owned).collect::<Vec<_>>())
+    };
+
+    let mut sim = world.simulation(3);
+    step(&mut sim);
+    sim.wear_accessory("greenCap");
+    step(&mut sim);
+    assert_eq!(
+        state(&sim),
+        (None, vec!["hats:refused".to_owned(), "hats:worn".to_owned()]),
+        "both wait until the next update"
+    );
+    let image = sim.routine_image().unwrap();
+    let mut restored = world.simulation(3);
+    restored.wear_accessory("greenCap");
+    restored.restore_routine(&image).unwrap();
+    assert_eq!(state(&restored), state(&sim));
+
+    for sim in [&mut sim, &mut restored] {
+        let ran = (0..2000).any(|_| {
+            step(sim);
+            state(sim).0.is_some()
+        });
+        assert!(ran, "the queue drains");
+        assert_eq!(state(sim), (Some("hats:worn".to_owned()), Vec::new()), "the refused one is dropped");
+        assert_eq!(sim.latest_script(), Some("hats:proud"));
+    }
+    assert_eq!((sim.rng_state(), sim.updates()), (restored.rng_state(), restored.updates()));
+}
+
 /// `a.wear` puts an owned accessory on with the pieces of its set and takes off the others of their buckets;
 /// `a.unwear` takes the set off, and a `changeAcce` that draws one piece wears the other.
 #[test]

@@ -1,6 +1,6 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
-use super::{ChoiceDef, Declared, DecorCondition, ReplaceDef, ScriptDef};
+use super::{ChoiceDef, Declared, DecorCondition, ReactionDef, ReplaceDef, ScriptDef};
 use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
@@ -232,6 +232,11 @@ impl Rules {
     /// The conditions of room decorations, in declaration order.
     pub fn decor_conditions(&self) -> &[DecorCondition] {
         self.declared.decor_conditions()
+    }
+
+    /// The reactions, in declaration order.
+    pub fn reactions(&self) -> &[ReactionDef] {
+        self.declared.reactions()
     }
 
     /// The VM that runs the functions of the rules.

@@ -5,6 +5,8 @@
 //! the types of their family while the store keeps all of them, so that one file may declare, change and remove
 //! prototypes of both families.
 
+use crate::event::EVENT_TRIGGERS;
+
 /// Which reader owns a type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Family {
@@ -233,6 +235,28 @@ pub(crate) const KINDS: &[Kind] = &[
                   decoration without one is always shown. The condition is read after every update and draws nothing \
                   from the game: `f.draw` answers a value that changes with the hour, and `f.shop_offer` is refused.",
         fields: &[field("when", CONDITION, true, "The decoration is shown while this returns true.")],
+    },
+    Kind {
+        name: "reaction",
+        family: Family::Rules,
+        moddable: true,
+        summary: "A script she runs after an event, as soon as no command waits behind the action she is doing. An event \
+                  whose reaction already waits, or whose script is still queued, is ignored. Reactions waiting together \
+                  run one after the other, in the order their events happened.",
+        fields: &[
+            field("trigger", Shape::OneOf(&EVENT_TRIGGERS), true, "The event it waits for."),
+            field("action", Shape::Name("action"), false, "The registered action for an action trigger."),
+            field("item", Shape::Name("item"), false, "The item for a shop or item trigger."),
+            field("decor", Shape::Text, false, "The qualified decoration name for a decor-cycle trigger."),
+            field("clip", Shape::Text, false, "The clip slug for a decor-cycle trigger."),
+            field("script", Shape::Name("script"), true, "The script to run."),
+            field(
+                "when",
+                CONDITION,
+                false,
+                "Read when she is about to queue the script: a false answer drops the reaction.",
+            ),
+        ],
     },
     // The names a script queues besides actions, which only the game's own queue understands.
     Kind { name: "command", family: Family::Rules, moddable: false, summary: "", fields: &[] },
@@ -710,6 +734,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "replace"
             | "script"
             | "decor_visibility"
+            | "reaction"
             | "command"
             | "face"
             | "action"
@@ -726,6 +751,7 @@ pub(crate) fn keeps_order(name: &str) -> bool {
         "choice_stage"
             | "choice_record"
             | "replace"
+            | "reaction"
             | "accessory"
             | "garment"
             | "sound_cue"

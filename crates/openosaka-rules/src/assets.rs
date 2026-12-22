@@ -5,10 +5,11 @@
 //! the mods' prototypes make that an [`Assets`] does not hold, each with the mod that wrote it. The game checks them when
 //! it resolves the rules of a session and `mod build` checks them against what the mod brings.
 
+use crate::event::EventSelector;
 use crate::ruleset::Ruleset;
 use crate::stage::{Operation, Touch};
 use crate::tables::{AccessoryLook, ActionKindDef};
-use openosaka_content::mods::{SoundEventSelector, validate_rigid_model};
+use openosaka_content::mods::validate_rigid_model;
 use openosaka_content::{
     ClipGroup, ContentStore, MUSIC_MEMBER, Member, ModelAsset, NodeReference, SceneNode, TargetKind,
 };
@@ -240,10 +241,21 @@ impl Ruleset {
                 );
             }
             match &event.selector {
-                Some(SoundEventSelector::DecorCycle { decor, clip }) if !assets.has_decoration_clip(decor, clip) => {
+                Some(EventSelector::DecorCycle { decor, clip }) if !assets.has_decoration_clip(decor, clip) => {
                     reject(missing, &change.owner, format!("unknown decoration clip `{decor}/{clip}`"));
                 }
                 _ => {}
+            }
+        }
+        for (name, selector) in &self.reaction_events {
+            if let EventSelector::DecorCycle { decor, clip } = selector
+                && let Some(change) = edited("reaction", name)
+                && !assets.has_decoration_clip(decor, clip)
+            {
+                missing.push(MissingAsset {
+                    owner: change.owner.clone(),
+                    what: format!("reaction `{name}`: unknown decoration clip `{decor}/{clip}`"),
+                });
             }
         }
         // The last call about a condition is the one in force; a removed one needs no decoration.

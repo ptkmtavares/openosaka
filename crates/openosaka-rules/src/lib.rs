@@ -10,6 +10,7 @@
 mod assets;
 pub mod declared;
 mod dump;
+mod event;
 pub mod layer;
 mod literals;
 pub mod read;
@@ -26,6 +27,7 @@ pub use assets::{
     Assets, ContentAssets, MissingAsset, node_lookup_name, scene_node_names, texture_logical_name, transform_parents,
 };
 pub use dump::{Difference, PrototypeView, diff};
+pub use event::EventSelector;
 pub use resolve::{Resolution, ResolveError, resolve};
 pub use ruleset::{ModRulesError, Ruleset};
 pub use vm::{RuleFunction, ScriptError, Vm};

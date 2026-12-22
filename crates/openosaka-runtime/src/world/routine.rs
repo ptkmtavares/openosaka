@@ -16,7 +16,7 @@ use crate::persistence::{ProfileStore, StoreError};
 /// First bytes of a routine file.
 const MAGIC: &[u8; 8] = b"OSAKART\0";
 /// Layout version of the routine file, including its checkpoint image. Newer versions are preserved by [`future`].
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// Length of [`MAGIC`].
 const MAGIC_LEN: usize = MAGIC.len();
 /// Length of the magic and the version: all a reader needs to tell a newer file from a damaged one.

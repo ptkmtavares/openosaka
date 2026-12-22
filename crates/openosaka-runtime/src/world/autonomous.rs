@@ -183,7 +183,7 @@ pub struct Autonomous<'s> {
     /// What the last pass presented.
     pub(crate) presentation: Presentation<'s>,
     /// The mod sound events bound to simulation conditions; `None` without mods.
-    pub(super) sound_events: Option<super::sound_events::SoundEvents<'s>>,
+    pub(super) sound_events: Option<super::sound_events::SoundEvents>,
     /// The audio engine and its bookkeeping.
     pub(super) audio: Audio<'s>,
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
@@ -647,7 +647,6 @@ impl Autonomous<'_> {
             if let Some(events) = &mut self.sound_events {
                 events.dispatch(
                     &mut self.sim,
-                    self.seed,
                     tick,
                     #[cfg(feature = "audio")]
                     self.audio.engine.as_ref(),
