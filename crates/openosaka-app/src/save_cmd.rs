@@ -27,7 +27,10 @@ const SECONDS_PER_DAY: u64 = 24 * SECONDS_PER_HOUR;
 
 /// The rules the installed mods put in force, as a game resolves them; `None` without imported content, where only the
 /// built-in ones exist.
-fn configured_rules(settings: &Settings) -> Result<Option<Resolution>, AppError> {
+///
+/// # Errors
+/// The content folder holds an import that cannot be opened, or its rules do not resolve.
+fn configured_rules(settings: &Settings) -> Result<Option<Resolution>, String> {
     let content = settings.content_path();
     if !content.join("base").is_dir() {
         return Ok(None);
@@ -41,11 +44,19 @@ fn configured_rules(settings: &Settings) -> Result<Option<Resolution>, AppError>
     Ok(Some(resolution))
 }
 
-/// Runs one `save` subcommand. It reads saves under the rules of the installed mods, like the game.
+/// Runs one `save` subcommand. It reads saves under the rules of the installed mods, like the game. A content folder
+/// that cannot be read is a warning and the built-in rules, so the saves stay reachable; only `grant`, which names
+/// items of the rules, is refused.
 pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppError> {
     let settings = args.load_existing(None)?;
     let dir = settings.saves_dir(None, openosaka_config::host_env, openosaka_config::IS_WINDOWS)?;
-    let resolution = configured_rules(&settings)?;
+    let resolution = match configured_rules(&settings) {
+        Err(reason) if !matches!(command, SaveCommand::Grant { .. }) => {
+            openosaka_runtime::warning!("mods", "{reason}; saves are read with the built-in rules");
+            None
+        }
+        resolution => resolution?,
+    };
     let tables = Tables::of(resolution.as_ref().map_or_else(|| Ruleset::builtin(), Resolution::ruleset));
     let saves = Saves::at(&dir, &tables);
     let playing = &settings.game.save;

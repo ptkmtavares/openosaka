@@ -186,6 +186,27 @@ fn a_save_leaves_as_a_file_and_comes_back_only_when_it_is_one() -> TestResult {
     Ok(())
 }
 
+/// Saves stay reachable when the imported content cannot be read; only `grant` needs the rules it holds.
+#[test]
+fn a_content_folder_that_cannot_be_read_does_not_lock_the_saves() -> TestResult {
+    let scratch = Scratch::new("saves-broken-content")?;
+    save(&scratch, &["create", "alpha"])?;
+    let base = scratch.settings().with_file_name("content").join("base");
+    std::fs::create_dir_all(&base)?;
+    std::fs::write(base.join("content.toml"), "not a manifest")?;
+
+    let output = scratch.run(&["save", "list"])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).contains("alpha"), "{}", stdout(&output));
+    assert!(stderr(&output).contains("built-in rules"), "{}", stderr(&output));
+    let file = scratch.path().join("alpha.openosaka");
+    save(&scratch, &["export", "alpha", &file.to_string_lossy()])?;
+    save(&scratch, &["copy", "alpha", "beta"])?;
+    save(&scratch, &["delete", "beta", "--yes"])?;
+    refused(&scratch, &["grant", "alpha", "--money", "1"], 1, "content at")?;
+    Ok(())
+}
+
 #[test]
 fn named_saves_leave_direct_state_files_untouched() -> TestResult {
     let scratch = Scratch::new("saves-direct-files")?;
