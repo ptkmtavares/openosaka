@@ -592,7 +592,8 @@ data:modify { type = "palette", name = "night", vectors = {
 - The colours change only the picture. The clock's start changes `f.hour`, so it changes what the actor picks too.
 - A script can dim or tint the room for a moment with the `fadeColor` action: red, green and blue it starts from, those
   it ends on, and the milliseconds it takes. `a.emit("fadeColor", 1, 1, 1, 0.25, 0.25, 0.6, 800)` turns it night blue and
-  `a.emit("fadeColor", 0.25, 0.25, 0.6, 1, 1, 1, 800)` brings it back. The colour stays until another fade.
+  `a.emit("fadeColor", 0.25, 0.25, 0.6, 1, 1, 1, 800)` brings it back. A time of 0 changes the colour at once. The
+  colour stays until another fade.
 
 ## What a file can use
 

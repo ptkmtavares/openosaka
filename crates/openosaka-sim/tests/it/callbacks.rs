@@ -84,6 +84,23 @@ fn fade_negative_elapsed_clamps_to_start_and_finishes() {
     assert_eq!(actor.fade_color, Some([0.0, 0.0, 0.0, 1.0]));
 }
 
+/// The original divides by the duration with no guard; a mod's instant fade must not draw a color that is not a number.
+#[test]
+fn an_instant_fade_shows_its_end_color_and_a_short_set_alone_writes_none() {
+    let (store, model) = content();
+    let built = registry::build(&tables(), &store, &model, &[], Layers::ORIGINAL).unwrap();
+    let mut actor = ActorState::cold_start(built.construction_pose);
+    let mut fade = FadeAction::new();
+    fade.set(&tokens(&["0", "0", "0"]), &mut actor).unwrap();
+    assert!(!fade.update(0.06, false, 1.0, &mut actor).unwrap());
+    assert_eq!(actor.fade_color, None, "a short set changes nothing");
+    for duration in ["0", "0.5"] {
+        fade.set(&tokens(&["1", "1", "1", "0", "0.5", "1", duration]), &mut actor).unwrap();
+        assert!(!fade.update(0.06, false, 1.0, &mut actor).unwrap(), "{duration}");
+        assert_eq!(actor.fade_color, Some([0.0, 0.5, 1.0, 1.0]), "{duration}");
+    }
+}
+
 #[test]
 fn callback_set_queues_each_call_and_update_finishes_at_once() {
     let (store, model) = content();

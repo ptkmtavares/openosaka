@@ -70,7 +70,7 @@ impl Action for FadeAction {
     /// Setter `004043d0`: fewer than seven tokens return without state change. Otherwise
     /// `from = (t0,t1,t2)`, `to = (t3,t4,t5)` as `atof` prefixes, `duration = ftol(atof(t6))`, and
     /// `elapsed = 0`.
-    fn set(&mut self, params: &Params, _actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
+    fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         if params.len() < 7 {
             return Ok(());
         }
@@ -79,11 +79,17 @@ impl Action for FadeAction {
         self.to = [value(3), value(4), value(5)];
         self.duration = value(6) as i32;
         self.elapsed = 0.0;
+        // The original divides by the duration with no guard, so an instant fade is 0/0. Its own rules never queue the
+        // action, so here a mod's duration of 0 shows the end color at once.
+        if self.duration == 0 {
+            actor.fade_color = Some([self.to[0], self.to[1], self.to[2], 1.0]);
+        }
         Ok(())
     }
     /// Update `004044a0(dt)`: `elapsed += dt / 0.06f`. Below zero clamps to 0 and finishes; at or
-    /// past the duration clamps to it and finishes. The color is the lerp at `elapsed / duration`
-    /// with no zero guard, as in the original FDIV. Returns whether the fade is still running.
+    /// past the duration clamps to it and finishes. The color is the lerp at `elapsed / duration`;
+    /// with a duration of 0 it is left as [`Self::set`] wrote it, or unwritten when no set took.
+    /// Returns whether the fade is still running.
     #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "NaN must take the negated branch, as in the source")]
     fn update(
         &mut self,
@@ -104,10 +110,16 @@ impl Action for FadeAction {
             true
         };
         self.elapsed = elapsed;
-        let ratio = elapsed / duration;
-        let mix = |a: f32, b: f32| (1.0 - ratio) * a + ratio * b;
-        actor.fade_color =
-            Some([mix(self.from[0], self.to[0]), mix(self.from[1], self.to[1]), mix(self.from[2], self.to[2]), 1.0]);
+        if self.duration != 0 {
+            let ratio = elapsed / duration;
+            let mix = |a: f32, b: f32| (1.0 - ratio) * a + ratio * b;
+            actor.fade_color = Some([
+                mix(self.from[0], self.to[0]),
+                mix(self.from[1], self.to[1]),
+                mix(self.from[2], self.to[2]),
+                1.0,
+            ]);
+        }
         Ok(running)
     }
     fn words(&self) -> [u32; 7] {
