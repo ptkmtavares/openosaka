@@ -22,7 +22,7 @@ The game reads mods when it starts. After `mod add` or `mod build`, start the ga
 | `mod list` says `ignored: not listed in order.txt` | Add the id to `order.txt`, one id per line. |
 | The resource has no `(replaces base)` | The name does not match a base resource, so it was added as a new one. `mod build` warns when nothing uses it: check the spelling against `<content>/base` ([Mod-Layout](Mod-Layout.md#adding-versus-replacing)). |
 | The resource is listed under Conflicts | Another mod later in `order.txt` provides the same resource and wins. Reorder `order.txt` or remove one of them. |
-| You edited the folder you passed to `mod add` | `mod build` reads the copy in the mods directory. Edit `mods/<id>/` instead, or remove the installed copy and add again. |
+| You edited the folder you passed to `mod add` | `mod build` reads the copy in the mods directory, and `mod list` warns that the folder differs from it. Run `openosaka mod update <folder>`. |
 | You changed `graphics.mipmaps` | It only takes effect at startup, and only for model textures ([Textures-and-UI](Textures-and-UI.md)). |
 
 ## A mod is skipped when the game starts

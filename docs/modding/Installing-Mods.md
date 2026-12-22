@@ -50,6 +50,7 @@ mods/                      the directory of paths.mods
   <id>/   or   <id>.zip    the source of the mod, as you delivered it
   .built/<id>/             what mod add / mod build converted; the game reads only this
     content.toml  mod.toml  build.toml
+  .origins/<id>            the path mod add / mod update read the mod from
 ```
 
 - The game reads `.built/<id>/`. Do not edit anything inside `.built/`.
@@ -110,6 +111,9 @@ States:
 | `stale: run openosaka mod build <id>` | The source changed since the last build, or it was never built. The game skips the mod until you rebuild. |
 | `disabled` | Installed, but absent from `order.txt` and not applied. |
 | `ignored: <reason>` | Left out for another reason, such as a missing source or unusable layer. |
+
+`mod list` also warns when the folder or zip a mod was added from holds something else than the installed copy: the
+game plays the installed one, and `mod update <path>` installs what the path holds now.
 
 Below the list, Conflicts names every resource that two or more applied mods provide; the last mod in the list wins.
 A model patch (`.materials.toml`, `.meshes.glb`) is not a conflict with another patch of the same model (both apply, in

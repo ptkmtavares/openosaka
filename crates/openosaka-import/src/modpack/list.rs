@@ -133,6 +133,19 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
 
     let listed = order::read(mods_dir)?;
     let Installed { mods: found, warnings: skipped } = installed(mods_dir)?;
+    for (id, installed) in &found {
+        match super::install::changed_origin(mods_dir, id, installed) {
+            Ok(Some(origin)) => warnings.push(format!(
+                "mod `{id}`: {} differs from the installed copy {}, which is what the game plays; `openosaka mod update \
+                 {}` installs what the folder holds now",
+                origin.display(),
+                installed.display(),
+                origin.display()
+            )),
+            Ok(None) => {}
+            Err(error) => warnings.push(format!("mod `{id}`: could not compare with where it came from: {error}")),
+        }
+    }
     let sources: HashMap<String, PathBuf> = found.into_iter().collect();
     let mut ids = listed.clone();
     let mut extra: Vec<&String> =

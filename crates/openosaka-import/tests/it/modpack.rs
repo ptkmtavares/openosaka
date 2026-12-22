@@ -519,3 +519,16 @@ fn build_warns_about_a_new_resource_that_nothing_names() {
         ]
     );
 }
+
+#[test]
+fn list_warns_when_the_folder_a_mod_was_added_from_has_moved_on() {
+    let scratch = Scratch::synthetic("origin");
+    let source = texture_mod(&scratch, "edited", "WHITETEX");
+    scratch.add(&source).expect("add");
+    let warnings = || modpack::list(&scratch.content(), &scratch.mods()).expect("list").warnings;
+    assert!(warnings().is_empty(), "{:?}", warnings());
+    write_files(&source, &[("textures/more.ktx2", &synthetic_texture())]);
+    assert!(warnings().iter().any(|w| w.contains("differs from the installed copy")), "{:?}", warnings());
+    modpack::update(&scratch.content(), &scratch.mods(), &source).expect("update");
+    assert!(warnings().is_empty(), "{:?}", warnings());
+}

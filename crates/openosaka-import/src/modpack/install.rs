@@ -305,6 +305,49 @@ impl ModSource {
     }
 }
 
+/// The folder of the mods directory that records, one file per mod, the path `mod add` or `mod update` read it from.
+const ORIGINS_DIR: &str = ".origins";
+
+/// Records where mod `id` was installed from. The record only feeds `mod list`, so failing to write it is a warning.
+fn record_origin(mods: &Path, id: &str, source: &Path, warnings: &mut Vec<String>) {
+    let write = || -> Result<()> {
+        let path = std::path::absolute(source)?;
+        let text = path.to_str().ok_or_else(|| reject(format!("{}: not UTF-8", path.display())))?;
+        let dir = mods.join(ORIGINS_DIR);
+        transaction::directory(&dir)?;
+        transaction::check_file(&dir.join(id))?;
+        std::fs::write(dir.join(id), text)?;
+        Ok(())
+    };
+    if let Err(error) = write() {
+        warnings.push(format!("mod `{id}`: could not record where it was installed from: {error}"));
+    }
+}
+
+/// The path mod `id` was installed from, when what is there now is not what `installed` holds. `None` without a record
+/// or once the path is gone.
+pub(super) fn changed_origin(mods: &Path, id: &str, installed: &Path) -> Result<Option<PathBuf>> {
+    let origin = match std::fs::read_to_string(mods.join(ORIGINS_DIR).join(id)) {
+        Ok(text) => PathBuf::from(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !origin.try_exists()? {
+        return Ok(None);
+    }
+    let mut theirs = ModSource::open(&origin, LIMITS)?;
+    let mut ours = ModSource::open(installed, LIMITS)?;
+    if theirs.files != ours.files {
+        return Ok(Some(origin));
+    }
+    for rel in ours.files.clone() {
+        if theirs.read(&rel)? != ours.read(&rel)? {
+            return Ok(Some(origin));
+        }
+    }
+    Ok(None)
+}
+
 /// What `mod add` did.
 #[derive(Debug)]
 pub struct AddReport {
@@ -423,8 +466,9 @@ pub fn add(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<AddRepo
         Ok(AddReport { manifest: manifest.clone(), installed, order_added, build })
     })();
     match result {
-        Ok(report) => {
+        Ok(mut report) => {
             let _ = std::fs::remove_dir_all(&stage);
+            record_origin(mods_dir, id, source, &mut report.build.warnings);
             Ok(report)
         }
         Err(e) => {
@@ -460,7 +504,7 @@ pub fn update(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<Upda
             .map_err(|error| build::in_mod(id, error))?;
         Ok((path, build))
     })();
-    let (staged_path, build) = match staged_result {
+    let (staged_path, mut build) = match staged_result {
         Ok(result) => result,
         Err(e) => {
             let _ = std::fs::remove_dir_all(&stage);
@@ -495,6 +539,7 @@ pub fn update(content_dir: &Path, mods_dir: &Path, source: &Path) -> Result<Upda
         return Err(error);
     }
     let _ = std::fs::remove_dir_all(&stage);
+    record_origin(mods_dir, id, source, &mut build.warnings);
     Ok(UpdateReport { install: AddReport { manifest, installed, order_added: false, build }, previous_source })
 }
 
@@ -522,6 +567,8 @@ pub fn remove(mods_dir: &Path, id: &str) -> Result<RemovalReport> {
         }
         return Err(error);
     }
+    // A record left behind would compare the next mod of this id with the wrong folder; nothing else reads it.
+    let _ = std::fs::remove_file(mods_dir.join(ORIGINS_DIR).join(id));
     Ok(RemovalReport { id: id.to_owned(), previous_source })
 }
 
