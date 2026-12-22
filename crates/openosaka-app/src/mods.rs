@@ -290,7 +290,7 @@ fn run_inner(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Bo
         ModCommand::List => {
             let report = modpack::list(&content, &mods)?;
             print_list(&report);
-            for warning in &report.warnings {
+            for warning in report.warnings.iter().chain(&modpack::changed_sources(&mods)?) {
                 openosaka_runtime::warning!("mods", "{warning}");
             }
         }

@@ -40,7 +40,7 @@ pub use build::{BuildOutcome, BuildReport, build};
 pub use clip::{CompiledClip, DumpedClip, compile_clip, dump_clip};
 pub use export::{Exported, export};
 pub use install::{AddReport, RemovalReport, UpdateReport, add, archive_id, remove, update};
-pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, list};
+pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, changed_sources, list};
 pub use model_in::convert_model;
 pub use order::{RelativeOrder, move_mod, set_enabled};
 pub use profile::{apply_profile, export_profile};

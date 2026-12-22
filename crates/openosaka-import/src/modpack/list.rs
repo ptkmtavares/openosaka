@@ -118,6 +118,27 @@ fn needs_build(mods_dir: &Path, id: &str, source: Option<&Path>, warnings: &mut 
     }
 }
 
+/// One warning for each installed mod whose source folder or zip no longer holds what the installed copy does, which
+/// `mod list` prints besides [`list`]'s. It reads every such mod in full, so the menu, which shows no warnings, does
+/// not ask.
+pub fn changed_sources(mods_dir: &Path) -> Result<Vec<String>> {
+    let mut warnings = Vec::new();
+    for (id, installed) in &installed(mods_dir)?.mods {
+        match super::install::changed_origin(mods_dir, id, installed) {
+            Ok(Some(origin)) => warnings.push(format!(
+                "mod `{id}`: {} differs from the installed copy {}, which is what the game plays; `openosaka mod update \
+                 {}` installs what the folder holds now",
+                origin.display(),
+                installed.display(),
+                origin.display()
+            )),
+            Ok(None) => {}
+            Err(error) => warnings.push(format!("mod `{id}`: could not compare with where it came from: {error}")),
+        }
+    }
+    Ok(warnings)
+}
+
 /// Lists installed mods and the resources they change; reads only, writes nothing.
 pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
     let opened = ContentStore::open_with_mods(content_dir, mods_dir).map_err(|e| {
@@ -133,19 +154,6 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
 
     let listed = order::read(mods_dir)?;
     let Installed { mods: found, warnings: skipped } = installed(mods_dir)?;
-    for (id, installed) in &found {
-        match super::install::changed_origin(mods_dir, id, installed) {
-            Ok(Some(origin)) => warnings.push(format!(
-                "mod `{id}`: {} differs from the installed copy {}, which is what the game plays; `openosaka mod update \
-                 {}` installs what the folder holds now",
-                origin.display(),
-                installed.display(),
-                origin.display()
-            )),
-            Ok(None) => {}
-            Err(error) => warnings.push(format!("mod `{id}`: could not compare with where it came from: {error}")),
-        }
-    }
     let sources: HashMap<String, PathBuf> = found.into_iter().collect();
     let mut ids = listed.clone();
     let mut extra: Vec<&String> =
