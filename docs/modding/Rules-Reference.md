@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `counter`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -91,6 +91,15 @@ A script she runs after an event, as soon as no command waits behind the action 
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
 | `script` | the name of a `script` | yes | The script to run. |
 | `when` | `(f: Facts) -> boolean` | no | Read when she is about to queue the script: a false answer drops the reaction. |
+
+### `counter`
+
+A number the scripts of a mod count, which the save keeps from run to run: `a.count` changes it and `f.count` reads it. It stays in the save while the mod is off.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `max` | whole number | yes | The most it holds, from 1 to 16777216; counting past it stops there. |
+| `reset` | `"never"`, `"wake"`, `"day"` | no | When it goes back to 0 by itself: `never`, the default; `wake`, when the actor wakes up; `day`, once the calendar date is another than that of its last change. |
 
 ### `item`
 
@@ -374,6 +383,7 @@ Only `f` has these, which draw.
 | Member | Type | Meaning |
 |---|---|---|
 | `shop_offer` | `() -> string?` | The kind of offer the shop would make, `"regular"` or `"ending"`, or `nil`. It is drawn once per pick. |
+| `count` | `(name: string) -> number` | The value of the `counter` `name`. |
 | `draw` | `(stream: string) -> number` | A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick uses at most 16 streams. |
 
 ## Actor only
@@ -393,6 +403,7 @@ Only `a` has these, which queue commands and draw.
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |
 | `walk_to` | `(object: string, blend: Blend) -> ()` | Queues a walk to the stored origin of the action object `object`. |
 | `at_origin` | `(command: string, object: string) -> ()` | Queues `command` with the stored origin of the action object `object` as its `x` and `z`. |
+| `count` | `(name: string, delta: number?) -> number?` | With `delta`, a whole number, queues adding it to the `counter` `name`, in command order; the value stays from 0 to its `max`. Without it, answers the value as it is now, before what is queued. |
 | `draw` | `() -> number` | A draw from 0 to 1 from the random stream. |
 | `rand` | `() -> number` | A raw 15-bit draw from the random stream. |
 | `rolled` | `(command: string, modulus: number, offset: number) -> ()` | Queues `command` with a draw modulo `modulus`, plus `offset`, as its parameter. `modulus` is not zero. |

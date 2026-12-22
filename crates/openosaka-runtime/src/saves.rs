@@ -19,6 +19,7 @@ use openosaka_content::native_save::{MAX_FILE_SIZE, encode_native_save, parse_na
 use openosaka_content::save::ProgressView;
 use openosaka_scene::scene::SceneSetup;
 use openosaka_sim::Tables;
+use openosaka_sim::counters::{CounterRecord, Counters};
 use openosaka_sim::items::from_save;
 use openosaka_sim::simulation::Items;
 
@@ -99,6 +100,26 @@ impl OwnedItems {
     }
 }
 
+/// A counter a save holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedCount {
+    /// `<mod>:<slug>`.
+    pub name: String,
+    /// Its value.
+    pub value: u32,
+    /// Whether a rule in force declares it; one that none declares is of a mod that is off.
+    pub applied: bool,
+}
+
+/// What [`Saves::grant`] left out of the new file for lack of room, of the mods that are off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dropped {
+    /// Owned or bought items.
+    pub items: usize,
+    /// Counters.
+    pub counters: usize,
+}
+
 /// One save, as it is on disk now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveInfo {
@@ -135,6 +156,11 @@ pub enum SavesError {
     UnknownItem {
         /// The key asked for.
         key: String,
+    },
+    /// No counter of this name is declared by the rules in force.
+    UnknownCounter {
+        /// The name asked for.
+        name: String,
     },
     /// The file to import is not a save this version reads.
     Image {
@@ -177,6 +203,9 @@ impl fmt::Display for SavesError {
             Self::UnknownItem { key } => {
                 write!(f, "no item `{key}` in the rules in force; `openosaka mod targets items` lists them")
             }
+            Self::UnknownCounter { name } => {
+                write!(f, "no counter `{name}` in the rules in force; the mod that declares it must be applied")
+            }
             Self::Image { path, error } => write!(f, "{} is not a save this version can read: {error}", path.display()),
             Self::FileExists { path } => write!(f, "{} already exists; it is never replaced", path.display()),
             Self::Store(error) => write!(f, "{error}"),
@@ -193,7 +222,11 @@ impl std::error::Error for SavesError {
             Self::Store(source) => Some(source),
             Self::Profile(error) => Some(error),
             Self::Io { source, .. } => Some(source),
-            Self::Unknown { .. } | Self::Exists { .. } | Self::UnknownItem { .. } | Self::FileExists { .. } => None,
+            Self::Unknown { .. }
+            | Self::Exists { .. }
+            | Self::UnknownItem { .. }
+            | Self::UnknownCounter { .. }
+            | Self::FileExists { .. } => None,
         }
     }
 }
@@ -280,14 +313,44 @@ impl<'t> Saves<'t> {
         Ok(OwnedItems::of(self.tables, &from_save(self.tables, &save.items)))
     }
 
-    /// Gives the save `name` the items `keys` and, with `money`, sets its balance, holding the session lock. The previous
-    /// file becomes the backup. Returns how many owned items of mods that are off the new file has no room for.
+    /// The counters of the save `name`, from its primary file, in name order.
     ///
     /// # Errors
     ///
-    /// The save is unknown, open in a session, or does not read, or the rules in force declare no item of one of `keys`;
-    /// nothing is written then.
-    pub fn grant(&self, name: &SaveName, keys: &[String], money: Option<u32>) -> Result<usize, SavesError> {
+    /// As [`Saves::owned_items`].
+    pub fn counters(&self, name: &SaveName) -> Result<Vec<SavedCount>, SavesError> {
+        let image = self.image(name)?;
+        let save = parse_native_save(&image).map_err(|error| SavesError::Image {
+            path: self.dir_of(name).join(PRIMARY),
+            error: ValidationError::Invalid(error.to_string()),
+        })?;
+        let declared = &self.tables.ruleset().tables().counters;
+        Ok(save
+            .counters
+            .iter()
+            .map(|counter| SavedCount {
+                name: counter.name.to_owned(),
+                value: counter.value,
+                applied: declared.iter().any(|def| def.name == counter.name),
+            })
+            .collect())
+    }
+
+    /// Gives the save `name` the items `keys`, sets the counters `counts` and, with `money`, its balance, holding the
+    /// session lock. The previous file becomes the backup. Returns what of the mods that are off the new file has no
+    /// room for.
+    ///
+    /// # Errors
+    ///
+    /// The save is unknown, open in a session, or does not read, or the rules in force declare no item of one of `keys`
+    /// or no counter of one of `counts`; nothing is written then.
+    pub fn grant(
+        &self,
+        name: &SaveName,
+        keys: &[String],
+        counts: &[(String, u32)],
+        money: Option<u32>,
+    ) -> Result<Dropped, SavesError> {
         self.require(name)?;
         let dir = self.dir_of(name);
         let setup = SceneSetup::source();
@@ -301,12 +364,22 @@ impl<'t> Saves<'t> {
         if let Some(key) = keys.iter().find(|key| !items.grant(key)) {
             return Err(SavesError::UnknownItem { key: key.clone() });
         }
+        let mut counters = Counters::from_save(&self.tables.ruleset().tables().counters, &save.counters);
+        let today = crate::world::today();
+        if let Some((name, _)) = counts.iter().find(|(name, value)| !counters.set(name, *value, today)) {
+            return Err(SavesError::UnknownCounter { name: name.clone() });
+        }
         let records = items.saved_items();
-        let view =
-            ProgressView { camera_words: save.camera_words, balance: money.unwrap_or(save.balance), items: &records };
+        let counted: Vec<_> = counters.records().map(CounterRecord::saved).collect();
+        let view = ProgressView {
+            camera_words: save.camera_words,
+            balance: money.unwrap_or(save.balance),
+            items: &records,
+            counters: &counted,
+        };
         let granted = encode_native_save(&view).map_err(|error| invalid(error.to_string()))?;
         store.commit(granted, validate)?;
-        Ok(items.dropped_saved)
+        Ok(Dropped { items: items.dropped_saved, counters: counters.dropped() })
     }
 
     /// Makes the save `name` from the original's fresh state.
@@ -520,7 +593,7 @@ mod tests {
     fn image(balance: u32) -> Vec<u8> {
         let state = from_save(tables(), &[]);
         let items = state.saved_items();
-        encode_native_save(&ProgressView { camera_words: STOCK, balance, items: &items }).unwrap()
+        encode_native_save(&ProgressView { camera_words: STOCK, balance, items: &items, counters: &[] }).unwrap()
     }
 
     fn name(text: &str) -> SaveName {
@@ -631,7 +704,7 @@ mod tests {
         let busy = |result: Result<(), SavesError>| matches!(result, Err(SavesError::Store(StoreError::Busy { .. })));
         assert!(busy(saves.rename(&name("a"), &name("c"))));
         assert!(busy(saves.delete(&name("a"))));
-        assert!(busy(saves.grant(&name("a"), &["milk".to_owned()], None).map(|_| ())));
+        assert!(busy(saves.grant(&name("a"), &["milk".to_owned()], &[], None).map(|_| ())));
         assert_eq!(names(&saves), ["a", "b"], "refused operations changed nothing");
 
         drop(held);
@@ -644,10 +717,10 @@ mod tests {
         let (_scratch, saves) = saves("saves-grant");
         seed_items(&saves, "a", &[("milk", 0), ("modHat", 1)]);
         let keys = ["milk".to_owned(), "nothing".to_owned()];
-        assert!(matches!(saves.grant(&name("a"), &keys, Some(5)), Err(SavesError::UnknownItem { .. })));
+        assert!(matches!(saves.grant(&name("a"), &keys, &[], Some(5)), Err(SavesError::UnknownItem { .. })));
         assert!(saves.owned_items(&name("a")).unwrap().items.is_empty(), "nothing was written");
 
-        saves.grant(&name("a"), &keys[..1], Some(5)).unwrap();
+        saves.grant(&name("a"), &keys[..1], &[], Some(5)).unwrap();
         let owned = saves.owned_items(&name("a")).unwrap();
         assert_eq!((owned.items, owned.kept), (vec!["milk".to_owned()], vec!["modHat".to_owned()]));
         assert_eq!(balance(&saves, "a"), 5);
@@ -785,7 +858,8 @@ mod tests {
             records.iter().map(|&(key, status)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status }).collect();
         let state = from_save(tables(), &records);
         let items = state.saved_items();
-        let bytes = encode_native_save(&ProgressView { camera_words: STOCK, balance: 1, items: &items }).unwrap();
+        let bytes = encode_native_save(&ProgressView { camera_words: STOCK, balance: 1, items: &items, counters: &[] })
+            .unwrap();
         install_profile_image(tables(), &saves.dir_of(&name(save)), &bytes).unwrap();
     }
 

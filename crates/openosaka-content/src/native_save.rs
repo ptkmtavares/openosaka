@@ -1,27 +1,37 @@
-//! Native Osaka profile v1 (`OPENOSV\0`): little-endian envelope with CRC-32/ISO-HDLC
+//! Native Osaka profile (`OPENOSV\0`): little-endian envelope with CRC-32/ISO-HDLC
 //! (corruption detection, not authentication). Structural validation only; registry
 //! completeness and derived camera math belong to the runtime.
-use crate::save::{ItemKey, ProgressView, SavedItem};
+//!
+//! The payload holds the camera words, the balance and the item records. A save that holds the counters of a mod appends
+//! them and is schema 2, so that a build that would drop them refuses it; one without is schema 1.
+use crate::save::{ItemKey, ProgressView, SavedCounter, SavedItem};
 use std::fmt;
 
 /// Eight-byte signature identifying a native profile.
 const MAGIC: &[u8; 8] = b"OPENOSV\0";
-/// Schema version written by this encoder.
+/// Schema of a save without counters.
 const SCHEMA: u32 = 1;
+/// Schema of a save with counters.
+const SCHEMA_COUNTERS: u32 = 2;
 /// Magic (8 bytes), schema (4), payload length (4) and checksum (4): enough to classify an oversized file.
 pub const HEADER: usize = 20;
 /// Maximum number of saved items in one native save.
 pub const MAX_ITEMS: usize = 255;
 /// Largest key representable by the record's one-byte length.
 pub const MAX_KEY: usize = 255;
+/// Maximum number of counters in one native save.
+pub const MAX_COUNTERS: usize = 255;
+/// A counter record needs a length byte, a nonempty name, a value and a day.
+const MIN_COUNTER: usize = 1 + 1 + 4 + 4;
 /// Four camera words, balance and item count.
 const FIXED_PAYLOAD: usize = 24;
 /// A record needs a length byte, a nonempty key and a status word.
 const MIN_RECORD: usize = 1 + 1 + 4;
 /// Largest item status accepted by the native profile.
 const MAX_STATUS: u32 = 2;
-/// 20 header + 24 fixed + 255 * (1 + 255 + 4).
-pub const MAX_FILE_SIZE: usize = HEADER + FIXED_PAYLOAD + MAX_ITEMS * (1 + MAX_KEY + 4);
+/// 20 header + 24 fixed + 255 * (1 + 255 + 4), and 4 + 255 * (1 + 255 + 8) of counters.
+pub const MAX_FILE_SIZE: usize =
+    HEADER + FIXED_PAYLOAD + MAX_ITEMS * (1 + MAX_KEY + 4) + 4 + MAX_COUNTERS * (1 + MAX_KEY + 8);
 
 /// Category of a malformed native save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +103,7 @@ fn reject_input(error: NativeSaveError) -> NativeSaveError {
     }
 }
 
-/// Decoded native save: camera words, balance and saved items.
+/// Decoded native save: camera words, balance, saved items and counters.
 #[derive(Debug, PartialEq, Eq)]
 pub struct NativeSave<'a> {
     /// Four camera words, checked by `check_words`.
@@ -102,12 +112,19 @@ pub struct NativeSave<'a> {
     pub balance: u32,
     /// Saved inventory items in source order.
     pub items: Vec<SavedItem<'a>>,
+    /// The counters of the mods, in name order; empty in a schema 1 save.
+    pub counters: Vec<SavedCounter<'a>>,
 }
 
 impl NativeSave<'_> {
     /// Read-only view of the save's progress data.
     pub fn progress(&self) -> ProgressView<'_> {
-        ProgressView { camera_words: self.camera_words, balance: self.balance, items: &self.items }
+        ProgressView {
+            camera_words: self.camera_words,
+            balance: self.balance,
+            items: &self.items,
+            counters: &self.counters,
+        }
     }
 }
 
@@ -228,7 +245,7 @@ pub fn parse_native_save(bytes: &[u8]) -> Result<NativeSave<'_>, NativeSaveError
         u32::from_le_bytes([b[0], b[1], b[2], b[3]])
     };
     let schema = word(8);
-    if schema != SCHEMA {
+    if schema != SCHEMA && schema != SCHEMA_COUNTERS {
         return Err(NativeSaveError::UnsupportedVersion(schema));
     }
     if bytes.len() > MAX_FILE_SIZE {
@@ -270,8 +287,33 @@ pub fn parse_native_save(bytes: &[u8]) -> Result<NativeSave<'_>, NativeSaveError
         }
         items.push(SavedItem { key: ItemKey::Ansi(key), status });
     }
+    let counters = if schema == SCHEMA_COUNTERS { parse_counters(&mut reader)? } else { Vec::new() };
     reader.finish()?;
-    Ok(NativeSave { camera_words, balance, items })
+    Ok(NativeSave { camera_words, balance, items, counters })
+}
+
+/// The counter records a schema 2 payload appends: a count, then each name, value and day, in name order.
+fn parse_counters<'a>(reader: &mut Cursor<'a>) -> Result<Vec<SavedCounter<'a>>, NativeSaveError> {
+    let count = reader.u32("counter count")? as usize;
+    if count == 0 || count > MAX_COUNTERS || count > reader.remaining() / MIN_COUNTER {
+        return Err(reader.fault(FaultKind::InvalidLength, "counter count"));
+    }
+    let mut counters: Vec<SavedCounter<'a>> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let at = reader.offset();
+        let length = reader.take(1, "counter name length")?[0] as usize;
+        let name = reader.take(length, "counter name")?;
+        check_key(name, at)?;
+        // `check_key` admits printable ASCII only.
+        let name = std::str::from_utf8(name).map_err(|_| invalid(at, FaultKind::InvalidPayload, "counter name"))?;
+        let value = reader.u32("counter value")?;
+        let day = reader.u32("counter day")?;
+        if value == 0 || counters.last().is_some_and(|previous| previous.name >= name) {
+            return Err(invalid(at, FaultKind::InvalidPayload, "counter record"));
+        }
+        counters.push(SavedCounter { name, value, day });
+    }
+    Ok(counters)
 }
 
 /// Encodes after full validation; records are emitted sorted by key bytes (canonical order).
@@ -297,9 +339,31 @@ pub fn encode_native_save(progress: &ProgressView<'_>) -> Result<Vec<u8>, Native
         return Err(rejected(FaultKind::InvalidPayload, "duplicate item key"));
     }
 
+    if progress.counters.len() > MAX_COUNTERS {
+        return Err(rejected(FaultKind::InvalidLength, "counter count"));
+    }
+    let mut counters = progress.counters.to_vec();
+    counters.sort_unstable_by_key(|counter| counter.name);
+    for counter in &counters {
+        check_key(counter.name.as_bytes(), 0).map_err(reject_input)?;
+        if counter.value == 0 {
+            return Err(rejected(FaultKind::InvalidPayload, "counter value"));
+        }
+        payload += 9 + counter.name.len();
+    }
+    if counters.windows(2).any(|pair| pair[0].name == pair[1].name) {
+        return Err(rejected(FaultKind::InvalidPayload, "duplicate counter name"));
+    }
+    let schema = if counters.is_empty() {
+        SCHEMA
+    } else {
+        payload += 4;
+        SCHEMA_COUNTERS
+    };
+
     let mut out = Vec::with_capacity(HEADER + payload);
     out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&SCHEMA.to_le_bytes());
+    out.extend_from_slice(&schema.to_le_bytes());
     out.extend_from_slice(&(payload as u32).to_le_bytes());
     out.extend_from_slice(&[0; 4]);
     for word in progress.camera_words {
@@ -311,6 +375,15 @@ pub fn encode_native_save(progress: &ProgressView<'_>) -> Result<Vec<u8>, Native
         out.push(key.len() as u8);
         out.extend_from_slice(key);
         out.extend_from_slice(&status.to_le_bytes());
+    }
+    if !counters.is_empty() {
+        out.extend_from_slice(&(counters.len() as u32).to_le_bytes());
+        for counter in counters {
+            out.push(counter.name.len() as u8);
+            out.extend_from_slice(counter.name.as_bytes());
+            out.extend_from_slice(&counter.value.to_le_bytes());
+            out.extend_from_slice(&counter.day.to_le_bytes());
+        }
     }
     let crc = crc32([&out[8..16], &out[HEADER..]]);
     out[16..20].copy_from_slice(&crc.to_le_bytes());

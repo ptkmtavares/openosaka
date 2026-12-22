@@ -162,10 +162,10 @@ fn check_fact_keys(rules: &Rules, mods: &[ModRules]) -> Result<(), ModRulesError
     for owner in mods {
         for file in &owner.files {
             for call in fact_keys(&file.source) {
-                let (known, what) = if matches!(call.method, "active" | "worn") {
-                    (rules.names_item(call.key), "item")
-                } else {
-                    (rules.names_script(call.key), "script")
+                let (known, what) = match call.method {
+                    "active" | "worn" => (rules.names_item(call.key), "item"),
+                    "count" => (rules.names_counter(call.key), "counter"),
+                    _ => (rules.names_script(call.key), "script"),
                 };
                 if !known {
                     let error = ScriptError::invalid(format!(

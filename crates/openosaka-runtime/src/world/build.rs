@@ -245,6 +245,13 @@ impl<'s> WorldInput<'s> {
                 sim.dropped_saved()
             );
         }
+        if keep && sim.counters().dropped() > 0 {
+            crate::warning!(
+                "saves",
+                "the save has no room for {} counter(s) of mods that are off; the next write drops them",
+                sim.counters().dropped()
+            );
+        }
         self.console.say(format_args!("seed {} clothing {}", self.start.seed, sim.clothing()));
         let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
         let room_gate = sim.actor().room_flag.map(f32::to_bits);

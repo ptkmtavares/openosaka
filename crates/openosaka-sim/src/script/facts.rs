@@ -128,6 +128,14 @@ impl PickState<'_> {
         Ok(drawn)
     }
 
+    /// The value of the counter `name`.
+    fn counter(&self, name: &str) -> mlua::Result<u32> {
+        self.facts
+            .counters
+            .value(name, self.facts.date)
+            .ok_or_else(|| mlua::Error::runtime(format!("`f.count(\"{name}\")` names no counter")))
+    }
+
     /// The kind of offer the shop would make, drawn the first time it is asked for.
     fn shop_offer(&self) -> mlua::Result<Option<&'static str>> {
         let offer = match self.shop.get() {
@@ -272,6 +280,7 @@ impl FactsApi {
         populate(&table, &scalars(facts))?;
         add_shared(lua, &shared, &table, "f")?;
         table.set("shop_offer", function(lua, &ambient, |state, (): ()| state.shop_offer())?)?;
+        table.set("count", function(lua, &ambient, |state, name: Word| state.counter(&name))?)?;
         table.set("draw", function(lua, &ambient, |state, stream: Word| state.draw(&stream))?)?;
         refuse_unknown_members(lua, &table, "f")?;
         Ok(Self { table, ambient, shared, draws: RefCell::new(Vec::with_capacity(MAX_DRAW_STREAMS)) })

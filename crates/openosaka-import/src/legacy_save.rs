@@ -57,7 +57,8 @@ pub fn to_native_image_with_dropped(legacy: &[u8]) -> Result<(Vec<u8>, usize)> {
     let tables = Tables::of(Ruleset::builtin());
     let state = from_save(&tables, progress.items);
     let items = state.saved_items();
-    let view = ProgressView { camera_words: progress.camera_words, balance: progress.balance, items: &items };
+    let view =
+        ProgressView { camera_words: progress.camera_words, balance: progress.balance, items: &items, counters: &[] };
     let image = encode_native_save(&view).map_err(|error| ImportError::Encode(format!("native save: {error:?}")))?;
     Ok((image, dropped_unknown_records(&tables, progress.items, &state.unknown_saved)))
 }

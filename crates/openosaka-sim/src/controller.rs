@@ -577,6 +577,12 @@ impl Controller {
                 index += 1;
                 continue;
             }
+            if let Some(key) = self.queue[index].name.counter() {
+                let delta = self.queue[index].params.first().map_or(0, |token| token.number() as i32);
+                actor.callbacks.push(CallbackEvent::Count { key: Arc::clone(key), delta });
+                index += 1;
+                continue;
+            }
             let object = objects.index(&self.queue[index].name)?;
             let context = self.deferred.map_or("", |deferred| objects.name(deferred));
             let command = Command { name: objects.command_name(object), params: self.queue[index].params };
@@ -760,13 +766,16 @@ impl Controller {
             }
             // No registered action has an empty name. Keep the stock routine layout for ordinary commands: a cue is an
             // empty name followed by its text, a wardrobe change with `+` or `-` before the accessory, a gift with `*`
-            // before the item.
+            // before the item, a count with `#` before the counter.
             if let Some((key, wear)) = command.name.wardrobe() {
                 out.text("")?;
                 out.text(&format!("{}{key}", if wear { '+' } else { '-' }))?;
             } else if let Some(key) = command.name.gift() {
                 out.text("")?;
                 out.text(&format!("*{key}"))?;
+            } else if let Some(key) = command.name.counter() {
+                out.text("")?;
+                out.text(&format!("#{key}"))?;
             } else {
                 if command.name.is_audio_event() {
                     out.text("")?;
@@ -843,6 +852,7 @@ impl Controller {
                     match change.or_else(|| cue.strip_prefix('-').map(|key| (key, false))) {
                         Some((key, wear)) if !key.is_empty() => Name::wardrobe_change(key, wear),
                         None if cue.len() > 1 && cue.starts_with('*') => Name::give(&cue[1..]),
+                        None if cue.len() > 1 && cue.starts_with('#') => Name::count(&cue[1..]),
                         None if cue.split_once(':').is_some_and(|(owner, slug)| {
                             openosaka_content::is_valid_slug(owner) && openosaka_content::is_valid_slug(slug)
                         }) =>

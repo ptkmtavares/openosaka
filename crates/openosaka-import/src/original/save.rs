@@ -32,7 +32,12 @@ pub struct SaveFile<'a> {
 impl SaveFile<'_> {
     /// Balance is the actor scalar word (actor embedded `+50`, field `+10`).
     pub fn progress(&self) -> ProgressView<'_> {
-        ProgressView { camera_words: self.outer_state_words, balance: self.actor_scalar_word, items: &self.items }
+        ProgressView {
+            camera_words: self.outer_state_words,
+            balance: self.actor_scalar_word,
+            items: &self.items,
+            counters: &[],
+        }
     }
 }
 

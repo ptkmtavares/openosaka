@@ -6,6 +6,7 @@
 //! and the shop's purchase. Tests using real poses and item scene nodes are in `content/`.
 use openosaka_content::ModelAsset;
 use openosaka_content::mods::{ModRules, RuleFile};
+use openosaka_content::native_save::{encode_native_save, parse_native_save};
 use openosaka_content::save::ProgressView;
 use openosaka_rules::Ruleset;
 use openosaka_sim::Tables;
@@ -37,7 +38,10 @@ impl World<'_> {
     }
 
     fn simulation(&self, seed: u32) -> Simulation<'_> {
-        let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
+        self.simulation_from(seed, &ProgressView { camera_words: [0; 4], balance: MONEY, items: &[], counters: &[] })
+    }
+
+    fn simulation_from(&self, seed: u32, progress: &ProgressView<'_>) -> Simulation<'_> {
         let start = Start {
             seed,
             clock: WorldClock::of(&self.tables),
@@ -46,7 +50,7 @@ impl World<'_> {
             context_flag: false,
             layers: Layers::ORIGINAL,
         };
-        Simulation::new(&self.tables, &self.store, &self.model, &[], &progress, start).expect("synthetic world builds")
+        Simulation::new(&self.tables, &self.store, &self.model, &[], progress, start).expect("synthetic world builds")
     }
 }
 
@@ -472,7 +476,7 @@ fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
     groups.remove(missing);
     let store = synthetic::store(&groups);
     let model = synthetic::osaka_model();
-    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
+    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[], counters: &[] };
     let tables = tables();
     let start = Start {
         seed: 1,
@@ -491,7 +495,7 @@ fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
 fn invalid_clip_periods_are_rejected_before_the_world_runs() {
     let store = synthetic::world_store();
     let model = synthetic::osaka_model();
-    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
+    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[], counters: &[] };
     let tables = tables();
     let start = Start {
         seed: 1,
@@ -521,7 +525,7 @@ fn invalid_clip_periods_are_rejected_before_the_world_runs() {
 fn clip_periods_of_at_least_one_frame_remain_valid() {
     let store = synthetic::world_store();
     let model = synthetic::osaka_model();
-    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[] };
+    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[], counters: &[] };
     let tables = tables();
     let start = Start {
         seed: 1,
@@ -539,4 +543,75 @@ fn clip_periods_of_at_least_one_frame_remain_valid() {
             "valid period {period} must be accepted"
         );
     }
+}
+
+/// Runs the script `key` now and updates until the queue drains.
+fn play(sim: &mut Simulation<'_>, key: &str) {
+    assert!(sim.run_script(key, true).unwrap(), "{key} queues commands");
+    for _ in 0..5000 {
+        sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        if sim.controller().queue_names().next().is_none() {
+            return;
+        }
+    }
+    panic!("{key} never finished");
+}
+
+/// A mod's counters stop at their `max`, reset as declared, are read by conditions, and stay in the save, also while
+/// the mod is off.
+#[test]
+fn counters_are_kept_by_the_save_and_reset_as_declared() {
+    let source = r#"data:extend {
+        { type = "counter", name = "tea:days", max = 3 },
+        { type = "counter", name = "tea:today", max = 1, reset = "day" },
+        { type = "counter", name = "tea:awake", max = 9, reset = "wake" },
+        { type = "script", name = "tea:drink", run = function(a)
+            if a.count("tea:today") == 0 then a.count("tea:days", 1) end
+            a.count("tea:today", 1)
+            a.count("tea:awake", 2)
+            a.emit("stand", "2t")
+          end },
+        { type = "decor_visibility", name = "tea:pot", when = function(f) return f.count("tea:days") >= 3 end },
+    }"#;
+    let mods = [ModRules {
+        id: "tea".to_owned(),
+        files: vec![RuleFile { name: "tea/tea.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let counts = |sim: &Simulation<'_>| {
+        ["tea:days", "tea:today", "tea:awake"].map(|name| sim.counters().value(name, sim.date()).unwrap())
+    };
+
+    let mut sim = world.simulation(5);
+    for date in ["2001-06-04", "2001-06-04", "2001-06-05"] {
+        sim.set_date(date.parse().unwrap());
+        play(&mut sim, "tea:drink");
+    }
+    assert_eq!(counts(&sim), [2, 1, 6], "one per day, however often she drinks");
+    assert!(!sim.decor_shown("tea:pot"));
+    let save = sim.take_save_request().expect("a change of a counter asks for a save");
+    let items = save.all_items();
+    let counters = save.all_counters();
+    let view = ProgressView { camera_words: [0; 4], balance: save.balance, items: &items, counters: &counters };
+    let image = encode_native_save(&view).unwrap();
+
+    // A restart, on a later day.
+    let parsed = parse_native_save(&image).unwrap();
+    let mut sim = world.simulation_from(5, &parsed.progress());
+    sim.set_date("2001-06-09".parse().unwrap());
+    assert_eq!(counts(&sim), [2, 0, 6]);
+    play(&mut sim, "tea:drink");
+    assert_eq!(counts(&sim), [3, 1, 8]);
+    assert!(sim.decor_shown("tea:pot"));
+    sim.set_date("2001-06-10".parse().unwrap());
+    play(&mut sim, "tea:drink");
+    assert_eq!(counts(&sim)[0], 3, "a counter stops at its max");
+    play(&mut sim, "wakeup");
+    assert_eq!(counts(&sim), [3, 1, 0]);
+
+    // Without the mod the records are kept as they were.
+    let plain = World::new();
+    let without = plain.simulation_from(5, &parsed.progress()).saved_progress().unwrap();
+    assert_eq!(without.all_counters(), parsed.counters);
 }

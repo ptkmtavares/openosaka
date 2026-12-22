@@ -18,6 +18,8 @@ enum Repr {
     Wardrobe(Arc<str>, bool),
     /// An item key she is given.
     Gift(Arc<str>),
+    /// A counter that changes by the command's one parameter.
+    Count(Arc<str>),
 }
 
 impl Name {
@@ -65,10 +67,23 @@ impl Name {
         }
     }
 
-    /// Whether the name is no action but a cue a script leaves in the queue: a sound, a wardrobe change or a gift. It
-    /// takes effect when the queue reaches it and takes no part in a blend.
+    /// Changes the counter `key` by the command's parameter.
+    pub(crate) fn count(key: impl Into<Arc<str>>) -> Self {
+        Self(Repr::Count(key.into()))
+    }
+
+    /// The counter, when the name changes one.
+    pub(crate) fn counter(&self) -> Option<&Arc<str>> {
+        match &self.0 {
+            Repr::Count(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// Whether the name is no action but a cue a script leaves in the queue: a sound, a wardrobe change, a gift or a
+    /// count. It takes effect when the queue reaches it and takes no part in a blend.
     pub(crate) fn is_cue(&self) -> bool {
-        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..) | Repr::Gift(_))
+        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..) | Repr::Gift(_) | Repr::Count(_))
     }
 
     /// Which kind of thing the text names; names of different kinds are never equal.
@@ -79,6 +94,7 @@ impl Name {
             Repr::Wardrobe(_, false) => 2,
             Repr::Wardrobe(_, true) => 3,
             Repr::Gift(_) => 4,
+            Repr::Count(_) => 5,
         }
     }
 
@@ -86,7 +102,11 @@ impl Name {
     pub fn as_str(&self) -> &str {
         match &self.0 {
             Repr::Fixed(text) => text,
-            Repr::Shared(text) | Repr::AudioEvent(text) | Repr::Wardrobe(text, _) | Repr::Gift(text) => text,
+            Repr::Shared(text)
+            | Repr::AudioEvent(text)
+            | Repr::Wardrobe(text, _)
+            | Repr::Gift(text)
+            | Repr::Count(text) => text,
         }
     }
 }

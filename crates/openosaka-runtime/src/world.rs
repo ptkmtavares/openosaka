@@ -54,6 +54,11 @@ fn lock<'a, T>(mutex: &'a Mutex<T>, what: &str) -> MutexGuard<'a, T> {
     mutex.lock().expect(what)
 }
 
+/// The local calendar date, which a save command stamps a counter with.
+pub(crate) fn today() -> openosaka_sim::Date {
+    localtime::now().date
+}
+
 #[cfg(test)]
 pub(crate) use tests::content as test_content;
 
@@ -121,7 +126,7 @@ mod tests {
             .iter()
             .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
             .collect();
-        encode_native_save(&ProgressView { camera_words: CAMERA_WORDS, balance: BALANCE, items: &items })
+        encode_native_save(&ProgressView { camera_words: CAMERA_WORDS, balance: BALANCE, items: &items, counters: &[] })
             .expect("encode the profile")
     }
 

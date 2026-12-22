@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script or reaction. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction or counter. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
@@ -207,7 +207,7 @@ data:extend {
 ```
 
 Reading a member that `f` or `a` does not have is an error, and so is a key that names nothing: `active` and `worn` take
-the name of an item, and `latest_is`, `repetition` and `repeated` the name of a script. A key written as a string is
+the name of an item, `count` the name of a [counter](#counters), and `latest_is`, `repetition` and `repeated` the name of a script. A key written as a string is
 checked when the rules load if the call is in a function the file gives to `when` or `weight`, written there or named
 there, and is made on that function's first parameter. Any other key is checked when the function runs.
 
@@ -229,6 +229,36 @@ replay sees the same days. A debug session and `play --scenario` use 2001-06-04,
 The built-in rules are written with the same calls: the Luau files under `crates/openosaka-rules/rules/` of the source tree
 (`gates`, `choices`, `scripts_original`, `scripts_openosaka`, `commands`) are examples for the commands a script queues and
 for the shape of a choice.
+
+## Counters
+
+A rule cannot keep a variable of its own from one call to the next: what it needs to remember goes in a `counter`, a
+number from 0 to its `max` that the save keeps.
+
+```lua
+data:extend {
+  { type = "counter", name = "my-mod:days", max = 3 },
+  { type = "counter", name = "my-mod:today", max = 1, reset = "day" },
+  { type = "script", name = "my-mod:sneeze", run = function(a)
+      if a.count("my-mod:today") == 0 then
+        a.count("my-mod:days", 1)
+        a.count("my-mod:today", 1)
+      end
+      a.emit("stand", "200t")
+    end },
+}
+```
+
+- `f.count(name)` reads a counter in a `when` or a weight, and `a.count(name)` in a script.
+- `a.count(name, delta)` adds a whole number, which can be negative, when she reaches it in the queue, like `a.give`. A
+  script that reads the counter right after still sees the old value. The value stops at 0 and at `max`.
+- `reset` sends the counter back to 0 by itself: `wake` when she wakes up, `day` once the calendar date is another than
+  that of its last change. Without it only a script changes it.
+- A change is saved at once. A counter stays in the save while its mod is off and comes back with it; a save has room for
+  255 of them. A save that holds a counter is in a newer format than one without.
+- While the game catches up on the time it was closed, scripts neither count nor give.
+- See the values with `openosaka save show` or in `world_state`, and set one with
+  `openosaka save grant NAME --count my-mod:days=2`.
 
 ## Items, clothes, the shop and the ending
 

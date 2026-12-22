@@ -258,6 +258,23 @@ pub(crate) const KINDS: &[Kind] = &[
             ),
         ],
     },
+    Kind {
+        name: "counter",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A number the scripts of a mod count, which the save keeps from run to run: `a.count` changes it and \
+                  `f.count` reads it. It stays in the save while the mod is off.",
+        fields: &[
+            field("max", Shape::Whole, true, "The most it holds, from 1 to 16777216; counting past it stops there."),
+            field(
+                "reset",
+                Shape::OneOf(&["never", "wake", "day"]),
+                false,
+                "When it goes back to 0 by itself: `never`, the default; `wake`, when the actor wakes up; `day`, once \
+                 the calendar date is another than that of its last change.",
+            ),
+        ],
+    },
     // The names a script queues besides actions, which only the game's own queue understands.
     Kind { name: "command", family: Family::Rules, moddable: false, summary: "", fields: &[] },
     Kind {
@@ -743,6 +760,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "script"
             | "decor_visibility"
             | "reaction"
+            | "counter"
             | "command"
             | "face"
             | "action"

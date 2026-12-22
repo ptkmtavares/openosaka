@@ -5,6 +5,7 @@ use crate::Rng;
 use crate::action::{ActionOrigin, Actor, Command, ExpansionError, expand_selection};
 use crate::choice::{Facts, PickReport, holds, pick_logged};
 use crate::controller::{Controller, Objects};
+use crate::counters::Counters;
 use crate::date::Date;
 use crate::layer::Layers;
 use crate::script::with_facts;
@@ -60,6 +61,8 @@ pub struct Brain {
     pub(super) pending: Vec<usize>,
     /// The reaction whose script is queued, until the queue drains again.
     pub(super) reacting: Option<usize>,
+    /// The counters of the mods, which the save keeps.
+    pub counters: Counters,
 }
 
 /// Inputs that are part of the world/save state rather than the actor.
@@ -103,6 +106,7 @@ impl Brain {
             }
             Selection::Wakeup => {
                 self.history.clear();
+                self.counters.wake();
                 if !offline {
                     self.balance = self.balance.wrapping_add(5000);
                 }
@@ -283,6 +287,7 @@ impl Brain {
             history: &self.history,
             clothing: world.clothing,
             worn: world.worn,
+            counters: &self.counters,
         }
     }
 }

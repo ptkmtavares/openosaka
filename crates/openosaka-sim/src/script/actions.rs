@@ -77,6 +77,26 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// The value of the counter `name` as it is now.
+    fn counter(&self, name: &str) -> mlua::Result<u32> {
+        let facts = &self.actor.facts;
+        facts
+            .counters
+            .value(name, facts.date)
+            .ok_or_else(|| mlua::Error::runtime(format!("`a.count(\"{name}\")` names no counter")))
+    }
+
+    /// Queues adding `delta` to the counter `name`.
+    fn count(&self, name: &str, delta: f64) -> mlua::Result<()> {
+        const MAX_DELTA: f64 = 16_777_216.0;
+        self.counter(name)?;
+        if delta.fract() != 0.0 || delta.abs() > MAX_DELTA {
+            return Err(mlua::Error::runtime(format!("`a.count(\"{name}\", {delta})` adds a whole number")));
+        }
+        self.out.borrow_mut().push(Command { name: Name::count(name), params: Params::floats(&[delta as f32]) });
+        Ok(())
+    }
+
     /// Queues the walk group to `(x, z)`.
     fn walk(&self, x: f32, z: f32, blend: &str) -> mlua::Result<()> {
         let blend = blend_of(blend)?;
@@ -295,6 +315,13 @@ impl ActionApi {
         for (member, wear) in [("wear", true), ("unwear", false)] {
             a.set(member, function(lua, &ambient, move |state, key: Word| state.wardrobe(member, &key, wear))?)?;
         }
+        a.set(
+            "count",
+            function(lua, &ambient, |state, (name, delta): (Word, Option<f64>)| match delta {
+                None => Ok(Some(state.counter(&name)?)),
+                Some(delta) => state.count(&name, delta).map(|()| None),
+            })?,
+        )?;
         a.set("give", function(lua, &ambient, |state, key: Word| state.give(&key))?)?;
         a.set(
             "walk",

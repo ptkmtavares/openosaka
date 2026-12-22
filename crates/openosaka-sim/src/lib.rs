@@ -21,6 +21,7 @@ pub mod callbacks;
 pub mod choice;
 mod clothing;
 pub mod controller;
+pub mod counters;
 pub mod date;
 pub use date::Date;
 pub mod ending;

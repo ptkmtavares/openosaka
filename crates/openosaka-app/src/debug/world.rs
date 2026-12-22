@@ -189,7 +189,7 @@ impl<'c> Run<'c> {
         // does and the rules read) is left out; the physics summary is asked for on its own.
         let mut mods = None;
         if let Some(fields) = state.as_object_mut() {
-            for added in ["physics", "script", "reaction", "waiting_reactions", "face", "facts"] {
+            for added in ["physics", "script", "reaction", "waiting_reactions", "counters", "face", "facts"] {
                 fields.remove(added);
             }
             mods = fields.remove("mods").filter(|mods| {

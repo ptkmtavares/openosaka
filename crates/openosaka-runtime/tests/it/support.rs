@@ -65,7 +65,8 @@ pub(crate) fn native_image(camera_words: [u32; 4], balance: u32, owned: impl Fn(
         .iter()
         .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
         .collect();
-    encode_native_save(&ProgressView { camera_words, balance, items: &items }).expect("encode the profile")
+    encode_native_save(&ProgressView { camera_words, balance, items: &items, counters: &[] })
+        .expect("encode the profile")
 }
 
 /// The progression of the reference save.

@@ -34,8 +34,20 @@ pub struct SavedItem<'a> {
     pub status: u32,
 }
 
+/// A mod's durable counter as a native save keeps it. The original's saves have none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedCounter<'a> {
+    /// The counter's name, `<mod>:<slug>`: printable ASCII.
+    pub name: &'a str,
+    /// Its value, never 0: a counter at 0 has no record.
+    pub value: u32,
+    /// The calendar date of its last change as `year * 10000 + month * 100 + day`, which a counter that resets each
+    /// day compares with the date.
+    pub day: u32,
+}
+
 /// Persisted progression shared by original and native saves: committed camera words
-/// (scalar then targetXYZ), balance and keyed item states.
+/// (scalar then targetXYZ), balance, keyed item states and the counters of the mods.
 #[derive(Debug, Clone, Copy)]
 pub struct ProgressView<'a> {
     /// Committed camera words: scalar, then target X, Y and Z.
@@ -44,4 +56,6 @@ pub struct ProgressView<'a> {
     pub balance: u32,
     /// Keyed item states.
     pub items: &'a [SavedItem<'a>],
+    /// The counters of the mods that are not 0.
+    pub counters: &'a [SavedCounter<'a>],
 }

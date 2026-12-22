@@ -116,7 +116,7 @@ impl Progression {
     }
 
     pub(crate) fn view(&self) -> ProgressView<'_> {
-        ProgressView { camera_words: CAMERA_WORDS, balance: BALANCE, items: &self.items }
+        ProgressView { camera_words: CAMERA_WORDS, balance: BALANCE, items: &self.items, counters: &[] }
     }
 
     /// Whether the progression owns `key` (the last entry of the key decides, as the loader's does).

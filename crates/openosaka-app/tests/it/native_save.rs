@@ -13,7 +13,7 @@ fn unknown_mod_items_survive_the_native_codec() {
     ];
     let state = from_save(tables(), &input);
     let saved = state.saved_items();
-    let view = ProgressView { camera_words: [0x3f80_0000, 0, 0, 0], balance: 7940, items: &saved };
+    let view = ProgressView { camera_words: [0x3f80_0000, 0, 0, 0], balance: 7940, items: &saved, counters: &[] };
     let encoded = encode_native_save(&view).unwrap();
     let parsed = parse_native_save(&encoded).unwrap();
     validate_native(tables(), &parsed.items).unwrap();

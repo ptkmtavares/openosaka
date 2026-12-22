@@ -52,7 +52,7 @@ pub(crate) fn run(args: &SettingsArgs, command: SaveCommand) -> Result<(), AppEr
     match command {
         SaveCommand::List { json } => list(&saves, playing, json),
         SaveCommand::Show { name, json } => show(&saves, name.as_ref().unwrap_or(playing), playing, json),
-        SaveCommand::Grant { name, items, money } => grant(&saves, &name, &items, money),
+        SaveCommand::Grant { name, items, counts, money } => grant(&saves, &name, &items, &counts, money),
         SaveCommand::Use { name } => use_save(args, &saves, &name),
         SaveCommand::Create { name } => create(&saves, &name),
         SaveCommand::Copy { from, to } => copy(&saves, &from, &to),
@@ -186,19 +186,37 @@ fn info_json(info: &SaveInfo, playing: &SaveName) -> Json {
     })
 }
 
-/// `save grant NAME ITEM... [--money N]`.
-fn grant(saves: &Saves, name: &SaveName, items: &[String], money: Option<u32>) -> Result<(), AppError> {
-    let dropped = saves.grant(name, items, money)?;
-    if dropped > 0 {
+/// `save grant NAME ITEM... [--count NAME=VALUE]... [--money N]`.
+fn grant(
+    saves: &Saves,
+    name: &SaveName,
+    items: &[String],
+    counts: &[(String, u32)],
+    money: Option<u32>,
+) -> Result<(), AppError> {
+    let dropped = saves.grant(name, items, counts, money)?;
+    if dropped.counters > 0 {
         openosaka_runtime::warning!(
             "saves",
-            "{dropped} owned items of mods that are off do not fit in the save and were left out; the previous file is \
-             its backup"
+            "{} counters of mods that are off do not fit in the save and were left out; the previous file is its \
+             backup",
+            dropped.counters
+        );
+    }
+    if dropped.items > 0 {
+        openosaka_runtime::warning!(
+            "saves",
+            "{} owned items of mods that are off do not fit in the save and were left out; the previous file is its \
+             backup",
+            dropped.items
         );
     }
     let mut done = Vec::new();
     if !items.is_empty() {
         done.push(format!("given {}", items.join(", ")));
+    }
+    for (counter, value) in counts {
+        done.push(format!("{counter} set to {value}"));
     }
     if let Some(money) = money {
         done.push(format!("balance set to {money}"));
@@ -214,11 +232,19 @@ fn show(saves: &Saves, name: &SaveName, playing: &SaveName, json: bool) -> Resul
         Condition::Ready(_) => saves.owned_items(name)?,
         _ => OwnedItems::default(),
     };
+    let counters = match info.condition {
+        Condition::Ready(_) => saves.counters(name)?,
+        _ => Vec::new(),
+    };
     if json {
         let mut shown = info_json(&info, playing);
         shown["owned_items"] = json!(owned.items);
         shown["gift_items"] = json!(owned.gifts);
         shown["kept_items"] = json!(owned.kept);
+        shown["counters"] = counters
+            .iter()
+            .map(|counter| json!({ "name": counter.name, "value": counter.value, "applied": counter.applied }))
+            .collect();
         println!("{}", serde_json::to_string_pretty(&shown)?);
         return Ok(());
     }
@@ -235,6 +261,10 @@ fn show(saves: &Saves, name: &SaveName, playing: &SaveName, json: bool) -> Resul
             }
             if !owned.kept.is_empty() {
                 println!("  kept:    {} (of mods that are not applied)", owned.kept.join(", "));
+            }
+            for counter in &counters {
+                let note = if counter.applied { "" } else { " (of a mod that is not applied)" };
+                println!("  counter: {} = {}{note}", counter.name, counter.value);
             }
         }
         _ => println!("  state:   {}", note(&info)),

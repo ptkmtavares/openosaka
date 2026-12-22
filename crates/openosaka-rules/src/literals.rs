@@ -11,7 +11,7 @@ use std::collections::HashSet;
 /// A call of a function of the facts with a literal key.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct FactKey<'a> {
-    /// `active`, `worn`, `latest_is`, `repetition` or `repeated`.
+    /// `active`, `worn`, `count`, `latest_is`, `repetition` or `repeated`.
     pub(crate) method: &'a str,
     pub(crate) key: &'a str,
     /// One-based.
@@ -19,7 +19,7 @@ pub(crate) struct FactKey<'a> {
 }
 
 /// The methods of the facts whose first argument is a key.
-const KEYED: [&str; 5] = ["active", "worn", "latest_is", "repetition", "repeated"];
+const KEYED: [&str; 6] = ["active", "worn", "count", "latest_is", "repetition", "repeated"];
 /// The fields of a rule whose function receives the facts.
 const FACT_FIELDS: [&str; 2] = ["when", "weight"];
 

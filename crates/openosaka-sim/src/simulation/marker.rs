@@ -163,6 +163,9 @@ impl Simulation<'_> {
                         self.actor.callbacks.push(CallbackEvent::Wardrobe { key: Arc::clone(key), wear });
                     } else if let Some(key) = command.name.gift() {
                         self.actor.callbacks.push(CallbackEvent::Gift { key: Arc::clone(key) });
+                    } else if let Some(key) = command.name.counter() {
+                        let delta = command.params.first().map_or(0, |token| token.number() as i32);
+                        self.actor.callbacks.push(CallbackEvent::Count { key: Arc::clone(key), delta });
                     } else if command.name.is_audio_event() {
                         if !offline && let Some(events) = &mut self.action_witnesses {
                             events.push(ActionWitness::Sound { name: command.name.clone() });

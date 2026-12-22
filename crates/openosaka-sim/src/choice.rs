@@ -7,6 +7,7 @@
 //! A pick can fill a [`PickReport`] as it goes, which is how the debug tools answer why a record was or was not picked.
 //! The report only writes down what the pick computed: it calls no function and takes no draw of its own.
 
+use crate::counters::Counters;
 use crate::date::Date;
 use crate::layer::Layers;
 use crate::script::{PickCall, with_facts};
@@ -18,6 +19,9 @@ use openosaka_rules::declared::{
     SUPPLIER_ASLEEP, SUPPLIER_AWAKE, WeightDef,
 };
 use openosaka_rules::{RuleFunction, ScriptError};
+
+/// The counters of a world with no mod.
+static NO_COUNTERS: Counters = Counters::EMPTY;
 
 /// What a pick knows of the actor and the world: the facts a function of the rules reads.
 #[derive(Clone, Copy)]
@@ -56,6 +60,8 @@ pub struct Facts<'a> {
     pub clothing: &'a str,
     /// Whether the accessory of this item key is worn.
     pub worn: &'a dyn Fn(&str) -> bool,
+    /// The counters of the mods.
+    pub counters: &'a Counters,
 }
 
 impl<'a> Facts<'a> {
@@ -80,6 +86,7 @@ impl<'a> Facts<'a> {
             history,
             clothing: "clothDefault",
             worn: &|_| false,
+            counters: &NO_COUNTERS,
         }
     }
 }

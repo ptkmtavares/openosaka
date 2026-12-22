@@ -4,8 +4,9 @@ OpenOsaka reads the file formats and settings supported by the running build.
 
 ## Saves
 
-- The game reads its current native save schema. If the schema does not match, the game reports the version
-  and leaves the file untouched.
+- The game reads its current native save schemas: 1, and 2 for a save that holds a mod's
+  [counters](modding/Rules.md#counters). If the schema is not one it reads, the game reports the version and leaves the
+  file untouched.
 
 ## Settings and presets
 

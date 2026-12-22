@@ -7,6 +7,7 @@
 
 mod audio_events;
 mod catalog;
+mod counters;
 mod faces;
 mod items;
 mod overlay;
@@ -16,6 +17,7 @@ mod world;
 
 pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
 pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName};
+pub use counters::{CounterDef, CounterReset};
 pub use faces::FaceDef;
 pub use items::{
     ACCESSORY_SETS, AccessoryDef, AccessoryLook, AccessorySet, ActionDef, ActionKindDef, AlternativeDef, BoundModel,
@@ -49,6 +51,8 @@ pub struct TableDefs {
     pub actions: Vec<ActionDef>,
     /// The expression textures indexed by their stable animation selector.
     pub faces: Vec<FaceDef>,
+    /// The durable counters of the mods, in declaration order.
+    pub counters: Vec<CounterDef>,
     /// Added presentation sounds and their triggers.
     pub audio_events: Vec<AudioEventDef>,
     /// Named points on character animation clips.
@@ -199,6 +203,13 @@ impl TableDefs {
                 native_save::MAX_ITEMS
             ));
         }
+        if self.counters.len() > native_save::MAX_COUNTERS {
+            return invalid(format!(
+                "{} counters are declared, and the save holds at most {}",
+                self.counters.len(),
+                native_save::MAX_COUNTERS
+            ));
+        }
         for (name, class) in REQUIRED_ITEMS {
             match self.items.iter().find(|item| item.name == name) {
                 None => return invalid(format!("the item `{name}` is missing, and the game reads it by name")),
@@ -280,6 +291,7 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
     match kind {
         "item" => items::declare_item(defs, prototype, name, what),
         "accessory" => items::declare_accessory(defs, prototype, name, what),
+        "counter" => counters::declare_counter(defs, prototype, name, what),
         "action" => items::declare_action(defs, prototype, name, what),
         "face" => faces::declare_face(defs, prototype, name, what),
         "audio_event" => audio_events::declare_audio_event(defs, prototype, name, what),

@@ -537,10 +537,12 @@ impl Autonomous<'_> {
     /// The native save image of `progress` with the committed camera.
     fn encode(&self, progress: &SavedProgress<'_>) -> Result<Vec<u8>, ProfileError> {
         let items = progress.all_items();
+        let counters = progress.all_counters();
         let view = ProgressView {
             camera_words: self.scene.committed_camera_words(),
             balance: progress.balance,
             items: &items,
+            counters: &counters,
         };
         encode_native_save(&view).map_err(ProfileError::Encode)
     }

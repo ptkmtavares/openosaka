@@ -23,11 +23,9 @@ pub fn eaten(items: &mut Items<'_>, params: &Params) {
 }
 
 /// `a.give`: she owns `key`, as after a purchase that costs nothing. One she already owns stays as it is, so that an
-/// accessory she wears is not taken off. Not in the original.
-pub(crate) fn give(items: &mut Items<'_>, key: &str) {
-    if !items.active(key) {
-        items.grant(key);
-    }
+/// accessory she wears is not taken off. Returns whether she received it. Not in the original.
+pub(crate) fn give(items: &mut Items<'_>, key: &str) -> bool {
+    !items.active(key) && items.grant(key)
 }
 
 /// `roomOut` (`0044db20`) on the actor's instance element (`[actor+94]+10`): first token `in`

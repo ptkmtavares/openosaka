@@ -3,7 +3,7 @@
 
 use openosaka_config::{Pacing, Persistence, SaveName};
 use openosaka_content::native_save::{encode_native_save, parse_native_save};
-use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
+use openosaka_content::save::{ItemKey, ProgressView, SavedCounter, SavedItem};
 use openosaka_runtime::{CameraPointer, WorldError, install_profile_image, with_world};
 use openosaka_testkit::Scratch;
 
@@ -138,6 +138,30 @@ mod end {
     }
 }
 
+/// The runtime's own save path keeps the counters of a mod that is off: the save stays schema 2 with the record as it was.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn runtime_save_keeps_the_counters_of_mods_that_are_off() {
+    let image = reference_image();
+    let save = parse_native_save(&image).unwrap();
+    let counters = [SavedCounter { name: "tea:days", value: 2, day: 20_010_604 }];
+    let with_counter = encode_native_save(&ProgressView { counters: &counters, ..save.progress() }).unwrap();
+
+    let scratch = Scratch::new("mod-counter-save");
+    let profile = scratch.dir();
+    let pointer = CameraPointer::default();
+    let mut spec = ending_spec(&pointer, seeded(profile.clone(), &with_counter));
+    spec.resolution = Some(1);
+    with_world::<_, WorldError>(spec, |input| {
+        let mut world = input.build()?;
+        world.pass(1, false)?;
+        world.finish().map_err(Into::into)
+    })
+    .unwrap();
+    let published = std::fs::read(profile.join("default/save.openosaka")).expect("the shutdown save was published");
+    assert_eq!(parse_native_save(&published).unwrap().counters, counters);
+}
+
 /// The runtime's own save path keeps an unknown (mod) item: a save holding `futureModDress` = 2 (the original's
 /// progression plus that record) seeds the profile, the world runs and ends, and the published native primary still
 /// carries the record, installable and readable on the next load.
@@ -148,9 +172,13 @@ fn runtime_save_keeps_unknown_mod_items() {
     let save = parse_native_save(&image).unwrap();
     let mut items = save.items;
     items.push(SavedItem { key: ItemKey::Ansi(b"futureModDress"), status: 2 });
-    let with_mod_item =
-        encode_native_save(&ProgressView { camera_words: save.camera_words, balance: save.balance, items: &items })
-            .unwrap();
+    let with_mod_item = encode_native_save(&ProgressView {
+        camera_words: save.camera_words,
+        balance: save.balance,
+        items: &items,
+        counters: &[],
+    })
+    .unwrap();
 
     let scratch = Scratch::new("mod-item-save");
     let profile = scratch.dir();

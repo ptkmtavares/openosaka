@@ -46,7 +46,7 @@ fn profile_with(
         .iter()
         .map(|&(key, ..)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(owned(key)) })
         .collect();
-    let view = ProgressView { camera_words, balance: money, items: &items };
+    let view = ProgressView { camera_words, balance: money, items: &items, counters: &[] };
     let persistence = Persistence::new(root.to_path_buf(), SaveName::default());
     openosaka_runtime::install_profile_image(tables(), &persistence.dir(), &encode_native_save(&view).expect("encode"))
         .expect("install the profile");

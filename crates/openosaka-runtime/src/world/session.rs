@@ -543,6 +543,15 @@ impl<'s> Session<'s> {
                 .map(|&(key, ..)| key)
                 .filter(|key| items.active(key) && items.is_worn(key))
                 .collect(),
+            counters: self
+                .world
+                .tables
+                .ruleset()
+                .tables()
+                .counters
+                .iter()
+                .map(|def| (def.name.as_str(), sim.counters().value(&def.name, sim.date()).unwrap_or(0)))
+                .collect(),
             completion_percent: sim.completion_ratio() * PERCENT,
             offer: shop.candidate.filter(|_| shop.open).map(|candidate| Offer {
                 item: candidate.key.to_owned(),

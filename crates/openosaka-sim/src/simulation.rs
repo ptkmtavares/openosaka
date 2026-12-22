@@ -7,6 +7,7 @@ use crate::callbacks::{self, CallbackEvent, CallbackKind};
 use crate::choice::PickReport;
 use crate::clothing::AppearanceState;
 use crate::controller::{ActionWitness, Controller, Objects};
+use crate::counters::{CounterRecord, Counters};
 use crate::date::Date;
 use crate::ending::{self, EndingScene, SceneStep};
 use crate::layer::Layers;
@@ -17,7 +18,7 @@ use crate::supplier::{ChiyoMimiPredicates, History, RegistryCandidate};
 use crate::tables::Tables;
 use crate::world::{Lighting, WorldClock};
 use crate::{Rng, StartupTiming, choose_startup_clothing};
-use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
+use openosaka_content::save::{ItemKey, ProgressView, SavedCounter, SavedItem};
 use openosaka_core::math::Vec3;
 use openosaka_rules::declared::Rules;
 
@@ -67,9 +68,16 @@ pub struct SavedProgress<'r> {
     pub items: Vec<SavedItem<'r>>,
     /// Preserved records for unknown keys.
     pub unknown: Vec<(String, u32)>,
+    /// The counters of the mods that are not 0.
+    pub counters: Vec<CounterRecord>,
 }
 
 impl SavedProgress<'_> {
+    /// The counter records the save writes.
+    pub fn all_counters(&self) -> Vec<SavedCounter<'_>> {
+        self.counters.iter().map(CounterRecord::saved).collect()
+    }
+
     /// Every record the save writes: the receivers, then the preserved unknown items.
     pub fn all_items(&self) -> Vec<SavedItem<'_>> {
         let unknown =
@@ -330,11 +338,13 @@ impl<'a> Simulation<'a> {
         let mut brain = Brain::new();
         brain.history = History::with_capacity(rules.script_count());
         brain.balance = crate::Money::new(progress.balance);
+        brain.counters = Counters::from_save(&tables.ruleset().tables().counters, progress.counters);
         let items = crate::items::from_save(tables, progress.items);
         let save_spare = SavedProgress {
             balance: 0,
             items: Vec::with_capacity(tables.receivers().len()),
             unknown: Vec::with_capacity(items.unknown_saved.len()),
+            counters: Vec::with_capacity(brain.counters.records().count()),
         };
         let sound = SoundGraph::new(tables, &registry.construction_pose);
         let accessory_slots: Vec<Option<usize>> = tables
@@ -541,6 +551,8 @@ impl<'a> Simulation<'a> {
             let online_only = matches!(
                 event,
                 CallbackEvent::Call { kind: CallbackKind::Japanet | CallbackKind::Ending | CallbackKind::Eaten, .. }
+                    | CallbackEvent::Gift { .. }
+                    | CallbackEvent::Count { .. }
             );
             if !(offline && online_only) {
                 self.apply_callback(&event);
@@ -564,7 +576,19 @@ impl<'a> Simulation<'a> {
     fn apply_callback(&mut self, event: &CallbackEvent) {
         let (kind, params) = match event {
             CallbackEvent::Call { kind, params } => (*kind, params),
-            CallbackEvent::Gift { key } => return callbacks::give(&mut self.items, key),
+            // What a mod gives or counts is progression, saved at once rather than at the next shop close.
+            CallbackEvent::Gift { key } => {
+                if callbacks::give(&mut self.items, key) {
+                    self.request_save();
+                }
+                return;
+            }
+            CallbackEvent::Count { key, delta } => {
+                if self.brain.counters.add(key, i64::from(*delta), self.date) {
+                    self.request_save();
+                }
+                return;
+            }
             CallbackEvent::Wardrobe { key, wear: true } => return callbacks::wear(self.tables, &mut self.items, key),
             CallbackEvent::Wardrobe { key, wear: false } => {
                 return callbacks::unwear(self.tables, &mut self.items, key);
@@ -696,6 +720,8 @@ impl<'a> Simulation<'a> {
         snapshot.items.clear();
         snapshot.items.extend(self.items.known_saved_records());
         snapshot.unknown.clone_from(&self.items.unknown_saved);
+        snapshot.counters.clear();
+        snapshot.counters.extend(self.brain.counters.records().cloned());
         self.pending_save = Some(snapshot);
     }
     /// Current progression for the graceful-shutdown save; `None` while `context_flag` suppresses saves.
@@ -704,11 +730,20 @@ impl<'a> Simulation<'a> {
             balance: self.brain.balance.get(),
             items: self.items.known_saved_items(),
             unknown: self.items.unknown_saved.clone(),
+            counters: self.brain.counters.records().cloned().collect(),
         })
     }
     /// How many owned or bought items of mods that are off the next save leaves out, for lack of room.
     pub fn dropped_saved(&self) -> usize {
         self.items.dropped_saved
+    }
+    /// The counters of the mods.
+    pub fn counters(&self) -> &Counters {
+        &self.brain.counters
+    }
+    /// Sets the counter `name` to `value`, at most its `max`, as of today; `false` when no rule declares it.
+    pub fn set_counter(&mut self, name: &str, value: u32) -> bool {
+        self.brain.counters.set(name, value, self.date)
     }
     /// Current item records (known receivers plus preserved unknown mod items) in canonical key order.
     pub fn saved_items(&self) -> Vec<SavedItem<'_>> {

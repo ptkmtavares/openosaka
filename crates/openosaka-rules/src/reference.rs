@@ -70,6 +70,7 @@ pub const FACTS: &[Member] = &[
         "() -> string?",
         "The kind of offer the shop would make, `\"regular\"` or `\"ending\"`, or `nil`. It is drawn once per pick.",
     ),
+    member("count", "(name: string) -> number", "The value of the `counter` `name`."),
     member(
         "draw",
         "(stream: string) -> number",
@@ -115,6 +116,12 @@ pub const ACTOR: &[Member] = &[
         "at_origin",
         "(command: string, object: string) -> ()",
         "Queues `command` with the stored origin of the action object `object` as its `x` and `z`.",
+    ),
+    member(
+        "count",
+        "(name: string, delta: number?) -> number?",
+        "With `delta`, a whole number, queues adding it to the `counter` `name`, in command order; the value stays from \
+         0 to its `max`. Without it, answers the value as it is now, before what is queued.",
     ),
     member("draw", "() -> number", "A draw from 0 to 1 from the random stream."),
     member("rand", "() -> number", "A raw 15-bit draw from the random stream."),

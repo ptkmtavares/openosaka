@@ -1,7 +1,7 @@
 use openosaka_content::native_save::{
     FaultKind, MAX_FILE_SIZE, NativeSaveError, encode_native_save, parse_native_save,
 };
-use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
+use openosaka_content::save::{ItemKey, ProgressView, SavedCounter, SavedItem};
 use openosaka_testkit::crc32_reference as crc;
 
 const WORDS: [u32; 4] = [0x3f80_0000, 0x8000_0000, 0x0000_0000, 0xc0a0_0000]; // 1.0, -0.0, +0.0, -5.0
@@ -11,7 +11,7 @@ fn item(key: &[u8], status: u32) -> SavedItem<'_> {
 }
 
 fn view<'a>(items: &'a [SavedItem<'a>]) -> ProgressView<'a> {
-    ProgressView { camera_words: WORDS, balance: 7940, items }
+    ProgressView { camera_words: WORDS, balance: 7940, items, counters: &[] }
 }
 
 /// Envelope with a correct CRC around an arbitrary payload, for forging structural faults.
@@ -87,6 +87,31 @@ fn fixed_bytes_and_roundtrip_in_canonical_order() {
 }
 
 #[test]
+fn counters_make_a_save_schema_2_and_a_save_without_them_stays_schema_1() {
+    let items = [item(b"bed", 1)];
+    let plain = encode_native_save(&view(&items)).unwrap();
+    assert_eq!(plain[8..12], 1u32.to_le_bytes());
+
+    let counters = [
+        SavedCounter { name: "tea:cups", value: 3, day: 20_261_222 },
+        SavedCounter { name: "nap:taken", value: 1, day: 0 },
+    ];
+    let bytes = encode_native_save(&ProgressView { counters: &counters, ..view(&items) }).unwrap();
+    assert_eq!(bytes[8..12], 2u32.to_le_bytes());
+    let parsed = parse_native_save(&bytes).unwrap();
+    assert_eq!(parsed.counters, [counters[1], counters[0]], "records are in name order");
+    assert_eq!(parsed.items, items);
+    for end in 0..bytes.len() {
+        assert!(parse_native_save(&bytes[..end]).is_err(), "prefix {end}");
+    }
+
+    let zero = [SavedCounter { name: "tea:cups", value: 0, day: 0 }];
+    assert!(encode_native_save(&ProgressView { counters: &zero, ..view(&items) }).is_err());
+    let twice = [counters[0], counters[0]];
+    assert!(encode_native_save(&ProgressView { counters: &twice, ..view(&items) }).is_err());
+}
+
+#[test]
 fn every_single_byte_corruption_is_rejected() {
     let items = [item(b"chair", 2), item(b"bed", 1)];
     let bytes = encode_native_save(&view(&items)).unwrap();
@@ -148,9 +173,14 @@ fn maximum_file_roundtrips_and_one_more_record_is_rejected() {
         })
         .collect();
     let items: Vec<SavedItem> = keys.iter().map(|k| item(k, 2)).collect();
-    let bytes = encode_native_save(&view(&items)).unwrap();
+    let counters: Vec<SavedCounter> = keys
+        .iter()
+        .map(|key| SavedCounter { name: std::str::from_utf8(key).unwrap(), value: u32::MAX, day: u32::MAX })
+        .collect();
+    let bytes = encode_native_save(&ProgressView { counters: &counters, ..view(&items) }).unwrap();
     assert_eq!(bytes.len(), MAX_FILE_SIZE);
-    assert_eq!(parse_native_save(&bytes).unwrap().items.len(), 255);
+    let parsed = parse_native_save(&bytes).unwrap();
+    assert_eq!((parsed.items.len(), parsed.counters.len()), (255, 255));
     let mut extra = items;
     extra.push(item(b"x", 0));
     assert_eq!(kind(encode_native_save(&view(&extra)).unwrap_err()), FaultKind::InvalidLength);
@@ -178,19 +208,20 @@ fn non_finite_camera_words_are_rejected() {
             let mut words = WORDS;
             words[slot] = bad;
             assert!(parse_native_save(&envelope(1, &payload(words, 0, &[]))).is_err());
-            let progress = ProgressView { camera_words: words, balance: 0, items: &[] };
+            let progress = ProgressView { camera_words: words, balance: 0, items: &[], counters: &[] };
             assert!(encode_native_save(&progress).is_err());
         }
     }
     // Subnormals are finite and kept bit-exact.
     let words = [1, 0x8000_0001, 0x007f_ffff, 0];
-    let bytes = encode_native_save(&ProgressView { camera_words: words, balance: 0, items: &[] }).unwrap();
+    let bytes =
+        encode_native_save(&ProgressView { camera_words: words, balance: 0, items: &[], counters: &[] }).unwrap();
     assert_eq!(parse_native_save(&bytes).unwrap().camera_words, words);
 }
 
 #[test]
 fn unsupported_schema_is_distinct_from_corruption() {
-    for schema in [0, 2, u32::MAX] {
+    for schema in [0, 3, u32::MAX] {
         assert_eq!(
             parse_native_save(&envelope(schema, b"future layout")).unwrap_err(),
             NativeSaveError::UnsupportedVersion(schema),
@@ -215,12 +246,12 @@ fn ansi_keys_match_names_up_to_their_first_nul() {
 
 #[test]
 fn future_schema_is_recognised_from_the_twelve_byte_prefix() {
-    let header = [b"OPENOSV\0".as_slice(), &2u32.to_le_bytes()].concat();
+    let header = [b"OPENOSV\0".as_slice(), &3u32.to_le_bytes()].concat();
     assert_eq!(header.len(), 12);
-    assert_eq!(parse_native_save(&header).unwrap_err(), NativeSaveError::UnsupportedVersion(2));
+    assert_eq!(parse_native_save(&header).unwrap_err(), NativeSaveError::UnsupportedVersion(3));
     let mut oversized = header.clone();
     oversized.resize(MAX_FILE_SIZE + 1000, 0xa5);
-    assert_eq!(parse_native_save(&oversized).unwrap_err(), NativeSaveError::UnsupportedVersion(2));
+    assert_eq!(parse_native_save(&oversized).unwrap_err(), NativeSaveError::UnsupportedVersion(3));
     // Current schema still gets the size/length checks; short or oversized magic-only files are corruption.
     let current = [b"OPENOSV\0".as_slice(), &1u32.to_le_bytes()].concat();
     assert!(matches!(parse_native_save(&current), Err(NativeSaveError::Invalid { .. })));

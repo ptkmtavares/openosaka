@@ -70,6 +70,13 @@ pub enum CallbackEvent {
         /// The item key.
         key: Arc<str>,
     },
+    /// A script's `a.count` with a change. Not in the original.
+    Count {
+        /// The counter's name.
+        key: Arc<str>,
+        /// What it is added.
+        delta: i32,
+    },
 }
 
 mod actions;

@@ -163,7 +163,8 @@ pub(crate) fn fresh_image(tables: &Tables<'_>, setup: &SceneSetup) -> Result<Vec
             status: u32::from(FRESH_OWNED.contains(&key)),
         })
         .collect();
-    let view = ProgressView { camera_words: CONSTRUCTOR_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items };
+    let view =
+        ProgressView { camera_words: CONSTRUCTOR_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items, counters: &[] };
     let image = openosaka_content::native_save::encode_native_save(&view).map_err(ProfileError::Encode)?;
     validate_image(tables, &image, setup).map_err(ProfileError::FreshStart)?;
     Ok(image)
@@ -295,7 +296,7 @@ mod tests {
     fn image(words: [u32; 4], balance: u32) -> Vec<u8> {
         let state = from_save(&tables(), &[]);
         let items = state.saved_items();
-        encode_native_save(&ProgressView { camera_words: words, balance, items: &items }).unwrap()
+        encode_native_save(&ProgressView { camera_words: words, balance, items: &items, counters: &[] }).unwrap()
     }
 
     const STOCK: [u32; 4] = [0x44d6_fb8d, 0x419a_c724, 0x4234_74b1, 0x4202_e474];
@@ -324,18 +325,22 @@ mod tests {
         validate_image(&tables, &good, &setup).unwrap();
 
         let mut future = good.clone();
-        future[8..12].copy_from_slice(&2u32.to_le_bytes());
-        assert_eq!(validate_image(&tables, &future, &setup), Err(ValidationError::UnsupportedVersion(2)));
+        future[8..12].copy_from_slice(&3u32.to_le_bytes());
+        assert_eq!(validate_image(&tables, &future, &setup), Err(ValidationError::UnsupportedVersion(3)));
         assert_eq!(
             validate_image(&tables, &future[..20], &setup),
-            Err(ValidationError::UnsupportedVersion(2)),
+            Err(ValidationError::UnsupportedVersion(3)),
             "oversized files hand over only the header"
         );
 
         let empty = from_save(&tables, &[]);
-        let incomplete =
-            encode_native_save(&ProgressView { camera_words: STOCK, balance: 0, items: &empty.saved_items()[1..] })
-                .unwrap();
+        let incomplete = encode_native_save(&ProgressView {
+            camera_words: STOCK,
+            balance: 0,
+            items: &empty.saved_items()[1..],
+            counters: &[],
+        })
+        .unwrap();
         assert!(
             matches!(validate_image(&tables, &incomplete, &setup), Err(ValidationError::Invalid(message)) if message.contains("missing"))
         );
@@ -553,9 +558,13 @@ mod tests {
         let tables = tables();
         let tmp = Tmp::new("install-invalid");
         let empty = from_save(&tables, &[]);
-        let incomplete =
-            encode_native_save(&ProgressView { camera_words: STOCK, balance: 0, items: &empty.saved_items()[1..] })
-                .unwrap();
+        let incomplete = encode_native_save(&ProgressView {
+            camera_words: STOCK,
+            balance: 0,
+            items: &empty.saved_items()[1..],
+            counters: &[],
+        })
+        .unwrap();
         for bad in [incomplete, b"not a native save".to_vec()] {
             assert!(install_profile_image(&tables, &tmp.dir(), &bad).is_err());
             assert!(!tmp.dir().join("save.openosaka").exists());

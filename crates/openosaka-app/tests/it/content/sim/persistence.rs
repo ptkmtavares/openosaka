@@ -88,6 +88,7 @@ fn unknown_mod_item_survives_a_shop_close_save_and_reload() {
         camera_words: [0x4496_0000, 0, 0, 0],
         balance: request.balance,
         items: &items,
+        counters: &[],
     })
     .unwrap();
     let parsed = parse_native_save(&image).unwrap();

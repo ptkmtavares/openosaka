@@ -172,6 +172,8 @@ pub struct WorldState<'r> {
     pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.
     pub worn: Vec<&'r str>,
+    /// The counters of the mods, in declaration order, with the values `f.count` reads now.
+    pub counters: Vec<(&'r str, u32)>,
     /// Menu completion percent (owned priced receivers over priced receivers).
     pub completion_percent: f32,
     /// The open shop offer; `None` while the shop is closed.

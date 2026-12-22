@@ -254,13 +254,16 @@ pub(crate) enum SaveCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Give a save items and money, as if it had bought them (the save must not be open in a game)
+    /// Give a save items, money and counter values (the save must not be open in a game)
     Grant {
         /// The save
         name: SaveName,
         /// The item keys, such as `milk`, of the content and of the installed mods
-        #[arg(required_unless_present = "money")]
+        #[arg(required_unless_present_any = ["money", "counts"])]
         items: Vec<String>,
+        /// Set a mod's counter, such as `tea:cups=3`; repeat for more than one
+        #[arg(long = "count", value_name = "NAME=VALUE", value_parser = counter_value)]
+        counts: Vec<(String, u32)>,
         /// Set the balance
         #[arg(long)]
         money: Option<u32>,
@@ -637,6 +640,13 @@ pub(crate) struct ReportArgs {
     /// List the diagnostic logs instead, with the file names `--include-log` takes
     #[arg(long, conflicts_with_all = ["session", "out", "list", "include_log"])]
     pub list_logs: bool,
+}
+
+/// `NAME=VALUE` of `save grant --count`.
+fn counter_value(text: &str) -> Result<(String, u32), String> {
+    let (name, value) = text.split_once('=').ok_or_else(|| format!("`{text}` is not NAME=VALUE"))?;
+    let value = value.parse().map_err(|_| format!("`{value}` is not a whole number"))?;
+    Ok((name.to_owned(), value))
 }
 
 #[cfg(test)]

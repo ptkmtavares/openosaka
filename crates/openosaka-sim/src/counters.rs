@@ -1,0 +1,145 @@
+//! The durable counters of the mods (`counter`), which `a.count` changes and `f.count` reads. They are part of the
+//! progression the save keeps, not of the routine. Not in the original.
+
+use crate::date::Date;
+use openosaka_content::native_save::MAX_COUNTERS;
+use openosaka_content::save::SavedCounter;
+use openosaka_rules::tables::{CounterDef, CounterReset};
+use std::sync::Arc;
+
+/// A counter that is not 0, as a save request keeps it. Cloning allocates nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CounterRecord {
+    /// `<mod>:<slug>`.
+    pub name: Arc<str>,
+    /// Its value.
+    pub value: u32,
+    /// The date of its last change, as [`SavedCounter::day`].
+    pub day: u32,
+}
+
+impl CounterRecord {
+    /// The record the save encodes.
+    pub fn saved(&self) -> SavedCounter<'_> {
+        SavedCounter { name: &self.name, value: self.value, day: self.day }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Declared {
+    record: CounterRecord,
+    max: u32,
+    reset: CounterReset,
+}
+
+impl Declared {
+    /// The value on `today`.
+    fn on(&self, today: Date) -> u32 {
+        if self.reset == CounterReset::Day && self.record.day != day_of(today) {
+            0
+        } else {
+            self.record.value.min(self.max)
+        }
+    }
+}
+
+/// `date` as a save writes it.
+fn day_of(date: Date) -> u32 {
+    u32::from(date.year()) * 10_000 + u32::from(date.month()) * 100 + u32::from(date.day())
+}
+
+/// The counters of the rules in force, and the records of those no rule declares.
+#[derive(Debug, Clone, Default)]
+pub struct Counters {
+    /// In declaration order.
+    declared: Vec<Declared>,
+    /// Records of counters of mods that are off, kept for when they are back.
+    unknown: Vec<CounterRecord>,
+    dropped: usize,
+}
+
+impl Counters {
+    /// No counter at all.
+    pub const EMPTY: Self = Self { declared: Vec::new(), unknown: Vec::new(), dropped: 0 };
+
+    /// The counters `defs` declare with the values `saved` holds. A record no counter has is kept as far as the save
+    /// has room beside every declared one, so that writing it never fails; [`Self::dropped`] counts the others.
+    pub fn from_save(defs: &[CounterDef], saved: &[SavedCounter<'_>]) -> Self {
+        let mut declared: Vec<Declared> = defs
+            .iter()
+            .map(|def| Declared {
+                record: CounterRecord { name: def.name.as_str().into(), value: 0, day: 0 },
+                max: def.max,
+                reset: def.reset,
+            })
+            .collect();
+        let mut unknown = Vec::new();
+        for record in saved {
+            if let Some(counter) = declared.iter_mut().find(|counter| *counter.record.name == *record.name) {
+                counter.record.value = record.value;
+                counter.record.day = record.day;
+            } else {
+                unknown.push(CounterRecord { name: record.name.into(), value: record.value, day: record.day });
+            }
+        }
+        let room = MAX_COUNTERS.saturating_sub(declared.len());
+        let dropped = unknown.len().saturating_sub(room);
+        unknown.truncate(room);
+        Self { declared, unknown, dropped }
+    }
+
+    /// The value of the counter `name` on `today`; `None` when no rule declares it.
+    pub fn value(&self, name: &str, today: Date) -> Option<u32> {
+        self.declared.iter().find(|counter| *counter.record.name == *name).map(|counter| counter.on(today))
+    }
+
+    /// Adds `delta` to the counter `name` on `today`, staying from 0 to its `max`; whether its value changed. An unknown
+    /// name changes nothing.
+    pub(crate) fn add(&mut self, name: &str, delta: i64, today: Date) -> bool {
+        let Some(counter) = self.declared.iter_mut().find(|counter| *counter.record.name == *name) else {
+            return false;
+        };
+        let before = counter.on(today);
+        let after = i64::from(before).saturating_add(delta).clamp(0, i64::from(counter.max)) as u32;
+        if after == before {
+            return false;
+        }
+        counter.record.value = after;
+        counter.record.day = day_of(today);
+        true
+    }
+
+    /// Sets the counter `name` to `value`, at most its `max`, as of `today`; `false` when no rule declares it.
+    pub fn set(&mut self, name: &str, value: u32, today: Date) -> bool {
+        let Some(counter) = self.declared.iter_mut().find(|counter| *counter.record.name == *name) else {
+            return false;
+        };
+        counter.record.value = value.min(counter.max);
+        counter.record.day = day_of(today);
+        true
+    }
+
+    /// The actor woke up: the counters that reset then go back to 0.
+    pub(crate) fn wake(&mut self) {
+        for counter in &mut self.declared {
+            if counter.reset == CounterReset::Wake {
+                counter.record.value = 0;
+            }
+        }
+    }
+
+    /// What a save writes: every declared counter that is not 0, then the kept records.
+    pub fn records(&self) -> impl Iterator<Item = &CounterRecord> {
+        self.declared.iter().map(|counter| &counter.record).filter(|record| record.value > 0).chain(&self.unknown)
+    }
+
+    /// The records of counters no rule declares.
+    pub fn kept(&self) -> &[CounterRecord] {
+        &self.unknown
+    }
+
+    /// How many records of counters of mods that are off the next save leaves out, for lack of room.
+    pub fn dropped(&self) -> usize {
+        self.dropped
+    }
+}
