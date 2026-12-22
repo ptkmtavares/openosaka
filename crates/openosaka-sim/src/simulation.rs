@@ -296,6 +296,10 @@ pub struct Simulation<'a> {
     picks: Option<Vec<PickReport>>,
     decor: decor::Decor,
     reactions: reactions::Reactions,
+    /// A click on the actor, which the next update takes.
+    poke: bool,
+    /// Whether the most recent update took one.
+    poked: bool,
 }
 
 impl<'a> Simulation<'a> {
@@ -391,6 +395,8 @@ impl<'a> Simulation<'a> {
             picks: None,
             decor,
             reactions: reactions::Reactions::default(),
+            poke: false,
+            poked: false,
         };
         simulation.apply_appearance_gates();
         // `004452a0(actor, owned)` at engine init: the CRT `Tv` and the LCD
@@ -429,6 +435,17 @@ impl<'a> Simulation<'a> {
     pub fn shop_charge(&self) -> Option<&'a str> {
         self.shop.charged
     }
+    /// Clicks the actor: the next update carries the event a reaction or a sound of the rules waits for with the
+    /// `poke` trigger. It changes nothing else, and a later click before that update adds nothing.
+    pub fn poke(&mut self) {
+        self.poke = true;
+    }
+
+    /// Whether the actor was clicked for the most recent update.
+    pub(crate) fn poked(&self) -> bool {
+        self.poked
+    }
+
     /// The seed the world was started with.
     pub(crate) fn seed(&self) -> u32 {
         self.decor.seed
@@ -472,6 +489,7 @@ impl<'a> Simulation<'a> {
             events.clear();
         }
         self.shop.charged = None;
+        self.poked = std::mem::take(&mut self.poke);
         let dt = self.timing.effective_dt_ms(callback_ms);
         self.last_dt = dt;
         // `00459bf0` is class 0 while the camera override is set (decided before this update's scene update).

@@ -84,7 +84,7 @@ A script she runs after an event, as soon as no command waits behind the action 
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `trigger` | `"action-start"`, `"shop-offer"`, `"shop-purchase"`, `"item-worn"`, `"item-shown"`, `"decor-cycle"` | yes | The event it waits for. |
+| `trigger` | `"action-start"`, `"shop-offer"`, `"shop-purchase"`, `"item-worn"`, `"item-shown"`, `"decor-cycle"`, `"poke"` | yes | The event it waits for. |
 | `action` | the name of a `action` | no | The registered action for an action trigger. |
 | `item` | the name of a `item` | no | The item for a shop or item trigger. |
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
@@ -350,7 +350,7 @@ A sound played by a script or by a supported event.
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `sound` | string | yes | The sound member name without the sounds/ prefix. |
-| `trigger` | `"manual"`, `"action-start"`, `"shop-offer"`, `"shop-purchase"`, `"item-worn"`, `"item-shown"`, `"decor-cycle"` | yes | The event that plays it, or `manual` for a script. |
+| `trigger` | `"manual"`, `"action-start"`, `"shop-offer"`, `"shop-purchase"`, `"item-worn"`, `"item-shown"`, `"decor-cycle"`, `"poke"` | yes | The event that plays it, or `manual` for a script. |
 | `action` | the name of a `action` | no | The registered action for an action trigger. |
 | `item` | the name of a `item` | no | The item for a shop or item trigger. |
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |

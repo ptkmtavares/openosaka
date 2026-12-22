@@ -1,7 +1,7 @@
 //! A mod's reactions in the imported world.
 use openosaka_content::ContentStore;
 use openosaka_import::modpack;
-use openosaka_runtime::session::{Command, Session, SessionConfig};
+use openosaka_runtime::session::{Command, PokeTarget, Session, SessionConfig};
 
 use super::rules_mod;
 
@@ -42,6 +42,44 @@ fn a_purchase_is_reacted_to_when_the_shop_closes() {
         Ok(())
     })
     .expect("session");
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_click_on_her_is_reacted_to_and_a_click_beside_her_is_not() {
+    let scratch = openosaka_testkit::Scratch::new("reaction-poke");
+    let store = with_mod(
+        scratch.as_ref(),
+        "tickle",
+        r#"data:extend {
+  { type = "script", name = "tickle:giggle", run = function(a) a.emit("face", 0, 4, 2000); a.emit("stand", "2000t") end },
+  { type = "reaction", name = "tickle:poked", trigger = "poke", script = "tickle:giggle" },
+}"#,
+    );
+    let answered = |click: fn(&mut Session<'_>)| {
+        Session::with(&store, &SessionConfig::new(7), |session| {
+            session.step(30)?;
+            click(session);
+            for _ in 0..600 {
+                session.step(10)?;
+                if session.state().script.as_deref() == Some("tickle:giggle") {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .expect("session")
+    };
+    assert!(answered(|session| session.command(Command::Poke(PokeTarget::Actor)).expect("poke")));
+    assert!(answered(|session| {
+        session.frame().expect("frame");
+        let [left, top, right, bottom] = session.actor_rect().expect("rect").expect("she is shown");
+        let (width, height) = session.canvas_size();
+        let x = (f32::midpoint(left, right) * width as f32) as i32;
+        let y = (f32::midpoint(top, bottom) * height as f32) as i32;
+        session.command(Command::Click { x, y }).expect("click");
+    }));
+    assert!(!answered(|session| session.command(Command::Click { x: 2, y: 2 }).expect("click")));
 }
 
 #[test]

@@ -28,7 +28,8 @@
 //!   [`Command::SetSpeed`] runs several updates (or, below 1, fewer) per tick, [`Command::SetPaused`] none.
 //!   [`WorldState::updates`] counts engine updates.
 //! * **Player commands** are inputs the game has: [`Command::Click`] (a canvas pixel), [`Command::BuyOffer`] (a click
-//!   at the centre of the open shop offer) and [`Command::Menu`] (the menu's settings rows).
+//!   at the centre of the open shop offer), [`Command::Poke`] (a click on the actor) and [`Command::Menu`] (the menu's
+//!   settings rows).
 //! * **Debug commands** change the world on purpose, each through a mechanism the simulation already has (the
 //!   controller queue, the item setters, the shop open, the `ending` callback's flag), so the changed state evolves
 //!   by the normal rules: force or queue an action or clip ([`Command::ForceAction`], [`Command::PlayClip`],
@@ -90,6 +91,7 @@ use super::{
 };
 
 pub use super::build::ModReport;
+pub use crate::journal::PokeTarget;
 pub use super::physics::{BodyDeviation, ClothPiece, HairView, Physics};
 pub use command::{
     ActionInfo, ActionKind, Command, ItemInfo, MAX_SPEED, MAX_TIME_RATIO, Setting, Timing, actions, items,
@@ -230,9 +232,14 @@ impl<'s> Session<'s> {
             Command::Click { x, y } => {
                 let (x, y) = self.world.canvas_to_ui(x, y);
                 self.world.pointer.scripted_click(x, y);
+                self.world.pointer.tap(x, y);
                 Ok(())
             }
             Command::BuyOffer => self.buy_offer(),
+            Command::Poke(PokeTarget::Actor) => {
+                self.world.pointer.poke();
+                Ok(())
+            }
             Command::Menu(row) => {
                 self.world.apply_menu(row).map_err(|error| CommandError::Menu(error.to_string()))?;
                 self.canvas_changed |= matches!(row, MenuCommand::Resolution(_) | MenuCommand::Clip(_));

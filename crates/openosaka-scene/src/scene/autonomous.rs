@@ -17,6 +17,7 @@ use crate::physics::wind::Wind;
 
 mod build;
 mod fan;
+mod hit;
 mod observe;
 mod pass;
 mod prepare;

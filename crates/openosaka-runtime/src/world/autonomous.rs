@@ -27,7 +27,7 @@ use super::passes::interaction;
 use super::profile::{self, ProfileError};
 use super::shared::{CanvasMove, Frame, MenuCommand, MenuValues};
 use super::transition::{PoseBoundary, Step, Transition};
-use crate::journal::{EntryKind, Journal, MenuEntry, PointerInput};
+use crate::journal::{EntryKind, Journal, MenuEntry, PointerInput, PokeTarget};
 use crate::persistence::ProfileStore;
 use crate::saves::OwnedItems;
 use openosaka_config::{Pacing, VisualOptions};
@@ -552,6 +552,7 @@ impl Autonomous<'_> {
     /// run the logic and the strict secondary physics without emitting any presentation.
     pub fn pass(&mut self, callbacks: u32, capture_state: bool) -> Result<(), WorldError> {
         self.follow_date();
+        self.test_tap()?;
         for callback in 0..callbacks {
             let last_callback = callback + 1 == callbacks;
             self.update_callback()?;
@@ -566,6 +567,22 @@ impl Autonomous<'_> {
         }
         self.scene.finish_pass();
         self.settle_audio();
+        Ok(())
+    }
+
+    /// Turns a click without a drag into a poke when it falls on the actor and the open TV shop does not cover her there.
+    /// Read before the pass's updates, while the camera of the frame the player clicked is still the scene's.
+    fn test_tap(&mut self) -> Result<(), WorldError> {
+        let Some((x, y)) = self.pointer.take_tap() else { return Ok(()) };
+        let (width, height) = self.overlays.ui_viewport;
+        if self.sim.shop().open && Shop::hit_test((x, y), (width, height)) {
+            return Ok(());
+        }
+        // The centre of the clicked pixel, in fractions of the frame the canvas shows.
+        let point = [(x as f32 + 0.5) / width as f32, (y as f32 + 0.5) / height as f32];
+        if self.scene.actor_at(point)? {
+            self.pointer.poke();
+        }
         Ok(())
     }
 
@@ -584,6 +601,12 @@ impl Autonomous<'_> {
         // The journal keeps the shop click the step takes (after autobuy, so a replay needs no autobuy) and the
         // update it belongs to.
         let (u, click_ui) = (self.sim.updates(), shop_input.click);
+        if self.pointer.take_poke() {
+            self.sim.poke();
+            if let Some(journal) = &self.journal {
+                journal.record(u, EntryKind::Poke(PokeTarget::Actor));
+            }
+        }
         let frame = self.sim.step(INTERVAL_MS, shop_input).inspect_err(|error| blame(self.culprit, error))?;
         self.journal_check();
         if frame.frozen {

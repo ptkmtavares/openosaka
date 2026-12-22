@@ -5,7 +5,7 @@ use openosaka_sim::{Date, Tables, items::ItemKind, layer::Layers, registry::Kind
 
 use super::Needs;
 use super::error::{CommandError, Limit};
-use crate::journal::PointerInput;
+use crate::journal::{PointerInput, PokeTarget};
 use crate::world::shared::MenuCommand;
 
 /// Largest [`Command::SetSpeed`]: engine updates per tick. A tick runs them one pass each, so this bounds the work
@@ -42,7 +42,7 @@ pub enum Setting {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Command {
-    /// A left click at a canvas pixel. Only the shop offer reacts to it.
+    /// A left click at a canvas pixel: the open shop offer takes it, and one that falls on the actor pokes her.
     Click {
         /// Canvas pixel column.
         x: i32,
@@ -52,6 +52,9 @@ pub enum Command {
     /// Clicks the open shop offer to buy it: [`CommandError::NoOffer`], [`CommandError::OfferNotWaiting`] or
     /// [`CommandError::Unaffordable`] when there is nothing to buy.
     BuyOffer,
+    /// The player clicks the actor without dragging: the next update carries the `poke` event of the rules. The window
+    /// turns a click that falls on her into this.
+    Poke(PokeTarget),
     /// The camera input and shop click one update took, as the session journal recorded them: the shop click (in UI
     /// pixels, not canvas pixels) is taken by the next update, and so is the camera input. A replay sends it at the
     /// update the journal gave.

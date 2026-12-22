@@ -100,7 +100,7 @@ const CONDITION: Shape = Shape::Function("(f: Facts) -> boolean");
 
 /// The events an `audio_event` can play on, and `manual` for one a script plays.
 pub(crate) const TRIGGERS: &[&str] =
-    &["manual", "action-start", "shop-offer", "shop-purchase", "item-worn", "item-shown", "decor-cycle"];
+    &["manual", "action-start", "shop-offer", "shop-purchase", "item-worn", "item-shown", "decor-cycle", "poke"];
 
 /// The effects picking a script can have on the actor. Source: `0044bf80`.
 const EFFECTS: &[&str] =

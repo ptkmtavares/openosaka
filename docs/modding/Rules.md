@@ -156,7 +156,7 @@ loads. A name computed by a script is checked when that command runs.
 
 A `reaction` runs a script after something happens. Its `trigger` and the fields that go with it are the ones of an
 [event sound](Sounds.md#event-sounds), without `manual`: `action-start`, `shop-offer`, `shop-purchase`, `item-worn`,
-`item-shown` and `decor-cycle`.
+`item-shown`, `decor-cycle` and `poke`.
 
 ```lua
 data:extend {
@@ -178,8 +178,22 @@ reaction are ignored. Reactions that wait together run one after the other, in t
 false answer drops the reaction until its event happens again. A reaction can run while she sleeps, so guard a script
 that gets her up with `not f.sleeping`.
 
+`poke` has no other field. It happens when the player clicks her without dragging: a drag turns the camera, and a click
+on the open TV screen buys the offer instead. She answers when she is free, so a click during a long action is answered
+after it.
+
+```lua
+data:extend {
+  { type = "script", name = "tickle:giggle", run = function(a)
+    a.emit("face", 0, 4, 2000)
+    a.emit("stand", "2000t")
+  end },
+  { type = "reaction", name = "tickle:poked", trigger = "poke", script = "tickle:giggle" },
+}
+```
+
 `world_state` in `openosaka debug run` and `debug mcp` lists the reaction whose script is queued as `reaction` and the
-ones that wait as `waiting_reactions`.
+ones that wait as `waiting_reactions`. The `poke` tool clicks her there.
 
 ## Layers
 

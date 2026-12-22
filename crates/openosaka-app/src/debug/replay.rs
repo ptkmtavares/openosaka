@@ -227,7 +227,7 @@ impl Cursor {
         while let Some(entry) = self.bundle.entries.get(self.next).filter(|entry| entry.u <= target) {
             let entry = entry.clone();
             let inputs = match &entry.kind {
-                EntryKind::Pointer(_) | EntryKind::Check { .. } | EntryKind::Date(_) => true,
+                EntryKind::Pointer(_) | EntryKind::Poke(_) | EntryKind::Check { .. } | EntryKind::Date(_) => true,
                 EntryKind::Menu(menu) => !matches!(menu, MenuEntry::Sound(_)),
                 _ => false,
             };
@@ -245,6 +245,9 @@ impl Cursor {
             match &entry.kind {
                 EntryKind::Pointer(input) => session
                     .command(Command::Pointer(*input))
+                    .map_err(|error| Stop::Refused(format!("journal entry at update {}: {error}", entry.u)))?,
+                EntryKind::Poke(target) => session
+                    .command(Command::Poke(*target))
                     .map_err(|error| Stop::Refused(format!("journal entry at update {}: {error}", entry.u)))?,
                 EntryKind::Menu(menu) if inputs => session
                     .command(Command::Menu(menu.command()))

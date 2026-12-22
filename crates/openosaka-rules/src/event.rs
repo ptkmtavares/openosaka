@@ -40,11 +40,13 @@ pub enum EventSelector {
         /// Case-sensitive receiver key.
         item: String,
     },
+    /// The player clicks the actor.
+    Poke,
 }
 
 /// The values of `trigger` that name an event.
-pub(crate) const EVENT_TRIGGERS: [&str; 6] =
-    ["action-start", "shop-offer", "shop-purchase", "item-worn", "item-shown", "decor-cycle"];
+pub(crate) const EVENT_TRIGGERS: [&str; 7] =
+    ["action-start", "shop-offer", "shop-purchase", "item-worn", "item-shown", "decor-cycle", "poke"];
 
 /// The event `trigger` of `prototype` names, or `None` for a value that names no event. Fails on a field the prototype
 /// has besides `own`, `type`, `name`, `trigger` and the fields of that event.
@@ -58,6 +60,7 @@ pub(crate) fn read(
         "action-start" => &["action"],
         "shop-offer" | "shop-purchase" | "item-worn" | "item-shown" => &["item"],
         "decor-cycle" => &["decor", "clip"],
+        "poke" => &[],
         _ => return Ok(None),
     };
     let accepted: Vec<&str> = ["type", "name", "trigger"].iter().chain(own).chain(fields).copied().collect();
@@ -69,6 +72,7 @@ pub(crate) fn read(
         "shop-purchase" => EventSelector::ShopPurchase { item: text("item")? },
         "item-worn" => EventSelector::ItemWorn { item: text("item")? },
         "item-shown" => EventSelector::ItemShown { item: text("item")? },
+        "poke" => EventSelector::Poke,
         _ => EventSelector::DecorCycle { decor: text("decor")?, clip: text("clip")? },
     }))
 }

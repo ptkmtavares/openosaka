@@ -10,7 +10,7 @@
 use std::error::Error;
 
 use openosaka_config::cli::SettingsArgs;
-use openosaka_runtime::session::Command;
+use openosaka_runtime::session::{Command, PokeTarget};
 use rmcp::{
     ErrorData, ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -26,7 +26,7 @@ use super::{
 };
 
 const INSTRUCTIONS: &str = "Debug server for the Osaka simulation. Call world_start first. Time only advances in world_step; \
-every command (force_action, force_script, play_animation, walk_to, set_*, item_*, shop_*, trigger_ending, config_set) takes effect at the \
+every command (force_action, force_script, play_animation, walk_to, poke, set_*, item_*, shop_*, trigger_ending, config_set) takes effect at the \
 next world_step, so step a few ticks and then read world_state (or events_drain). Names for actions, animations and items come \
 from list_actions, list_animations and list_items; a wrong name is refused with the valid ones listed.";
 
@@ -288,7 +288,16 @@ impl Server {
         self.call(params::just(Command::BuyOffer)).await
     }
 
-    #[tool(description = "A left click at a canvas pixel; only the shop offer reacts.")]
+    #[tool(
+        description = "Clicks the actor, as a click without a drag on her does in the window: the reactions and sounds with the `poke` trigger hear it."
+    )]
+    async fn poke(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
+        self.call(params::just(Command::Poke(PokeTarget::Actor))).await
+    }
+
+    #[tool(
+        description = "A left click at a canvas pixel: the open shop offer takes it, and one that falls on the actor pokes her."
+    )]
     async fn shop_click(&self, Parameters(p): Parameters<params::ShopClick>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await
     }

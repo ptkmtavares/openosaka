@@ -29,6 +29,10 @@ struct PointerState {
     position: Option<(f64, f64)>,
     /// The shop click the next step takes, in canvas pixels.
     shop_click: Option<(i32, i32)>,
+    /// A click without a drag not yet tested against the actor, in canvas pixels.
+    tap: Option<(i32, i32)>,
+    /// A click on the actor the next update takes.
+    poke: bool,
     /// Motion not yet taken, in device units; the fraction carries to the next update.
     motion: (f64, f64),
     /// Whole wheel units (120 per notch) not yet taken.
@@ -78,6 +82,28 @@ impl CameraPointer {
     pub fn click(&self, canvas_pixel: impl FnOnce((f64, f64)) -> Option<(i32, i32)>) {
         let mut state = self.state();
         state.shop_click = state.position.and_then(canvas_pixel);
+        state.tap = state.shop_click;
+    }
+
+    /// A click without a drag at canvas pixel `(x, y)`: the world tests it against the actor, and one that falls on her
+    /// pokes her. The shop click is [`Self::scripted_click`].
+    pub fn tap(&self, x: i32, y: i32) {
+        self.state().tap = Some((x, y));
+    }
+
+    /// Takes the click not yet tested against the actor.
+    pub(super) fn take_tap(&self) -> Option<(i32, i32)> {
+        self.state().tap.take()
+    }
+
+    /// The next update pokes the actor.
+    pub(super) fn poke(&self) {
+        self.state().poke = true;
+    }
+
+    /// Takes the pending poke once.
+    pub(super) fn take_poke(&self) -> bool {
+        std::mem::take(&mut self.state().poke)
     }
 
     /// A left click at canvas pixel `(x, y)` from `--click`, taken by the next step. A later click before that step
@@ -125,6 +151,7 @@ impl CameraPointer {
     pub fn release(&self) {
         let mut state = self.state();
         state.shop_click = None;
+        state.tap = None;
         state.left = false;
         state.shift = false;
         state.release_pending = None;

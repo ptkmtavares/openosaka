@@ -427,6 +427,21 @@ pub(super) fn for_each_weighted(
     Ok(())
 }
 
+/// The posed position of every vertex row of a skinned geometry with `lanes` weights, in world units: `palettes` are
+/// the bones of its material in slot order. `None` for a row that weighs nothing.
+pub(crate) fn skinned_positions<'a>(
+    rows: impl Iterator<Item = &'a [u8]> + 'a,
+    lanes: usize,
+    palettes: &'a [Mat4],
+) -> impl Iterator<Item = Option<Vec3>> + 'a {
+    let slots: [u8; 256] = core::array::from_fn(|slot| slot as u8);
+    let bones = palettes.len().min(slots.len());
+    rows.map(move |row| {
+        let vertex = parse(row, &slots[..bones], lanes);
+        vertex.weighs().then(|| skin(palettes, &vertex).0)
+    })
+}
+
 /// Fewest vertices a bone must carry (the most) for the radius of its capsule to be derived from them: a percentile of fewer
 /// than this is the position of one or two stray vertices, not the thickness of a limb (the measured bones carry 17 to 56).
 pub(super) const MIN_FIT_VERTICES: usize = 8;

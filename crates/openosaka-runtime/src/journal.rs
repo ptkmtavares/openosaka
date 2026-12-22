@@ -328,6 +328,15 @@ impl PointerInput {
     }
 }
 
+/// What a click without a drag fell on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PokeTarget {
+    /// The actor.
+    Actor,
+}
+
 /// A menu row that changed the world. The menu's sound cues are not journaled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -377,6 +386,8 @@ pub enum EntryKind {
     Pointer(PointerInput),
     /// A menu row applied between updates `u - 1` and `u`.
     Menu(MenuEntry),
+    /// A poke the update that starts at `u` took.
+    Poke(PokeTarget),
     /// The simulation state after update `u`: the RNG word (8 hex digits) and the pose digest (16 hex digits).
     Check {
         /// The simulation's RNG state word.

@@ -508,6 +508,11 @@ impl<'a> PoseState<'a> {
         Ok(self.node(id)?.name)
     }
 
+    /// The parent in the hierarchy the actor's matrices follow: the external actor attachment included.
+    pub(crate) fn actor_parent(&self, id: PoseNodeId) -> Result<Option<PoseNodeId>, SceneError> {
+        Ok(self.node(id)?.actor_parent.map(PoseNodeId))
+    }
+
     /// Returns the HGM-owned parent, excluding the external actor attachment.
     pub fn source_parent(&self, id: PoseNodeId) -> Result<Option<PoseNodeId>, SceneError> {
         Ok(self.node(id)?.source_parent.map(PoseNodeId))

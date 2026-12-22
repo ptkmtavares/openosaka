@@ -182,7 +182,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
             // Native close works from every panel and dialog state: the normal exit path saves.
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::CursorMoved { position, .. } => {
-                if let Some((_, start, moved)) = self.pending_shop.as_mut() {
+                if let Some((_, start, moved)) = self.pending_click.as_mut() {
                     let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
                     *moved |= (position.x - start.0).hypot(position.y - start.1) > CLICK_SLOP * scale;
                 }
@@ -272,7 +272,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 self.request_present();
             }
             WindowEvent::Focused(false) => {
-                self.pending_shop = None;
+                self.pending_click = None;
                 self.camera_held = false;
                 self.touch.cancel();
                 self.pointer.release();
@@ -377,7 +377,7 @@ impl App<'_, '_> {
             self.end(Input::Camera);
             self.end(Input::Shift);
             self.touch.cancel();
-            self.pending_shop = None;
+            self.pending_click = None;
             self.router.set_controls(settings.controls.clone());
             self.settings.controls = settings.controls.clone();
             self.settings.drag = settings.drag;
@@ -665,11 +665,20 @@ impl App<'_, '_> {
         self.pointer.wheel_units(gesture.zoom);
         if let Some((start, end)) = gesture.tap
             && let (Some(start), Some(end)) = (self.canvas_position(start), self.canvas_position(end))
-            && openosaka_sim::shop::Shop::hit_test(start, self.ui_viewport)
+        {
+            self.click_without_drag(start, end);
+        }
+    }
+
+    /// A press and release of the game that stayed put: the TV shop takes one inside its screen, and the world tests
+    /// every one against the actor.
+    fn click_without_drag(&self, start: (i32, i32), end: (i32, i32)) {
+        if openosaka_sim::shop::Shop::hit_test(start, self.ui_viewport)
             && openosaka_sim::shop::Shop::hit_test(end, self.ui_viewport)
         {
             self.pointer.scripted_click(end.0, end.1);
         }
+        self.pointer.tap(end.0, end.1);
     }
 
     /// Runs the game at `milli` thousandths of the original's speed and marks it in the tray menu.
@@ -719,15 +728,13 @@ impl App<'_, '_> {
     ) {
         let left = trigger == Trigger::Button(Button::Left);
         if !pressed {
-            if self.pending_shop.as_ref().is_some_and(|(key, _, _)| *key == trigger)
-                && let Some((_, start, moved)) = self.pending_shop.take()
+            if self.pending_click.as_ref().is_some_and(|(key, _, _)| *key == trigger)
+                && let Some((_, start, moved)) = self.pending_click.take()
                 && !moved
                 && !menu_visible
                 && let (Some(start), Some(end)) = (self.canvas_position(start), self.pointer_canvas())
-                && openosaka_sim::shop::Shop::hit_test(start, self.ui_viewport)
-                && openosaka_sim::shop::Shop::hit_test(end, self.ui_viewport)
             {
-                self.pointer.scripted_click(end.0, end.1);
+                self.click_without_drag(start, end);
             }
             // The release of the press that closed the panel belongs to the panel, and so does one while it is open.
             let swallowed = left && self.hud.as_mut().is_some_and(|hud| std::mem::take(&mut hud.swallow_release));
@@ -752,7 +759,7 @@ impl App<'_, '_> {
                     if self.region() != Region::Window
                         && let Some(position) = self.pointer.last_position()
                     {
-                        self.pending_shop = Some((trigger, position, false));
+                        self.pending_click = Some((trigger, position, false));
                     }
                 } else {
                     self.start(input);
@@ -786,7 +793,7 @@ impl App<'_, '_> {
             Input::Exit => {}
             Input::Menu => {
                 self.touch.cancel();
-                self.pending_shop = None;
+                self.pending_click = None;
                 self.camera_held = false;
                 if self.hud.is_some() {
                     self.open_menu();

@@ -79,6 +79,7 @@ The `trigger` field selects when it plays. Action and item names are case-sensit
 - `shop-offer` and `shop-purchase`, with `item`.
 - `item-worn`, with an accessory or clothing `item`.
 - `item-shown`, with a room-object `item`.
+- `poke`, with no selector fields: the player clicks her without dragging.
 - `manual`, with no selector fields. Queue it in a script with `a.sound("stand-tap:tap")`.
 
 To play a sound at a point inside a clip, call a manual event from a

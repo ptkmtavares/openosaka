@@ -24,6 +24,8 @@ enum Kind {
     Worn(usize),
     /// The room item becomes shown.
     Shown(usize),
+    /// The actor is clicked.
+    Poke,
     /// A decoration's animation cycle picks the clip whose ticket range is `start..end` at a cycle boundary.
     Cycle { decor: String, family: String, ticks: u32, total: NonZeroU32, start: u32, end: u32 },
 }
@@ -46,6 +48,7 @@ impl Trigger {
             EventSelector::ItemShown { item } => {
                 Kind::Shown(receiver(item).filter(|&i| tables.receivers()[i].1 == ItemKind::RoomItem)?)
             }
+            EventSelector::Poke => Kind::Poke,
             EventSelector::DecorCycle { decor, clip } => {
                 let decoration = content.room_decorations().iter().find(|entry| entry.id == *decor)?;
                 let cycle = decoration.animation.as_ref()?;
@@ -82,6 +85,7 @@ impl Trigger {
             Kind::Worn(_) => 3,
             Kind::Shown(_) => 4,
             Kind::Cycle { .. } => 5,
+            Kind::Poke => 6,
         }
     }
 }
@@ -159,6 +163,7 @@ impl Watcher {
                 Kind::ActionStart(_) => false,
                 Kind::Offer(item) => offer == Some(*item) && offer != self.offer,
                 Kind::Purchase(item) => charge == Some(*item),
+                Kind::Poke => sim.poked(),
                 Kind::Worn(_) | Kind::Shown(_) => {
                     let current = holds(trigger, sim);
                     let rising = current && !entry.latched;
