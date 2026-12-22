@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `reaction`, `obstacle`, `counter`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `reaction`, `obstacle`, `counter`, `camera_shot`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -120,6 +120,17 @@ A number the scripts of a mod count, which the save keeps from run to run: `a.co
 |---|---|---|---|
 | `max` | whole number | yes | The most it holds, from 1 to 16777216; counting past it stops there. |
 | `reset` | `"never"`, `"wake"`, `"day"` | no | When it goes back to 0 by itself: `never`, the default; `wake`, when the actor wakes up; `day`, once the calendar date is another than that of its last change. |
+
+### `camera_shot`
+
+A framing of the camera that `a.shot` shows for a while. The camera glides to it and back. It is not shown while the player's camera is in control, and the ending scene wins over it.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `x` | number | no | Room X of the point it looks at, with `z`. Without the two it follows her. |
+| `z` | number | no | Room Z of the point it looks at. |
+| `y` | number | no | Height it looks at in room units, above the floor or, when it follows her, above her feet. 30 by default. |
+| `zoom` | number | yes | How wide it frames, from 500 (close) to 2700 (the whole room). |
 
 ### `option`
 
@@ -449,6 +460,7 @@ Only `a` has these, which queue commands and draw.
 | `unwear` | `(accessory: string) -> ()` | Queues taking off the accessory and the pieces of its `set`. |
 | `show` | `(prop: string) -> ()` | Queues showing the `prop`, in command order. |
 | `hide` | `(prop: string) -> ()` | Queues hiding the `prop`, in command order. |
+| `shot` | `(shot: string, ms: number) -> ()` | Queues framing the camera as the `camera_shot` says for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing, and the player's own camera wins over it. |
 | `say` | `(speech: string, ms: number) -> ()` | Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing. |
 | `give` | `(item: string) -> ()` | Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one she already owns. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |

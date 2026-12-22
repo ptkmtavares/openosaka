@@ -312,6 +312,30 @@ pub(crate) const KINDS: &[Kind] = &[
         ],
     },
     Kind {
+        name: "camera_shot",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A framing of the camera that `a.shot` shows for a while. The camera glides to it and back. It is not \
+                  shown while the player's camera is in control, and the ending scene wins over it.",
+        fields: &[
+            field(
+                "x",
+                Shape::Number,
+                false,
+                "Room X of the point it looks at, with `z`. Without the two it follows her.",
+            ),
+            field("z", Shape::Number, false, "Room Z of the point it looks at."),
+            field(
+                "y",
+                Shape::Number,
+                false,
+                "Height it looks at in room units, above the floor or, when it follows her, above her feet. 30 by \
+                 default.",
+            ),
+            field("zoom", Shape::Number, true, "How wide it frames, from 500 (close) to 2700 (the whole room)."),
+        ],
+    },
+    Kind {
         name: "option",
         family: Family::Tables,
         moddable: true,
@@ -865,6 +889,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "counter"
             | "obstacle"
             | "option"
+            | "camera_shot"
             | "prop"
             | "speech"
             | "command"

@@ -79,6 +79,13 @@ pub enum CallbackEvent {
         /// How long it shows, in milliseconds.
         ms: f32,
     },
+    /// A script's `a.shot`. Not in the original.
+    Shot {
+        /// The camera shot's name.
+        name: Arc<str>,
+        /// How long it shows, in milliseconds.
+        ms: f32,
+    },
     /// A script's `a.give`. Not in the original.
     Gift {
         /// The item key.

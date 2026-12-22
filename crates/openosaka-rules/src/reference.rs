@@ -103,6 +103,12 @@ pub const ACTOR: &[Member] = &[
     member("show", "(prop: string) -> ()", "Queues showing the `prop`, in command order."),
     member("hide", "(prop: string) -> ()", "Queues hiding the `prop`, in command order."),
     member(
+        "shot",
+        "(shot: string, ms: number) -> ()",
+        "Queues framing the camera as the `camera_shot` says for `ms` milliseconds of the game, up to 60000, in command \
+         order. It replaces the one showing, and the player's own camera wins over it.",
+    ),
+    member(
         "say",
         "(speech: string, ms: number) -> ()",
         "Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in \

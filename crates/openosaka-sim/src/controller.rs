@@ -599,6 +599,12 @@ impl Controller {
                 index += 1;
                 continue;
             }
+            if let Some(name) = self.queue[index].name.camera_shot() {
+                let ms = self.queue[index].params.first().map_or(0.0, Token::number);
+                actor.callbacks.push(CallbackEvent::Shot { name: Arc::clone(name), ms });
+                index += 1;
+                continue;
+            }
             if let Some(key) = self.queue[index].name.gift() {
                 actor.callbacks.push(CallbackEvent::Gift { key: Arc::clone(key) });
                 index += 1;
@@ -794,7 +800,7 @@ impl Controller {
             // No registered action has an empty name. Keep the stock routine layout for ordinary commands: a cue is an
             // empty name followed by its text, a wardrobe change with `+` or `-` before the accessory, a prop change with
             // `>` (show) or `<` (hide) before the element, a speech balloon with `!` before the texture, a gift with `*`
-            // before the item, a count with `#` before the counter.
+            // before the item, a count with `#` before the counter, a camera shot with `@` before the shot.
             if let Some((key, wear)) = command.name.wardrobe() {
                 out.text("")?;
                 out.text(&format!("{}{key}", if wear { '+' } else { '-' }))?;
@@ -804,6 +810,9 @@ impl Controller {
             } else if let Some(texture) = command.name.speech() {
                 out.text("")?;
                 out.text(&format!("!{texture}"))?;
+            } else if let Some(name) = command.name.camera_shot() {
+                out.text("")?;
+                out.text(&format!("@{name}"))?;
             } else if let Some(key) = command.name.gift() {
                 out.text("")?;
                 out.text(&format!("*{key}"))?;

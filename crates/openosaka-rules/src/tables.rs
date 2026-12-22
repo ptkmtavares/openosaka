@@ -6,6 +6,7 @@
 //! the wardrobe's order), so every list keeps the order of its declarations.
 
 mod audio_events;
+mod camera;
 mod catalog;
 mod counters;
 mod faces;
@@ -18,6 +19,7 @@ mod sound;
 mod world;
 
 pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
+pub use camera::CameraShotDef;
 pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName, PropDef};
 pub use counters::{CounterDef, CounterReset};
 pub use faces::FaceDef;
@@ -61,6 +63,8 @@ pub struct TableDefs {
     pub obstacles: Vec<ObstacleDef>,
     /// The options the mods offer the player, in declaration order.
     pub options: Vec<OptionDef>,
+    /// The camera framings of the mods, in declaration order.
+    pub camera_shots: Vec<CameraShotDef>,
     /// Added presentation sounds and their triggers.
     pub audio_events: Vec<AudioEventDef>,
     /// Named points on character animation clips.
@@ -308,6 +312,7 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "counter" => counters::declare_counter(defs, prototype, name, what),
         "obstacle" => obstacles::declare_obstacle(defs, prototype, name, what),
         "option" => options::declare_option(defs, prototype, name, what),
+        "camera_shot" => camera::declare_camera_shot(defs, prototype, name, what),
         "action" => items::declare_action(defs, prototype, name, what),
         "face" => faces::declare_face(defs, prototype, name, what),
         "audio_event" => audio_events::declare_audio_event(defs, prototype, name, what),

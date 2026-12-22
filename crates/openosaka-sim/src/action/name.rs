@@ -20,6 +20,8 @@ enum Repr {
     Prop(Arc<str>, bool),
     /// The texture of a speech balloon to show for the command's one parameter, in milliseconds.
     Speech(Arc<str>),
+    /// A camera shot to show for the command's one parameter, in milliseconds.
+    Shot(Arc<str>),
     /// An item key she is given.
     Gift(Arc<str>),
     /// A counter that changes by the command's one parameter.
@@ -84,6 +86,19 @@ impl Name {
         }
     }
 
+    /// Shows the camera shot `name` for the command's parameter.
+    pub(crate) fn shot(name: impl Into<Arc<str>>) -> Self {
+        Self(Repr::Shot(name.into()))
+    }
+
+    /// The shot's name, when the name shows a camera shot.
+    pub(crate) fn camera_shot(&self) -> Option<&Arc<str>> {
+        match &self.0 {
+            Repr::Shot(name) => Some(name),
+            _ => None,
+        }
+    }
+
     /// Gives her the item `key`.
     pub(crate) fn give(key: impl Into<Arc<str>>) -> Self {
         Self(Repr::Gift(key.into()))
@@ -124,6 +139,7 @@ impl Name {
                 | Repr::Wardrobe(..)
                 | Repr::Prop(..)
                 | Repr::Speech(_)
+                | Repr::Shot(_)
                 | Repr::Gift(_)
                 | Repr::Count(_)
         )
@@ -141,6 +157,7 @@ impl Name {
             Repr::Prop(_, false) => 6,
             Repr::Prop(_, true) => 7,
             Repr::Speech(_) => 8,
+            Repr::Shot(_) => 9,
         }
     }
 
@@ -153,6 +170,7 @@ impl Name {
             | Repr::Wardrobe(text, _)
             | Repr::Prop(text, _)
             | Repr::Speech(text)
+            | Repr::Shot(text)
             | Repr::Gift(text)
             | Repr::Count(text) => text,
         }

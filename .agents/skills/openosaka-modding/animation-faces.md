@@ -14,6 +14,7 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
 - For words or a thought over her head, declare a [`speech`](../../../docs/modding/Rules.md#speech-balloons) image and
   queue `a.say(name, ms)`. The image carries the balloon and the text; check in a capture that it does not cover her
   face.
+- To draw the eye to a moment, declare a [`camera_shot`](../../../docs/modding/Rules.md#camera-shots) and call `a.shot(name, ms)` before the movement. Keep it short and rare (the player did not ask for it) and capture before, during and after.
 - Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip JSON compiled with
   `openosaka mod clip compile` for poses, render gates, materials and the face selector. Do not write a GLB writer:
   `openosaka mod clip dump <clip> <file>` writes any clip as [that JSON](../../../docs/modding/Animations.md#editing-a-clip-as-json),

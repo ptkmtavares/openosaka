@@ -648,7 +648,9 @@ impl Autonomous<'_> {
             &self.overlays.shop_roots,
         ))?;
         self.install_ending()?;
-        self.scene.set_camera_override(self.sim.camera_override());
+        // A mod's shot gives way to the ending and to the player's own camera.
+        let shot = self.scene.camera_is_free().then(|| self.sim.camera_shot()).flatten();
+        self.scene.set_camera_override(self.sim.camera_override().or(shot));
         if !frame.frozen {
             self.update_appearance(light_flag)?;
             // Wrapper `AddChild` moves (pickup/release) apply to the presented tree before this update's TRS writes.

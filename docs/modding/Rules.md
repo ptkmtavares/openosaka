@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, ambience, prop or speech. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, ambience, camera shot, prop or speech. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
@@ -498,6 +498,29 @@ data:extend {
   time, so another `a.say` replaces it.
 - It follows her while it shows, is drawn over the room and the shop, and is hidden while she is out of the room and
   during the ending.
+
+### Camera shots
+
+A `camera_shot` is a framing the camera takes while a script asks for it: `a.shot(name, ms)`, up to 60000 milliseconds
+of the game.
+
+```lua
+data:extend {
+  { type = "camera_shot", name = "tako:close", zoom = 600 },
+  { type = "camera_shot", name = "tako:desk", x = -60, z = -40, y = 40, zoom = 900 },
+  { type = "script", name = "tako:show", run = function(a)
+    a.shot("tako:close", 4000)
+    a.emit("stand", "4000t")
+  end },
+}
+```
+
+- `zoom` goes from 500, close, to 2700, the whole room. `x` and `z` in [room units](Room-and-Rig.md#the-floor) fix the
+  point it looks at; without them it follows her. `y` is the height looked at, 30 by default.
+- The camera glides to the shot and back. It takes effect in command order and does not wait; another `a.shot` replaces
+  it.
+- The player wins: nothing moves while the camera is set to manual, or after a drag or wheel turn until the camera
+  returns on its own. The ending scene wins too.
 
 ## Obstacles
 

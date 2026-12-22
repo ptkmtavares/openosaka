@@ -679,6 +679,11 @@ impl<'source> AutonomousScene<'source> {
         self.camera.auto_enabled()
     }
 
+    /// Whether the camera frames on its own: the automatic camera is on and no drag or wheel of the player holds it.
+    pub fn camera_is_free(&self) -> bool {
+        self.camera.auto_enabled() && self.camera.state().timer <= 0.0
+    }
+
     /// Restores the saved committed camera words (scalar, targetXYZ) through the verified setter math;
     /// the constructor FSM is untouched. See [`CameraController::load_committed`].
     pub fn load_committed_camera(&mut self, words: [u32; 4]) -> Result<(), SceneError> {

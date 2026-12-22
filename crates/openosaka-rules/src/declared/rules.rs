@@ -62,6 +62,8 @@ pub struct Rules {
     counters: HashSet<String>,
     /// The options declared.
     options: HashSet<String>,
+    /// The camera shots declared.
+    camera_shots: HashSet<String>,
     /// The slot of each face by its name.
     faces: HashMap<String, u32>,
     actions: HashMap<String, Layer>,
@@ -104,6 +106,7 @@ impl Rules {
         let mut accessories = HashSet::new();
         let mut counters = HashSet::new();
         let mut options = HashSet::new();
+        let mut camera_shots = HashSet::new();
         let mut props = HashMap::new();
         let mut speeches = HashMap::new();
         for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
@@ -119,6 +122,7 @@ impl Rules {
                 "accessory" => drop(accessories.insert(prototype.name.clone())),
                 "counter" => drop(counters.insert(prototype.name.clone())),
                 "option" => drop(options.insert(prototype.name.clone())),
+                "camera_shot" => drop(camera_shots.insert(prototype.name.clone())),
                 "speech" => {
                     if let Some(texture) = read::text(&prototype.table, "texture", &prototype.name)? {
                         speeches.insert(prototype.name.clone(), texture.into());
@@ -155,6 +159,7 @@ impl Rules {
             accessories,
             counters,
             options,
+            camera_shots,
             props,
             speeches,
             faces,
@@ -197,6 +202,11 @@ impl Rules {
     /// The speech texture equal to `texture`, shared with the declaration.
     pub fn declared_speech_texture(&self, texture: &str) -> Option<&Arc<str>> {
         self.speeches.values().find(|declared| declared.as_ref() == texture)
+    }
+
+    /// Whether `key` names a camera shot the rules declare.
+    pub fn names_camera_shot(&self, key: &str) -> bool {
+        self.camera_shots.contains(key)
     }
 
     /// Whether `key` names an option the rules declare.

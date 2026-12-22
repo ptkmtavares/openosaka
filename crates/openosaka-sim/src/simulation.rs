@@ -55,6 +55,7 @@ mod marker;
 mod reactions;
 pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, Owed, RoutineError};
+mod shot;
 mod speech;
 
 /// Capacity the expansion scratch and the controller's queue start at: the commands of the longest script, with room to
@@ -299,6 +300,8 @@ pub struct Simulation<'a> {
     picks: Option<Vec<PickReport>>,
     /// The speech balloon a script shows.
     balloon: Option<speech::Balloon>,
+    /// The camera shot a script shows.
+    shot: Option<shot::Shot>,
     decor: decor::Decor,
     reactions: reactions::Reactions,
     /// A click on the actor, which the next update takes.
@@ -400,6 +403,7 @@ impl<'a> Simulation<'a> {
             scripted_only: false,
             picks: None,
             balloon: None,
+            shot: None,
             decor,
             reactions: reactions::Reactions::default(),
             poke: false,
@@ -510,6 +514,7 @@ impl<'a> Simulation<'a> {
         }
         self.lighting = self.clock.tick(self.tables, dt);
         self.age_speech(dt);
+        self.age_shot(dt);
         self.remember_worn();
 
         let was_open = self.shop.is_open();
@@ -610,6 +615,7 @@ impl<'a> Simulation<'a> {
                 return;
             }
             CallbackEvent::Speech { texture, ms } => return self.say(texture, *ms),
+            CallbackEvent::Shot { name, ms } => return self.show_shot(name, *ms),
             CallbackEvent::Prop { element, shown } => {
                 self.actor.pose.set_gate(element, if *shown { 1.0 } else { 0.0 });
                 return;

@@ -92,6 +92,19 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Queues showing the camera shot `name` for `ms` milliseconds.
+    fn shot(&self, name: &str, ms: f64) -> mlua::Result<()> {
+        const MAX_MS: f64 = 60_000.0;
+        if !self.rules.names_camera_shot(name) {
+            return Err(mlua::Error::runtime(format!("`a.shot(\"{name}\")` names no camera_shot")));
+        }
+        if !(1.0..=MAX_MS).contains(&ms) {
+            return Err(mlua::Error::runtime(format!("`a.shot(\"{name}\", {ms})` shows from 1 to {MAX_MS} ms")));
+        }
+        self.out.borrow_mut().push(Command { name: Name::shot(name), params: Params::floats(&[ms as f32]) });
+        Ok(())
+    }
+
     /// Queues giving her the item `key`.
     fn give(&self, key: &str) -> mlua::Result<()> {
         // Only the item `ending` is of the class ending.
@@ -344,6 +357,7 @@ impl ActionApi {
             a.set(member, function(lua, &ambient, move |state, name: Word| state.prop(member, &name, shown))?)?;
         }
         a.set("say", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.say(&name, ms))?)?;
+        a.set("shot", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.shot(&name, ms))?)?;
         a.set(
             "count",
             function(lua, &ambient, |state, (name, delta): (Word, Option<f64>)| match delta {
