@@ -116,14 +116,13 @@ impl Prototypes {
         &self.touches
     }
 
-    /// Where an error about `prototype` points: the mod file that last changed it, else the file that declared it.
+    /// Where an error about `prototype` points: the mod file that changed it last, else the file that declared it, which
+    /// for a prototype removed and declared again is the second one.
     pub(crate) fn whereabouts(&self, prototype: &Prototype) -> String {
-        let changed = self.touches.iter().rev().find(|touch| {
-            touch.operation == Operation::Modify && touch.kind == prototype.kind && touch.name == prototype.name
-        });
-        match changed {
-            Some(touch) => format!("changed in {}", touch.file),
-            None => format!("declared in {}", prototype.origin),
+        let last = self.touches.iter().rev().find(|touch| touch.kind == prototype.kind && touch.name == prototype.name);
+        match last {
+            Some(touch) if touch.operation == Operation::Modify => format!("changed in {}", touch.file),
+            _ => format!("declared in {}", prototype.origin),
         }
     }
 }

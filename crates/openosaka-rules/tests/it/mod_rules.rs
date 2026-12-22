@@ -147,6 +147,19 @@ fn a_misspelled_key_of_a_fact_is_refused_when_the_rules_load() {
     Ruleset::with_mods(&[mod_rules("own", &[("helpers", helper)])]).expect("a mod's own `f` is its own");
 }
 
+/// A prototype a later file removed and declared again is that file's, whatever an earlier one did to the old one.
+#[test]
+fn an_error_points_at_the_last_file_that_touched_the_prototype() {
+    let first = ("10", r#"data:modify { type = "item", name = "milk", price = 2 }"#);
+    let second = (
+        "20",
+        r#"data:remove { type = "item", name = "milk" }
+           data:extend { { type = "item", name = "milk", class = "food", price = -1 } }"#,
+    );
+    let error = refusal(&[mod_rules("w", &[first, second])]).to_string();
+    assert!(error.contains("w/20.luau") && !error.contains("w/10.luau"), "{error}");
+}
+
 /// A declaration the game would never consume is refused, naming the mod's file and the field.
 #[test]
 fn a_declaration_nothing_consumes_is_refused() {
