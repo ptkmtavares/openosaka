@@ -2,6 +2,7 @@
 mod ambience;
 mod catalog;
 mod debugging;
+mod gifts;
 mod items;
 mod reactions;
 mod rules;

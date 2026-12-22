@@ -181,6 +181,9 @@ pub struct RegistryCandidate<'a> {
     pub owned: bool,
     /// Whether the receiver is present for the supplier or scene gate. Source: virtual +20.
     pub present: bool,
+    /// Whether the shop offers it; the ending does not wait for one it does not. Every receiver of the original is
+    /// offered.
+    pub offered: bool,
 }
 
 impl RegistryCandidate<'_> {
@@ -198,12 +201,13 @@ pub fn pick_candidate<'r, 'a>(
     balance: u32,
     rng: &mut Rng,
 ) -> Option<&'r RegistryCandidate<'a>> {
-    let primary =
-        |candidate: &RegistryCandidate<'_>| !candidate.owned && !candidate.is_ending && balance >= candidate.price;
+    let primary = |candidate: &RegistryCandidate<'_>| {
+        candidate.offered && !candidate.owned && !candidate.is_ending && balance >= candidate.price
+    };
     let copies =
         |candidate: &RegistryCandidate<'_>| if !candidate.is_accessory && !candidate.is_clothing { 4 } else { 1 };
     let primary_count: usize = candidates.iter().filter(|candidate| primary(candidate)).map(copies).sum();
-    let mut secondary = candidates.iter().filter(|candidate| !candidate.present);
+    let mut secondary = candidates.iter().filter(|candidate| candidate.offered && !candidate.present);
     if let (Some(sole), None) = (secondary.next(), secondary.next())
         && sole.is_ending
     {

@@ -42,6 +42,8 @@ pub struct Tables<'r> {
     ruleset: &'r Ruleset,
     /// `(key, class, price)` in key-byte order.
     pub(crate) receivers: Vec<(&'r str, ItemKind, u32)>,
+    /// The keys of the receivers the shop does not offer, which only mods declare.
+    unoffered: Vec<&'r str>,
     /// The accessories in constructor order.
     pub(crate) accessories: Vec<Accessory<'r>>,
     /// `(key, scene node)` of the accessories, in the same order.
@@ -144,6 +146,7 @@ impl<'r> Tables<'r> {
         Self {
             ruleset,
             receivers,
+            unoffered: defs.items.iter().filter(|item| !item.offered).map(|item| item.name.as_str()).collect(),
             accessories,
             nodes,
             entries,
@@ -192,6 +195,11 @@ impl<'r> Tables<'r> {
             .touches()
             .iter()
             .any(|touch| touch.operation == Operation::Add && touch.kind == "item" && touch.name == key)
+    }
+
+    /// Whether the shop offers the item `key`: a mod's item with `offered = false` is only given.
+    pub fn is_offered(&self, key: &str) -> bool {
+        !self.unoffered.contains(&key)
     }
 
     /// The receivers as `(key, class, price)` in key-byte order (`rules/items.luau`). The price is the minimum balance for

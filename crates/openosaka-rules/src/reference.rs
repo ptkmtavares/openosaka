@@ -92,6 +92,12 @@ pub const ACTOR: &[Member] = &[
     ),
     member("unwear", "(accessory: string) -> ()", "Queues taking off the accessory and the pieces of its `set`."),
     member(
+        "give",
+        "(item: string) -> ()",
+        "Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one \
+         she already owns.",
+    ),
+    member(
         "walk",
         "(x: number, z: number, blend: Blend) -> ()",
         "Queues a walk to the room position `x`, `z`. `blend` is `\"both\"`, `\"before\"`, `\"after\"` or `\"neither\"`.",

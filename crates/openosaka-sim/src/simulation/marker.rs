@@ -160,6 +160,8 @@ impl Simulation<'_> {
                 for command in &commands {
                     if let Some((key, wear)) = command.name.wardrobe() {
                         self.actor.callbacks.push(CallbackEvent::Wardrobe { key: Arc::clone(key), wear });
+                    } else if let Some(key) = command.name.gift() {
+                        self.actor.callbacks.push(CallbackEvent::Gift { key: Arc::clone(key) });
                     } else if command.name.is_audio_event() {
                         if !offline && let Some(events) = &mut self.action_witnesses {
                             events.push(ActionWitness::Sound { name: command.name.clone() });

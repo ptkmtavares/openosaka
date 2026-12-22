@@ -4,7 +4,7 @@ use openosaka_sim::Rng;
 use openosaka_sim::choice::Facts;
 use openosaka_sim::layer::Layers;
 use openosaka_sim::supplier::{
-    ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, second_supplier,
+    ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, pick_candidate, second_supplier,
 };
 
 fn inactive(_: &str) -> bool {
@@ -129,6 +129,7 @@ fn candidate_picker_resolves_a_sole_secondary_without_its_own_draw() {
         is_ending: true,
         owned: false,
         present: false,
+        offered: true,
     }];
     let mut input = inputs(&INACTIVE, &history);
     input.hour = 21;
@@ -139,6 +140,35 @@ fn candidate_picker_resolves_a_sole_secondary_without_its_own_draw() {
     let mut rng = Rng::new(0);
     assert_eq!(first(&input, 0, &mut rng), "japanet_ed");
     assert_eq!(rng.state(), 0x0026_9ec3);
+}
+
+#[test]
+fn an_item_the_shop_does_not_offer_is_never_picked_nor_awaited_by_the_ending() {
+    let ending = RegistryCandidate {
+        key: "ending",
+        price: 0,
+        is_accessory: false,
+        is_clothing: false,
+        is_ending: true,
+        owned: false,
+        present: false,
+        offered: true,
+    };
+    let gift = RegistryCandidate { key: "zzGift", is_ending: false, offered: false, ..ending };
+    let bought = RegistryCandidate { key: "milk", is_ending: false, owned: true, present: true, ..ending };
+
+    let mut rng = Rng::new(0);
+    let pick = pick_candidate(&[ending, bought, gift], 1_000, &mut rng).map(|candidate| candidate.key);
+    assert_eq!(pick, Some("ending"), "only the ending is still missing");
+
+    let unsold = RegistryCandidate { owned: false, present: false, ..bought };
+    let mut with_gift = Rng::new(42);
+    let mut without = Rng::new(42);
+    for _ in 0..8 {
+        let pick = pick_candidate(&[ending, unsold, gift], 1_000, &mut with_gift).map(|candidate| candidate.key);
+        assert_eq!(pick, pick_candidate(&[ending, unsold], 1_000, &mut without).map(|candidate| candidate.key));
+    }
+    assert_eq!(with_gift.state(), without.state(), "the gift takes no draw");
 }
 
 #[test]
@@ -267,6 +297,7 @@ fn random_candidates(stream: &mut Stream) -> Vec<RegistryCandidate<'static>> {
             is_ending: stream.flag(),
             owned: stream.flag(),
             present: stream.flag(),
+            offered: true,
         })
         .collect()
 }

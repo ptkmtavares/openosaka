@@ -217,6 +217,7 @@ fn show(saves: &Saves, name: &SaveName, playing: &SaveName, json: bool) -> Resul
     if json {
         let mut shown = info_json(&info, playing);
         shown["owned_items"] = json!(owned.items);
+        shown["gift_items"] = json!(owned.gifts);
         shown["kept_items"] = json!(owned.kept);
         println!("{}", serde_json::to_string_pretty(&shown)?);
         return Ok(());
@@ -229,6 +230,9 @@ fn show(saves: &Saves, name: &SaveName, playing: &SaveName, json: bool) -> Resul
             println!("  balance: {}", progress.balance);
             println!("  items:   {} owned of {} the save keeps a state for", progress.owned, progress.items);
             println!("  bought:  {}", if owned.items.is_empty() { "-".to_owned() } else { owned.items.join(", ") });
+            if !owned.gifts.is_empty() {
+                println!("  gifts:   {} (the shop does not sell them)", owned.gifts.join(", "));
+            }
             if !owned.kept.is_empty() {
                 println!("  kept:    {} (of mods that are not applied)", owned.kept.join(", "));
             }

@@ -22,6 +22,14 @@ pub fn eaten(items: &mut Items<'_>, params: &Params) {
     }
 }
 
+/// `a.give`: she owns `key`, as after a purchase that costs nothing. One she already owns stays as it is, so that an
+/// accessory she wears is not taken off. Not in the original.
+pub(crate) fn give(items: &mut Items<'_>, key: &str) {
+    if !items.active(key) {
+        items.grant(key);
+    }
+}
+
 /// `roomOut` (`0044db20`) on the actor's instance element (`[actor+94]+10`): first token `in`
 /// (`0050d130`) sets its render gate (`+124`, model `+134`) to 1.0, `out` (`0050d13c`) to 0.0.
 /// Any other first token moves the element out of the room: translation X/Y/Z (`+4c/+64/+7c`,

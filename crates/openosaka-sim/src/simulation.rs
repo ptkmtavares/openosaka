@@ -558,6 +558,7 @@ impl<'a> Simulation<'a> {
     fn apply_callback(&mut self, event: &CallbackEvent) {
         let (kind, params) = match event {
             CallbackEvent::Call { kind, params } => (*kind, params),
+            CallbackEvent::Gift { key } => return callbacks::give(&mut self.items, key),
             CallbackEvent::Wardrobe { key, wear: true } => return callbacks::wear(self.tables, &mut self.items, key),
             CallbackEvent::Wardrobe { key, wear: false } => {
                 return callbacks::unwear(self.tables, &mut self.items, key);

@@ -33,7 +33,7 @@ fn card_image() -> Vec<u8> {
 }
 
 /// The names of the meshes only `model` has, among the models the scene loads.
-fn cushion_meshes(store: &ContentStore, model: &str) -> HashSet<String> {
+pub(super) fn cushion_meshes(store: &ContentStore, model: &str) -> HashSet<String> {
     let meshes = |model: &str| -> Vec<String> {
         store.load_model(model).expect("a model of the content").meshes.into_iter().map(|mesh| mesh.name).collect()
     };
@@ -43,7 +43,7 @@ fn cushion_meshes(store: &ContentStore, model: &str) -> HashSet<String> {
 }
 
 /// How many draws of the frame belong to the cushion.
-fn cushion_draws(session: &mut Session<'_>, cushion: &HashSet<String>) -> usize {
+pub(super) fn cushion_draws(session: &mut Session<'_>, cushion: &HashSet<String>) -> usize {
     let frame = session.frame().expect("the scene presents");
     frame.scene.draws.iter().filter(|draw| cushion.contains(draw.source_mesh_name)).count()
 }

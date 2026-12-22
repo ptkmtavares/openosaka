@@ -99,7 +99,8 @@ Something the shop sells and the actor can own: an accessory, a piece of clothin
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `class` | `"accessory"`, `"clothing"`, `"room"`, `"ending"` | yes | What the item is. An accessory item needs an `accessory` of its name and a piece of clothing a `garment` of its name. Only the item `ending` is of the class `ending`. |
-| `price` | whole number | yes | The balance the actor needs before the shop offers the item, which is also what it costs. |
+| `price` | whole number | no | The balance the actor needs before the shop offers the item, which is also what it costs. Needed unless `offered` is false. |
+| `offered` | boolean | no | `false` keeps the item out of the shop, the completion percent and what the ending waits for: she owns it only when a script gives it with `a.give`. `true` when absent; the item `ending` cannot be. |
 
 ### `accessory`
 
@@ -384,6 +385,7 @@ Only `a` has these, which queue commands and draw.
 | `sound` | `(name: string) -> ()` | Queues a manual `audio_event` for playback in command order. |
 | `wear` | `(accessory: string) -> ()` | Queues putting on the accessory, with the pieces of its `set`, in command order; she takes off the others of its bucket. Nothing happens to one she does not own. |
 | `unwear` | `(accessory: string) -> ()` | Queues taking off the accessory and the pieces of its `set`. |
+| `give` | `(item: string) -> ()` | Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one she already owns. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |
 | `walk_to` | `(object: string, blend: Blend) -> ()` | Queues a walk to the stored origin of the action object `object`. |

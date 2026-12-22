@@ -11,7 +11,7 @@ device name such as `con`. Examples: `main`, `no-spoilers`, `try_2`.
 
 ```sh
 openosaka save list                        # every save: balance, items owned, when it was last saved, which one plays
-openosaka save show [NAME]                 # one save in detail, with the items you bought (default: the one that plays)
+openosaka save show [NAME]                 # one save in detail, with the items you own (default: the one that plays)
 openosaka save grant NAME ITEM... [--money N]  # give a save items, set its balance
 openosaka save use NAME                    # the save that plays from the next start
 openosaka save create NAME                 # a new save from the original's fresh state

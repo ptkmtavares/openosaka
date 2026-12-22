@@ -67,6 +67,16 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Queues giving her the item `key`.
+    fn give(&self, key: &str) -> mlua::Result<()> {
+        // Only the item `ending` is of the class ending.
+        if !self.rules.names_item(key) || key == "ending" {
+            return Err(mlua::Error::runtime(format!("`a.give(\"{key}\")` names no item she can be given")));
+        }
+        self.out.borrow_mut().push(Command { name: Name::give(key), params: Params::NONE });
+        Ok(())
+    }
+
     /// Queues the walk group to `(x, z)`.
     fn walk(&self, x: f32, z: f32, blend: &str) -> mlua::Result<()> {
         let blend = blend_of(blend)?;
@@ -254,7 +264,7 @@ impl ActionApi {
     fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
         let shared = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
-        let a = lua.create_table_with_capacity(0, 32)?;
+        let a = lua.create_table_with_capacity(0, 34)?;
         populate(&a, &scalars(&actor.facts))?;
         populate(&a, &own_scalars(actor))?;
         add_shared(lua, &shared, &a, "a")?;
@@ -285,6 +295,7 @@ impl ActionApi {
         for (member, wear) in [("wear", true), ("unwear", false)] {
             a.set(member, function(lua, &ambient, move |state, key: Word| state.wardrobe(member, &key, wear))?)?;
         }
+        a.set("give", function(lua, &ambient, |state, key: Word| state.give(&key))?)?;
         a.set(
             "walk",
             function(lua, &ambient, |state, (x, z, blend): (f64, f64, Word)| state.walk(x as f32, z as f32, &blend))?,

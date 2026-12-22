@@ -66,6 +66,8 @@ pub struct OwnedItems {
     /// The keys of the owned items that have a price, in registry order. Items the game gives every save for nothing
     /// (the door, the chair, the television and the first clothes) have none and are left out.
     pub items: Vec<String>,
+    /// The keys of the owned items a mod gives and the shop does not sell (`offered = false`), in registry order.
+    pub gifts: Vec<String>,
     /// The keys of owned items that no installed ruleset declares: a mod's items the save keeps until the mod is back.
     pub kept: Vec<String>,
 }
@@ -79,6 +81,12 @@ impl OwnedItems {
                 .receivers()
                 .iter()
                 .filter(|&&(key, _, price)| price > 0 && items.active(key))
+                .map(|&(key, ..)| key.to_owned())
+                .collect(),
+            gifts: tables
+                .receivers()
+                .iter()
+                .filter(|&&(key, ..)| !tables.is_offered(key) && items.active(key))
                 .map(|&(key, ..)| key.to_owned())
                 .collect(),
             kept: items

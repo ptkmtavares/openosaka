@@ -280,8 +280,16 @@ pub(crate) const KINDS: &[Kind] = &[
             field(
                 "price",
                 Shape::Whole,
-                true,
-                "The balance the actor needs before the shop offers the item, which is also what it costs.",
+                false,
+                "The balance the actor needs before the shop offers the item, which is also what it costs. Needed unless \
+                 `offered` is false.",
+            ),
+            field(
+                "offered",
+                Shape::Boolean,
+                false,
+                "`false` keeps the item out of the shop, the completion percent and what the ending waits for: she owns it \
+                 only when a script gives it with `a.give`. `true` when absent; the item `ending` cannot be.",
             ),
         ],
     },

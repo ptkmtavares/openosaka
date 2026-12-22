@@ -4,6 +4,7 @@ use super::TableDefs;
 use crate::layer::Layer;
 use crate::read::{
     self, flag, only_fields, required_flag, required_number, required_text, required_whole, table, text, text_pair,
+    whole,
 };
 use crate::registry;
 use crate::vm::ScriptError;
@@ -30,8 +31,11 @@ pub struct ItemDef {
     pub name: String,
     /// The receiver class.
     pub class: ItemClass,
-    /// The price: the minimum balance for an offer and the amount charged.
+    /// The price: the minimum balance for an offer and the amount charged. An item the shop does not offer has none, 0.
     pub price: u32,
+    /// Whether the shop offers it. One it does not offer is not counted in the completion percent nor needed for the
+    /// ending: a script gives it with `a.give`.
+    pub offered: bool,
 }
 
 /// An accessory's look and `changeAcce` bucket.
@@ -215,7 +219,17 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
             )));
         }
     };
-    let price = required_whole(prototype, "price", u32::MAX, what)?;
+    let offered = flag(prototype, "offered", what)?.unwrap_or(true);
+    if !offered && class == ItemClass::Ending {
+        return Err(ScriptError::invalid(format!("{what}: `offered` is not for the ending")));
+    }
+    // A mod that takes an item out of the shop through `data.raw` leaves its price in place, which nothing then reads.
+    let price = if offered {
+        required_whole(prototype, "price", u32::MAX, what)?
+    } else {
+        whole(prototype, "price", u32::MAX, what)?;
+        0
+    };
     if !native_save::is_item_key(name.as_bytes()) {
         return Err(ScriptError::invalid(format!(
             "{what}: the name of an item is 1 to {} printable ASCII characters, as the save stores it",
@@ -225,7 +239,7 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
     if defs.items.iter().any(|item| item.name == name) {
         return Err(declared_twice(what));
     }
-    defs.items.push(ItemDef { name: name.to_owned(), class, price });
+    defs.items.push(ItemDef { name: name.to_owned(), class, price, offered });
     Ok(())
 }
 

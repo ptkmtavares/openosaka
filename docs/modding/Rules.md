@@ -246,7 +246,7 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
   A save made while a mod that removes a base item is on has no record of that item, and the game refuses the save
   without the mod; `openosaka mod build` warns about it.
 - The ending is offered when every other item has been bought, so every item a mod adds postpones it until the actor has
-  bought that one too.
+  bought that one too, unless the item is [a gift](#gifts).
 - `shop` and `ending` are one prototype each, named `shop` and `ending`: change them with `data:modify`.
 
 A node, a texture, a model or a clip group that a rule names must exist. The game looks for a node in the models it loads,
@@ -259,6 +259,27 @@ A save keeps what the game cannot place: a mod's item that is owned stays in the
 when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned. A save
 has 255 places. When the items of the mods that are on leave too few for those of the mods that are off, the game prints a
 warning and drops the ones that do not fit.
+
+### Gifts
+
+A script gives her an item with `a.give(key)`, and `offered = false` keeps an item out of the shop, so a gift is the only
+way to own it:
+
+```lua
+data:extend {
+  { type = "item", name = "myCharm", class = "room", offered = false },
+  { type = "script", name = "<mod>:parcel", run = function(a) a.give("myCharm") end },
+  { type = "reaction", name = "<mod>:thanks", trigger = "shop-purchase", item = "milk", script = "<mod>:parcel" },
+}
+```
+
+- `a.give` takes effect in command order, as a purchase that costs nothing: the item is hers, a room item appears and a
+  script can ask `f.active(key)`. It does nothing for one she already owns, and works for any item but `ending`.
+- An item with `offered = false` needs no `price`, and the shop never offers it. The completion percent does not count it,
+  the menu's shelf does not list it, and the ending does not wait for it. It needs no `shop_card`.
+- A gift she owns stays in the save. `openosaka save show` lists it, and `save grant` can give it.
+- Because `f.active(key)` reads it in every later run, a gift with no `item_model` also works as a yes-or-no memory that
+  the save keeps.
 
 ## Models, cards and images
 

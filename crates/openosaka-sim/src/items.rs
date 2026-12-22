@@ -45,6 +45,7 @@ pub fn from_save<'r>(tables: &Tables<'r>, items: &[SavedItem<'_>]) -> Items<'r> 
                 // Constructor-owned receivers get `vt+14(1)` (`0042f13e..00433e2a`); on `004e550c` that
                 // also calls `vt+1c(1)`, so `+29` is set (`00422390`).
                 present: constructor_owned,
+                offered: tables.is_offered(key),
             }
         })
         .collect::<Vec<_>>();

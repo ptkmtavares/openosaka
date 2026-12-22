@@ -16,6 +16,8 @@ enum Repr {
     AudioEvent(Arc<str>),
     /// An accessory key to put on (`true`) or take off.
     Wardrobe(Arc<str>, bool),
+    /// An item key she is given.
+    Gift(Arc<str>),
 }
 
 impl Name {
@@ -50,10 +52,23 @@ impl Name {
         }
     }
 
-    /// Whether the name is no action but a cue a script leaves in the queue: a sound or a wardrobe change. It takes
-    /// effect when the queue reaches it and takes no part in a blend.
+    /// Gives her the item `key`.
+    pub(crate) fn give(key: impl Into<Arc<str>>) -> Self {
+        Self(Repr::Gift(key.into()))
+    }
+
+    /// The item, when the name is a gift.
+    pub(crate) fn gift(&self) -> Option<&Arc<str>> {
+        match &self.0 {
+            Repr::Gift(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// Whether the name is no action but a cue a script leaves in the queue: a sound, a wardrobe change or a gift. It
+    /// takes effect when the queue reaches it and takes no part in a blend.
     pub(crate) fn is_cue(&self) -> bool {
-        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..))
+        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..) | Repr::Gift(_))
     }
 
     /// Which kind of thing the text names; names of different kinds are never equal.
@@ -63,6 +78,7 @@ impl Name {
             Repr::AudioEvent(_) => 1,
             Repr::Wardrobe(_, false) => 2,
             Repr::Wardrobe(_, true) => 3,
+            Repr::Gift(_) => 4,
         }
     }
 
@@ -70,7 +86,7 @@ impl Name {
     pub fn as_str(&self) -> &str {
         match &self.0 {
             Repr::Fixed(text) => text,
-            Repr::Shared(text) | Repr::AudioEvent(text) | Repr::Wardrobe(text, _) => text,
+            Repr::Shared(text) | Repr::AudioEvent(text) | Repr::Wardrobe(text, _) | Repr::Gift(text) => text,
         }
     }
 }

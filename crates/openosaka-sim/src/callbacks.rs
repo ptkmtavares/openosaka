@@ -65,6 +65,11 @@ pub enum CallbackEvent {
         /// Whether it goes on.
         wear: bool,
     },
+    /// A script's `a.give`. Not in the original.
+    Gift {
+        /// The item key.
+        key: Arc<str>,
+    },
 }
 
 mod actions;
@@ -72,4 +77,4 @@ mod effects;
 
 pub use actions::{CallbackAction, FadeAction};
 pub use effects::{change_acce, change_cloth, eaten, ending, japanet, room_out};
-pub(crate) use effects::{unwear, unwear_active, wear};
+pub(crate) use effects::{give, unwear, unwear_active, wear};
