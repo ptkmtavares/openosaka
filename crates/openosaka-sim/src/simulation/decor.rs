@@ -1,0 +1,62 @@
+//! The conditions of the room's decorations (`decor_visibility`): which ones the rules show now. A condition draws
+//! nothing from the game, so it cannot change what the actor does.
+
+use super::{Simulation, SimulationError, World};
+use crate::choice::holds;
+use crate::script::with_condition_facts;
+use crate::supplier::hour_of_day;
+
+/// What the conditions answered last.
+pub(super) struct Decor {
+    /// The seed `f.draw` is fixed by, with the number of the hour.
+    seed: u32,
+    /// The hour of day last read, and how many times it has changed.
+    hour: i32,
+    hours: u64,
+    /// The answer of each condition, in declaration order.
+    shown: Vec<bool>,
+}
+
+impl Decor {
+    /// No condition read yet; `conditions` is how many the rules declare.
+    pub(super) fn new(seed: u32, conditions: usize) -> Self {
+        Self { seed, hour: -1, hours: 0, shown: vec![false; conditions] }
+    }
+}
+
+impl Simulation<'_> {
+    /// Reads every decoration's condition against the facts as they are now. An update ends with it; the frame of a
+    /// world that no update precedes asks for it.
+    ///
+    /// # Errors
+    /// A condition failed or answered something else than a boolean.
+    pub fn evaluate_decorations(&mut self) -> Result<(), SimulationError> {
+        if self.decor.shown.is_empty() {
+            return Ok(());
+        }
+        let hour = hour_of_day(self.clock.seconds);
+        if hour != self.decor.hour {
+            self.decor.hour = hour;
+            self.decor.hours += 1;
+        }
+        let items = &self.items;
+        let active = |key: &str| items.active(key);
+        let worn = |key: &str| items.is_worn(key);
+        let world = world_of!(self, active, worn);
+        let facts = self.brain.facts(&world, hour, false);
+        let (rules, decor) = (&self.rules, &mut self.decor);
+        with_condition_facts(rules, &facts, decor.seed, decor.hours, |table| {
+            for (condition, shown) in rules.decor_conditions().iter().zip(&mut decor.shown) {
+                *shown = holds(rules, "a decoration's `when`", &condition.when, table)?;
+            }
+            Ok(())
+        })
+        .map_err(SimulationError::Condition)
+    }
+
+    /// Whether the decoration `<mod>:<slug>` is shown: what its condition answered last, or `true` when it has none.
+    pub fn decor_shown(&self, id: &str) -> bool {
+        let conditions = self.rules.decor_conditions();
+        conditions.iter().position(|condition| condition.name == id).is_none_or(|index| self.decor.shown[index])
+    }
+}

@@ -9,5 +9,5 @@ mod fields;
 mod word;
 
 pub(crate) use actions::ActionCall;
-pub(crate) use facts::{PickCall, scalars, with_facts};
+pub(crate) use facts::{PickCall, scalars, with_condition_facts, with_facts};
 pub use fields::Scalar;

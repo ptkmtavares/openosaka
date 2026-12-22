@@ -11,7 +11,7 @@ use crate::layer::Layers;
 use crate::script::{PickCall, with_facts};
 use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate};
 use crate::{Rng, original};
-use mlua::Value;
+use mlua::{Table, Value};
 use openosaka_rules::declared::{
     ChoiceDef, Declaration, FALLBACK, MAX_STAGE_RECORDS, Outcome, RecordDef, ReplaceDef, Rules, SECOND_SUPPLIER,
     SUPPLIER_ASLEEP, SUPPLIER_AWAKE, WeightDef,
@@ -205,8 +205,8 @@ impl PickReport {
 }
 
 /// Calls a function of the rules that must answer a boolean.
-fn holds(rules: &Rules, what: &str, rule: &RuleFunction, call: &PickCall<'_, '_>) -> Result<bool, ScriptError> {
-    match rules.vm().call::<Value>(what, &rule.function, call.table().clone()).map_err(|e| e.at(rule))? {
+pub(crate) fn holds(rules: &Rules, what: &str, rule: &RuleFunction, facts: &Table) -> Result<bool, ScriptError> {
+    match rules.vm().call::<Value>(what, &rule.function, facts.clone()).map_err(|e| e.at(rule))? {
         Value::Boolean(answer) => Ok(answer),
         other => Err(ScriptError::invalid(format!("{what} returned a {}, not a boolean", other.type_name())).at(rule)),
     }
@@ -294,7 +294,7 @@ fn scan<'r>(
     let mut chosen = None;
     for (at, stage) in choice.stages.iter().enumerate() {
         let holds = match &stage.when {
-            Some(when) => holds(rules, "a stage's `when`", when, call)?,
+            Some(when) => holds(rules, "a stage's `when`", when, call.table())?,
             None => true,
         };
         if let Some(report) = report.as_deref_mut() {
@@ -313,7 +313,7 @@ fn scan<'r>(
         let played = facts.layers.includes(record.layer);
         let candidate = played
             && match &record.when {
-                Some(when) => holds(rules, "a record's `when`", when, call)?,
+                Some(when) => holds(rules, "a record's `when`", when, call.table())?,
                 None => true,
             };
         let weight = if candidate { Some(weight_of(rules, record, call)?) } else { None };
@@ -385,7 +385,7 @@ fn swap<'r>(
     with_facts(rules, facts, rng, |call| {
         for (index, replacement) in list.iter().enumerate().filter(|(_, replace)| replace.from == key) {
             let holds = match &replacement.when {
-                Some(when) => holds(rules, "a replacement's `when`", when, call)?,
+                Some(when) => holds(rules, "a replacement's `when`", when, call.table())?,
                 None => true,
             };
             if let Some(report) = report.as_deref_mut() {
@@ -429,7 +429,7 @@ pub(crate) fn explain(rules: &Rules, facts: &Facts<'_>, rng: &Rng) -> Result<Vec
     with_facts(rules, facts, &mut Rng::new(rng.state()), |call| {
         for (replacement, record) in list.iter().zip(&mut report.stages[0].records) {
             let holds = match &replacement.when {
-                Some(when) => holds(rules, "a replacement's `when`", when, call)?,
+                Some(when) => holds(rules, "a replacement's `when`", when, call.table())?,
                 None => true,
             };
             record.verdict = if holds { Verdict::Candidate { weight: 1 } } else { Verdict::WhenFalse };

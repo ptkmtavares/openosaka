@@ -37,6 +37,8 @@ pub trait Assets {
     fn animation(&self, group: &str) -> Option<ClipGroup>;
     /// Reads a sound for checks that need its decoded duration.
     fn sound(&self, member: &str) -> Option<Member>;
+    /// Whether the room holds the decoration `<mod>:<slug>`.
+    fn has_decoration(&self, decor: &str) -> bool;
     /// Whether a decoration can pick the named private clip.
     fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool;
     /// The spelling under which a resource resolves; registry entries must name it exactly.
@@ -242,6 +244,24 @@ impl Ruleset {
                     reject(missing, &change.owner, format!("unknown decoration clip `{decor}/{clip}`"));
                 }
                 _ => {}
+            }
+        }
+        // The last call about a condition is the one in force; a removed one needs no decoration.
+        for (index, touch) in touches.iter().enumerate() {
+            let replaced =
+                touches[index + 1..].iter().any(|later| later.kind == touch.kind && later.name == touch.name);
+            if touch.kind == "decor_visibility"
+                && !replaced
+                && touch.operation != Operation::Remove
+                && !assets.has_decoration(&touch.name)
+            {
+                missing.push(MissingAsset {
+                    owner: touch.owner.clone(),
+                    what: format!(
+                        "decor_visibility `{}` names no decoration: its name is `<mod>:<slug>` of a `decor/<slug>.toml`",
+                        touch.name
+                    ),
+                });
             }
         }
         // The element is added to the model's instance under its name, so a node of that name keeps the world from
@@ -666,6 +686,10 @@ impl Assets for ContentAssets<'_> {
         self.store.load_sound(member).ok()
     }
 
+    fn has_decoration(&self, decor: &str) -> bool {
+        self.store.room_decorations().iter().any(|entry| entry.id == decor)
+    }
+
     fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool {
         self.store.room_decorations().iter().any(|entry| {
             entry.id == decor
@@ -743,6 +767,10 @@ mod tests {
 
         fn sound(&self, _member: &str) -> Option<Member> {
             None
+        }
+
+        fn has_decoration(&self, _decor: &str) -> bool {
+            false
         }
 
         fn has_decoration_clip(&self, _decor: &str, _clip: &str) -> bool {
@@ -825,6 +853,21 @@ mod tests {
         }
         let held = Listed { nodes: &["noSuchJoint"], textures: &[], models: &["DANGO"], groups: &[] };
         assert!(ruleset.missing_assets(&held).is_empty());
+    }
+
+    #[test]
+    fn a_condition_needs_its_decoration_unless_a_later_call_removes_it() {
+        let condition =
+            r#"data:extend { { type = "decor_visibility", name = "night:moon", when = function(f) return true end } }"#;
+        let assets = Listed { nodes: &[], textures: &[], models: &[], groups: &[] };
+        let ruleset = Ruleset::with_mods(&[mod_with("night", condition)]).expect("the rules load");
+        let missing = ruleset.missing_assets(&assets);
+        assert!(missing.len() == 1 && missing[0].owner == "night", "{missing:?}");
+
+        let removal = r#"data:remove { type = "decor_visibility", name = "night:moon" }"#;
+        let ruleset =
+            Ruleset::with_mods(&[mod_with("night", condition), mod_with("day", removal)]).expect("the rules load");
+        assert!(ruleset.missing_assets(&assets).is_empty());
     }
 
     /// A wrapper moves a node of a room object under one that is not below it, or the pose could not be linked.

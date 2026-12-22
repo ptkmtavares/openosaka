@@ -116,9 +116,12 @@ pub struct WorldInput<'s> {
 /// Records in `culprit` the mod accountable for a failed step, if a mod's rule made it fail. The world records it where
 /// the step fails, as a frontend may keep only the text of the error.
 pub(super) fn blame(culprit: &OnceLock<String>, error: &SimulationError) {
-    if let SimulationError::Expansion(error) = error
-        && let Some(id) = error.script_error().mod_id()
-    {
+    let script_error = match error {
+        SimulationError::Expansion(error) => Some(error.script_error()),
+        SimulationError::Condition(error) => Some(error),
+        SimulationError::Controller(_) => None,
+    };
+    if let Some(id) = script_error.and_then(openosaka_rules::ScriptError::mod_id) {
         // The first failure is the one that stops the world.
         let _ = culprit.set(id.to_owned());
     }

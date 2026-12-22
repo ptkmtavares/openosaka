@@ -20,6 +20,7 @@ mod fan;
 mod observe;
 mod pass;
 mod prepare;
+mod shown;
 mod templates;
 use fan::Fan;
 pub use observe::{ClothShape, ClothView};
@@ -199,6 +200,8 @@ pub struct AutonomousScene<'source> {
     mod_animations: Vec<ModAnimation<'source>>,
     /// The roots of the bound accessories' models, by accessory key.
     bound_accessories: Vec<(&'source str, PoseNodeId)>,
+    /// The root each room decoration hangs under, by its id.
+    decor_roots: Vec<(&'source str, PoseNodeId)>,
     actor_root: PoseNodeId,
     osaka_root: PoseNodeId,
     /// OSAKA transform indices from koshi up through every animated ancestor, and the static node above them.
@@ -493,13 +496,6 @@ impl<'source> AutonomousScene<'source> {
             self.cache.invalidate();
         }
         self.current_camera = None;
-        Ok(())
-    }
-    /// Shows the bound accessories the actor wears; `worn` answers for an accessory key.
-    pub fn set_bound_accessories(&mut self, worn: impl Fn(&str) -> bool) -> Result<(), SceneError> {
-        for &(key, node) in &self.bound_accessories {
-            self.pose.set_render_gate(node, if worn(key) { 1.0 } else { 0.0 })?;
-        }
         Ok(())
     }
     /// Actor instance element render gate (`[actor+94]+0x134`, element `+124`), written by the

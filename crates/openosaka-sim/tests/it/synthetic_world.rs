@@ -5,7 +5,9 @@
 //! depend on the original's data: seeded determinism, the clock, the controller's action choices, the debug setters
 //! and the shop's purchase. Tests using real poses and item scene nodes are in `content/`.
 use openosaka_content::ModelAsset;
+use openosaka_content::mods::{ModRules, RuleFile};
 use openosaka_content::save::ProgressView;
+use openosaka_rules::Ruleset;
 use openosaka_sim::Tables;
 use openosaka_sim::action::{Command, Params};
 use openosaka_sim::layer::Layers;
@@ -23,13 +25,13 @@ const MONEY: u32 = 50_000;
 const VIEWPORT: (u32, u32) = (640, 480);
 
 /// A synthetic world: the content store and the model.
-struct World {
-    tables: Tables<'static>,
+struct World<'r> {
+    tables: Tables<'r>,
     store: Store,
     model: ModelAsset,
 }
 
-impl World {
+impl World<'_> {
     fn new() -> Self {
         Self { tables: tables(), store: synthetic::world_store(), model: synthetic::osaka_model() }
     }
@@ -45,6 +47,33 @@ impl World {
         };
         Simulation::new(&self.tables, &self.store, &self.model, &[], &progress, start).expect("synthetic world builds")
     }
+}
+
+/// A condition is read after every update from the facts of the moment, and asking `f.draw` takes nothing from the
+/// generator: the world with conditions runs exactly as the one without.
+#[test]
+fn decoration_conditions_follow_the_facts_without_drawing() {
+    let source = r#"data:extend {
+        { type = "decor_visibility", name = "seasons:hat", when = function(f) return f.active("greenCap") end },
+        { type = "decor_visibility", name = "seasons:dice", when = function(f) return f.draw("dice") >= 0 end },
+    }"#;
+    let mods = [ModRules {
+        id: "seasons".to_owned(),
+        files: vec![RuleFile { name: "seasons/decor.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+
+    let mut sim = world.simulation(1);
+    sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    assert!(!sim.decor_shown("seasons:hat"));
+    assert!(sim.decor_shown("seasons:dice"));
+    assert!(sim.decor_shown("seasons:free"), "a decoration with no condition is shown");
+    assert!(sim.grant_item("greenCap"));
+    sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    assert!(sim.decor_shown("seasons:hat"));
+
+    assert_eq!(run(&world, 7, 600), run(&World::new(), 7, 600), "conditions change nothing the actor does");
 }
 
 /// What the world did on one update: the running action and the numbers a determinism check compares.

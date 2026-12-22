@@ -19,12 +19,14 @@
 
 mod choice;
 mod command;
+mod decor;
 mod gate;
 mod replace;
 mod rules;
 mod script;
 
 pub use choice::{ChoiceDef, MAX_STAGE_RECORDS, Outcome, RecordDef, StageDef, WeightDef};
+pub use decor::DecorCondition;
 pub use replace::ReplaceDef;
 pub use rules::{FALLBACK, Rules, SECOND_SUPPLIER, SUPPLIER_ASLEEP, SUPPLIER_AWAKE, SUPPLIER_GUARD};
 pub use script::{ScriptDef, Selection};
@@ -61,6 +63,8 @@ pub(crate) struct Declared {
     /// The replacements of the timed script chosen ([`SECOND_SUPPLIER`]), in declaration order.
     replaces: Vec<ReplaceDef>,
     scripts: Vec<ScriptDef>,
+    /// The conditions of room decorations, in declaration order.
+    decor: Vec<DecorCondition>,
     /// The command names scripts may queue, each shared by every command queued under it.
     commands: HashSet<Arc<str>>,
     /// The choices, stages and records read so far; [`Declared::assemble_choices`] puts them together.
@@ -133,6 +137,7 @@ impl Declared {
             "replace" => self.declare_replace(prototype, declaration(), what),
             "script" => self.declare_script(prototype, what),
             "command" => self.declare_command(table, name, what),
+            "decor_visibility" => self.declare_decor_visibility(prototype, what),
             kind => Err(ScriptError::invalid(format!("{what}: the type `{kind}` is not read by the rules"))),
         }
     }

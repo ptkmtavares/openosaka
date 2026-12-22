@@ -24,7 +24,7 @@ enum Trigger {
     /// The room item becomes shown.
     Shown(usize),
     /// A decoration's animation cycle picks the clip whose ticket range is `start..end` at a cycle boundary.
-    Cycle { family: String, ticks: u32, total: NonZeroU32, start: u32, end: u32 },
+    Cycle { decor: String, family: String, ticks: u32, total: NonZeroU32, start: u32, end: u32 },
 }
 
 impl Trigger {
@@ -147,8 +147,8 @@ impl<'r> SoundEvents<'r> {
                     binding.latched = current;
                     rising
                 }
-                Trigger::Cycle { family, ticks, total, start, end } => {
-                    cycle_boundary(self.sampled_tick, tick, *ticks) && {
+                Trigger::Cycle { decor, family, ticks, total, start, end } => {
+                    cycle_boundary(self.sampled_tick, tick, *ticks) && sim.decor_shown(decor) && {
                         let ticket = animation_ticket(seed, family, tick / u64::from(*ticks), *total);
                         *start <= ticket && ticket < *end
                     }
@@ -236,6 +236,7 @@ fn trigger_of(tables: &Tables<'_>, content: &ContentStore, selector: &SoundEvent
             }
             let (start, selected_end) = range?;
             Some(Trigger::Cycle {
+                decor: decor.clone(),
                 family: format!("decor/{}", decor.replace(':', "/")),
                 ticks: cycle.ticks.get(),
                 total: NonZeroU32::new(end)?,

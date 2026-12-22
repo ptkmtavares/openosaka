@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -69,6 +69,14 @@ The commands one key queues, and what picking the key does to the actor. The nam
 |---|---|---|---|
 | `run` | `(a: Actor) -> ()` | yes | Queues the commands of the script. |
 | `effect` | `"eat"`, `"wakeup"`, `"sleep"`, `"roll"`, `"relax"`, `"change"`, `"grooming"`, `"teleporter"`, `"doorbell"`, `"other"` | no | What picking the script does to the actor. The default is `other`. |
+
+### `decor_visibility`
+
+When a room decoration a mod adds is shown. The name is the decoration's id, `<mod-id>:<slug>`; a decoration without one is always shown. The condition is read after every update and draws nothing from the game: `f.draw` answers a value that changes with the hour, and `f.shop_offer` is refused.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `when` | `(f: Facts) -> boolean` | yes | The decoration is shown while this returns true. |
 
 ### `item`
 

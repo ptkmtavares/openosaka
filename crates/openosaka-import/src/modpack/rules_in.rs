@@ -228,6 +228,10 @@ impl Assets for Staged<'_> {
         self.store.canonical_name(logical).or_else(|| self.output(logical))
     }
 
+    fn has_decoration(&self, decor: &str) -> bool {
+        self.decorations.values().chain(self.store.room_decorations()).any(|entry| entry.id == decor)
+    }
+
     fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool {
         self.decorations.values().chain(self.store.room_decorations()).any(|entry| {
             entry.id == decor

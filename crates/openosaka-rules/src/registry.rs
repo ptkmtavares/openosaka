@@ -225,6 +225,15 @@ pub(crate) const KINDS: &[Kind] = &[
             ),
         ],
     },
+    Kind {
+        name: "decor_visibility",
+        family: Family::Rules,
+        moddable: true,
+        summary: "When a room decoration a mod adds is shown. The name is the decoration's id, `<mod-id>:<slug>`; a \
+                  decoration without one is always shown. The condition is read after every update and draws nothing \
+                  from the game: `f.draw` answers a value that changes with the hour, and `f.shop_offer` is refused.",
+        fields: &[field("when", CONDITION, true, "The decoration is shown while this returns true.")],
+    },
     // The names a script queues besides actions, which only the game's own queue understands.
     Kind { name: "command", family: Family::Rules, moddable: false, summary: "", fields: &[] },
     Kind {
@@ -693,6 +702,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "choice_record"
             | "replace"
             | "script"
+            | "decor_visibility"
             | "command"
             | "face"
             | "action"

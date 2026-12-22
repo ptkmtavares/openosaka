@@ -1,6 +1,6 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
-use super::{ChoiceDef, Declared, ReplaceDef, ScriptDef};
+use super::{ChoiceDef, Declared, DecorCondition, ReplaceDef, ScriptDef};
 use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
@@ -217,6 +217,11 @@ impl Rules {
     /// Whether the named presentation event accepts an explicit script emission.
     pub fn has_manual_audio_event(&self, name: &str) -> bool {
         self.manual_audio_events.contains(name)
+    }
+
+    /// The conditions of room decorations, in declaration order.
+    pub fn decor_conditions(&self) -> &[DecorCondition] {
+        self.declared.decor_conditions()
     }
 
     /// The VM that runs the functions of the rules.

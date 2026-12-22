@@ -126,6 +126,7 @@ impl<'source> AutonomousScene<'source> {
             append_asset_scene_queues(catalog, assets, &pose, asset, &mut queue)?;
         }
         let mut mod_animations = Vec::new();
+        let mut decor_roots = Vec::with_capacity(assets.decorations.len());
         for (offset, decor) in assets.decorations.iter().enumerate() {
             let asset = assets.source_asset_count() + offset;
             let [x, y, z] = decor.declaration.position;
@@ -139,6 +140,7 @@ impl<'source> AutonomousScene<'source> {
                 pose.attach_model_root(asset, scene_root, root)?;
             }
             append_asset_scene_queues(catalog, assets, &pose, asset, &mut queue)?;
+            decor_roots.push((decor.declaration.id.as_str(), root));
             if let Some(cycle) = &decor.declaration.animation {
                 mod_animations.push(super::ModAnimation::new(
                     &decor.declaration.id,
@@ -326,6 +328,7 @@ impl<'source> AutonomousScene<'source> {
             pose,
             osaka_asset,
             mod_animations,
+            decor_roots,
             bound_accessories,
             actor_root,
             osaka_root,

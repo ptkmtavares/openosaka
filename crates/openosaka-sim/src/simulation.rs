@@ -6,7 +6,7 @@ use crate::audio_event::AudioEvent;
 use crate::callbacks::{self, CallbackEvent, CallbackKind};
 use crate::choice::{Facts, PickReport, pick_logged};
 use crate::clothing::AppearanceState;
-use crate::controller::{ActionWitness, Controller, ControllerError, Objects};
+use crate::controller::{ActionWitness, Controller, Objects};
 use crate::ending::{self, EndingScene, SceneStep};
 use crate::layer::Layers;
 use crate::registry::{self, RegistryError};
@@ -43,6 +43,9 @@ macro_rules! world_of {
 
 mod accessories;
 mod debug;
+mod decor;
+mod error;
+pub use error::SimulationError;
 mod marker;
 pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, RoutineError};
@@ -428,38 +431,6 @@ impl<'a> Items<'a> {
     }
 }
 
-/// Why a simulation step cannot run: the imported content or a queued script is not executable.
-#[derive(Debug, Clone)]
-pub enum SimulationError {
-    /// A script key needs a source action object that the registry lacks.
-    Expansion(ExpansionError),
-    /// The controller cannot run a queued command or capture an action root.
-    Controller(ControllerError),
-}
-
-impl std::fmt::Display for SimulationError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Expansion(error) => write!(f, "expanding a script: {error}"),
-            Self::Controller(error) => write!(f, "running the controller: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for SimulationError {}
-
-impl From<ExpansionError> for SimulationError {
-    fn from(error: ExpansionError) -> Self {
-        Self::Expansion(error)
-    }
-}
-
-impl From<ControllerError> for SimulationError {
-    fn from(error: ControllerError) -> Self {
-        Self::Controller(error)
-    }
-}
-
 /// What one [`Simulation::step`] did. A frozen frame ran the ending scene's freeze: no world tick,
 /// shop, actor or camera update (`00459880`, `s == 1`); its draw passes still run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -532,6 +503,7 @@ pub struct Simulation<'a> {
     scripted_only: bool,
     /// The reports of the picks made since they were last taken, while they are logged ([`Self::log_picks`]).
     picks: Option<Vec<PickReport>>,
+    decor: decor::Decor,
 }
 
 impl<'a> Simulation<'a> {
@@ -585,6 +557,7 @@ impl<'a> Simulation<'a> {
             .map(|&(name, _)| tables.receivers().iter().position(|&(key, _, _)| key == name))
             .collect();
         let marker_scripts = marker::MarkerScripts::new(tables, &registry.objects, start.layers, &rules);
+        let decor = decor::Decor::new(start.seed, rules.decor_conditions().len());
         let mut simulation = Self {
             tables,
             rng,
@@ -619,6 +592,7 @@ impl<'a> Simulation<'a> {
             sound,
             scripted_only: false,
             picks: None,
+            decor,
         };
         simulation.apply_appearance_gates();
         // `004452a0(actor, owned)` at engine init: the CRT `Tv` and the LCD
@@ -775,6 +749,9 @@ impl<'a> Simulation<'a> {
         self.sync_changed_accessories();
         if !offline && ending_requested {
             self.ending = Some(EndingScene::new(self.tables, self.ending_roll_period));
+        }
+        if !offline {
+            self.evaluate_decorations()?;
         }
         self.updates += 1;
         Ok(StepOutcome { frozen: false })

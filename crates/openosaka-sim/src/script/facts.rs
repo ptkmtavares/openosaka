@@ -16,11 +16,16 @@ use crate::choice::Facts;
 use crate::layer::Layer;
 use crate::supplier::pick_candidate;
 use mlua::{AppDataRef, FromLuaMulti, Function, IntoLuaMulti, Lua, Table};
+use openosaka_content::mods::animation_ticket;
 use openosaka_rules::ScriptError;
 use openosaka_rules::declared::Rules;
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
+use std::num::NonZeroU32;
 use std::rc::Rc;
+
+/// The values a raw draw of the generator takes.
+const U15_VALUES: NonZeroU32 = NonZeroU32::new(1 << 15).expect("2^15 is not zero");
 
 /// Most distinct streams one pick may draw from through `f.draw`: the rules name a handful, so the memo is bounded by the
 /// rules and not by how long the game runs. A pick that needs more fails; names are reused from pick to pick.
@@ -63,10 +68,28 @@ impl Shared<'_> {
     }
 }
 
-/// The state of a pick the functions only `f` has read: the facts, the generator and what the pick has drawn so far.
+/// Where the draws of a call come from.
+enum Source<'a> {
+    /// A pick takes them from the generator, in the original's order.
+    Game(&'a mut Rng),
+    /// A decoration condition takes none: what a stream answers is fixed by the seed and the number of the hour.
+    Held { seed: u32, hour: u64 },
+}
+
+impl Source<'_> {
+    /// The next raw 15-bit draw, for `stream`.
+    fn next_u15(&mut self, stream: &str) -> u16 {
+        match self {
+            Self::Game(rng) => rng.next_u15(),
+            Self::Held { seed, hour } => animation_ticket(*seed, stream, *hour, U15_VALUES) as u16,
+        }
+    }
+}
+
+/// The state of a pick the functions only `f` has read: the facts, the draws and what the pick has drawn so far.
 struct PickState<'a> {
     facts: &'a Facts<'a>,
-    rng: RefCell<&'a mut Rng>,
+    source: RefCell<Source<'a>>,
     shop: Cell<Option<Option<bool>>>,
     draws: &'a DrawMemo,
 }
@@ -100,24 +123,27 @@ impl PickState<'_> {
         if let Some(drawn) = entry.drawn {
             return Ok(drawn);
         }
-        let drawn = f64::from(crate::original::normalized(self.rng.borrow_mut().next_u15()));
+        let drawn = f64::from(crate::original::normalized(self.source.borrow_mut().next_u15(stream)));
         entry.drawn = Some(drawn);
         Ok(drawn)
     }
 
     /// The kind of offer the shop would make, drawn the first time it is asked for.
-    fn shop_offer(&self) -> Option<&'static str> {
+    fn shop_offer(&self) -> mlua::Result<Option<&'static str>> {
         let offer = match self.shop.get() {
             Some(offer) => offer,
             None => {
-                let mut rng = self.rng.borrow_mut();
-                let offer = pick_candidate(self.facts.candidate_registry, self.facts.balance, &mut rng)
-                    .map(|entry| entry.is_ending);
+                let mut source = self.source.borrow_mut();
+                let Source::Game(rng) = &mut *source else {
+                    return Err(mlua::Error::runtime("`f.shop_offer` draws from the game, which a condition cannot"));
+                };
+                let offer =
+                    pick_candidate(self.facts.candidate_registry, self.facts.balance, rng).map(|entry| entry.is_ending);
                 self.shop.set(Some(offer));
                 offer
             }
         };
-        offer.map(|ending| if ending { "ending" } else { "regular" })
+        Ok(offer.map(|ending| if ending { "ending" } else { "regular" }))
     }
 }
 
@@ -242,7 +268,7 @@ impl FactsApi {
         let table = lua.create_table_with_capacity(0, 24)?;
         populate(&table, &scalars(facts))?;
         add_shared(lua, &shared, &table, "f")?;
-        table.set("shop_offer", function(lua, &ambient, |state, (): ()| Ok(state.shop_offer()))?)?;
+        table.set("shop_offer", function(lua, &ambient, |state, (): ()| state.shop_offer())?)?;
         table.set("draw", function(lua, &ambient, |state, stream: Word| state.draw(&stream))?)?;
         refuse_unknown_members(lua, &table, "f")?;
         Ok(Self { table, ambient, shared, draws: RefCell::new(Vec::with_capacity(MAX_DRAW_STREAMS)) })
@@ -278,7 +304,7 @@ impl PickCall<'_, '_> {
 
     /// The next raw 15-bit draw, taken in the order of the pick.
     pub(crate) fn next_u15(&self) -> u16 {
-        self.state.rng.borrow_mut().next_u15()
+        self.state.source.borrow_mut().next_u15("")
     }
 }
 
@@ -289,6 +315,28 @@ pub(crate) fn with_facts<R>(
     rng: &mut Rng,
     body: impl FnOnce(&PickCall<'_, '_>) -> Result<R, ScriptError>,
 ) -> Result<R, ScriptError> {
+    install(rules, facts, Source::Game(rng), |state, table| body(&PickCall { state, table }))
+}
+
+/// Runs `body` with the facts as a table `f` that draws nothing from the game, for the conditions of the decorations:
+/// `f.draw` answers the same for the same `seed` and `hour`, the number of the hour the world is in.
+pub(crate) fn with_condition_facts<R>(
+    rules: &Rules,
+    facts: &Facts<'_>,
+    seed: u32,
+    hour: u64,
+    body: impl FnOnce(&Table) -> Result<R, ScriptError>,
+) -> Result<R, ScriptError> {
+    install(rules, facts, Source::Held { seed, hour }, |_, table| body(table))
+}
+
+/// Installs the facts and the draws of one call for `body`.
+fn install<R>(
+    rules: &Rules,
+    facts: &Facts<'_>,
+    source: Source<'_>,
+    body: impl FnOnce(&PickState<'_>, &Table) -> Result<R, ScriptError>,
+) -> Result<R, ScriptError> {
     let vm = rules.vm();
     let preparing = |error| ScriptError::lua("preparing the facts", error);
     let api = api(vm.lua(), facts).map_err(preparing)?;
@@ -297,8 +345,8 @@ pub(crate) fn with_facts<R>(
         stream.drawn = None;
     }
     let shared = Shared { rules, facts };
-    let state = PickState { facts, rng: RefCell::new(rng), shop: Cell::new(None), draws: &api.draws };
+    let state = PickState { facts, source: RefCell::new(source), shop: Cell::new(None), draws: &api.draws };
     let _shared = api.shared.install(&shared);
     let _installed = api.ambient.install(&state);
-    body(&PickCall { state: &state, table: &api.table })
+    body(&state, &api.table)
 }

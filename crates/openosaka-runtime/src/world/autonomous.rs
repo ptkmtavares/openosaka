@@ -701,6 +701,7 @@ impl Autonomous<'_> {
         )?;
         self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
         self.scene.set_bound_accessories(|key| self.sim.items().is_worn(key))?;
+        self.scene.set_decorations_shown(|id| self.sim.decor_shown(id))?;
         Ok(())
     }
 
@@ -746,6 +747,7 @@ impl Autonomous<'_> {
 impl<'s> Autonomous<'s> {
     /// Construction frame at update zero, with no simulation or secondary integration.
     pub fn initial_frame(&mut self) -> Result<Frame<'s>, WorldError> {
+        self.sim.evaluate_decorations().inspect_err(|error| blame(self.culprit, error))?;
         self.sync_appearance()?;
         let lighting = *self.sim.lighting();
         self.scene.set_time_of_day(lighting.vectors, lighting.fades)?;

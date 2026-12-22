@@ -105,6 +105,23 @@ For an animated decoration, add `cycle_ticks = 120` and one to sixteen ordered `
 the chosen clip is scaled to the cycle length. A static decoration omits both `cycle_ticks` and `animations`.
 Decorations are visual only: they do not change inventory, collisions, actions or saves.
 
+A decoration is always shown unless a rule gives it a condition. A `decor_visibility` rule, named after the
+decoration's id `<mod>:<slug>`, shows it only while its `when` returns true, and the sounds of a hidden decoration's
+cycle stay silent. This one shows fireworks between 19:00 and midnight, once she owns the fan:
+
+```lua
+data:extend {
+  { type = "decor_visibility", name = "summer:fireworks", when = function(f)
+      return f.hour >= 19 and f.active("fan")
+    end },
+}
+```
+
+`when` reads the same facts as a choice's and runs after every update. It draws nothing from the game, so adding one
+does not change what she does. `f.draw("name")` answers a value from 0 to 1 that stays the same for a whole hour of the
+room's clock and changes at the next one, so `f.draw("cloudy") < 0.3` shows a decoration in about three hours out of
+ten.
+
 Models must be rigid, with at least one submesh and no skeleton or physics descriptor. Clips animate only unique
 node translation, rotation and scale channels of their paired model. Resources in the private namespace belong to
 their declaring mod and cannot be patched by another pack.
