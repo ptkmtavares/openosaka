@@ -73,9 +73,9 @@ limits when rules load:
 
 ## Names
 
-A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker or marker script. The slug is up to 64 lowercase
-letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
+A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, stage, record, replacement,
+script, action, face, audio event, animation marker or marker script. The slug is up to 64 lowercase letters, digits,
+`-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
 An item, its `accessory` or `garment`, and the other types are named after what the game or the save looks up, such as an

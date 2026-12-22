@@ -617,7 +617,6 @@ pub(crate) fn namespaced(name: &str) -> bool {
     matches!(
         name,
         "gate"
-            | "choice"
             | "choice_stage"
             | "choice_record"
             | "replace"
