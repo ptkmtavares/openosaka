@@ -91,8 +91,8 @@ use super::{
 };
 
 pub use super::build::ModReport;
-pub use crate::journal::PokeTarget;
 pub use super::physics::{BodyDeviation, ClothPiece, HairView, Physics};
+pub use crate::journal::PokeTarget;
 pub use command::{
     ActionInfo, ActionKind, Command, ItemInfo, MAX_SPEED, MAX_TIME_RATIO, Setting, Timing, actions, items,
 };
