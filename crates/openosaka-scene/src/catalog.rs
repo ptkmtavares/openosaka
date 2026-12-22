@@ -29,6 +29,7 @@ pub struct Catalog<'r> {
     autonomous: Vec<&'r str>,
     item_models: Vec<(&'r str, &'r str, &'r str)>,
     bound_accessories: Vec<BoundAccessory<'r>>,
+    props: Vec<(&'r str, &'r str)>,
     item_handles: Vec<(&'r str, &'r str)>,
     shop_cards: Vec<(&'r str, &'r str)>,
     clothing_sprites: Vec<(&'r str, &'r str)>,
@@ -111,6 +112,7 @@ impl<'r> Catalog<'r> {
                     }),
                 })
                 .collect(),
+            props: defs.props.iter().map(|prop| (prop.model.as_str(), prop.element.as_str())).collect(),
             item_handles: pairs(&defs.item_handles),
             shop_cards: pairs(&defs.shop_cards),
             clothing_sprites: pairs(&defs.clothing_sprites),
@@ -154,6 +156,11 @@ impl<'r> Catalog<'r> {
     /// The accessories that show a model of their own on a joint of the actor, in declaration order.
     pub fn bound_accessories(&self) -> &[BoundAccessory<'r>] {
         &self.bound_accessories
+    }
+
+    /// The mods' props as `(model, element instance root)`, in declaration order.
+    pub fn props(&self) -> &[(&'r str, &'r str)] {
+        &self.props
     }
 
     /// `(model, clip group)` of the items whose handle pose is held at its first frame.

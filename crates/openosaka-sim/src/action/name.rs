@@ -16,6 +16,8 @@ enum Repr {
     AudioEvent(Arc<str>),
     /// An accessory key to put on (`true`) or take off.
     Wardrobe(Arc<str>, bool),
+    /// The element of a prop to show (`true`) or hide.
+    Prop(Arc<str>, bool),
     /// An item key she is given.
     Gift(Arc<str>),
     /// A counter that changes by the command's one parameter.
@@ -54,6 +56,19 @@ impl Name {
         }
     }
 
+    /// Shows or hides the prop that hangs under `element`.
+    pub(crate) fn prop_change(element: impl Into<Arc<str>>, shown: bool) -> Self {
+        Self(Repr::Prop(element.into(), shown))
+    }
+
+    /// The prop's element and whether it shows, when the name is a prop change.
+    pub(crate) fn prop(&self) -> Option<(&Arc<str>, bool)> {
+        match &self.0 {
+            Repr::Prop(element, shown) => Some((element, *shown)),
+            _ => None,
+        }
+    }
+
     /// Gives her the item `key`.
     pub(crate) fn give(key: impl Into<Arc<str>>) -> Self {
         Self(Repr::Gift(key.into()))
@@ -80,10 +95,10 @@ impl Name {
         }
     }
 
-    /// Whether the name is no action but a cue a script leaves in the queue: a sound, a wardrobe change, a gift or a
-    /// count. It takes effect when the queue reaches it and takes no part in a blend.
+    /// Whether the name is no action but a cue a script leaves in the queue: a sound, a wardrobe or prop change, a gift
+    /// or a count. It takes effect when the queue reaches it and takes no part in a blend.
     pub(crate) fn is_cue(&self) -> bool {
-        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..) | Repr::Gift(_) | Repr::Count(_))
+        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..) | Repr::Prop(..) | Repr::Gift(_) | Repr::Count(_))
     }
 
     /// Which kind of thing the text names; names of different kinds are never equal.
@@ -95,6 +110,8 @@ impl Name {
             Repr::Wardrobe(_, true) => 3,
             Repr::Gift(_) => 4,
             Repr::Count(_) => 5,
+            Repr::Prop(_, false) => 6,
+            Repr::Prop(_, true) => 7,
         }
     }
 
@@ -105,6 +122,7 @@ impl Name {
             Repr::Shared(text)
             | Repr::AudioEvent(text)
             | Repr::Wardrobe(text, _)
+            | Repr::Prop(text, _)
             | Repr::Gift(text)
             | Repr::Count(text) => text,
         }

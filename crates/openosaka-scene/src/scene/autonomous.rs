@@ -202,6 +202,8 @@ pub struct AutonomousScene<'source> {
     bound_accessories: Vec<(&'source str, PoseNodeId)>,
     /// The root each room decoration hangs under, by its id.
     decor_roots: Vec<(&'source str, PoseNodeId)>,
+    /// The element of the mods' props by asset index; empty without props.
+    prop_roots: Vec<Option<PoseNodeId>>,
     actor_root: PoseNodeId,
     osaka_root: PoseNodeId,
     /// OSAKA transform indices from koshi up through every animated ancestor, and the static node above them.

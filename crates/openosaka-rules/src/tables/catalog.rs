@@ -29,6 +29,17 @@ pub struct ItemModelDef {
     pub element: String,
 }
 
+/// A mod's object that nobody owns, shown and hidden by scripts and clips.
+#[derive(Debug, Clone)]
+pub struct PropDef {
+    /// The prop's name, `<mod>:<slug>`.
+    pub name: String,
+    /// The content's model name.
+    pub model: String,
+    /// The instance root the model's root attaches under.
+    pub element: String,
+}
+
 /// The roles a scene finds a model by.
 const MODEL_ROLES: [&str; 8] =
     ["actor", "room", "tv", "tv_animate", "money_dial", "ending_roll", "ending_smoke", "menu"];
@@ -62,6 +73,8 @@ pub struct CatalogDefs {
     pub model_roles: Vec<ModelRoleDef>,
     /// The item receivers' models and elements.
     pub item_models: Vec<ItemModelDef>,
+    /// The mods' props, in declaration order.
+    pub props: Vec<PropDef>,
     /// Item models whose handle pose is held at its first frame, with the clip group.
     pub item_handles: Vec<PairedName>,
     /// Registry key to the card texture on the shop's name plate.
@@ -160,6 +173,20 @@ pub(super) fn declare_item_model(
     Ok(())
 }
 
+pub(super) fn declare_prop(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    only_fields(prototype, &registry::accepted("prop"), what)?;
+    let model = required_text(prototype, "model", what)?;
+    let element = required_text(prototype, "element", what)?;
+    if model.is_empty() || element.is_empty() {
+        return Err(ScriptError::invalid(format!("{what}: a prop names a model and an element")));
+    }
+    if defs.catalog.props.iter().any(|prop| prop.name == name) {
+        return Err(declared_twice(what));
+    }
+    defs.catalog.props.push(PropDef { name: name.to_owned(), model, element });
+    Ok(())
+}
+
 pub(super) fn declare_item_handle(
     defs: &mut TableDefs,
     prototype: &Table,
@@ -230,14 +257,15 @@ impl TableDefs {
             .retain(|handle| !gone.contains(&handle.name) || models.iter().any(|item| item.model == handle.name));
     }
 
-    /// Adds the model of every item to the autonomous set, after the models the set lists: a scene loads what its items
-    /// show, so an item needs no entry in the set.
-    pub(super) fn load_item_models(&mut self) {
+    /// Adds the model of every item and prop to the autonomous set, after the models the set lists: a scene loads what
+    /// its items and props show, so neither needs an entry in the set.
+    pub(super) fn load_room_models(&mut self) {
         let catalog = &mut self.catalog;
         let Some(set) = catalog.model_sets.iter_mut().find(|set| set.name == "autonomous") else { return };
-        for item in &catalog.item_models {
-            if !set.models.iter().any(|model| model.eq_ignore_ascii_case(&item.model)) {
-                set.models.push(item.model.clone());
+        let items = catalog.item_models.iter().map(|item| &item.model);
+        for added in items.chain(catalog.props.iter().map(|prop| &prop.model)) {
+            if !set.models.iter().any(|model| model.eq_ignore_ascii_case(added)) {
+                set.models.push(added.clone());
             }
         }
     }
@@ -323,6 +351,28 @@ impl TableDefs {
                 ));
             }
             bound.push((&accessory.name, &look.model));
+        }
+        for (at, prop) in catalog.props.iter().enumerate() {
+            let same = |other: &str| other.eq_ignore_ascii_case(&prop.model);
+            let before = &catalog.props[..at];
+            if catalog.model_roles.iter().any(|role| same(&role.model))
+                || garments.is_some_and(|models| models.iter().any(|model| same(model)))
+                || catalog.item_models.iter().any(|item| same(&item.model))
+                || bound.iter().any(|(_, model)| same(model))
+                || before.iter().any(|earlier| same(&earlier.model))
+            {
+                return invalid(format!(
+                    "the model `{}` of the prop `{}` is one the scene uses for something else",
+                    prop.model, prop.name
+                ));
+            }
+            let taken = catalog.model_roles.iter().any(|role| role.element.as_deref() == Some(&prop.element))
+                || light == Some(prop.element.as_str())
+                || catalog.item_models.iter().any(|item| item.element == prop.element)
+                || before.iter().any(|earlier| earlier.element == prop.element);
+            if taken {
+                return invalid(format!("the element `{}` of the prop `{}` is taken", prop.element, prop.name));
+            }
         }
         for card in &catalog.shop_cards {
             if class_of(&card.name).is_none() {

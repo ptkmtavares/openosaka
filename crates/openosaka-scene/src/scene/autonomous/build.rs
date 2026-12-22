@@ -111,6 +111,20 @@ impl<'source> AutonomousScene<'source> {
                 })?;
             }
         }
+        // A mod's prop is one more instance under `renderRootMain`, hidden until a script or a clip shows it. Its
+        // element's gate hides the whole model, also a node a wrapper has moved away from it.
+        let mut prop_roots = Vec::new();
+        for &(model, element) in catalog.props() {
+            let asset = assets.require(model, "prop")?;
+            let root = pose.add_instance_root(asset, element, identity, render_root)?;
+            for &scene_root in &assets.assets[asset].model.roots {
+                pose.attach_model_root(asset, scene_root, root)?;
+            }
+            pose.set_render_gate(root, 0.0)?;
+            prop_roots.resize(prop_roots.len().max(asset + 1), None);
+            prop_roots[asset] = Some(root);
+            receivers.push(asset);
+        }
         // Light-point transform root (`00452d30`): under `renderRootMain`, no model roots.
         let light = catalog.light_owner();
         pose.add_instance_root(osaka_asset, &light.transform, light.root_scalars, render_root)?;
@@ -329,6 +343,7 @@ impl<'source> AutonomousScene<'source> {
             osaka_asset,
             mod_animations,
             decor_roots,
+            prop_roots,
             bound_accessories,
             actor_root,
             osaka_root,

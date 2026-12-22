@@ -95,6 +95,8 @@ pub const ACTOR: &[Member] = &[
          its bucket. Nothing happens to one she does not own.",
     ),
     member("unwear", "(accessory: string) -> ()", "Queues taking off the accessory and the pieces of its `set`."),
+    member("show", "(prop: string) -> ()", "Queues showing the `prop`, in command order."),
+    member("hide", "(prop: string) -> ()", "Queues hiding the `prop`, in command order."),
     member(
         "give",
         "(item: string) -> ()",

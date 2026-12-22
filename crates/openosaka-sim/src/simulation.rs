@@ -589,6 +589,10 @@ impl<'a> Simulation<'a> {
                 }
                 return;
             }
+            CallbackEvent::Prop { element, shown } => {
+                self.actor.pose.set_gate(element, if *shown { 1.0 } else { 0.0 });
+                return;
+            }
             CallbackEvent::Wardrobe { key, wear: true } => return callbacks::wear(self.tables, &mut self.items, key),
             CallbackEvent::Wardrobe { key, wear: false } => {
                 return callbacks::unwear(self.tables, &mut self.items, key);

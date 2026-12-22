@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `counter`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `counter`, `prop`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -234,6 +234,15 @@ The model of a room item and the scene element it hangs under: `name` is the ite
 | `model` | name of a model | yes | The model the item shows in the room. |
 | `element` | string | yes | The scene element the model's root hangs under, such as `bodyBlade_root`. Each item has its own, and the room's `room_root` is taken. |
 
+### `prop`
+
+A thing of a mod's own in the room that nobody owns, hidden until it is shown: `a.show` and `a.hide` show and hide it from a script, and a clip does with a render-gate track on its `element`. A shown prop is drawn wherever its nodes are, so a `wrapper` action can put one of them in her hand. It stays shown until something hides it. The model is rigid, joins the models the scene loads and belongs to this prop alone, and no other model may have a node with the name of one of its nodes.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `model` | name of a model | yes | The rigid model of the prop. |
+| `element` | string | yes | The scene element the model's root hangs under, such as `pick_root`: a name no node of a model and no other element has. |
+
 ### `item_handle`
 
 A clip the shop holds at its first frame while it shows an item: `name` is the model of an item model and the clip poses it.
@@ -398,6 +407,8 @@ Only `a` has these, which queue commands and draw.
 | `sound` | `(name: string) -> ()` | Queues a manual `audio_event` for playback in command order. |
 | `wear` | `(accessory: string) -> ()` | Queues putting on the accessory, with the pieces of its `set`, in command order; she takes off the others of its bucket. Nothing happens to one she does not own. |
 | `unwear` | `(accessory: string) -> ()` | Queues taking off the accessory and the pieces of its `set`. |
+| `show` | `(prop: string) -> ()` | Queues showing the `prop`, in command order. |
+| `hide` | `(prop: string) -> ()` | Queues hiding the `prop`, in command order. |
 | `give` | `(item: string) -> ()` | Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one she already owns. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |

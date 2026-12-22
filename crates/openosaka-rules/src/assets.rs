@@ -327,6 +327,7 @@ impl Ruleset {
                 reject(why);
             }
         }
+        self.check_props(assets, missing);
         self.check_wrappers(assets, missing);
         let removed_faces: Vec<_> = touches
             .iter()
@@ -390,6 +391,55 @@ impl Ruleset {
                             ),
                         });
                     }
+                }
+            }
+        }
+    }
+
+    /// A prop's model is drawn as it is, and clips, wrappers and its element are found by name among every model the
+    /// scene loads: a node of the model or an element that another model also has would reach the wrong one.
+    fn check_props(&self, assets: &dyn Assets, missing: &mut Vec<MissingAsset>) {
+        let catalog = &self.tables().catalog;
+        if catalog.props.is_empty() {
+            return;
+        }
+        let others: Vec<(&str, Vec<String>)> = catalog
+            .model_sets
+            .iter()
+            .filter(|set| set.name == "autonomous")
+            .flat_map(|set| &set.models)
+            .map(|model| {
+                let names = assets.transform_parents(model).into_iter().map(|(name, _)| name).collect();
+                (model.as_str(), names)
+            })
+            .collect();
+        for prop in &catalog.props {
+            let declared = |touch: &&Touch| touch.kind == "prop" && touch.name == prop.name;
+            let declarer = self.touches().iter().rev().find(declared).map(|change| change.owner.as_str());
+            let Some(owner) = declarer.or_else(|| assets.model_mod(&prop.model)) else { continue };
+            let mut reject = |what: String| {
+                missing.push(MissingAsset { owner: owner.to_owned(), what: format!("prop `{}`: {what}", prop.name) });
+            };
+            if let Some(why) = assets.rigid_model_problem(&prop.model) {
+                reject(why);
+            }
+            if prop.element == ACTOR_ELEMENT || assets.has_node(&prop.element) {
+                reject(format!(
+                    "the element `{}` is the name of a node; give the element a name that no node of a model has",
+                    prop.element
+                ));
+            }
+            for (node, _) in assets.transform_parents(&prop.model) {
+                let shared = others
+                    .iter()
+                    .find(|(model, names)| !model.eq_ignore_ascii_case(&prop.model) && names.contains(&node));
+                if let Some((model, _)) = shared {
+                    reject(format!(
+                        "model `{}` has the node `{node}`, which model `{model}` has too: give the prop's nodes names \
+                         of their own",
+                        prop.model
+                    ));
+                    break;
                 }
             }
         }
@@ -546,6 +596,11 @@ impl Ruleset {
                     references.push(("model", Reference::Model(&item.model)));
                 }
             }
+            "prop" => {
+                if let Some(prop) = tables.catalog.props.iter().find(|prop| prop.name == name) {
+                    references.push(("model", Reference::Model(&prop.model)));
+                }
+            }
             "item_handle" => {
                 if let Some(handle) = tables.catalog.item_handles.iter().find(|handle| handle.name == name) {
                     references.push(("group", Reference::ClipGroup(&handle.value)));
@@ -623,6 +678,9 @@ impl Ruleset {
             if let AccessoryLook::Bound(look) = &accessory.look {
                 push("models", &look.model);
             }
+        }
+        for prop in &catalog.props {
+            push("models", &prop.model);
         }
         for event in &tables.audio_events {
             push("sounds", &event.sound);
@@ -778,6 +836,7 @@ mod tests {
             match model {
                 "OSAKA" => vec![node("osakaHandlingR", None)],
                 "MILK" => vec![node("milkInit", None), node("milkHandling", Some("milkInit"))],
+                "TWIN" => vec![node("milkHandling", None)],
                 _ => Vec::new(),
             }
         }
@@ -922,6 +981,21 @@ mod tests {
         let ruleset =
             Ruleset::with_mods(&[mod_with("night", condition), mod_with("day", removal)]).expect("the rules load");
         assert!(ruleset.missing_assets(&assets).is_empty());
+    }
+
+    /// Clips and wrappers find a prop's nodes and its element by name among every model of the scene.
+    #[test]
+    fn a_prop_shares_no_node_name_with_another_model() {
+        let ruleset = Ruleset::with_mods(&[mod_with(
+            "tako",
+            r#"data:extend { { type = "prop", name = "tako:pick", model = "TWIN", element = "osakaHandlingR" } }"#,
+        )])
+        .expect("the rules load");
+        let assets = Listed { nodes: &["osakaHandlingR"], textures: &[], models: &["TWIN"], groups: &[] };
+        let missing = ruleset.missing_assets(&assets);
+        for named in ["which model `MILK` has too", "the element `osakaHandlingR` is the name of a node"] {
+            assert!(missing.iter().any(|m| m.owner == "tako" && m.what.contains(named)), "{named}: {missing:?}");
+        }
     }
 
     /// A wrapper moves a node of a room object under one that is not below it, or the pose could not be linked.

@@ -54,6 +54,8 @@ pub struct Rules {
     items: HashSet<String>,
     /// The accessories declared.
     accessories: HashSet<String>,
+    /// The scene element of each prop declared, by the prop's name.
+    props: HashMap<String, Arc<str>>,
     /// The counters declared.
     counters: HashSet<String>,
     /// The slot of each face by its name.
@@ -97,6 +99,7 @@ impl Rules {
         let mut removed_scripts = HashSet::new();
         let mut accessories = HashSet::new();
         let mut counters = HashSet::new();
+        let mut props = HashMap::new();
         for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
             match touch.kind.as_str() {
                 "item" => drop(items.insert(touch.name.clone())),
@@ -109,6 +112,11 @@ impl Rules {
                 "item" => drop(items.insert(prototype.name.clone())),
                 "accessory" => drop(accessories.insert(prototype.name.clone())),
                 "counter" => drop(counters.insert(prototype.name.clone())),
+                "prop" => {
+                    if let Some(element) = read::text(&prototype.table, "element", &prototype.name)? {
+                        props.insert(prototype.name.clone(), element.into());
+                    }
+                }
                 "action" => {
                     let layer = read::text(&prototype.table, "layer", &prototype.name)?
                         .as_deref()
@@ -134,6 +142,7 @@ impl Rules {
             items,
             accessories,
             counters,
+            props,
             faces,
             supplier_guard,
             actions,
@@ -159,6 +168,11 @@ impl Rules {
     /// Whether `key` names an accessory the rules declare.
     pub fn names_accessory(&self, key: &str) -> bool {
         self.accessories.contains(key)
+    }
+
+    /// The scene element of the prop `name`, or `None` when the rules declare no such prop.
+    pub fn prop_element(&self, name: &str) -> Option<&Arc<str>> {
+        self.props.get(name)
     }
 
     /// Whether `key` names a counter the rules declare.

@@ -67,6 +67,17 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Queues showing or hiding the prop `name`; `member` is the member of `a` that was given it.
+    fn prop(&self, member: &str, name: &str, shown: bool) -> mlua::Result<()> {
+        let Some(element) = self.rules.prop_element(name) else {
+            return Err(mlua::Error::runtime(format!("`a.{member}(\"{name}\")` names no prop")));
+        };
+        self.out
+            .borrow_mut()
+            .push(Command { name: Name::prop_change(Arc::clone(element), shown), params: Params::NONE });
+        Ok(())
+    }
+
     /// Queues giving her the item `key`.
     fn give(&self, key: &str) -> mlua::Result<()> {
         // Only the item `ending` is of the class ending.
@@ -284,7 +295,7 @@ impl ActionApi {
     fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
         let shared = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
-        let a = lua.create_table_with_capacity(0, 34)?;
+        let a = lua.create_table_with_capacity(0, 36)?;
         populate(&a, &scalars(&actor.facts))?;
         populate(&a, &own_scalars(actor))?;
         add_shared(lua, &shared, &a, "a")?;
@@ -314,6 +325,9 @@ impl ActionApi {
         )?;
         for (member, wear) in [("wear", true), ("unwear", false)] {
             a.set(member, function(lua, &ambient, move |state, key: Word| state.wardrobe(member, &key, wear))?)?;
+        }
+        for (member, shown) in [("show", true), ("hide", false)] {
+            a.set(member, function(lua, &ambient, move |state, name: Word| state.prop(member, &name, shown))?)?;
         }
         a.set(
             "count",

@@ -95,6 +95,11 @@ impl<'source> AutonomousScene<'source> {
             if !self.pose.render_enabled(queue.transform_node)? {
                 continue;
             }
+            if let Some(&Some(root)) = self.prop_roots.get(queue.asset_index)
+                && self.pose.render_gate(root)? == 0.0
+            {
+                continue;
+            }
             let world = self.pose.global_at(queue.transform_node, epoch)?;
             let signed_depth = math::transform_position([world[12], world[13], world[14]], &camera.view)[2];
             if !signed_depth.is_finite() {

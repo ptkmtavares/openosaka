@@ -55,8 +55,8 @@ pub struct BuildOutcome {
 
 /// Record tags of one catalog model, or why it could not be loaded.
 #[derive(Debug)]
-struct CatalogTags {
-    model: &'static str,
+struct CatalogTags<'a> {
+    model: &'a str,
     tags: std::result::Result<HashMap<String, u32>, String>,
 }
 
@@ -64,7 +64,7 @@ struct CatalogTags {
 pub(super) struct Context<'a> {
     store: &'a ContentStore,
     tables: &'a Tables<'a>,
-    nodes: OnceCell<Vec<CatalogTags>>,
+    nodes: OnceCell<Vec<CatalogTags<'a>>>,
     groups: OnceCell<Vec<&'a str>>,
     /// The transform names of OSAKA as the mod will see it: the mod's own `models/OSAKA` when it brings one
     /// ([`Context::set_osaka`]), else the base's, loaded on first use.
@@ -104,14 +104,15 @@ impl<'a> Context<'a> {
 
     /// Loads the record tags of the present catalog models, in the runtime's lookup order. Only a broken OSAKA fails
     /// here; any other broken model fails just the animation target it could have owned ([`Context::record_tag`]).
-    fn prepare_node_tags(&self) -> Result<&[CatalogTags]> {
+    fn prepare_node_tags(&self) -> Result<&[CatalogTags<'a>]> {
         if let Some(catalog) = self.nodes.get() {
             return Ok(catalog);
         }
         let available: HashSet<String> =
             self.store.list_prefix("models/").into_iter().map(str::to_ascii_lowercase).collect();
         let mut catalog = Vec::new();
-        for model in crate::model_names() {
+        let props = self.tables.ruleset().tables().catalog.props.iter().map(|prop| prop.model.as_str());
+        for model in crate::model_names().into_iter().chain(props) {
             if !available.contains(&format!("models/{model}").to_ascii_lowercase()) {
                 continue;
             }
@@ -140,6 +141,10 @@ impl<'a> Context<'a> {
     /// Record tag (11 for a skin joint, else 4) of the first catalog model with this transform, `None` when no model has
     /// it. A broken model is skipped, unless the name is found nowhere else: then it might have been the owner.
     pub(super) fn record_tag(&self, name: &str) -> Result<Option<u32>> {
+        // A prop's element is no node of a model; a clip shows and hides the prop through it.
+        if self.tables.ruleset().tables().catalog.props.iter().any(|prop| prop.element == name) {
+            return Ok(Some(PLAIN_NODE_TARGET));
+        }
         let mut broken = None;
         for entry in self.prepare_node_tags()? {
             match &entry.tags {

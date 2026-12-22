@@ -161,6 +161,7 @@ fn dead_tracks(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
 fn all_nodes(layer: &Layer<'_>) -> HashSet<String> {
     let mut nodes: HashSet<String> =
         layer.models.nodes.values().flatten().map(|name| node_lookup_name(name).to_owned()).collect();
+    nodes.extend(layer.ruleset.tables().catalog.props.iter().map(|prop| node_lookup_name(&prop.element).to_owned()));
     for name in layer.store.list_prefix("models/").into_iter().filter_map(|logical| logical.strip_prefix("models/")) {
         if is_patch(name) || layer.models.nodes.contains_key(&name.to_ascii_lowercase()) {
             continue;

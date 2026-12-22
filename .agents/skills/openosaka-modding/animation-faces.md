@@ -8,6 +8,9 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
 - A new action is a `clip`, a `walk` with a `rate` (the script gives `x` and `z`), or a `wrapper` that moves a node of a
   room object into a hand and back. A take needs its put-back, or the object stays in the hand. Read the node names from
   `mod targets --model`, and watch the object in a capture.
+- For an object nobody buys, declare a [`prop`](../../../docs/modding/Rules.md#props): hidden until `a.show` or a clip's
+  `visible` track on its element, and moved into a hand by `wrapper` actions like any room object. Hide it again at the
+  end of the script.
 - Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip JSON compiled with
   `openosaka mod clip compile` for poses, render gates, materials and the face selector. Do not write a GLB writer:
   `openosaka mod clip dump <clip> <file>` writes any clip as [that JSON](../../../docs/modding/Animations.md#editing-a-clip-as-json),

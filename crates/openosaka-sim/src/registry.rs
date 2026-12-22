@@ -136,7 +136,8 @@ pub fn build<'a>(
     props: &[&'a openosaka_content::ModelAsset],
     layers: Layers,
 ) -> Result<Registry<'a>, RegistryError> {
-    let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props);
+    let elements = tables.ruleset().tables().catalog.props.iter().map(|prop| prop.element.as_str());
+    let mut pose = ChainPose::rest(model).ok_or(RegistryError::NoActorChain)?.with_props(props).with_elements(elements);
     let mod_pose = tables.entries(layers).any(|entry| entry.action.contains(':')).then(|| pose.clone());
     let hidden_count = if layers.includes(Layer::OpenOsaka) { tables.hidden_entries().len() } else { 0 };
     let mut objects: Vec<(&'a str, Box<dyn Action + 'a>)> =

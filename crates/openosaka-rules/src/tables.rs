@@ -16,7 +16,7 @@ mod sound;
 mod world;
 
 pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
-pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName};
+pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName, PropDef};
 pub use counters::{CounterDef, CounterReset};
 pub use faces::FaceDef;
 pub use items::{
@@ -306,6 +306,7 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "ending" => shop::declare_ending(defs, prototype, what),
         "model_set" => catalog::declare_model_set(defs, prototype, name, what),
         "item_model" => catalog::declare_item_model(defs, prototype, name, what),
+        "prop" => catalog::declare_prop(defs, prototype, name, what),
         "item_handle" => catalog::declare_item_handle(defs, prototype, name, what),
         "shop_card" => catalog::declare_shop_card(defs, prototype, name, what),
         "clothing_sprite" => catalog::declare_clothing_sprite(defs, prototype, name, what),
@@ -355,7 +356,7 @@ pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Tou
         .filter(|name| !defs.items.iter().any(|item| item.name == *name))
         .collect();
     defs.forget_removed_items(&removed);
-    defs.load_item_models();
+    defs.load_room_models();
     // The item map is ordered by key bytes, which the candidate scan follows: a declaration's place does not matter.
     defs.items.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
     defs.check()?;

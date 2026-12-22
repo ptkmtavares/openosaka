@@ -65,6 +65,13 @@ pub enum CallbackEvent {
         /// Whether it goes on.
         wear: bool,
     },
+    /// A script's `a.show` or `a.hide`. Not in the original.
+    Prop {
+        /// The scene element of the prop.
+        element: Arc<str>,
+        /// Whether it shows.
+        shown: bool,
+    },
     /// A script's `a.give`. Not in the original.
     Gift {
         /// The item key.

@@ -203,6 +203,40 @@ fn a_script_wears_and_takes_off_a_set() {
     assert!(drawn > 0, "the set is drawn");
 }
 
+/// A mod's prop starts hidden, `a.show` and `a.hide` move its gate in command order, and a routine image keeps it.
+#[test]
+fn a_script_shows_and_hides_a_prop() {
+    let source = r#"data:extend {
+        { type = "prop", name = "tako:pick", model = "PICK", element = "pick_root" },
+        { type = "script", name = "tako:show", run = function(a) a.show("tako:pick") a.emit("stand", "1t") end },
+        { type = "script", name = "tako:hide", run = function(a) a.hide("tako:pick") a.emit("stand", "1t") end },
+    }"#;
+    let mods = [ModRules {
+        id: "tako".to_owned(),
+        files: vec![RuleFile { name: "tako/pick.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let gate = |sim: &Simulation<'_>| {
+        sim.actor().pose.props().find(|(prop, _, _)| prop.name() == "pick_root").unwrap().0.render_gate()
+    };
+    let run = |sim: &mut Simulation<'_>, key: &str| {
+        assert!(sim.run_script(key, true).unwrap(), "{key}");
+        for _ in 0..4 {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        }
+    };
+    let mut sim = world.simulation(3);
+    assert_eq!(gate(&sim), 0.0);
+    run(&mut sim, "tako:show");
+    assert_eq!(gate(&sim), 1.0);
+    let mut restored = world.simulation(3);
+    restored.restore_routine(&sim.routine_image().unwrap()).unwrap();
+    assert_eq!(gate(&restored), 1.0);
+    run(&mut restored, "tako:hide");
+    assert_eq!(gate(&restored), 0.0);
+}
+
 /// What the world did on one update: the running action and the numbers a determinism check compares.
 #[derive(Debug, Clone, PartialEq)]
 struct Observation {

@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script, reaction or counter. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction, counter or prop. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
@@ -396,6 +396,39 @@ A script can put an accessory on and take it off by its item key: `a.wear("dango
 effect in command order, like an action. Wearing takes off the other accessories of the same bucket, and does nothing
 for one she does not own. Give several accessories the same `set = "<mod>:<slug>"` to make them one outfit: they are put
 on and taken off together, and a `changeAcce` that draws one of them wears the others she owns.
+
+### Props
+
+A `prop` is a thing of the mod's own that nobody buys or owns, such as a pick she turns takoyaki with. It stands in the
+room, hidden, until a script or a clip shows it:
+
+```lua
+data:extend {
+  { type = "prop", name = "tako:pick", model = "TAKOPICK", element = "takoPick_root" },
+  { type = "action", name = "tako:take", kind = "wrapper", group = "osakaMilkHandle00",
+    parent = "osakaHandlingL", child = "takoPickHandling", at_set = false },
+  { type = "action", name = "tako:put", kind = "wrapper", group = "osakaMilkRelease00",
+    parent = "takoPickInit", child = "takoPickHandling", at_set = true },
+  { type = "script", name = "tako:turn", run = function(a)
+    a.show("tako:pick")
+    a.cue("tako:take")
+    a.emit("stand", "2000t")
+    a.cue("tako:put")
+    a.hide("tako:pick")
+  end },
+}
+```
+
+- The model is `models/TAKOPICK.glb`, static like an accessory's: no skin, physics or cloth. One prop owns it, in room
+  units. Its nodes need names no other model has, since clips and wrappers find a node by name.
+- `element` is the name of the scene root the model hangs under. It is no node of the model.
+- To put the prop in her hand, give the model a node to move, as the game's items do with `<x>Root` above `<x>Init`
+  above `<x>Handling`, and move `<x>Handling` with `wrapper` actions. The move sets its translation and rotation to
+  zero, so it sits at the hand node: model the held part around its origin, and place `<x>Init` where the prop rests.
+- `a.show(name)` and `a.hide(name)` take effect in command order. A clip shows and hides the prop with a render-gate
+  track on `element`: `"nodes": { "takoPick_root": { "visible": [[0, 0], [30, 1]] } }` in a
+  [clip file](Animations.md#editing-a-clip-as-json).
+- A shown prop stays until something hides it, so end the script the way it started.
 
 ## Sound, lighting and the clock
 
