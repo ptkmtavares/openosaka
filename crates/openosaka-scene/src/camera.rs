@@ -125,6 +125,10 @@ const CONSTRUCTOR_TARGET_SCALAR: f32 = 1_800.0;
 /// Manual orbit scale `0.004f` (`[4e4430]`, `0040cd0e`, `0040cd3a`): radians per unit of left-drag motion.
 const MANUAL_SCALE: f32 = 0.004;
 
+/// Motion of one press, in camera input units, up to which it still counts as a click for
+/// [`CameraController::player_holds`]: the window's click slop of 8 pixels.
+const DRAG_SLOP: i64 = 8;
+
 /// `M+0x18` constructor literal `2000.0` (`0040cb10`); the Manual enter overwrites it.
 const MANUAL_RADIUS_CTOR: f32 = 2_000.0;
 
@@ -341,6 +345,10 @@ pub struct CameraController {
     wait_chain: Option<Vec3>,
     /// M+0x18 Manual radius held while the left drag orbits; set by Manual enter (`0040cb60`).
     manual_radius: f32,
+    /// Motion of the left button's current press. Not in the original, which [`Self::player_holds`] does not change.
+    press_motion: [i32; 2],
+    /// Whether a drag or the wheel restarted the return timer that runs.
+    player_moved: bool,
 }
 
 impl CameraController {
@@ -368,6 +376,8 @@ impl CameraController {
             wait_expiry: WAIT_EXPIRY_RESET,
             wait_chain: None,
             manual_radius: MANUAL_RADIUS_CTOR,
+            press_motion: [0; 2],
+            player_moved: false,
         }
     }
 
@@ -453,7 +463,27 @@ impl CameraController {
             wait_expiry: source.wait_expiry,
             wait_chain: None,
             manual_radius: source.manual_radius,
+            press_motion: [0; 2],
+            player_moved: false,
         }
+    }
+
+    /// Whether the player's drag or wheel holds the camera. A click that does not move restarts the return timer too,
+    /// as in the original, but holds nothing a mod's shot has to give way to.
+    pub fn player_holds(&self) -> bool {
+        self.player_moved && self.state.timer > 0.0
+    }
+
+    /// Notes whether `input` moves the camera: a wheel notch, or a press that has travelled past [`DRAG_SLOP`].
+    fn follow_press(&mut self, input: CameraInput) {
+        if input.left_button {
+            let [x, y] = &mut self.press_motion;
+            (*x, *y) = (x.saturating_add(input.mouse_dx), y.saturating_add(input.mouse_dy));
+        } else {
+            self.press_motion = [0; 2];
+        }
+        let [x, y] = self.press_motion.map(i64::from);
+        self.player_moved |= input.wheel != 0 || x * x + y * y > DRAG_SLOP * DRAG_SLOP;
     }
 
     /// Ending-scene override (`cam+0x37c`, `+0x380`, `+0x38c`; `0040d260`/`0040d290`): while set, the
@@ -473,6 +503,7 @@ impl CameraController {
         // With CameraMode p, input() (left button or wheel) restarts the return timer; the mode is Manual
         // while the timer is positive, and the timer then drops by dt. Without p the mode is always Manual.
         let mode = if self.config.auto_enabled {
+            self.follow_press(input);
             if input.left_button || input.wheel != 0 {
                 self.state.timer = self.config.wheel_timeout;
             }
@@ -480,6 +511,7 @@ impl CameraController {
                 self.state.timer -= dt;
                 CameraMode::Manual
             } else {
+                self.player_moved = false;
                 CameraMode::Automatic
             }
         } else {
@@ -677,6 +709,30 @@ mod tests {
         controller.update(4_000.0, CameraInput::default(), &[[10.0, 20.0, 30.0]]).unwrap();
 
         assert_eq!(controller.state().fsm, CameraFsm::Track);
+    }
+
+    #[test]
+    fn only_a_drag_or_the_wheel_holds_the_camera_against_a_shot() {
+        let press = |dx| CameraInput { flag: true, left_button: true, mouse_dx: dx, ..CameraInput::default() };
+        let mut controller = CameraController::new(config(), initial());
+        controller.set().unwrap();
+        let mut update = |input| {
+            controller.update(16.0, input, &[]).unwrap();
+            controller.player_holds()
+        };
+
+        assert!(!update(press(0)), "a click that stays put");
+        assert!(!update(press(5)), "nor the jitter of a press");
+        assert!(!update(CameraInput::default()));
+        assert!(!update(press(5)), "each press is measured on its own");
+        assert!(update(press(5)), "a drag");
+        assert!(update(CameraInput::default()), "until the camera returns");
+        assert!(update(press(0)));
+        for _ in 0..200 {
+            update(CameraInput::default());
+        }
+        assert!(!update(CameraInput::default()), "it has returned");
+        assert!(update(CameraInput { flag: true, wheel: 120, ..CameraInput::default() }), "a wheel notch");
     }
 
     #[test]

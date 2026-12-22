@@ -23,7 +23,7 @@ impl AutonomousScene<'_> {
 
     /// Whether the camera frames on its own: the automatic camera is on and no drag or wheel of the player holds it.
     pub fn camera_is_free(&self) -> bool {
-        self.camera.auto_enabled() && self.camera.state().timer <= 0.0
+        self.camera.auto_enabled() && !self.camera.player_holds()
     }
 
     /// The winds of the mods that blow now, each `(origin, unit direction, strength)` in the world of the room, which the
