@@ -43,6 +43,9 @@ pub struct AccessoryDef {
     pub look: AccessoryLook,
     /// The `changeAcce` bucket: 0 caps, 1 ears, 2 glasses, 3 tails and belt, 4 sets.
     pub bucket: usize,
+    /// The accessories with the same set are put on and taken off together by `a.wear` and `a.unwear`, and a
+    /// `changeAcce` that draws one wears the others.
+    pub set: Option<String>,
 }
 
 /// What an accessory shows on the actor while it is worn.
@@ -284,7 +287,11 @@ pub(super) fn declare_accessory(
     if defs.accessories.iter().any(|accessory| accessory.name == name) {
         return Err(declared_twice(what));
     }
-    defs.accessories.push(AccessoryDef { name: name.to_owned(), look, bucket });
+    let set = read::text(prototype, "set", what)?;
+    if set.as_deref() == Some("") {
+        return Err(ScriptError::invalid(format!("{what}: `set` names something")));
+    }
+    defs.accessories.push(AccessoryDef { name: name.to_owned(), look, bucket, set });
     Ok(())
 }
 

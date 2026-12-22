@@ -14,6 +14,8 @@ enum Repr {
     Fixed(&'static str),
     Shared(Arc<str>),
     AudioEvent(Arc<str>),
+    /// An accessory key to put on (`true`) or take off.
+    Wardrobe(Arc<str>, bool),
 }
 
 impl Name {
@@ -35,11 +37,40 @@ impl Name {
         matches!(self.0, Repr::AudioEvent(_))
     }
 
+    /// Puts the accessory `key` on (`wear`) or takes it off.
+    pub(crate) fn wardrobe_change(key: impl Into<Arc<str>>, wear: bool) -> Self {
+        Self(Repr::Wardrobe(key.into(), wear))
+    }
+
+    /// The accessory and whether it goes on, when the name is a wardrobe change.
+    pub(crate) fn wardrobe(&self) -> Option<(&Arc<str>, bool)> {
+        match &self.0 {
+            Repr::Wardrobe(key, wear) => Some((key, *wear)),
+            _ => None,
+        }
+    }
+
+    /// Whether the name is no action but a cue a script leaves in the queue: a sound or a wardrobe change. It takes
+    /// effect when the queue reaches it and takes no part in a blend.
+    pub(crate) fn is_cue(&self) -> bool {
+        matches!(self.0, Repr::AudioEvent(_) | Repr::Wardrobe(..))
+    }
+
+    /// Which kind of thing the text names; names of different kinds are never equal.
+    fn kind(&self) -> u8 {
+        match &self.0 {
+            Repr::Fixed(_) | Repr::Shared(_) => 0,
+            Repr::AudioEvent(_) => 1,
+            Repr::Wardrobe(_, false) => 2,
+            Repr::Wardrobe(_, true) => 3,
+        }
+    }
+
     /// The text of the name.
     pub fn as_str(&self) -> &str {
         match &self.0 {
             Repr::Fixed(text) => text,
-            Repr::Shared(text) | Repr::AudioEvent(text) => text,
+            Repr::Shared(text) | Repr::AudioEvent(text) | Repr::Wardrobe(text, _) => text,
         }
     }
 }
@@ -78,7 +109,7 @@ impl std::hash::Hash for Name {
 
 impl PartialEq for Name {
     fn eq(&self, other: &Self) -> bool {
-        self.is_audio_event() == other.is_audio_event() && self.as_str() == other.as_str()
+        self.kind() == other.kind() && self.as_str() == other.as_str()
     }
 }
 
@@ -86,7 +117,7 @@ impl Eq for Name {}
 
 impl PartialEq<str> for Name {
     fn eq(&self, other: &str) -> bool {
-        !self.is_audio_event() && self.as_str() == other
+        !self.is_cue() && self.as_str() == other
     }
 }
 

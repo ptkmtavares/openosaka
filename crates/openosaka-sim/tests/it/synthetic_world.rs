@@ -76,6 +76,53 @@ fn decoration_conditions_follow_the_facts_without_drawing() {
     assert_eq!(run(&world, 7, 600), run(&World::new(), 7, 600), "conditions change nothing the actor does");
 }
 
+/// `a.wear` puts an owned accessory on with the pieces of its set and takes off the others of their buckets;
+/// `a.unwear` takes the set off, and a `changeAcce` that draws one piece wears the other.
+#[test]
+fn a_script_wears_and_takes_off_a_set() {
+    let source = r#"data:modify { type = "accessory", name = "greenCap", set = "dress:pair" }
+        data:modify { type = "accessory", name = "nekoMimi", set = "dress:pair" }
+        data:extend {
+            { type = "script", name = "dress:on", run = function(a) a.wear("greenCap") a.emit("stand", "1t") end },
+            { type = "script", name = "dress:off", run = function(a) a.unwear("nekoMimi") a.emit("stand", "1t") end },
+            { type = "script", name = "dress:draw", run = function(a) a.emit("changeAcce", "select") end },
+        }"#;
+    let mods = [ModRules {
+        id: "dress".to_owned(),
+        files: vec![RuleFile { name: "dress/sets.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let mut sim = world.simulation(3);
+    let worn = |sim: &Simulation<'_>| ["greenCap", "nekoMimi", "nurseCap"].map(|key| sim.items().is_worn(key));
+    let run = |sim: &mut Simulation<'_>, key: &str| {
+        assert!(sim.run_script(key, true).unwrap(), "{key}");
+        for _ in 0..4 {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        }
+    };
+
+    assert!(sim.grant_item("nekoMimi"));
+    sim.wear_accessory("nurseCap");
+    run(&mut sim, "dress:on");
+    assert_eq!(worn(&sim), [false, false, true], "what she does not own stays off");
+    assert!(sim.grant_item("greenCap"));
+    run(&mut sim, "dress:on");
+    assert_eq!(worn(&sim), [true, true, false]);
+    run(&mut sim, "dress:off");
+    assert_eq!(worn(&sim), [false, false, false]);
+
+    let mut drawn = 0;
+    for _ in 0..20 {
+        run(&mut sim, "dress:draw");
+        let [cap, ears, nurse] = worn(&sim);
+        assert_eq!(cap, ears, "the set is worn together");
+        assert!(!(cap && nurse), "one cap at a time");
+        drawn += u32::from(cap);
+    }
+    assert!(drawn > 0, "the set is drawn");
+}
+
 /// What the world did on one update: the running action and the numbers a determinism check compares.
 #[derive(Debug, Clone, PartialEq)]
 struct Observation {

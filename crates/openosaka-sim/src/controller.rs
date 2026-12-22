@@ -3,11 +3,13 @@
 //! Arithmetic follows the sampled live x87 control word `007f`.
 use crate::action::{Command, Name, Params, Token};
 use crate::actor::ActorState;
+use crate::callbacks::CallbackEvent;
 use crate::registry::RegistryError;
 use crate::tables::Tables;
 use openosaka_content::{ClipGroup, ContentStore, ScalarTrack};
 use openosaka_rules::tokens;
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// Multiplier selected by the `infinit` timing token. Source: `004031f0`.
 pub(crate) const INFINITE_MULTIPLIER: f32 = 1000.0;
@@ -437,7 +439,7 @@ impl Controller {
     pub fn push(&mut self, command: &Command, objects: &Objects<'_>) -> bool {
         if command.name != tokens::BLEND
             && command.name != tokens::FACE
-            && !command.name.is_audio_event()
+            && !command.name.is_cue()
             && !objects.contains(&command.name)
         {
             return false;
@@ -512,7 +514,7 @@ impl Controller {
             for command in &self.queue {
                 if command.name == tokens::BLEND {
                     bound = command.params.get(1).map_or(0.0, Token::number);
-                } else if command.name != tokens::FACE && !command.name.is_audio_event() {
+                } else if command.name != tokens::FACE && !command.name.is_cue() {
                     break;
                 }
             }
@@ -526,7 +528,7 @@ impl Controller {
         for node in &self.queue {
             if node.name == tokens::BLEND {
                 found = true;
-            } else if node.name != tokens::FACE && !node.name.is_audio_event() {
+            } else if node.name != tokens::FACE && !node.name.is_cue() {
                 return Ok((found, Some(objects.index(&node.name)?)));
             }
         }
@@ -562,6 +564,11 @@ impl Controller {
                 if let Some(witness) = witness.as_mut() {
                     witness(ActionWitness::Sound { name: self.queue[index].name.clone() });
                 }
+                index += 1;
+                continue;
+            }
+            if let Some((key, wear)) = self.queue[index].name.wardrobe() {
+                actor.callbacks.push(CallbackEvent::Wardrobe { key: Arc::clone(key), wear });
                 index += 1;
                 continue;
             }
@@ -746,11 +753,17 @@ impl Controller {
             if matches!(command.name.as_str(), "japanet" | "ending" | "eaten") {
                 return Err(RoutineError::UnsafeChain);
             }
-            // No registered action has an empty name. Keep the stock routine layout for ordinary commands.
-            if command.name.is_audio_event() {
+            // No registered action has an empty name. Keep the stock routine layout for ordinary commands: a cue is an
+            // empty name followed by its text, a wardrobe change with `+` or `-` before the accessory.
+            if let Some((key, wear)) = command.name.wardrobe() {
                 out.text("")?;
+                out.text(&format!("{}{key}", if wear { '+' } else { '-' }))?;
+            } else {
+                if command.name.is_audio_event() {
+                    out.text("")?;
+                }
+                out.text(&command.name)?;
             }
-            out.text(&command.name)?;
             out.params(&command.params)?;
         }
         Ok(())
@@ -816,13 +829,18 @@ impl Controller {
                 tokens::BLEND => Name::fixed(tokens::BLEND),
                 tokens::FACE => Name::fixed(tokens::FACE),
                 "" => {
-                    let event = input.text(256)?;
-                    if !event.split_once(':').is_some_and(|(owner, slug)| {
-                        openosaka_content::is_valid_slug(owner) && openosaka_content::is_valid_slug(slug)
-                    }) {
-                        return Err(RoutineError::Invalid);
+                    let cue = input.text(256)?;
+                    let change = cue.strip_prefix('+').map(|key| (key, true));
+                    match change.or_else(|| cue.strip_prefix('-').map(|key| (key, false))) {
+                        Some((key, wear)) if !key.is_empty() => Name::wardrobe_change(key, wear),
+                        None if cue.split_once(':').is_some_and(|(owner, slug)| {
+                            openosaka_content::is_valid_slug(owner) && openosaka_content::is_valid_slug(slug)
+                        }) =>
+                        {
+                            Name::audio_event(cue)
+                        }
+                        _ => return Err(RoutineError::Invalid),
                     }
-                    Name::audio_event(event)
                 }
                 _ => objects.command_name(objects.index(name).map_err(|_| RoutineError::Invalid)?),
             };

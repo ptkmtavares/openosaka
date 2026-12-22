@@ -22,6 +22,7 @@ pub(crate) struct Accessory<'r> {
     pub(crate) key: &'r str,
     pub(crate) node: Option<&'r str>,
     pub(crate) bucket: usize,
+    pub(crate) set: Option<&'r str>,
 }
 
 /// The cues the simulation raises by itself, by the event that raises them.
@@ -106,7 +107,7 @@ impl<'r> Tables<'r> {
                     AccessoryLook::Node(node) => Some(node.as_str()),
                     AccessoryLook::Bound(_) => None,
                 };
-                Accessory { key: &accessory.name, node, bucket: accessory.bucket }
+                Accessory { key: &accessory.name, node, bucket: accessory.bucket, set: accessory.set.as_deref() }
             })
             .collect();
         let nodes =
@@ -216,6 +217,11 @@ impl<'r> Tables<'r> {
     /// `None` for an unknown key. Read from the push sequences before each `call 00421420` in the actor constructor.
     pub fn accessory_bucket(&self, key: &str) -> Option<usize> {
         self.accessories.iter().find(|accessory| accessory.key == key).map(|accessory| accessory.bucket)
+    }
+
+    /// The set of the accessory `key`: `None` when it belongs to none, or is no accessory.
+    pub(crate) fn accessory_set(&self, key: &str) -> Option<&'r str> {
+        self.accessories.iter().find(|accessory| accessory.key == key).and_then(|accessory| accessory.set)
     }
 
     /// The registry in construction order (`rules/registry.luau`): `wait` (`0043ae94`), `fadeColor` (`0043aee3`),

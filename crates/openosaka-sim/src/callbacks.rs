@@ -14,6 +14,7 @@ use crate::clothing::change_clothing;
 use crate::controller::Action;
 use crate::simulation::{Brain, Items};
 use crate::tables::Tables;
+use std::sync::Arc;
 
 /// Callback identity fixed by the constructor's name literal and callback function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,18 +47,29 @@ impl CallbackKind {
     }
 }
 
-/// One dispatched callback call: the `set` parameters, applied after the controller update.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CallbackEvent {
-    /// Callback kind.
-    pub kind: CallbackKind,
-    /// `set` parameters.
-    pub params: Params,
+/// One change queued during the controller update and applied after it, in the order queued.
+#[derive(Debug, Clone, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "parameters stay inline, so a callback allocates nothing")]
+pub enum CallbackEvent {
+    /// A callback action's `set`.
+    Call {
+        /// Callback kind.
+        kind: CallbackKind,
+        /// `set` parameters.
+        params: Params,
+    },
+    /// A script's `a.wear` or `a.unwear`. Not in the original.
+    Wardrobe {
+        /// The accessory's item key.
+        key: Arc<str>,
+        /// Whether it goes on.
+        wear: bool,
+    },
 }
 
 mod actions;
 mod effects;
 
 pub use actions::{CallbackAction, FadeAction};
-pub(crate) use effects::unwear_active;
 pub use effects::{change_acce, change_cloth, eaten, ending, japanet, room_out};
+pub(crate) use effects::{unwear, unwear_active, wear};

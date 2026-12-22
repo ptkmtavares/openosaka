@@ -58,6 +58,15 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Queues putting on or taking off the accessory `key`; `member` is the member of `a` that was given it.
+    fn wardrobe(&self, member: &str, key: &str, wear: bool) -> mlua::Result<()> {
+        if !self.rules.names_accessory(key) {
+            return Err(mlua::Error::runtime(format!("`a.{member}(\"{key}\")` names no accessory")));
+        }
+        self.out.borrow_mut().push(Command { name: Name::wardrobe_change(key, wear), params: Params::NONE });
+        Ok(())
+    }
+
     /// Queues the walk group to `(x, z)`.
     fn walk(&self, x: f32, z: f32, blend: &str) -> mlua::Result<()> {
         let blend = blend_of(blend)?;
@@ -273,6 +282,9 @@ impl ActionApi {
                 Ok(())
             })?,
         )?;
+        for (member, wear) in [("wear", true), ("unwear", false)] {
+            a.set(member, function(lua, &ambient, move |state, key: Word| state.wardrobe(member, &key, wear))?)?;
+        }
         a.set(
             "walk",
             function(lua, &ambient, |state, (x, z, blend): (f64, f64, Word)| state.walk(x as f32, z as f32, &blend))?,

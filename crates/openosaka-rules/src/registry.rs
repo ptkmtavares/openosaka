@@ -305,6 +305,13 @@ pub(crate) const KINDS: &[Kind] = &[
                  sets the game wears together (`haibane` and `etonaOsage` with their pieces), which no other accessory \
                  can join.",
             ),
+            field(
+                "set",
+                Shape::Text,
+                false,
+                "A name of your own, `<mod-id>:<slug>`. Accessories of the same set are worn and taken off together by \
+                 `a.wear` and `a.unwear`, and a `changeAcce` that draws one of them wears the others she owns.",
+            ),
         ],
     },
     Kind {

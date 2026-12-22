@@ -85,6 +85,13 @@ pub const ACTOR: &[Member] = &[
     member("cue", "(name: string) -> ()", "Queues the command `name` without parameters."),
     member("sound", "(name: string) -> ()", "Queues a manual `audio_event` for playback in command order."),
     member(
+        "wear",
+        "(accessory: string) -> ()",
+        "Queues putting on the accessory, with the pieces of its `set`, in command order; she takes off the others of \
+         its bucket. Nothing happens to one she does not own.",
+    ),
+    member("unwear", "(accessory: string) -> ()", "Queues taking off the accessory and the pieces of its `set`."),
+    member(
         "walk",
         "(x: number, z: number, blend: Blend) -> ()",
         "Queues a walk to the room position `x`, `z`. `blend` is `\"both\"`, `\"before\"`, `\"after\"` or `\"neither\"`.",

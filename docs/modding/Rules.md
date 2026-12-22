@@ -294,6 +294,11 @@ data:extend {
 - The shop shows the model when it offers the item, as it does a room item's.
 - The `bucket` is the group `changeAcce` draws one of, so a mod's cap takes turns with the game's caps.
 
+A script can put an accessory on and take it off by its item key: `a.wear("dangoPin")` and `a.unwear("dangoPin")` take
+effect in command order, like an action. Wearing takes off the other accessories of the same bucket, and does nothing
+for one she does not own. Give several accessories the same `set = "<mod>:<slug>"` to make them one outfit: they are put
+on and taken off together, and a `changeAcce` that draws one of them wears the others she owns.
+
 ## Sound, lighting and the clock
 
 Six more types are open: `cue`, `sound_cue`, `sound_element`, `palette`, `time_fade` and `world`.

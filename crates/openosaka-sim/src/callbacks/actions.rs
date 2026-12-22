@@ -18,7 +18,7 @@ impl CallbackAction {
 
 impl Action for CallbackAction {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
-        actor.callbacks.push(CallbackEvent { kind: self.kind, params: *params });
+        actor.callbacks.push(CallbackEvent::Call { kind: self.kind, params: *params });
         Ok(())
     }
     fn update(

@@ -739,13 +739,17 @@ impl<'a> Simulation<'a> {
         let kotatsu = active("kotatsu");
         self.update_actor_and_markers(actor_dt, kotatsu, offline)?;
         // The bodies queue nothing, so the events are read in place and the queue keeps its room.
-        for index in 0..self.actor.callbacks.len() {
-            let event = self.actor.callbacks[index];
-            if !offline || !matches!(event.kind, CallbackKind::Japanet | CallbackKind::Ending | CallbackKind::Eaten) {
+        let mut events = std::mem::take(&mut self.actor.callbacks);
+        for event in events.drain(..) {
+            let online_only = matches!(
+                event,
+                CallbackEvent::Call { kind: CallbackKind::Japanet | CallbackKind::Ending | CallbackKind::Eaten, .. }
+            );
+            if !(offline && online_only) {
                 self.apply_callback(&event);
             }
         }
-        self.actor.callbacks.clear();
+        self.actor.callbacks = events;
         self.sync_changed_accessories();
         if !offline && ending_requested {
             self.ending = Some(EndingScene::new(self.tables, self.ending_roll_period));
@@ -760,20 +764,24 @@ impl<'a> Simulation<'a> {
     /// Applies one callback body queued by `CallbackAction::set` after the controller update.
     /// See the `callbacks` module doc for why this matches the original call point.
     fn apply_callback(&mut self, event: &CallbackEvent) {
-        match event.kind {
+        let (kind, params) = match event {
+            CallbackEvent::Call { kind, params } => (*kind, params),
+            CallbackEvent::Wardrobe { key, wear: true } => return callbacks::wear(self.tables, &mut self.items, key),
+            CallbackEvent::Wardrobe { key, wear: false } => {
+                return callbacks::unwear(self.tables, &mut self.items, key);
+            }
+        };
+        match kind {
             CallbackKind::Japanet => callbacks::japanet(&mut self.brain),
             CallbackKind::Ending => callbacks::ending(&mut self.brain),
-            CallbackKind::Eaten => callbacks::eaten(&mut self.items, &event.params),
-            CallbackKind::RoomOut => callbacks::room_out(&mut self.actor, &event.params),
+            CallbackKind::Eaten => callbacks::eaten(&mut self.items, params),
+            CallbackKind::RoomOut => callbacks::room_out(&mut self.actor, params),
             CallbackKind::ChangeCloth => {
-                self.clothing =
-                    callbacks::change_cloth(self.tables, &self.items, self.hirahira, &event.params, &mut self.rng);
+                self.clothing = callbacks::change_cloth(self.tables, &self.items, self.hirahira, params, &mut self.rng);
                 self.appearance.install(self.tables, self.clothing);
                 self.apply_appearance_gates();
             }
-            CallbackKind::ChangeAcce => {
-                callbacks::change_acce(self.tables, &mut self.items, &event.params, &mut self.rng)
-            }
+            CallbackKind::ChangeAcce => callbacks::change_acce(self.tables, &mut self.items, params, &mut self.rng),
         }
     }
 
@@ -784,7 +792,7 @@ impl<'a> Simulation<'a> {
         self.hirahira = on;
         if !on {
             let params = if self.brain.sleeping { Params::words(&["pajama"]) } else { Params::NONE };
-            self.apply_callback(&CallbackEvent { kind: CallbackKind::ChangeCloth, params });
+            self.apply_callback(&CallbackEvent::Call { kind: CallbackKind::ChangeCloth, params });
         }
     }
 

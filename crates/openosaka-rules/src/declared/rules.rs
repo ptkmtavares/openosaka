@@ -52,6 +52,8 @@ pub struct Rules {
     removed_scripts: HashSet<String>,
     /// The items declared, and the ones a mod removed, which nobody owns.
     items: HashSet<String>,
+    /// The accessories declared.
+    accessories: HashSet<String>,
     /// The slot of each face by its name.
     faces: HashMap<String, u32>,
     actions: HashMap<String, Layer>,
@@ -91,6 +93,7 @@ impl Rules {
         let mut manual_audio_events = HashSet::new();
         let mut items = HashSet::new();
         let mut removed_scripts = HashSet::new();
+        let mut accessories = HashSet::new();
         for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
             match touch.kind.as_str() {
                 "item" => drop(items.insert(touch.name.clone())),
@@ -101,6 +104,7 @@ impl Rules {
         for prototype in prototypes.iter() {
             match prototype.kind.as_str() {
                 "item" => drop(items.insert(prototype.name.clone())),
+                "accessory" => drop(accessories.insert(prototype.name.clone())),
                 "action" => {
                     let layer = read::text(&prototype.table, "layer", &prototype.name)?
                         .as_deref()
@@ -124,6 +128,7 @@ impl Rules {
             script_index,
             removed_scripts,
             items,
+            accessories,
             faces,
             supplier_guard,
             actions,
@@ -144,6 +149,11 @@ impl Rules {
     /// Whether `key` names an item: one the rules declare, or one a mod removed.
     pub fn names_item(&self, key: &str) -> bool {
         self.items.contains(key)
+    }
+
+    /// Whether `key` names an accessory the rules declare.
+    pub fn names_accessory(&self, key: &str) -> bool {
+        self.accessories.contains(key)
     }
 
     /// Whether `key` names a script: one the rules declare, or one a mod removed.

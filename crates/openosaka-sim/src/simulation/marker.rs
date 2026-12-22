@@ -1,12 +1,14 @@
 //! Marker scripts resolved against the action objects of this world.
 use super::{Simulation, SimulationError, World, decision};
 use crate::action::Command;
+use crate::callbacks::CallbackEvent;
 use crate::controller::{ActionWitness, Objects};
 use crate::layer::Layers;
 use crate::predicate::command_predicate;
 use crate::tables::Tables;
 use openosaka_rules::declared::{Rules, ScriptDef};
 use openosaka_rules::tokens;
+use std::sync::Arc;
 
 struct Marker<S> {
     frame: u32,
@@ -150,7 +152,9 @@ impl Simulation<'_> {
                     &mut commands,
                 )?;
                 for command in &commands {
-                    if command.name.is_audio_event() {
+                    if let Some((key, wear)) = command.name.wardrobe() {
+                        self.actor.callbacks.push(CallbackEvent::Wardrobe { key: Arc::clone(key), wear });
+                    } else if command.name.is_audio_event() {
                         if !offline && let Some(events) = &mut self.action_witnesses {
                             events.push(ActionWitness::Sound { name: command.name.clone() });
                         }

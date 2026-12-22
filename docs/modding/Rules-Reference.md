@@ -100,6 +100,7 @@ How an accessory item looks on the actor. Every item of the class `accessory` ha
 | `rotation` | list of 3 numbers | no | The model's turn about the joint's axes, in radians, composed `Rz · Ry · Rx` as in a clip. The default is `{ 0, 0, 0 }`. |
 | `scale` | list of 3 numbers | no | The model's scale, above zero. The default is `{ 1, 1, 1 }`. |
 | `bucket` | whole number | yes | The group the accessory changes within: 0 caps, 1 ears, 2 glasses, 3 tails and belts. 4 is the two sets the game wears together (`haibane` and `etonaOsage` with their pieces), which no other accessory can join. |
+| `set` | string | no | A name of your own, `<mod-id>:<slug>`. Accessories of the same set are worn and taken off together by `a.wear` and `a.unwear`, and a `changeAcce` that draws one of them wears the others she owns. |
 
 ### `garment`
 
@@ -367,6 +368,8 @@ Only `a` has these, which queue commands and draw.
 | `emit` | `(name: string, ...(string | number)) -> ()` | Queues the command `name` with parameters, which are strings or numbers. |
 | `cue` | `(name: string) -> ()` | Queues the command `name` without parameters. |
 | `sound` | `(name: string) -> ()` | Queues a manual `audio_event` for playback in command order. |
+| `wear` | `(accessory: string) -> ()` | Queues putting on the accessory, with the pieces of its `set`, in command order; she takes off the others of its bucket. Nothing happens to one she does not own. |
+| `unwear` | `(accessory: string) -> ()` | Queues taking off the accessory and the pieces of its `set`. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |
 | `walk_to` | `(object: string, blend: Blend) -> ()` | Queues a walk to the stored origin of the action object `object`. |

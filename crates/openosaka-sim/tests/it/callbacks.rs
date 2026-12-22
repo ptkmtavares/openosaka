@@ -95,8 +95,8 @@ fn callback_set_queues_each_call_and_update_finishes_at_once() {
     assert_eq!(
         actor.callbacks,
         vec![
-            CallbackEvent { kind: CallbackKind::Japanet, params: Params::NONE },
-            CallbackEvent { kind: CallbackKind::Japanet, params: tokens(&["x"]) },
+            CallbackEvent::Call { kind: CallbackKind::Japanet, params: Params::NONE },
+            CallbackEvent::Call { kind: CallbackKind::Japanet, params: tokens(&["x"]) },
         ]
     );
     callback.prepare(false, &mut actor);
@@ -115,7 +115,7 @@ fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
     let mut predicate =
         |state: &ActorState<'_>, context: &str, command: &Command| command_predicate(state, context, command, false);
     controller.update(0.0, &mut built.objects, &mut actor, &mut predicate).unwrap();
-    assert_eq!(actor.callbacks, vec![CallbackEvent { kind: CallbackKind::Japanet, params: Params::NONE }]);
+    assert_eq!(actor.callbacks, vec![CallbackEvent::Call { kind: CallbackKind::Japanet, params: Params::NONE }]);
     assert_eq!(controller.current(), None);
     assert_eq!(controller.deferred().map(|index| built.objects.name(index)), Some("japanet"));
 }
