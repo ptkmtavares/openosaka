@@ -143,7 +143,7 @@ impl Effects {
     /// The effect that draws `draw`'s material, when it compiled: a surface the room's light lights, not the interface,
     /// the speech balloon or the TV shop. The effect's program adds the lights of mods itself.
     pub(crate) fn of_draw(&self, draw: &PreparedDraw<'_, '_>) -> Option<usize> {
-        if !takes_mod_lights(draw) {
+        if !self.has_materials() || !takes_mod_lights(draw) {
             return None;
         }
         let effect = (*self.by_material.get(draw.asset_index)?.get(draw.material_index)?)?;

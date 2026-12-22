@@ -332,7 +332,7 @@ impl BlendPlan {
         out.camera = CameraMatrices { projection, view };
         out.clear_rgba = blend::mix_all(&from.clear_rgba, &to.clear_rgba, t);
         out.ambient = blend::mix_all(&from.ambient, &to.ambient, t);
-        out.mod_lights = to.mod_lights;
+        out.mod_lights.copy_from(&to.mod_lights);
         out.mod_lights.blend_from(&from.mod_lights, t);
         // The effect of the newer frame, eased from the same effect's fade in the older one.
         out.screen = to.screen.map(|mut screen| {

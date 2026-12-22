@@ -121,43 +121,35 @@ pub struct PreparedModLight {
     pub color: [f32; 3],
 }
 
-/// The lights of mods a frame shows, strongest first.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ModLights {
-    list: [PreparedModLight; MAX_MOD_LIGHTS],
-    count: usize,
-}
+/// The lights of mods a frame shows, strongest first. The list is behind the frame's shared vectors and absent while
+/// none shows, so a scene without lights carries a pointer instead of room for all of them through every move and clone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModLights(Option<FrameVec<PreparedModLight>>);
 
 impl ModLights {
     /// The lights that show.
     pub fn as_slice(&self) -> &[PreparedModLight] {
-        &self.list[..self.count]
+        self.0.as_deref().unwrap_or_default()
     }
 
     /// Whether no light of a mod shows.
     pub fn is_empty(&self) -> bool {
-        self.count == 0
+        self.as_slice().is_empty()
     }
 
-    /// Puts `light` among the chosen ones, after every one at least as strong; a light weaker than all of a full list is
-    /// left out, and the weakest makes room. `strengths` are those of the lights chosen so far, in the same order.
-    pub(crate) fn insert(&mut self, strengths: &mut [f32; MAX_MOD_LIGHTS], strength: f32, light: PreparedModLight) {
-        let at = strengths[..self.count].iter().position(|&other| strength > other).unwrap_or(self.count);
-        if at == MAX_MOD_LIGHTS {
-            return;
+    /// Makes these the lights of `other`, in a buffer of their own that is kept while they keep showing.
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        match &other.0 {
+            Some(other) => self.0.get_or_insert_default().copy_from(other),
+            None => self.0 = None,
         }
-        let kept = self.count.min(MAX_MOD_LIGHTS - 1);
-        self.list.copy_within(at..kept, at + 1);
-        strengths.copy_within(at..kept, at + 1);
-        self.list[at] = light;
-        strengths[at] = strength;
-        self.count = kept + 1;
     }
 
     /// Mixes each light that `from` also had towards where it was there: `t` of 0 is `from`, 1 is `self`.
     pub(crate) fn blend_from(&mut self, from: &Self, t: f32) {
+        let Some(lights) = &mut self.0 else { return };
         let mix = |a: f32, b: f32| a + (b - a) * t;
-        for light in &mut self.list[..self.count] {
+        for light in lights.make_mut() {
             let Some(before) = from.as_slice().iter().find(|other| other.id == light.id) else { continue };
             light.world_position =
                 std::array::from_fn(|axis| mix(before.world_position[axis], light.world_position[axis]));
@@ -166,15 +158,17 @@ impl ModLights {
     }
 }
 
+impl From<FrameVec<PreparedModLight>> for ModLights {
+    fn from(lights: FrameVec<PreparedModLight>) -> Self {
+        Self(Some(lights))
+    }
+}
+
 /// The first [`MAX_MOD_LIGHTS`] of the lights given, in their order.
 impl FromIterator<PreparedModLight> for ModLights {
     fn from_iter<I: IntoIterator<Item = PreparedModLight>>(lights: I) -> Self {
-        let mut chosen = Self::default();
-        for (slot, light) in chosen.list.iter_mut().zip(lights) {
-            *slot = light;
-            chosen.count += 1;
-        }
-        chosen
+        let lights: Vec<_> = lights.into_iter().take(MAX_MOD_LIGHTS).collect();
+        Self((!lights.is_empty()).then(|| lights.into()))
     }
 }
 

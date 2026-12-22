@@ -6,7 +6,7 @@
 //! most [`MAX_MOD_LIGHTS`] act in a frame: the strongest, by brightness times brightest channel times radius, ties going
 //! to the earlier model and node.
 
-use super::{AutonomousScene, PoseNodeId, PoseState, PreparedDraw, PreparedLight, SceneAssets, SceneError};
+use super::{AutonomousScene, FramePool, PoseNodeId, PoseState, PreparedDraw, PreparedLight, SceneAssets, SceneError};
 use crate::scene::prepared::{MAX_MOD_LIGHTS, ModLights, PreparedModLight, PreparedScreen};
 
 /// Brightest a node's x scale makes its light: far past what saturates the picture, and it keeps the sum finite.
@@ -72,22 +72,49 @@ impl AutonomousScene<'_> {
     }
 
     /// The lights of mods that show in this pass.
-    pub(super) fn mod_lights(&self, epoch: u64) -> Result<ModLights, SceneError> {
-        gather(&self.pose, epoch, &self.light_nodes, &self.prop_roots)
+    pub(super) fn mod_lights(&mut self, epoch: u64) -> Result<ModLights, SceneError> {
+        gather(&self.pose, epoch, &self.light_nodes, &self.prop_roots, &mut self.cache.mod_lights)
     }
 }
 
-/// The lights of `nodes` that show in pose `epoch`; `prop_roots` are the elements of the props by asset index, whose gate
-/// hides the whole model.
+/// The strongest lights offered so far, strongest first, each with its strength.
+#[derive(Default)]
+struct Strongest {
+    lights: [PreparedModLight; MAX_MOD_LIGHTS],
+    strengths: [f32; MAX_MOD_LIGHTS],
+    count: usize,
+}
+
+impl Strongest {
+    /// Puts `light` after every one at least as strong; a light weaker than all of a full list is left out, and the
+    /// weakest makes room.
+    fn insert(&mut self, strength: f32, light: PreparedModLight) {
+        let at = self.strengths[..self.count].iter().position(|&other| strength > other).unwrap_or(self.count);
+        if at == MAX_MOD_LIGHTS {
+            return;
+        }
+        let kept = self.count.min(MAX_MOD_LIGHTS - 1);
+        self.lights.copy_within(at..kept, at + 1);
+        self.strengths.copy_within(at..kept, at + 1);
+        self.lights[at] = light;
+        self.strengths[at] = strength;
+        self.count = kept + 1;
+    }
+}
+
+/// The lights of `nodes` that show in pose `epoch`, in a vector of `pool`; `prop_roots` are the elements of the props by
+/// asset index, whose gate hides the whole model.
 pub(super) fn gather(
     pose: &PoseState<'_>,
     epoch: u64,
     nodes: &[SceneLight],
     prop_roots: &[Option<PoseNodeId>],
+    pool: &mut FramePool<PreparedModLight>,
 ) -> Result<ModLights, SceneError> {
-    let mut shown = ModLights::default();
-    // The strength of each chosen light, strongest first.
-    let mut strengths = [0.0; MAX_MOD_LIGHTS];
+    if nodes.is_empty() {
+        return Ok(ModLights::default());
+    }
+    let mut shown = Strongest::default();
     for (id, light) in (0..).zip(nodes) {
         let intensity = pose.local_scalars(light.node)?[6].min(MAX_INTENSITY);
         let strength = intensity * light.color.into_iter().fold(0.0, f32::max) * light.radius;
@@ -102,7 +129,6 @@ pub(super) fn gather(
         }
         let world = pose.global_peek(light.node, epoch)?;
         shown.insert(
-            &mut strengths,
             strength,
             PreparedModLight {
                 id,
@@ -112,7 +138,12 @@ pub(super) fn gather(
             },
         );
     }
-    Ok(shown)
+    if shown.count == 0 {
+        return Ok(ModLights::default());
+    }
+    let mut lights = pool.checkout();
+    lights.make_mut().extend_from_slice(&shown.lights[..shown.count]);
+    Ok(pool.finish(lights).into())
 }
 
 #[cfg(test)]
@@ -195,7 +226,7 @@ mod tests {
             PoseState::from_scene_assets(&assets, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0; 3]).unwrap();
         let nodes = light_nodes(&assets, &pose, vec![0, 0]).unwrap();
         let shown = |pose: &PoseState<'_>, prop: &[Option<PoseNodeId>]| {
-            let lights = gather(pose, 1, &nodes, prop).unwrap();
+            let lights = gather(pose, 1, &nodes, prop, &mut FramePool::default()).unwrap();
             lights.as_slice().iter().map(|l| (l.id, l.world_position[0], l.color)).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -221,7 +252,7 @@ mod tests {
         let pose =
             PoseState::from_scene_assets(&assets, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [1.0; 3]).unwrap();
         let nodes = light_nodes(&assets, &pose, vec![0]).unwrap();
-        let lights = gather(&pose, 1, &nodes, &[]).unwrap();
+        let lights = gather(&pose, 1, &nodes, &[], &mut FramePool::default()).unwrap();
         let ids: Vec<_> = lights.as_slice().iter().map(|light| light.id).collect();
         assert_eq!(ids, [5, 1, 6, 7, 8, 2, 3, 9]);
     }

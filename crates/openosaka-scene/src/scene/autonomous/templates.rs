@@ -3,6 +3,7 @@ use super::{
     PreparedCloth, PreparedDraw, PreparedLight, ResolvedSceneQueue, SceneAssets, SceneError, ShaderFamily, SubmeshDef,
     contract, primitive, shader_family, strip_instance_suffix,
 };
+use crate::scene::PreparedModLight;
 
 /// Sort key of a draw: context slot, secondary pass, depth bucket, queue position, submesh (the draw order of the source
 /// queues).
@@ -84,6 +85,7 @@ pub(super) struct PrepareCache<'source> {
     pub(super) palette_rows: FramePool<[[f32; 4]; 3]>,
     pub(super) lights: FramePool<PreparedLight<'source>>,
     pub(super) cloths: FramePool<PreparedCloth>,
+    pub(super) mod_lights: FramePool<PreparedModLight>,
 }
 
 impl<'source> PrepareCache<'source> {
@@ -125,6 +127,7 @@ impl<'source> PrepareCache<'source> {
             palette_rows: FramePool::with_capacity(IN_FLIGHT, palette_rows),
             lights: FramePool::with_capacity(IN_FLIGHT, LIGHTS_HINT),
             cloths: FramePool::with_capacity(IN_FLIGHT, cloths),
+            mod_lights: FramePool::default(),
         }
     }
 
