@@ -142,6 +142,9 @@ fn a_misspelled_key_of_a_fact_is_refused_when_the_rules_load() {
     let removes = mod_rules("less", &[("items", "data:remove { type = \"item\", name = \"furin\" }")]);
     let asks = mod_rules("asks", &[("choices", &choice("f.active(\"furin\") or f.latest_is(\"dance\")"))]);
     Ruleset::with_mods(&[removes, asks]).expect("known keys load");
+    // A function of the mod's own is not a function of the facts, whatever its parameter is called.
+    let helper = "local function mine(f) return f.active(\"own\") end local x = { active = function() return 1 end }";
+    Ruleset::with_mods(&[mod_rules("own", &[("helpers", helper)])]).expect("a mod's own `f` is its own");
 }
 
 /// A declaration the game would never consume is refused, naming the mod's file and the field.
