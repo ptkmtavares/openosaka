@@ -9,9 +9,10 @@
 //!
 //! `args`, `save`, `repeat`, `expect` and `expect_event` are optional. `save` is a path inside the output directory
 //! (`{i}` stands for the 0-based repetition index): the PNG of `frame_capture`, the pretty JSON result of any other
-//! tool. `expect` names fields the state the call answers must have, `expect_event` the fields one of the events it
-//! reports must have (see [`Expect`]); a call that does not meet them fails. The commands that start a world of their
-//! own (`trace`, `capture`) reuse [`parse`] and [`execute`] to play a scenario inside it.
+//! tool. `expect` names fields the state the call answers must have (the elements of a list, for the tools that answer
+//! one), `expect_event` the fields one of the events it reports must have (see [`Expect`]); a call that does not meet
+//! them fails. The commands that start a world of their own (`trace`, `capture`) reuse [`parse`] and [`execute`] to
+//! play a scenario inside it.
 use std::{
     error::Error,
     fs::{self, File},

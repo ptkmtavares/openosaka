@@ -5,6 +5,9 @@ use serde_json::Value;
 /// The tools whose answer holds events.
 const EVENT_TOOLS: [&str; 2] = ["world_step", "events_drain"];
 
+/// The tools that answer a list, so their `expect` is a list of elements and not an object of fields.
+const LIST_TOOLS: [&str; 4] = ["events_drain", "list_actions", "list_animations", "list_items"];
+
 /// Longest quoted value in a failure message.
 const QUOTED: usize = 160;
 
@@ -21,10 +24,17 @@ pub(super) struct Expect {
 impl Expect {
     /// The expectations of a call of `tool`; refuses one that the tool could never meet.
     pub(super) fn new(tool: &str, state: Option<Value>, event: Option<Value>) -> Result<Self, String> {
-        for (field, value) in [("expect", &state), ("expect_event", &event)] {
-            if value.as_ref().is_some_and(|value| !value.is_object()) {
-                return Err(format!("`{field}` must be an object of the fields to compare"));
+        if let Some(expected) = &state {
+            if LIST_TOOLS.contains(&tool) {
+                if !expected.is_array() {
+                    return Err(format!("`expect` of `{tool}` must be a list of elements its answer holds"));
+                }
+            } else if !expected.is_object() {
+                return Err("`expect` must be an object of the fields to compare".to_owned());
             }
+        }
+        if event.as_ref().is_some_and(|event| !event.is_object()) {
+            return Err("`expect_event` must be an object of the fields to compare".to_owned());
         }
         if event.is_some() && !EVENT_TOOLS.contains(&tool) {
             return Err(format!("`expect_event` needs a call that reports events: {}", EVENT_TOOLS.join(" or ")));
@@ -39,15 +49,17 @@ impl Expect {
     }
 
     /// Compares `answer`, the result of the call, with the expectations. The state is the answer's `state` when it has
-    /// one (`world_start`, `world_step` and the commands), else the whole answer (`world_state`).
+    /// one (`world_start`, `world_step` and the commands), else the whole answer (`world_state` and the lists).
     ///
     /// # Errors
     /// The first difference, naming the field, what was expected and what the answer holds.
     pub(super) fn check(&self, answer: &Value) -> Result<(), String> {
-        if let Some(expected) = &self.state
-            && let Some(difference) = difference(expected, answer.get("state").unwrap_or(answer), "state")
-        {
-            return Err(format!("expectation failed: {difference}"));
+        if let Some(expected) = &self.state {
+            let actual = answer.get("state").unwrap_or(answer);
+            let path = if actual.is_array() { "answer" } else { "state" };
+            if let Some(difference) = difference(expected, actual, path) {
+                return Err(format!("expectation failed: {difference}"));
+            }
         }
         if let Some(expected) = &self.event {
             let events = answer.get("events").unwrap_or(answer).as_array().map_or(&[][..], Vec::as_slice);
@@ -150,6 +162,19 @@ mod tests {
         ] {
             assert_eq!(check(expected), Err(format!("expectation failed: {message}")));
         }
+    }
+
+    #[test]
+    fn a_tool_that_answers_a_list_expects_elements_of_it() {
+        let answer = json!([{ "key": "milk", "price": 100 }, { "key": "fan", "price": 3000 }]);
+        let check = |expected: Value| Expect::new("list_items", Some(expected), None).unwrap().check(&answer);
+        assert_eq!(check(json!([{ "key": "fan" }])), Ok(()));
+        let failed = check(json!([{ "key": "sofa" }])).unwrap_err();
+        assert!(failed.starts_with(r#"expectation failed: answer: expected it to hold {"key":"sofa"}"#), "{failed}");
+        for tool in LIST_TOOLS {
+            assert!(Expect::new(tool, Some(json!({ "key": "fan" })), None).is_err(), "{tool}: no list meets an object");
+        }
+        assert!(Expect::new("world_state", Some(json!([])), None).is_err(), "no object answer meets a list");
     }
 
     #[test]

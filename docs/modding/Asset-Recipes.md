@@ -137,7 +137,9 @@ openosaka debug run test-tap.jsonl --config recipe-settings.toml --set paths.mod
 
 The run stops at the first call that is refused or does not meet its expectations, prints what it expected and what it
 got, and exits with a non-zero status. Only the fields you name are compared. An array must hold every element you list,
-so `"expect":{"items":["milk"]}` passes when Osaka owns milk and more; `[]` requires an empty array.
+so `"expect":{"items":["milk"]}` passes when Osaka owns milk and more; `[]` requires an empty array. The `list_*` calls
+and `events_drain` answer a list, so their `expect` is a list too: `"expect":[{"key":"milk"}]` of `list_items` passes
+when one of the items has that key.
 `openosaka debug tools` lists the calls and their arguments.
 
 The same file plays in the game's window, with sound, to watch what the test checks:
