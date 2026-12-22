@@ -306,6 +306,40 @@ fn a_script_shows_and_hides_a_prop() {
     assert_eq!(gate(&restored), 0.0);
 }
 
+/// A cue of a marker script takes effect on the marked frame, not after what is queued behind the running action.
+#[test]
+fn a_marker_script_cue_takes_effect_on_its_frame() {
+    let source = r#"data:extend {
+        { type = "prop", name = "tako:pick", model = "PICK", element = "pick_root" },
+        { type = "speech", name = "tako:yum", texture = "TAKO_YUM" },
+        { type = "camera_shot", name = "tako:close", zoom = 600 },
+        { type = "animation_marker", name = "tako:beat", clip = "osakaStand01", frame = 2 },
+        { type = "script", name = "tako:beat", run = function(a)
+          a.show("tako:pick") a.say("tako:yum", 60000) a.shot("tako:close", 60000)
+        end },
+        { type = "marker_script", name = "tako:beat", marker = "tako:beat", script = "tako:beat" },
+        { type = "script", name = "tako:wait", run = function(a) a.emit("stand", "600t") a.emit("stand", "1t") end },
+    }"#;
+    let mods = [ModRules {
+        id: "tako".to_owned(),
+        files: vec![RuleFile { name: "tako/beat.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let gate = |sim: &Simulation<'_>| {
+        sim.actor().pose.props().find(|(prop, _, _)| prop.name() == "pick_root").unwrap().0.render_gate()
+    };
+    let mut sim = world.simulation(3);
+    assert!(sim.run_script("tako:wait", true).unwrap());
+    for _ in 0..20 {
+        sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    }
+    assert!(sim.controller().queue_len() > 0, "the running action has more queued behind it");
+    assert_eq!(gate(&sim), 1.0);
+    assert_eq!(sim.speech(), Some("TAKO_YUM"));
+    assert!(sim.camera_shot().is_some());
+}
+
 /// `a.say` shows the speech's texture until its time runs out, and a routine image keeps what is left of it.
 #[test]
 fn a_speech_balloon_lasts_its_time_and_survives_a_routine_image() {

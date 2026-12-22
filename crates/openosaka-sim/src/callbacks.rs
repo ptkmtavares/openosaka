@@ -8,7 +8,7 @@
 //! no RNG and the clip/walk/wait/fade updates do not draw), and no action updated later in the same
 //! update reads state that a body writes.
 use crate::Rng;
-use crate::action::{Params, Token};
+use crate::action::{Command, Params, Token};
 use crate::actor::ActorState;
 use crate::clothing::change_clothing;
 use crate::controller::Action;
@@ -98,6 +98,28 @@ pub enum CallbackEvent {
         /// What it is added.
         delta: i32,
     },
+}
+
+impl CallbackEvent {
+    /// The event a script's cue stands for, which takes effect as soon as the cue is read; `None` for every other
+    /// command, a sound cue included.
+    pub(crate) fn of_cue(command: &Command) -> Option<Self> {
+        let name = &command.name;
+        let number = || command.params.first().map_or(0.0, Token::number);
+        Some(if let Some((key, wear)) = name.wardrobe() {
+            Self::Wardrobe { key: Arc::clone(key), wear }
+        } else if let Some((element, shown)) = name.prop() {
+            Self::Prop { element: Arc::clone(element), shown }
+        } else if let Some(texture) = name.speech() {
+            Self::Speech { texture: Arc::clone(texture), ms: number() }
+        } else if let Some(shot) = name.camera_shot() {
+            Self::Shot { name: Arc::clone(shot), ms: number() }
+        } else if let Some(key) = name.gift() {
+            Self::Gift { key: Arc::clone(key) }
+        } else {
+            Self::Count { key: Arc::clone(name.counter()?), delta: number() as i32 }
+        })
+    }
 }
 
 mod actions;

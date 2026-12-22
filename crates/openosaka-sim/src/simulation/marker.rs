@@ -9,7 +9,6 @@ use crate::predicate::{Circle, command_predicate};
 use crate::tables::Tables;
 use openosaka_rules::declared::{Rules, ScriptDef};
 use openosaka_rules::tokens;
-use std::sync::Arc;
 
 struct Marker<S> {
     frame: u32,
@@ -168,13 +167,8 @@ impl Simulation<'_> {
                     &mut commands,
                 )?;
                 for command in &commands {
-                    if let Some((key, wear)) = command.name.wardrobe() {
-                        self.actor.callbacks.push(CallbackEvent::Wardrobe { key: Arc::clone(key), wear });
-                    } else if let Some(key) = command.name.gift() {
-                        self.actor.callbacks.push(CallbackEvent::Gift { key: Arc::clone(key) });
-                    } else if let Some(key) = command.name.counter() {
-                        let delta = command.params.first().map_or(0, |token| token.number() as i32);
-                        self.actor.callbacks.push(CallbackEvent::Count { key: Arc::clone(key), delta });
+                    if let Some(event) = CallbackEvent::of_cue(command) {
+                        self.actor.callbacks.push(event);
                     } else if command.name.is_audio_event() {
                         if !offline && let Some(events) = &mut self.action_witnesses {
                             events.push(ActionWitness::Sound { name: command.name.clone() });

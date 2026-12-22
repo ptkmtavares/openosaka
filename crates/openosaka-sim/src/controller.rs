@@ -9,7 +9,6 @@ use crate::tables::Tables;
 use openosaka_content::{ClipGroup, ContentStore, ScalarTrack};
 use openosaka_rules::tokens;
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
 
 /// Multiplier selected by the `infinit` timing token. Source: `004031f0`.
 pub(crate) const INFINITE_MULTIPLIER: f32 = 1000.0;
@@ -583,36 +582,8 @@ impl Controller {
                 index += 1;
                 continue;
             }
-            if let Some((key, wear)) = self.queue[index].name.wardrobe() {
-                actor.callbacks.push(CallbackEvent::Wardrobe { key: Arc::clone(key), wear });
-                index += 1;
-                continue;
-            }
-            if let Some((element, shown)) = self.queue[index].name.prop() {
-                actor.callbacks.push(CallbackEvent::Prop { element: Arc::clone(element), shown });
-                index += 1;
-                continue;
-            }
-            if let Some(texture) = self.queue[index].name.speech() {
-                let ms = self.queue[index].params.first().map_or(0.0, Token::number);
-                actor.callbacks.push(CallbackEvent::Speech { texture: Arc::clone(texture), ms });
-                index += 1;
-                continue;
-            }
-            if let Some(name) = self.queue[index].name.camera_shot() {
-                let ms = self.queue[index].params.first().map_or(0.0, Token::number);
-                actor.callbacks.push(CallbackEvent::Shot { name: Arc::clone(name), ms });
-                index += 1;
-                continue;
-            }
-            if let Some(key) = self.queue[index].name.gift() {
-                actor.callbacks.push(CallbackEvent::Gift { key: Arc::clone(key) });
-                index += 1;
-                continue;
-            }
-            if let Some(key) = self.queue[index].name.counter() {
-                let delta = self.queue[index].params.first().map_or(0, |token| token.number() as i32);
-                actor.callbacks.push(CallbackEvent::Count { key: Arc::clone(key), delta });
+            if let Some(event) = CallbackEvent::of_cue(&self.queue[index]) {
+                actor.callbacks.push(event);
                 index += 1;
                 continue;
             }
