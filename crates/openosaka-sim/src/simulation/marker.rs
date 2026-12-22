@@ -104,6 +104,7 @@ impl Simulation<'_> {
         // The mods' obstacles that stand now: those of no item, and those of a room item the room shows.
         let obstacles = &self.tables.ruleset().tables().obstacles;
         let items = &self.items;
+        let mod_walks = self.tables.mod_walks();
         let mut predicate = |state: &crate::actor::ActorState<'_>, context: &str, command: &Command| {
             let standing =
                 obstacles.iter().filter(|obstacle| obstacle.item.as_deref().is_none_or(|key| items.scene_gate(key)));
@@ -111,7 +112,7 @@ impl Simulation<'_> {
                 let [x, z] = obstacle.center;
                 Circle { center: [x, 0.0, z], radius: obstacle.radius }
             });
-            command_predicate(state, context, command, kotatsu, circles)
+            command_predicate(state, context, command, kotatsu, mod_walks, circles)
         };
         let mut frame = None;
         let has_markers = self.marker_scripts.is_some();

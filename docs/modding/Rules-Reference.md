@@ -116,7 +116,7 @@ A script she runs after an event, as soon as no command waits behind the action 
 
 ### `obstacle`
 
-A circle of the floor her walks go around, so that a mod's furniture is not walked through. She goes past its side, as she goes past the room's own furniture. A walk that ends or starts inside it goes straight, so a mod's own script can still walk her up to the furniture.
+A circle of the floor her walks go around, so that a mod's furniture is not walked through: `walk`, `walkSleep00` and the walks mods add. She goes past its side, as she goes past the room's own furniture. A walk that ends or starts inside it goes straight, so a mod's own script can still walk her up to the furniture.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
@@ -365,7 +365,7 @@ The scene root that carries the room's point light. There is one, named `renderP
 
 ### `action`
 
-An actor action. A mod adds one under its own name or edits the clip group of a registered action. A `clip` plays its clip group; a `walk` plays it while she moves to the `x`, `z` of the command; a `wrapper` plays it and moves a node of a room object under another one, to take the object in her hand or to put it back.
+An actor action. A mod adds one under its own name or edits the clip group of a registered action. A `clip` plays its clip group; a `walk` plays it while she moves to the `x`, `z` of the command, around the furniture as the game's `walk` does; a `wrapper` plays it and moves a node of a room object under another one, to take the object in her hand or to put it back.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|

@@ -272,6 +272,44 @@ fn a_script_wears_and_takes_off_a_set() {
     assert!(drawn > 0, "the set is drawn");
 }
 
+/// A mod's walk goes around furniture as the game's does, and a mod's wrapper without `zero_root` does not move her.
+#[test]
+fn a_mods_walk_goes_around_and_its_wrapper_can_start_where_she_stands() {
+    let source = r#"data:extend {
+        { type = "action", name = "tako:stroll", kind = "walk", group = "osakaWalk04", rate = 1 },
+        { type = "action", name = "tako:take", kind = "wrapper", group = "osakaStand01", zero_root = false,
+          parent = "osakaRoot", child = "takoPick", at_set = true },
+        { type = "obstacle", name = "tako:table", x = 0, z = 150, radius = 30 },
+    }"#;
+    let mods = [ModRules {
+        id: "tako".to_owned(),
+        files: vec![RuleFile { name: "tako/stroll.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let mut sim = world.simulation(3);
+    sim.set_scripted_only(true);
+    sim.place_actor(Some([-100.0, 150.0]), None);
+    let command =
+        |name: &'static str, params: &[&str]| Command { name: name.into(), params: Params::copy_of(params).unwrap() };
+    assert!(sim.push_command(&command("tako:stroll", &["100", "150"])));
+    let mut nearest = f32::INFINITY;
+    for _ in 0..600 {
+        sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        let [x, _, z, ..] = sim.actor().instance;
+        nearest = nearest.min(x.hypot(z - 150.0));
+    }
+    assert!(nearest > 30.0, "she passes beside the circle: {nearest}");
+    let [x, _, z, ..] = sim.actor().instance;
+    assert!((x - 100.0).hypot(z - 150.0) < 2.0, "and arrives: {x} {z}");
+    assert!(sim.push_command(&command("tako:take", &["100t"])));
+    for _ in 0..20 {
+        sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    }
+    assert_eq!(sim.actor().instance[0], x);
+    assert_eq!(sim.actor().instance[2], z);
+}
+
 /// A mod's prop starts hidden, `a.show` and `a.hide` move its gate in command order, and a routine image keeps it.
 #[test]
 fn a_script_shows_and_hides_a_prop() {

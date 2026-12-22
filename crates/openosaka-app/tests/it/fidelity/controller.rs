@@ -62,7 +62,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
     let mut inserted = Vec::new();
     let mut performed: Vec<String> = Vec::new();
     let mut predicate = |state: &ActorState<'_>, context: &str, command: &Command| {
-        openosaka_sim::predicate::command_predicate(state, context, command, active("kotatsu"), std::iter::empty())
+        openosaka_sim::predicate::command_predicate(state, context, command, active("kotatsu"), &[], std::iter::empty())
     };
     for update in 0..UPDATES {
         let dt = timing.effective_dt_ms(f32::from_bits(0x4185_5555));

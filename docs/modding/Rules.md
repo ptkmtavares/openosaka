@@ -131,7 +131,8 @@ data:extend {
   its clip file. An action a built-in command still uses cannot be removed.
 - An `action` of `kind = "walk"` plays its clip while she moves `rate` room units per tick to an `x` and a `z`:
   `a.emit("dance:shuffle", 270, -100)`. The game's walk, at 0.936292, keeps her feet on the floor with a stride like
-  its own. A mod's walk goes straight to the target; only the game's `walk` and `walkSleep00` go around the furniture.
+  its own. A mod's walk goes around the furniture as the game's `walk` and `walkSleep00` do; the game's other walking
+  clips, such as the Segway's, go straight.
 - An `action` of `kind = "wrapper"` plays its clip and moves a node of a room object, `child`, under `parent`, with its
   translation and rotation set to zero: at the start when `at_set = true`, and when the next action takes over when
   `false`. It needs `zero_root` as a `clip` does: `false` for a gesture made where she stands, `true` for a clip
@@ -546,9 +547,9 @@ data:extend {
 
 ## Obstacles
 
-Her walks go around the desk, the chair, the chest and the kotatsu. Furniture a mod puts on the floor is walked through
-unless an `obstacle` keeps her off it: a circle of the floor, at `x` and `z` in [room units](Room-and-Rig.md#the-floor),
-of `radius` room units.
+Her walks, and the walks a mod adds, go around the chair, the TV stand and the kotatsu. Furniture a mod puts on the
+floor is walked through unless an `obstacle` keeps her off it: a circle of the floor, at `x` and `z` in
+[room units](Room-and-Rig.md#the-floor), of `radius` room units.
 
 ```lua
 data:extend {

@@ -305,9 +305,10 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "obstacle",
         family: Family::Tables,
         moddable: true,
-        summary: "A circle of the floor her walks go around, so that a mod's furniture is not walked through. She goes past \
-                  its side, as she goes past the room's own furniture. A walk that ends or starts inside it goes straight, \
-                  so a mod's own script can still walk her up to the furniture.",
+        summary: "A circle of the floor her walks go around, so that a mod's furniture is not walked through: `walk`, \
+                  `walkSleep00` and the walks mods add. She goes past its side, as she goes past the room's own \
+                  furniture. A walk that ends or starts inside it goes straight, so a mod's own script can still walk her \
+                  up to the furniture.",
         fields: &[
             field("x", Shape::Number, true, "Room X of its middle, within 1000 of the middle of the room."),
             field("z", Shape::Number, true, "Room Z of its middle, within 1000 of the middle of the room."),
@@ -794,7 +795,8 @@ pub(crate) const KINDS: &[Kind] = &[
         family: Family::Tables,
         moddable: true,
         summary: "An actor action. A mod adds one under its own name or edits the clip group of a registered action. \
-                  A `clip` plays its clip group; a `walk` plays it while she moves to the `x`, `z` of the command; a \
+                  A `clip` plays its clip group; a `walk` plays it while she moves to the `x`, `z` of the command, around \
+                  the furniture as the game's `walk` does; a \
                   `wrapper` plays it and moves a node of a room object under another one, to take the object in her \
                   hand or to put it back.",
         fields: &[

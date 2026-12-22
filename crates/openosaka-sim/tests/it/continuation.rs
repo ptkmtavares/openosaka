@@ -33,7 +33,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
         };
         assert!(controller.push(&Command { name: previous.into(), params }, &built.objects));
         let mut normal = |state: &ActorState<'_>, context: &str, input: &Command| {
-            predicate::command_predicate(state, context, input, false, std::iter::empty())
+            predicate::command_predicate(state, context, input, false, &[], std::iter::empty())
         };
         for _ in 0..1024 {
             controller.update(f32::from_bits(0x4185_47ae), &mut built.objects, &mut actor, &mut normal).unwrap();
@@ -52,7 +52,7 @@ fn all_seven_commands_return_after_actual_prior_action_completion() {
             assert_eq!(context, previous);
             assert_eq!(command.name, input.name);
             assert_eq!(command.params, input.params);
-            let output = predicate::command_predicate(state, context, command, false, std::iter::empty());
+            let output = predicate::command_predicate(state, context, command, false, &[], std::iter::empty());
             // Fail at the first wrong result, never a callback9 refusal or retry cap.
             assert!(matches!(output, Predicate::Dispatch), "case {case} must dispatch the existing node");
             output
@@ -134,7 +134,7 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     let at = Params::copy_of(&[position[0].to_string(), position[2].to_string()]).unwrap();
     assert!(controller.push(&Command { name: "walk".into(), params: at }, &objects));
     let mut normal = |state: &ActorState<'_>, context: &str, input: &Command| {
-        predicate::command_predicate(state, context, input, false, std::iter::empty())
+        predicate::command_predicate(state, context, input, false, &[], std::iter::empty())
     };
     for _ in 0..1024 {
         controller.update(f32::from_bits(0x4185_47ae), &mut objects, &mut actor, &mut normal).unwrap();
@@ -150,7 +150,7 @@ fn third_marker_calls_real_setter_once_preserving_target_cursor_and_instance_roo
     sets.borrow_mut().clear();
     assert!(controller.push(&Command { name: "walk".into(), params }, &objects));
     let mut dispatch = |state: &ActorState<'_>, context: &str, input: &Command| {
-        let output = predicate::command_predicate(state, context, input, false, std::iter::empty());
+        let output = predicate::command_predicate(state, context, input, false, &[], std::iter::empty());
         assert!(matches!(output, Predicate::Dispatch));
         output
     };
@@ -201,7 +201,8 @@ fn finite_diameter_insertions_keep_requested_destination_through_real_controller
         assert_eq!(predicate::actor_position(&actor), start);
         let params = Params::copy_of(&[target[0].to_string(), target[2].to_string()]).unwrap();
         let input = Command { name: "walk".into(), params };
-        let Predicate::Insert(inserted) = predicate::command_predicate(&actor, "", &input, kotatsu, std::iter::empty())
+        let Predicate::Insert(inserted) =
+            predicate::command_predicate(&actor, "", &input, kotatsu, &[], std::iter::empty())
         else {
             panic!("diameter must insert the approved detour");
         };
@@ -209,7 +210,7 @@ fn finite_diameter_insertions_keep_requested_destination_through_real_controller
         let mut controller = Controller::default();
         assert!(controller.push(&input, &objects));
         let mut normal = |state: &ActorState<'_>, context: &str, command: &Command| {
-            predicate::command_predicate(state, context, command, kotatsu, std::iter::empty())
+            predicate::command_predicate(state, context, command, kotatsu, &[], std::iter::empty())
         };
         controller.update(dt, &mut objects, &mut actor, &mut normal).unwrap();
         for _ in 0..10000 {
@@ -254,7 +255,7 @@ fn a_walk_goes_past_a_mods_obstacle_once() {
     actor.instance[0] = -100.0;
     actor.instance[2] = 150.0;
     let mine = predicate::Circle { center: [0.0, 0.0, 150.0], radius: 30.0 };
-    let insert = |command: &Command| predicate::command_predicate(&actor, "", command, false, [mine].into_iter());
+    let insert = |command: &Command| predicate::command_predicate(&actor, "", command, false, &[], [mine].into_iter());
     let walk = |x: &str| Command { name: "walk".into(), params: Params::copy_of(&[x, "150"]).unwrap() };
     let Predicate::Insert(detour) = insert(&walk("100")) else { panic!("the walk crosses the circle") };
     let [x, z] = [detour.params[0].number(), detour.params[1].number()];

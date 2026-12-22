@@ -102,15 +102,18 @@ fn detour(
 
 /// Owner predicate `0044c330`: mode2 inserts a waypoint command, otherwise mode0 dispatches
 /// the original command. Deliberate modern-only deviation: an already-marked matching deferred walk is dispatched
-/// without the original mode1 clone/append/retry defect; positional parsing is unchanged.
+/// without the original mode1 clone/append/retry defect; positional parsing is unchanged. The walks the mods add
+/// (`mod_walks`, by action name) go around like the original's two.
 pub fn command_predicate(
     actor: &ActorState<'_>,
     context: &str,
     input: &Command,
     kotatsu_active: bool,
+    mod_walks: &[&str],
     obstacles: impl Iterator<Item = Circle> + Clone,
 ) -> Predicate {
-    if !matches!(input.name.as_str(), "walk" | "walkSleep00") {
+    let name = input.name.as_str();
+    if !(matches!(name, "walk" | "walkSleep00") || mod_walks.contains(&name)) {
         return Predicate::Dispatch;
     }
     if input.name == context && input.params.iter().any(|token| token.as_text() == Some(tokens::CONTINUE)) {

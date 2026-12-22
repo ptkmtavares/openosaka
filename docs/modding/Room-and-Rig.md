@@ -52,9 +52,11 @@ units:
 | Front door (model `DOOR`) | -240 to -140 | 342 to 368 |
 | Kotatsu, once bought (model `KOTATSU`, without its rug) | -68 to 71 | -67 to 67 |
 
-A walk goes to the point it is given and does not avoid furniture. It ends within a few units of the point, even inside
-the desk. A script's `a.walk_drawn` draws the point itself: x from -200 to 300 and z from 100 to 250, or x from 100 to
-300 while the kotatsu is out. Those spots are all on open floor in front of the furniture.
+A walk goes to the point it is given, around a circle at the chair, one at the TV stand, one at the kotatsu while it is
+out, and the [obstacles](Rules.md#obstacles) of mods; it does not avoid the rest of the furniture. It ends within a few
+units of the point, even inside the desk. A script's `a.walk_drawn` draws the point itself: x from -200 to 300 and z
+from 100 to 250, or x from 100 to 300 while the kotatsu is out. Those spots are all on open floor in front of the
+furniture.
 
 ## The face texture
 

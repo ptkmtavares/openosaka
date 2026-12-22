@@ -62,6 +62,8 @@ pub struct Tables<'r> {
     pub(crate) installs: Vec<Install<'r>>,
     /// The actions that take Osaka out of the scene or bring her back.
     pub(crate) teleporting: Vec<&'r str>,
+    /// The walk actions the mods add.
+    mod_walks: Vec<&'r str>,
     /// `(property base, cue key)` of the sound nodes, in handle-slot order.
     pub(crate) sound_cues: Vec<(&'r str, &'r str)>,
     /// The scene elements the sound walker visits, in walker order.
@@ -117,11 +119,18 @@ impl<'r> Tables<'r> {
         let mut entries = Vec::new();
         let mut hidden_entries = Vec::new();
         let mut wrappers = Vec::new();
+        let mut mod_walks = Vec::new();
         for action in &defs.actions {
             let name = action.name.as_str();
             let kind = match &action.kind {
                 ActionKindDef::Clip { zero_root } => Kind::Clip { zero_root: *zero_root },
-                ActionKindDef::Walk { rate } => Kind::Walk { rate: *rate },
+                ActionKindDef::Walk { rate } => {
+                    // Only a mod's action has a namespace.
+                    if name.contains(':') {
+                        mod_walks.push(name);
+                    }
+                    Kind::Walk { rate: *rate }
+                }
                 ActionKindDef::Wrapper { zero_root, parent, child, at_set } => {
                     wrappers.push(Binding { action: name, parent, child, at_set: *at_set });
                     Kind::Wrapper { zero_root: *zero_root }
@@ -152,6 +161,7 @@ impl<'r> Tables<'r> {
             entries,
             hidden_entries,
             wrappers,
+            mod_walks,
             wardrobe: defs.garments.iter().map(|garment| (garment.name.as_str(), garment.ordinary_excluded)).collect(),
             alternatives: defs
                 .alternatives
@@ -264,6 +274,11 @@ impl<'r> Tables<'r> {
     /// `rules/registry.luau`); a name outside the registry does not.
     pub fn teleports(&self, action: &str) -> bool {
         self.teleporting.contains(&action)
+    }
+
+    /// The walk actions the mods add, which go around the furniture like the game's `walk`.
+    pub fn mod_walks(&self) -> &[&'r str] {
+        &self.mod_walks
     }
 
     /// `(property base, cue key)` in handle-slot order (`439e6d..43adf2`, slots `+0x164..+0x1a8`), declared in
