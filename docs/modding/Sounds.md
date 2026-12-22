@@ -103,7 +103,7 @@ data:extend {
 ```
 
 - The `sound` is a file of `sounds/`, played from start to end and again, so make its end meet its start. It may be as
-  long as any sound.
+  long as any sound. The build refuses a name that no sound has exactly, and the ending music.
 - The condition is read after every update, like a decoration's (see [Rules](Rules.md)): it draws nothing from the game,
   and `f.option` lets the player turn the sound off.
 - The loop mixes with every other sound, holds still while the game is paused and follows the volume. `world_state`

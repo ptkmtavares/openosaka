@@ -55,8 +55,8 @@ pub struct Ruleset {
     touches: Vec<Touch>,
     /// The name and event of each reaction, which the assets of a decoration are checked against.
     pub(crate) reaction_events: Vec<(String, EventSelector)>,
-    /// The sound of each ambience, which the build of a mod counts as used.
-    pub(crate) loop_sounds: Vec<String>,
+    /// The name and sound of each ambience, which the sound must exist for and the build of a mod counts as used.
+    pub(crate) loop_sounds: Vec<(String, String)>,
 }
 
 /// Why the rules with the mods' files do not load.
@@ -145,7 +145,8 @@ fn assemble(mods: &[ModRules]) -> Result<(Ruleset, Rules), ScriptError> {
             return Err(invalid(format!("an unavailable {kind} `{name}`")));
         }
     }
-    ruleset.loop_sounds = rules.ambiences().iter().map(|ambience| ambience.sound.clone()).collect();
+    ruleset.loop_sounds =
+        rules.ambiences().iter().map(|ambience| (ambience.name.clone(), ambience.sound.clone())).collect();
     ruleset.reaction_events =
         rules.reactions().iter().map(|reaction| (reaction.name.clone(), reaction.selector.clone())).collect();
     for binding in &ruleset.tables.marker_scripts {

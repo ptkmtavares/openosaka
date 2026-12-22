@@ -135,6 +135,12 @@ fn face_ranges(clip: &ClipGroup) -> impl Iterator<Item = (u32, u32)> + '_ {
         })
 }
 
+/// Whether `sound` is the exact name of a sound effect the content holds, and not the ending music.
+fn effect_named(assets: &dyn Assets, sound: &str) -> bool {
+    let logical = format!("sounds/{sound}");
+    !sound.eq_ignore_ascii_case(MUSIC_MEMBER) && assets.canonical_name(&logical) == Some(logical.as_str())
+}
+
 fn marker_problem(name: &str, clip: &str) -> String {
     format!("animation_marker `{name}` must name clip `{clip}` exactly and a frame below its period")
 }
@@ -229,9 +235,7 @@ impl Ruleset {
                     what: format!("audio_event `{}`: {what}", event.name),
                 });
             };
-            let logical = format!("sounds/{}", event.sound);
-            let valid_sound = !event.sound.eq_ignore_ascii_case(MUSIC_MEMBER)
-                && assets.canonical_name(&logical) == Some(logical.as_str())
+            let valid_sound = effect_named(assets, &event.sound)
                 && assets.sound(&event.sound).is_some_and(|sound| {
                     (sound.samples.len() as u64)
                         <= u64::from(sound.channels) * u64::from(sound.sample_rate) * EVENT_SOUND_SECONDS
@@ -248,6 +252,15 @@ impl Ruleset {
                     reject(missing, &change.owner, format!("unknown decoration clip `{decor}/{clip}`"));
                 }
                 _ => {}
+            }
+        }
+        for (name, sound) in &self.loop_sounds {
+            let Some(change) = edited("ambience", name) else { continue };
+            if !effect_named(assets, sound) {
+                missing.push(MissingAsset {
+                    owner: change.owner.clone(),
+                    what: format!("ambience `{name}`: sound `{sound}` must name an effect exactly"),
+                });
             }
         }
         for (name, selector) in &self.reaction_events {
@@ -687,7 +700,7 @@ impl Ruleset {
         for prop in &catalog.props {
             push("models", &prop.model);
         }
-        let loops = self.loop_sounds.iter();
+        let loops = self.loop_sounds.iter().map(|(_, sound)| sound);
         for sound in tables.audio_events.iter().map(|event| &event.sound).chain(loops) {
             push("sounds", sound);
         }

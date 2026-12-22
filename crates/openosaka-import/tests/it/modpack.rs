@@ -73,6 +73,40 @@ fn mod_audio_event_build_checks_selectors_and_sound_duration() {
 }
 
 #[test]
+fn mod_ambience_build_refuses_a_sound_that_would_play_nothing() {
+    use crate::support::mod_inputs::wav;
+    for (sound, valid) in
+        [("openosaka-mod/test/hum", true), ("openosaka-mod/test/hmu", false), ("ED_MIX_MASTER", false)]
+    {
+        let scratch = openosaka_testkit::Scratch::new("ambience-build");
+        let content = scratch.join("content");
+        openosaka_import::ContentWriter::new(&content.join("base"))
+            .expect("writer")
+            .finish(Vec::new(), Vec::new())
+            .expect("base");
+        let source = scratch.join("source");
+        let declaration = format!("data:extend {{ {{ type = 'ambience', name = 'test:hum', sound = '{sound}' }} }}");
+        write_mod(
+            &source,
+            "test",
+            &[
+                ("mod.toml", b"api = 5\nid = 'test'\nname = 'Test'\nversion = '1'\n"),
+                ("rules/sound.luau", declaration.as_bytes()),
+                ("sounds/openosaka-mod/test/hum.wav", &wav(1, 48_000, &[0; 480])),
+            ],
+        );
+        let result = modpack::add(&content, &scratch.join("mods"), &source);
+        match result {
+            Ok(_) => assert!(valid, "{sound} builds"),
+            Err(refused) => {
+                let refused = refused.to_string();
+                assert!(!valid && refused.contains("ambience `test:hum`"), "{sound}: {refused}");
+            }
+        }
+    }
+}
+
+#[test]
 fn mod_decoration_count_and_declaration_size_limits() {
     for (count, size, expected_error) in [
         (32, 0, None),
