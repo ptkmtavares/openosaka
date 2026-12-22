@@ -106,8 +106,9 @@ linearly; before the first and after the last it is held; two keys on one frame 
 two different faces on two frames would pass through the ones between: write `[[0, 1], [50, 1], [50, 4]]` to switch from
 face 1 to face 4 at frame 50.
 
-`mod clip compile` warns about a node no model has. A dump of a base clip can warn too: the game's clips carry some
-curves for nodes its models do not have.
+`mod clip compile` warns about a node neither a model nor a prop's `element` has, in the game's content with the
+installed mods. When the output is in a mod's `anims/`, it also knows that mod's models and props, installed or not. A
+dump of a base clip can warn too: the game's clips carry some curves for nodes its models do not have.
 
 ## `OPENOSAKA_scalar_tracks`
 

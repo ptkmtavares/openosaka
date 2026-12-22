@@ -13,16 +13,17 @@
 
 use super::anim_in::{Track, exact_glb, keyed_segments};
 use super::build::Context;
-use super::{lint, reject};
+use super::install::{LIMITS, ModSource};
+use super::{lint, reject, rules_in};
 use crate::Result;
 use crate::anim::{PLAIN_NODE_TARGET, ROTATION_FIRST};
-use openosaka_content::ContentStore;
 use openosaka_content::anim::{ClipGroup, ScalarTrack, TargetKind, decode_glb_anim};
 use openosaka_content::model::glb::parse_glb_chunks;
+use openosaka_content::{ContentStore, MANIFEST_FILE};
 use openosaka_core::curve::CachedCurve;
 use openosaka_rules::Resolution;
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
@@ -86,8 +87,47 @@ pub struct CompiledClip {
     pub period: f32,
     /// Curves in the file.
     pub tracks: usize,
-    /// Targets no model has.
+    /// Targets no model has, and why the names the clip's own mod adds could not be read.
     pub warnings: Vec<String>,
+}
+
+/// The mod project a clip written to `out` belongs to: the folder with a manifest whose `anims/` holds it.
+fn project_of(out: &Path) -> Option<&Path> {
+    let anims = out.parent().filter(|dir| dir.file_name().is_some_and(|name| name == "anims"))?;
+    let project = anims.parent().map(|dir| if dir.as_os_str().is_empty() { Path::new(".") } else { dir })?;
+    project.join(MANIFEST_FILE).is_file().then_some(project)
+}
+
+/// The node names the mod project in `project` adds to the content: the elements of its props and the nodes of its
+/// models. Its clips can drive them before the mod is installed.
+fn project_nodes(content_dir: &Path, mods_dir: &Path, project: &Path) -> Result<HashSet<String>> {
+    let mut source = ModSource::open(project, LIMITS)?;
+    let (manifest, _) = source.manifest()?;
+    let (opened, _) = open(content_dir, mods_dir)?;
+    // An installed version of the mod is left out: beside the project's rules it would declare everything twice.
+    let others = opened
+        .without_mods(&[(manifest.id.as_str(), "its project is read instead")])
+        .map_err(|e| reject(e.to_string()))?;
+    let resolution = openosaka_rules::resolve(&others).map_err(|e| reject(e.to_string()))?;
+    let store = resolution.content(&others);
+    let files = source.files().to_vec();
+    let mut names = HashSet::new();
+    if let Some(rules) = rules_in::check(&manifest.id, &files, &mut source, store, store)? {
+        names.extend(rules.tables().catalog.props.iter().map(|prop| prop.element.clone()));
+    }
+    for rel in &files {
+        let Some((_, extension)) = rel.strip_prefix("models/").and_then(|name| name.rsplit_once('.')) else { continue };
+        let json: Value = if extension.eq_ignore_ascii_case("glb") {
+            parse_glb_chunks(rel, &source.read(rel)?).map_err(|e| reject(e.to_string()))?.0
+        } else if extension.eq_ignore_ascii_case("gltf") {
+            serde_json::from_slice(&source.read(rel)?).map_err(|e| reject(format!("{rel}: {e}")))?
+        } else {
+            continue;
+        };
+        let nodes = json["nodes"].as_array().into_iter().flatten();
+        names.extend(nodes.filter_map(|node| node["name"].as_str()).map(str::to_owned));
+    }
+    Ok(names)
 }
 
 fn open(content_dir: &Path, mods_dir: &Path) -> Result<(ContentStore, Resolution)> {
@@ -248,8 +288,17 @@ pub fn compile_clip(content_dir: &Path, mods_dir: &Path, file: &Path, out: &Path
     }
     let text = std::fs::read_to_string(file).map_err(|e| shown(e, file))?;
     let source: Value = serde_json::from_str(&text).map_err(|e| reject(format!("{}: {e}", file.display())))?;
-    let compiled =
-        compile_bytes(content_dir, mods_dir, &source, group).map_err(|e| reject(format!("{}: {e}", file.display())))?;
+    let mut unread = None;
+    let mut added = HashSet::new();
+    if let Some(project) = project_of(out) {
+        match project_nodes(content_dir, mods_dir, project) {
+            Ok(names) => added = names,
+            Err(e) => unread = Some(format!("{}: the names this mod adds are unknown: {e}", project.display())),
+        }
+    }
+    let mut compiled = compile_bytes(content_dir, mods_dir, &source, group, &added)
+        .map_err(|e| reject(format!("{}: {e}", file.display())))?;
+    compiled.warnings.extend(unread);
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).map_err(|e| shown(e, parent))?;
     }
@@ -270,14 +319,21 @@ pub(super) struct Compiled {
     warnings: Vec<String>,
 }
 
-/// The GLB of the clip file `source` under the clip name `group`, resolved against the content the game plays.
-pub(super) fn compile_bytes(content_dir: &Path, mods_dir: &Path, source: &Value, group: &str) -> Result<Compiled> {
+/// The GLB of the clip file `source` under the clip name `group`, resolved against the content the game plays. `added`
+/// are the node names the clip's own mod brings, which that content may not have yet.
+pub(super) fn compile_bytes(
+    content_dir: &Path,
+    mods_dir: &Path,
+    source: &Value,
+    group: &str,
+    added: &HashSet<String>,
+) -> Result<Compiled> {
     let (opened, resolution) = open(content_dir, mods_dir)?;
     let store = resolution.content(&opened);
     let tables = openosaka_sim::Tables::of(resolution.ruleset());
     let context = Context::new(store, &tables);
     let mut warnings = Vec::new();
-    let (period, tracks) = read_source(source, store, &context, &mut warnings).map_err(reject)?;
+    let (period, tracks) = read_source(source, store, &context, added, &mut warnings).map_err(reject)?;
     let bytes = exact_glb(group, period, GENERATOR, &tracks)?;
     decode_glb_anim(group, &bytes).map_err(|e| reject(e.to_string()))?;
     Ok(Compiled { bytes, period, tracks: tracks.len(), warnings })
@@ -292,6 +348,7 @@ fn read_source(
     source: &Value,
     store: &ContentStore,
     context: &Context<'_>,
+    added: &HashSet<String>,
     warnings: &mut Vec<String>,
 ) -> std::result::Result<(f32, Vec<Track>), String> {
     let object = source.as_object().ok_or("a clip file is a JSON object")?;
@@ -314,7 +371,9 @@ fn read_source(
                 TargetKind::Node => match context.record_tag(target).map_err(|e| e.to_string())? {
                     Some(tag) => tag,
                     None => {
-                        warnings.push(format!("no model has a node `{target}`; its curves do nothing"));
+                        if !added.contains(target.as_str()) {
+                            warnings.push(format!("no model has a node `{target}`; its curves do nothing"));
+                        }
                         PLAIN_NODE_TARGET
                     }
                 },
