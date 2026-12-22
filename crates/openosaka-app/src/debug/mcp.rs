@@ -26,7 +26,7 @@ use super::{
 };
 
 const INSTRUCTIONS: &str = "Debug server for the Osaka simulation. Call world_start first. Time only advances in world_step; \
-every command (force_action, play_animation, walk_to, set_*, item_*, shop_*, trigger_ending, config_set) takes effect at the \
+every command (force_action, force_script, play_animation, walk_to, set_*, item_*, shop_*, trigger_ending, config_set) takes effect at the \
 next world_step, so step a few ticks and then read world_state (or events_drain). Names for actions, animations and items come \
 from list_actions, list_animations and list_items; a wrong name is refused with the valid ones listed.";
 
@@ -192,6 +192,13 @@ impl Server {
         description = "Forces a registry action (list_actions) with its command tokens, now (abandoning the running action and the queue) or behind the queue."
     )]
     async fn force_action(&self, Parameters(p): Parameters<params::ForceAction>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
+    #[tool(
+        description = "Runs a script of the rules by key (a built-in one or a mod's <mod>:<slug>) as if it had been drawn: its walks, clips, sounds and effect on the actor, drawing from the game's generator as a real run does. Now (abandoning the running action and the queue) or behind the queue."
+    )]
+    async fn force_script(&self, Parameters(p): Parameters<params::ForceScript>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await
     }
 

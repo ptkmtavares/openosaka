@@ -164,20 +164,39 @@ impl Brain {
         if key.is_empty() {
             return Ok(());
         }
+        self.select(key, world, controller, objects, rng, offline, false).map(drop)
+    }
+
+    /// Expands the script of `key` for the actor and queues its commands: the effect of selecting it applies and the
+    /// history counts it. With `interrupt`, the running action and the queue are abandoned first, once the script has
+    /// expanded. `false` when no script has the key or it queues nothing, which changes only the generator.
+    fn select(
+        &mut self,
+        key: &str,
+        world: &World<'_>,
+        controller: &mut Controller,
+        objects: &Objects<'_>,
+        rng: &mut Rng,
+        offline: bool,
+        interrupt: bool,
+    ) -> Result<bool, ExpansionError> {
         // The expansion works in a scratch the brain keeps, taken out so that the actor inputs can borrow the brain.
         let mut commands = std::mem::take(&mut self.commands);
         commands.clear();
         commands.reserve(COMMANDS_HINT);
         let expanded = expand_selection(key, &decision(self, world), rng, &mut commands);
         let result = expanded.map(|selected| {
-            if let Some((key, selection)) = selected.filter(|_| !commands.is_empty()) {
-                self.selected(selection, offline);
-                for command in &commands {
-                    // `004114c6` ignores the insertion result; unregistered names are dropped there.
-                    controller.push(command, objects);
-                }
-                self.history.append(key);
+            let Some((key, selection)) = selected.filter(|_| !commands.is_empty()) else { return false };
+            if interrupt {
+                controller.interrupt();
             }
+            self.selected(selection, offline);
+            for command in &commands {
+                // `004114c6` ignores the insertion result; unregistered names are dropped there.
+                controller.push(command, objects);
+            }
+            self.history.append(key);
+            true
         });
         self.commands = commands;
         result
@@ -791,6 +810,32 @@ impl<'a> Simulation<'a> {
     /// `00401b60`; unregistered names are rejected).
     pub fn push_command(&mut self, command: &Command) -> bool {
         self.controller.push(command, &self.objects)
+    }
+    /// The key of every script of the rules, in the order declared.
+    pub fn script_names(&self) -> impl Iterator<Item = &str> {
+        self.rules.script_names()
+    }
+    /// Debug hook: runs the script `key` as a drawn key runs. It reads the actor as she is, its draws come from the
+    /// game's generator, its effect on her applies, the history counts it and its commands join the queue. With
+    /// `interrupt`, the running action and the queue are abandoned first. `false` when the script queues nothing now,
+    /// or no script has the key.
+    ///
+    /// # Errors
+    /// The script failed, or asked for an action object the actor has no origin for.
+    pub fn run_script(&mut self, key: &str, interrupt: bool) -> Result<bool, ExpansionError> {
+        let items = &self.items;
+        let active = |key: &str| items.active(key);
+        let world = World {
+            seconds: self.clock.seconds,
+            context_flag: self.context_flag,
+            active: &active,
+            candidate_registry: &self.items.candidates,
+            chiyo_mimi: self.items.chiyo_mimi(),
+            action_origins: &self.origins,
+            layers: self.layers,
+            rules: &self.rules,
+        };
+        self.brain.select(key, &world, &mut self.controller, &self.objects, &mut self.rng, false, interrupt)
     }
     /// Audit hook: with `true`, root preparation no longer chooses scripts, so the queue holds only commands from
     /// [`Self::push_command`].

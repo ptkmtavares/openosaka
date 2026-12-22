@@ -74,4 +74,14 @@ Look for a changed weight on `fallback_dance`, a removed `fallback_box`, and the
 
 A diff proves the declarations are active. To test a conditional behavior, trigger it in a seeded session and compare a case that meets the condition with one that does not. Hold the other inputs constant. With a debug-enabled build, `openosaka debug` lists recipes for setting time, tracing and capturing the game. A forced action proves the clip plays; it does not prove the chooser reaches the script.
 
+The tools of `openosaka debug run` and `openosaka debug mcp` can run your script without waiting for the draw. `force_script` takes a script's key and runs it as a drawn one runs, with its walks, its effect on Osaka and its random draws:
+
+```json
+{"tool": "world_start", "args": {"seed": 7}}
+{"tool": "force_script", "args": {"script": "evening-routine:pause"}}
+{"tool": "world_step", "args": {"passes": 60}}
+```
+
+It does not evaluate the choice, so it says nothing about the record's condition or weight.
+
 For other rule families, see [Items, clothes, the shop and the ending](Rules.md#items-clothes-the-shop-and-the-ending), [Models, cards and images](Rules.md#models-cards-and-images), and [Sound, lighting and the clock](Rules.md#sound-lighting-and-the-clock). For declarations that pass the build but fail in play, see [Troubleshooting](Troubleshooting.md).

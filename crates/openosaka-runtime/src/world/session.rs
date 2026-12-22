@@ -32,7 +32,8 @@
 //! * **Debug commands** change the world on purpose, each through a mechanism the simulation already has (the
 //!   controller queue, the item setters, the shop open, the `ending` callback's flag), so the changed state evolves
 //!   by the normal rules: force or queue an action or clip ([`Command::ForceAction`], [`Command::PlayClip`],
-//!   [`Command::WalkTo`]), switch the actor's own decisions off ([`Command::SetAutonomy`]), set needs, sleeping,
+//!   [`Command::WalkTo`]) or a whole script ([`Command::ForceScript`]), switch the actor's own decisions off
+//!   ([`Command::SetAutonomy`]), set needs, sleeping,
 //!   money, the clock and its ratio, grant or revoke items, force or expire a shop offer, start the ending, pause
 //!   and change speed, and toggle the presentation options ([`Command::SetOption`]). Invalid ones return a
 //!   [`CommandError`] (unknown names list the valid ones) and change nothing. [`Command`] is `#[non_exhaustive]`.
@@ -254,6 +255,7 @@ impl<'s> Session<'s> {
                 self.force(name, params, timing);
                 Ok(())
             }
+            Command::ForceScript { script, timing } => self.force_script(script, timing),
             Command::PlayClip { clip, duration_ms, timing } => self.play_clip(clip, duration_ms, timing),
             Command::WalkTo { x, z, timing } => {
                 finite("walk x", x)?;
@@ -314,6 +316,24 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::SetOption(setting) => self.set_option(setting),
+        }
+    }
+
+    fn force_script(&mut self, script: String, timing: Timing) -> Result<(), CommandError> {
+        if !self.world.sim.script_names().any(|name| name == script) {
+            let valid = self.world.sim.script_names().map(str::to_owned).collect();
+            return Err(CommandError::UnknownScript { name: script, valid });
+        }
+        let now = timing == Timing::Now;
+        match self.world.sim.run_script(&script, now) {
+            Ok(true) => {
+                if now {
+                    self.world.transition.request_cut(FORCED_CUT_UPDATES);
+                }
+                Ok(())
+            }
+            Ok(false) => Err(CommandError::IdleScript(script)),
+            Err(error) => Err(CommandError::Script(error.to_string())),
         }
     }
 

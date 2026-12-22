@@ -68,6 +68,15 @@ pub enum Command {
         /// Whether it runs now or after the queue.
         timing: Timing,
     },
+    /// Runs the script `script` (a built-in one, or a mod's `<mod>:<slug>`) as a drawn script runs: its draws come from
+    /// the game's generator, its effect on the actor applies and the history counts it. Refused, changing nothing but
+    /// the generator, when the script fails or queues nothing in the current state.
+    ForceScript {
+        /// The script's key.
+        script: String,
+        /// Whether it runs now or after the queue.
+        timing: Timing,
+    },
     /// Plays the animation clip `clip` (a clip action of [`actions`]) for `duration_ms` of animation.
     PlayClip {
         /// Clip action name (see [`actions`]).

@@ -38,6 +38,7 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
         "config_get" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::ConfigGet)?,
         "config_set" => arguments::<params::ConfigSet>(tool, args)?.into_request(),
         "force_action" => arguments::<params::ForceAction>(tool, args)?.into_request(),
+        "force_script" => arguments::<params::ForceScript>(tool, args)?.into_request(),
         "play_animation" => arguments::<params::PlayAnimation>(tool, args)?.into_request(),
         "walk_to" => arguments::<params::WalkTo>(tool, args)?.into_request(),
         "set_autonomy" => arguments::<params::SetAutonomy>(tool, args)?.into_request(),

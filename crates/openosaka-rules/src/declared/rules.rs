@@ -258,6 +258,11 @@ impl Rules {
         self.script_index.get(key).map(|&index| &self.declared.scripts()[index])
     }
 
+    /// The key of every script, in the order declared.
+    pub fn script_names(&self) -> impl Iterator<Item = &str> {
+        self.declared.scripts().iter().map(|script| &*script.name)
+    }
+
     /// The key of the script named `name`, as the rules spell it.
     pub fn script_key(&self, name: &str) -> Option<Arc<str>> {
         self.script(name).map(|script| Arc::clone(&script.name))

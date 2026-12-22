@@ -25,6 +25,7 @@ fn the_server_handshakes_lists_its_tools_and_keeps_stdout_to_the_protocol() {
         "world_state",
         "events_drain",
         "force_action",
+        "force_script",
         "play_animation",
         "walk_to",
         "set_autonomy",

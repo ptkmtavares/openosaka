@@ -45,6 +45,17 @@ pub enum CommandError {
         /// Every registry action name.
         valid: Vec<String>,
     },
+    /// `name` is not a script of the rules; `valid` lists every one.
+    UnknownScript {
+        /// The name the command gave.
+        name: String,
+        /// Every script key.
+        valid: Vec<String>,
+    },
+    /// The script queued no command for the actor as she is.
+    IdleScript(String),
+    /// The script failed; the message names its file.
+    Script(String),
     /// `name` is a registry action but not an animation clip; `valid` lists the clips.
     NotAClip {
         /// The name the command gave.
@@ -84,6 +95,11 @@ impl fmt::Display for CommandError {
             Self::UnknownAction { name, valid } => {
                 write!(f, "unknown action {name:?}; valid actions: {}", valid.join(", "))
             }
+            Self::UnknownScript { name, valid } => {
+                write!(f, "unknown script {name:?}; valid scripts: {}", valid.join(", "))
+            }
+            Self::IdleScript(name) => write!(f, "script {name:?} queued nothing for the actor as she is"),
+            Self::Script(error) => f.write_str(error),
             Self::NotAClip { name, valid } => {
                 write!(f, "{name:?} is not an animation clip; clips: {}", valid.join(", "))
             }

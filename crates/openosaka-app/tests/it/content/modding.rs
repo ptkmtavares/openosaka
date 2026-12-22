@@ -1,6 +1,7 @@
 //! Presentation-only mod content in the real imported world.
 mod ambience;
 mod catalog;
+mod debugging;
 mod items;
 mod rules;
 mod sounds;

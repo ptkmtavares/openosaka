@@ -118,6 +118,15 @@ pub(super) struct ForceAction {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ForceScript {
+    /// Script key: a built-in one or a mod's `<mod>:<slug>`; a wrong one is refused with every key listed.
+    pub script: String,
+    /// Default `now`.
+    pub timing: Option<When>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct PlayAnimation {
     /// Animation clip name (see `list_animations`).
     pub clip: String,
@@ -446,6 +455,13 @@ impl ForceAction {
             params: self.params.unwrap_or_default(),
             timing: self.timing.unwrap_or_default().into(),
         })
+    }
+}
+
+impl ForceScript {
+    /// The `force_script` request.
+    pub(super) fn into_request(self) -> Request {
+        just(Command::ForceScript { script: self.script, timing: self.timing.unwrap_or_default().into() })
     }
 }
 
