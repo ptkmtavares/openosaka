@@ -413,7 +413,7 @@ Only `f` has these, which draw.
 |---|---|---|
 | `shop_offer` | `() -> string?` | The kind of offer the shop would make, `"regular"` or `"ending"`, or `nil`. It is drawn once per pick. |
 | `count` | `(name: string) -> number` | The value of the `counter` `name`. |
-| `draw` | `(stream: string) -> number` | A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick uses at most 16 streams. |
+| `draw` | `(stream: string) -> number` | A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick, or one condition of a decoration, uses at most 16 streams. |
 
 ## Actor only
 

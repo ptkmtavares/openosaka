@@ -45,9 +45,9 @@ impl Simulation<'_> {
         let world = world_of!(self, active, worn);
         let facts = self.brain.facts(&world, hour, false);
         let (rules, decor) = (&self.rules, &mut self.decor);
-        with_condition_facts(rules, &facts, decor.seed, decor.hours, |table| {
+        with_condition_facts(rules, &facts, decor.seed, decor.hours, |call| {
             for (condition, shown) in rules.decor_conditions().iter().zip(&mut decor.shown) {
-                *shown = holds(rules, "a decoration's `when`", &condition.when, table)?;
+                *shown = holds(rules, "a decoration's `when`", &condition.when, call.next_table())?;
             }
             Ok(())
         })

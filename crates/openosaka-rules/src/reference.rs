@@ -74,7 +74,7 @@ pub const FACTS: &[Member] = &[
     member(
         "draw",
         "(stream: string) -> number",
-        "A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick uses at most 16 streams.",
+        "A draw from 0 to 1, taken once per pick for each stream name and then reused. A pick, or one condition of a decoration, uses at most 16 streams.",
     ),
 ];
 

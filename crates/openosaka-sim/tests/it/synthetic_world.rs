@@ -81,6 +81,30 @@ fn decoration_conditions_follow_the_facts_without_drawing() {
     assert_eq!(run(&world, 7, 600), run(&World::new(), 7, 600), "conditions change nothing the actor does");
 }
 
+/// The limit on the streams of `f.draw` is each condition's own, so however many decorations draw, none runs out.
+#[test]
+fn every_decoration_condition_has_its_own_draw_streams() {
+    let source = r#"
+        for i = 1, 20 do
+          data:extend {
+            { type = "decor_visibility", name = "many:d" .. i,
+              when = function(f) return f.draw("many:d" .. i) >= 0 end },
+          }
+        end"#;
+    let mods = [ModRules {
+        id: "many".to_owned(),
+        files: vec![RuleFile { name: "many/decor.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+
+    let mut sim = world.simulation(1);
+    for _ in 0..2 {
+        sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    }
+    assert!((1..=20).all(|i| sim.decor_shown(&format!("many:d{i}"))));
+}
+
 /// The calendar facts are the session's date, which starts as given and can change between updates.
 #[test]
 fn the_rules_read_the_calendar_date_of_the_session() {

@@ -27,8 +27,9 @@ use std::rc::Rc;
 /// The values a raw draw of the generator takes.
 const U15_VALUES: NonZeroU32 = NonZeroU32::new(1 << 15).expect("2^15 is not zero");
 
-/// Most distinct streams one pick may draw from through `f.draw`: the rules name a handful, so the memo is bounded by the
-/// rules and not by how long the game runs. A pick that needs more fails; names are reused from pick to pick.
+/// Most distinct streams one pick, or one condition of a decoration, may draw from through `f.draw`: the rules name a
+/// handful, so the memo is bounded by the rules and not by how long the game runs. A pick that needs more fails; names
+/// are reused from pick to pick.
 const MAX_DRAW_STREAMS: usize = 16;
 
 /// One stream of `f.draw`: its name, and the draw it made in the pick in progress.
@@ -39,6 +40,13 @@ struct Stream {
 
 /// The draws of a pick, one entry per stream name the VM has seen. A pick resets the answers and keeps the names.
 type DrawMemo = RefCell<Vec<Stream>>;
+
+/// Drops the answers of the pick before, which frees every entry for a new name.
+fn forget_draws(draws: &DrawMemo) {
+    for stream in draws.borrow_mut().iter_mut() {
+        stream.drawn = None;
+    }
+}
 
 /// What `f` and `a` both read of the call in progress: the facts of the moment and the names the rules declare.
 pub(super) struct Shared<'a> {
@@ -330,6 +338,21 @@ pub(crate) fn with_facts<R>(
     install(rules, facts, Source::Game(rng), |state, table| body(&PickCall { state, table }))
 }
 
+/// The conditions in progress: their table of facts, which they share.
+pub(crate) struct ConditionCall<'a, 'p> {
+    state: &'p PickState<'a>,
+    table: &'p Table,
+}
+
+impl ConditionCall<'_, '_> {
+    /// The table of facts for the next condition, which starts with no stream drawn: the limit on streams is each
+    /// condition's own. What a stream answers is held, so another condition reads the same.
+    pub(crate) fn next_table(&self) -> &Table {
+        forget_draws(self.state.draws);
+        self.table
+    }
+}
+
 /// Runs `body` with the facts as a table `f` that draws nothing from the game, for the conditions of the decorations:
 /// `f.draw` answers the same for the same `seed` and `hour`, the number of the hour the world is in.
 pub(crate) fn with_condition_facts<R>(
@@ -337,9 +360,9 @@ pub(crate) fn with_condition_facts<R>(
     facts: &Facts<'_>,
     seed: u32,
     hour: u64,
-    body: impl FnOnce(&Table) -> Result<R, ScriptError>,
+    body: impl FnOnce(&ConditionCall<'_, '_>) -> Result<R, ScriptError>,
 ) -> Result<R, ScriptError> {
-    install(rules, facts, Source::Held { seed, hour }, |_, table| body(table))
+    install(rules, facts, Source::Held { seed, hour }, |state, table| body(&ConditionCall { state, table }))
 }
 
 /// Installs the facts and the draws of one call for `body`.
@@ -353,9 +376,7 @@ fn install<R>(
     let preparing = |error| ScriptError::lua("preparing the facts", error);
     let api = api(vm.lua(), facts).map_err(preparing)?;
     api.fill(vm.lua(), facts).map_err(preparing)?;
-    for stream in api.draws.borrow_mut().iter_mut() {
-        stream.drawn = None;
-    }
+    forget_draws(&api.draws);
     let shared = Shared { rules, facts };
     let state = PickState { facts, source: RefCell::new(source), shop: Cell::new(None), draws: &api.draws };
     let _shared = api.shared.install(&shared);
