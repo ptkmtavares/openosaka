@@ -332,6 +332,9 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
   shelf spells the key out. The save keeps the `name`, so a mod can change a label at any time.
 - The game keeps items in key order. The wardrobe and the accessories keep their declaration order, and the wardrobe
   holds at most 32 garments.
+- `a.emit("changeCloth", key)` puts on the garment `key` when she owns it and the mode allows it: hirahira mode leaves
+  `clothDefault` out, and ordinary play the `ordinary_excluded` garments. For any other key she draws one of those she
+  may wear. The hirahira setting is the player's, and rules cannot read it.
 - The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must
   stay, with their classes, because the game reads them by name. Only `ending` is of the class `ending`.
 - Removing an item takes away its model, its card and its picture in the shop. Remove its `accessory` or `garment` too.

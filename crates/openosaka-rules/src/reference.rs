@@ -277,8 +277,10 @@ fn parameters(kind: &ActionKindDef) -> String {
                 "`\"{SELECT}\"` draws which of her accessories to wear. Without it she takes them off, and one time in ten \
                  puts `chiyoMimi` on if she owns it."
             ),
-            CallbackName::ChangeCloth => "Optionally the key of a garment to put on, `\"pajama\"` for `pajamaOrange`; \
-                                          without one, or if she does not own it, one is drawn."
+            CallbackName::ChangeCloth => "Optionally the key of a garment to put on, `\"pajama\"` for `pajamaOrange`. \
+                                          Without one, or if she does not own it or the mode leaves it out \
+                                          (`clothDefault` with hirahira mode on, an `ordinary_excluded` garment with it \
+                                          off), one is drawn from those she owns and the mode lets her wear."
                 .to_owned(),
             CallbackName::RoomOut => format!(
                 "`\"{IN}\"` shows her, `\"{OUT}\"` hides her, and any other word moves her out of the room. `go_out` and \
