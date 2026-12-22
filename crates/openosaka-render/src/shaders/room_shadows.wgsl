@@ -161,6 +161,11 @@ fn room_occlusion(p: vec3f, n: vec3f) -> f32 {
 }
 
 @fragment fn fs_room_shadows(input: PixelLitOutput) -> @location(0) vec4f {
+    return room_shadowed(input);
+}
+
+// The lit colour of a surface under the room shadows, which a mod's material effect takes too.
+fn room_shadowed(input: PixelLitOutput) -> vec4f {
     let texel = __SAMPLE_SOURCE__;
     let normal = vec4f(normalize(input.normal.xyz), input.normal.w);
     let light = direct_light(input.lit_position, normal, input.light_position, frame.lights[draw.indices.y].rgba);

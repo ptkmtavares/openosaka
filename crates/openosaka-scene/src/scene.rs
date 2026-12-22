@@ -33,7 +33,7 @@ pub(crate) mod prepared;
 pub(crate) mod queue;
 pub(crate) mod setup;
 use crate::debug::parse_value;
-pub use assets::{Asset, BoneBinding, NamedTexture, SceneAssets, TextureResource};
+pub use assets::{Asset, BoneBinding, ModEffect, NamedTexture, SceneAssets, TextureResource};
 pub(crate) use assets::{TextureLoader, primitive};
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
 pub use frame_vec::FrameVec;
@@ -44,8 +44,8 @@ pub(crate) use prepared::{
     SpeechAnchor, UV_BYTES, UiKind, shader_family, shader_rows,
 };
 pub use prepared::{
-    BlendQueueId, MAX_MOD_LIGHTS, ModLights, PreparedDraw, PreparedLight, PreparedModLight, PreparedScene, QueuePass,
-    Reprojection, ShaderFamily, UiLayout, VertexSource,
+    BlendQueueId, MAX_MOD_LIGHTS, ModLights, PreparedDraw, PreparedLight, PreparedModLight, PreparedScene,
+    PreparedScreen, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
 };
 pub(crate) use queue::{
     QueuedSceneEntry, ResolvedSceneQueue, append_actor_scene_queues, append_asset_scene_queues, argb_rgba,

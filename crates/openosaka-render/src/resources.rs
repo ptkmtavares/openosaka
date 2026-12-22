@@ -8,6 +8,7 @@ use crate::{
     baked_shadows::corrected_room_vertices,
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
+    effects::{EffectTarget, Effects},
     pipelines::{
         PipelineSet, TRIANGLE_LIST, create_clamp_sampler, create_light_pipelines, create_scene_pipelines, draw_layout,
         frame_bind_layout, scene_bind_layout, vertex_stride,
@@ -66,6 +67,8 @@ pub(crate) struct SceneResources {
     shadow_layout: Option<wgpu::BindGroupLayout>,
     has_list_pipelines: bool,
     has_light_pipelines: bool,
+    /// The mods' shaders, compiled for these resources.
+    pub(crate) effects: Effects,
     /// The samples per pixel of the scene pass these resources were built for.
     pub(crate) samples: u32,
     pub(crate) scene_layout: wgpu::BindGroupLayout,
@@ -181,8 +184,22 @@ impl SceneResources {
         )
         .into_iter();
         let draws = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
-        let pipelines = PipelineSet { draws, lights: Vec::new() };
-        let multisampled_pipelines = sets.next().map(|draws| PipelineSet { draws, lights: Vec::new() });
+        let pipelines = PipelineSet { draws, ..PipelineSet::default() };
+        let multisampled_pipelines = sets.next().map(|draws| PipelineSet { draws, ..PipelineSet::default() });
+        let effects = Effects::new(
+            device,
+            &assets.effects,
+            &assets.assets,
+            &EffectTarget {
+                depth_format,
+                samples,
+                mip_bias_milli: mip_bias,
+                scene_layout: &scene_layout,
+                frame_layout: &frame_layout,
+                shadow_layout: shadow_layout.as_ref(),
+            },
+            quality.mod_shaders,
+        );
         // CONFIRMED in the original's effective pipeline: every texture is bound with mip count 1, so it samples
         // level 0 only. `mipmaps=off` keeps exactly that: one uploaded level, `lod_max_clamp` 0 and no
         // anisotropy. `mipmaps=on` is opt-in: scene textures upload the content's whole
@@ -261,6 +278,7 @@ impl SceneResources {
             shadow_layout,
             has_list_pipelines: false,
             has_light_pipelines: false,
+            effects,
             samples,
             scene_layout,
             frame_layout,
@@ -335,6 +353,8 @@ impl SceneResources {
                 validate_draw(scene, draw, self.textures.len(), buffers)?;
             }
             self.add_pipelines(device, scene)?;
+            let set = self.multisampled_pipelines.as_mut().unwrap_or(&mut self.pipelines);
+            self.effects.add_pipelines(device, &assets.effects, &scene.draws, &mut set.effects);
             self.validated_revision = Some(revision);
         }
         Ok(())

@@ -31,6 +31,7 @@ pub struct Catalog<'r> {
     bound_accessories: Vec<BoundAccessory<'r>>,
     props: Vec<(&'r str, &'r str)>,
     speech_textures: Vec<&'r str>,
+    screen_shaders: Vec<&'r str>,
     item_handles: Vec<(&'r str, &'r str)>,
     shop_cards: Vec<(&'r str, &'r str)>,
     clothing_sprites: Vec<(&'r str, &'r str)>,
@@ -115,6 +116,7 @@ impl<'r> Catalog<'r> {
                 .collect(),
             props: defs.props.iter().map(|prop| (prop.model.as_str(), prop.element.as_str())).collect(),
             speech_textures: defs.speeches.iter().map(|speech| speech.value.as_str()).collect(),
+            screen_shaders: defs.screen_effects.iter().map(|effect| effect.value.as_str()).collect(),
             item_handles: pairs(&defs.item_handles),
             shop_cards: pairs(&defs.shop_cards),
             clothing_sprites: pairs(&defs.clothing_sprites),
@@ -163,6 +165,11 @@ impl<'r> Catalog<'r> {
     /// The mods' props as `(model, element instance root)`, in declaration order.
     pub fn props(&self) -> &[(&'r str, &'r str)] {
         &self.props
+    }
+
+    /// The shaders the mods' screen effects run.
+    pub fn screen_shaders(&self) -> &[&'r str] {
+        &self.screen_shaders
     }
 
     /// The textures of the mods' speech balloons.

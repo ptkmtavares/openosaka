@@ -235,6 +235,8 @@ pub struct GraphicsSettings {
     pub mipmaps: bool,
     /// `graphics.room_shadows`: soft shadows from the room and its contents, and ambient occlusion of the fixed room.
     pub room_shadows: bool,
+    /// `graphics.mod_shaders`: whether mods' WGSL material and screen effects are drawn.
+    pub mod_shaders: bool,
     /// `graphics.texture_compression`: whether scene textures may be kept compressed on the GPU (BC7).
     pub texture_compression: TextureCompression,
     /// `graphics.antialiasing`: multisampling of the 3D view's edges.
@@ -264,6 +266,7 @@ impl Default for GraphicsSettings {
             gpu: Gpu::Auto,
             mipmaps: false,
             room_shadows: false,
+            mod_shaders: true,
             texture_compression: TextureCompression::Auto,
             antialiasing: Antialiasing::Off,
             post_aa: PostAa::Off,

@@ -441,6 +441,7 @@ impl Autonomous<'_> {
         self.overlays.shop_roots = ShopRoots::new(self.overlays.ui_viewport);
         self.scene.set_speech(self.sim.speech_texture(), self.overlays.ui_viewport)?;
         self.scene.set_room_light(self.sim.room_light());
+        self.sync_screen();
         self.scene.set_shop(shop_overlay(
             self.catalog,
             self.tables,
@@ -765,7 +766,14 @@ impl Autonomous<'_> {
         self.scene.set_decorations_shown(|id| self.sim.decor_shown(id))?;
         self.scene.set_speech(self.sim.speech_texture(), self.overlays.ui_viewport)?;
         self.scene.set_room_light(self.sim.room_light());
+        self.sync_screen();
         Ok(())
+    }
+
+    /// Presents the screen effect a script runs and the clock the mods' shaders read.
+    fn sync_screen(&mut self) {
+        let effect = self.sim.screen_effect().map(|effect| (effect.shader, effect.fade));
+        self.scene.set_screen(effect, self.sim.shader_seconds());
     }
 
     /// Presents the wardrobe, the item gates and the lamp-blended time of day.

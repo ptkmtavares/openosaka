@@ -27,6 +27,7 @@ single byte of it, and the game only ever reads the converted result.
 | `extras.openosaka` written as a String (what Blender exports) | 1 MiB of JSON |
 | Animation segments per component | 16 384 |
 | Rule files in one mod / one rule file | 32 / 256 KiB |
+| Shaders in one mod / one shader file | 16 / 64 KiB |
 
 The limits on images are in [Textures-and-UI](Textures-and-UI.md), on sounds in [Sounds](Sounds.md), on models in
 [Models](Models.md), on animations in [Animations](Animations.md) and on physics (capsules, volumes, profiles, cloth
@@ -50,6 +51,16 @@ A folder or a `.zip` must be a regular, plain tree. The checks run on the file l
 changes while it is being installed is caught (`mod changed during installation`). Nothing is left behind when a mod is
 refused.
 
+## Shaders
+
+A [shader](Shaders.md) is the one part of a mod that runs on the graphics card, on every frame it shows. `mod build`
+checks its text (size, no bindings or entry points of its own, a `fn effect`), not what it does: whether it compiles is
+only known on the card, and a shader the card refuses is left out with a warning.
+
+The card does not limit how long a shader runs. A shader with a long or endless loop can slow the game to a crawl, and
+the operating system may reset the graphics driver, which can end the game or other programs that draw with it. Install
+shaders only from mod authors you trust. `graphics.mod_shaders = false` runs none of them.
+
 ## The game reads only converted files
 
 The game never opens a mod's source for its content. It reads `.built/<id>/`, and only after checking that the source
@@ -70,6 +81,7 @@ Treat `.built/` as the game's own data: do not edit it by hand. Edit the source 
 - That a rule function works while the game runs. `mod build` loads the rules and checks their declarations; a function
   that fails only when it is called (a fact it misreads, a gate another rule removed) makes the game start again without
   the mod whose rule file the error names. See [Rules](Rules.md).
+- That a shader compiles or runs fast enough on a card. See [Shaders](#shaders).
 - That a skinned garment or an actor animation exported from Blender comes out right. Neither has been tried from a real
   Blender export; a static rigid model has ([Blender-Guide](Blender-Guide.md)).
 - That a corrupt PNG cannot crash the converter. The PNG reader is a third-party library, and there is no proof that a

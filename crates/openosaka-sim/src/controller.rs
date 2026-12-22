@@ -772,7 +772,7 @@ impl Controller {
             // empty name followed by its text, a wardrobe change with `+` or `-` before the accessory, a prop change with
             // `>` (show) or `<` (hide) before the element, a speech balloon with `!` before the speech, a gift with `*`
             // before the item, a count with `#` before the counter, a camera shot with `@` before the shot, the room
-            // light as `~`.
+            // light as `~`, a screen effect with `%` before its name.
             if let Some((key, wear)) = command.name.wardrobe() {
                 out.text("")?;
                 out.text(&format!("{}{key}", if wear { '+' } else { '-' }))?;
@@ -788,6 +788,9 @@ impl Controller {
             } else if command.name.is_room_light() {
                 out.text("")?;
                 out.text("~")?;
+            } else if let Some(name) = command.name.screen_effect() {
+                out.text("")?;
+                out.text(&format!("%{name}"))?;
             } else if let Some(key) = command.name.gift() {
                 out.text("")?;
                 out.text(&format!("*{key}"))?;
@@ -876,6 +879,7 @@ impl Controller {
                         None if cue.len() > 1 && cue.starts_with('*') => Name::give(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('#') => Name::count(&cue[1..]),
                         None if cue == "~" => Name::room_light(),
+                        None if cue.len() > 1 && cue.starts_with('%') => Name::screen(&cue[1..]),
                         None if cue.split_once(':').is_some_and(|(owner, slug)| {
                             openosaka_content::is_valid_slug(owner) && openosaka_content::is_valid_slug(slug)
                         }) =>

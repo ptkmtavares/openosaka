@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, ambience, wind, camera shot, prop or speech. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, ambience, wind, camera shot, prop, speech or screen effect. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
@@ -579,6 +579,12 @@ data:extend {
 - The lights of mods keep their own brightness, so a dark room shows their colours best.
 - `a.emit("roomlight", r, g, b, ms)` queues the same.
 - `world_state` gives the colour that shows under `room_light`, or `null`, so a scenario can expect it.
+
+### Screen effects
+
+A `screen_effect` rule names a shader of the mod that runs over the whole picture of the room while a script's
+`a.screen(name, ms)` lasts, up to 60000 milliseconds. [Shaders](Shaders.md#over-the-screen) has the shader's interface
+and an example. It adds nothing to the room light: combine it with `a.roomlight` to dim the room for it.
 
 The `fadeColor` action ([Sound, lighting and the clock](#sound-lighting-and-the-clock)) is different: it multiplies the
 whole picture of the room, lights included, and stays until another fade.

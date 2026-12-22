@@ -210,7 +210,7 @@ impl<'a, 'd> Reader<'a, 'd> {
             };
             let mut osaka = Map::new();
             if let Some(extras) = osaka_extras(material.get("extras"), &here)? {
-                for key in ["shader", "source_type", "extra", "cloth", "resource", "physics"] {
+                for key in ["shader", "source_type", "extra", "cloth", "resource", "physics", "effect"] {
                     if let Some(value) = extras.get(key) {
                         osaka.insert(key.to_owned(), value.clone());
                     }

@@ -706,6 +706,7 @@ mod tests {
             worn_start: 1,
             speeches: false,
             actor_asset: Some(0),
+            effects: Vec::new(),
         }
     }
 

@@ -391,6 +391,8 @@ impl<'source> AutonomousScene<'source> {
             gates: super::Gates { time_of_day_vectors, fade_gate_nodes, item_gate_nodes },
             fade: None,
             room_light: None,
+            screen: None,
+            shader_seconds: 0.0,
             light_nodes,
         })
     }

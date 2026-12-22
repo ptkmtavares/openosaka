@@ -13,12 +13,12 @@ use super::fields::{Scalar, overwrite, populate, refuse_unknown_members};
 use super::word::{Word, text_at};
 use crate::Rng;
 use crate::action::{
-    Actor, Blend, Command, ExpansionError, MAX_PARAMS, Name, Params, ParamsError, ROOM_LIGHT, Token, coordinate_target,
-    walk_commands,
+    Actor, Blend, Command, ExpansionError, MAX_PARAMS, Name, Params, ParamsError, ROOM_LIGHT, SCREEN, Token,
+    coordinate_target, walk_commands,
 };
 use crate::actor::valid_face;
 use crate::controller::Clip;
-use crate::simulation::{ROOM_LIGHT_MAX, ROOM_LIGHT_MAX_MS};
+use crate::simulation::{ROOM_LIGHT_MAX, ROOM_LIGHT_MAX_MS, SCREEN_MAX_MS};
 use mlua::state::RawLua;
 use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
 use openosaka_rules::ScriptError;
@@ -130,6 +130,28 @@ impl ActionState<'_> {
                 self.roomlight([f64::from(r), f64::from(g), f64::from(b)], f64::from(ms))
             }
             _ => Err(mlua::Error::runtime(format!("`{ROOM_LIGHT}` takes four numbers: r, g, b and milliseconds"))),
+        }
+    }
+
+    /// Queues running the screen effect `name` for `ms` milliseconds.
+    fn screen(&self, name: &str, ms: f64) -> mlua::Result<()> {
+        if self.rules.screen_shader(name).is_none() {
+            return Err(mlua::Error::runtime(format!("`a.screen(\"{name}\")` names no screen_effect")));
+        }
+        if !(1.0..=f64::from(SCREEN_MAX_MS)).contains(&ms) {
+            return Err(mlua::Error::runtime(format!(
+                "`a.screen(\"{name}\", {ms})` runs from 1 to {SCREEN_MAX_MS} ms"
+            )));
+        }
+        self.out.borrow_mut().push(Command { name: Name::screen(name), params: Params::floats(&[ms as f32]) });
+        Ok(())
+    }
+
+    /// `a.emit("screen", name, ms)`: the same name and time, checked the same way.
+    fn emit_screen(&self, arguments: &Arguments) -> mlua::Result<()> {
+        match &arguments.list[..arguments.count] {
+            &[Argument::Text(ref name), Argument::Number(ms)] => self.screen(name, f64::from(ms)),
+            _ => Err(mlua::Error::runtime(format!("`{SCREEN}` takes a screen_effect name and milliseconds"))),
         }
     }
 
@@ -350,7 +372,7 @@ impl ActionApi {
     fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
         let shared = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
-        let a = lua.create_table_with_capacity(0, 38)?;
+        let a = lua.create_table_with_capacity(0, 39)?;
         populate(&a, &scalars(&actor.facts))?;
         populate(&a, &own_scalars(actor))?;
         add_shared(lua, &shared, &a, "a")?;
@@ -359,6 +381,9 @@ impl ActionApi {
             function(lua, &ambient, |state, (name, arguments): (Word, Arguments)| {
                 if &*name == ROOM_LIGHT {
                     return state.emit_roomlight(&arguments);
+                }
+                if &*name == SCREEN {
+                    return state.emit_screen(&arguments);
                 }
                 state.check_command(&name)?;
                 state.queue(&name, arguments.params(&name, state.rules)?)
@@ -388,6 +413,7 @@ impl ActionApi {
             a.set(member, function(lua, &ambient, move |state, name: Word| state.prop(member, &name, shown))?)?;
         }
         a.set("say", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.say(&name, ms))?)?;
+        a.set("screen", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.screen(&name, ms))?)?;
         a.set("shot", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.shot(&name, ms))?)?;
         a.set(
             "roomlight",

@@ -123,6 +123,10 @@ pub(super) fn actor(state: &mut Value, snapshot: &WorldState, facts: &RuleFacts)
     state["winds"] = json!(snapshot.winds);
     state["speech"] = json!(snapshot.speech);
     state["room_light"] = json!(snapshot.room_light);
+    state["screen_effect"] = snapshot
+        .screen_effect
+        .as_ref()
+        .map_or(Value::Null, |effect| json!({ "name": effect.name, "fade": effect.fade }));
     state["counters"] = json!(snapshot.counters.iter().copied().collect::<std::collections::BTreeMap<_, _>>());
     state["face"] = snapshot.face.as_ref().map_or(Value::Null, |face| {
         let mut value = json!({ "slot": face.slot });

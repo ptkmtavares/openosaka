@@ -235,6 +235,10 @@ impl Assets for Staged<'_> {
         }
     }
 
+    fn has_shader(&self, name: &str) -> bool {
+        self.holds(&format!("shaders/{name}"))
+    }
+
     fn canonical_name(&self, logical: &str) -> Option<&str> {
         self.store.canonical_name(logical).or_else(|| self.output(logical))
     }

@@ -76,10 +76,14 @@ pub(crate) fn encode_draws<'a>(
             .and_then(|index| index.checked_mul(resources.uniform_stride))
             .and_then(|offset| u32::try_from(offset).ok())
             .ok_or_else(|| RenderError(format!("draw {index} dynamic offset exceeds wgpu's limit")))?;
-        let pipeline = pipelines
-            .draws
-            .get(pipeline_index(draw))
-            .ok_or_else(|| RenderError(format!("draw {index} has no matching pipeline")))?;
+        let effect = resources.effects.slot(draw).and_then(|slot| pipelines.effects.get(slot)?.as_ref());
+        let pipeline = match effect {
+            Some(pipeline) => pipeline,
+            None => pipelines
+                .draws
+                .get(pipeline_index(draw))
+                .ok_or_else(|| RenderError(format!("draw {index} has no matching pipeline")))?,
+        };
         let group = groups
             .get(draw.texture_frame_id)
             .ok_or_else(|| RenderError(format!("draw {index} has no texture bind group")))?;
@@ -116,11 +120,19 @@ struct DrawShape {
     palette_window: u32,
     /// Whether the draw is followed by the lights of mods.
     lit: bool,
+    /// The place of the pipeline of its material's effect, if it has one.
+    effect: Option<usize>,
 }
 
 impl DrawShape {
-    fn of(scene: &PreparedScene<'_, '_>, draw: &PreparedDraw<'_, '_>, palette_window: u32) -> Self {
+    fn of(
+        scene: &PreparedScene<'_, '_>,
+        resources: &SceneResources,
+        draw: &PreparedDraw<'_, '_>,
+        palette_window: u32,
+    ) -> Self {
         Self {
+            effect: resources.effects.slot(draw),
             lit: !scene.mod_lights.is_empty() && takes_mod_lights(draw),
             generated: draw.generated,
             asset: draw.asset_index,
@@ -188,10 +200,11 @@ impl RetainedDraws {
                 .iter()
                 .zip(draws)
                 .zip(windows)
-                .all(|((shape, draw), &window)| *shape == DrawShape::of(scene, draw, window));
+                .all(|((shape, draw), &window)| *shape == DrawShape::of(scene, resources, draw, window));
         if !repeated {
             self.shapes.clear();
-            self.shapes.extend(draws.iter().zip(windows).map(|(draw, &window)| DrawShape::of(scene, draw, window)));
+            self.shapes
+                .extend(draws.iter().zip(windows).map(|(draw, &window)| DrawShape::of(scene, resources, draw, window)));
             self.generated = generated.cloned();
             self.shadow = bindings.shadow.cloned();
             self.bundle = None;

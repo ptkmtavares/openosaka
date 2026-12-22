@@ -474,6 +474,9 @@ fn draw_frame(
         }
         None => context.draw(presenter, assets, scene, overlay),
     };
+    for warning in context.take_effect_warnings() {
+        openosaka_runtime::warning!("window", "{warning}");
+    }
     drawn.map_err(|error: RenderError| format!("drawing frame: {error}"))
 }
 

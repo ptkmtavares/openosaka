@@ -476,6 +476,7 @@ mod tests {
             bone_names: Vec::new(),
             cloth: None,
             texture_name: None,
+            effect: None,
         }
     }
 

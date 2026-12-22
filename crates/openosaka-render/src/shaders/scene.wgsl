@@ -57,6 +57,8 @@ struct FrameConstants {
     // x: how many of `mod_lights` show.
     mod_count: vec4<u32>,
     mod_lights: array<ModLight, __MAX_MOD_LIGHTS__>,
+    // For mods' shaders: x is their clock in seconds, y the screen effect's fade.
+    effect: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> draw: DrawBlock;

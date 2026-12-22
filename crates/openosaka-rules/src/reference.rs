@@ -123,6 +123,13 @@ pub const ACTOR: &[Member] = &[
          `a.emit(\"roomlight\", r, g, b, ms)` queues the same.",
     ),
     member(
+        "screen",
+        "(effect: string, ms: number) -> ()",
+        "Queues running the `screen_effect` over the room picture, below the interface, for `ms` milliseconds of the \
+         game, up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it \
+         replaces the one running. `a.emit(\"screen\", effect, ms)` queues the same.",
+    ),
+    member(
         "give",
         "(item: string) -> ()",
         "Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one \

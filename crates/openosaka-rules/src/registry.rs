@@ -711,6 +711,19 @@ pub(crate) const KINDS: &[Kind] = &[
         )],
     },
     Kind {
+        name: "screen_effect",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A WGSL effect of a mod's shader over the room picture, below the interface: `a.screen` runs it for a \
+                  time, easing in and out. One runs at a time, the latest. `graphics.mod_shaders = false` draws none.",
+        fields: &[field(
+            "shader",
+            Shape::Text,
+            true,
+            "The shader, `<mod>--<slug>` of `shaders/<mod>--<slug>.wgsl`, the mod's or an earlier one's.",
+        )],
+    },
+    Kind {
         name: "item_handle",
         family: Family::Tables,
         moddable: true,
@@ -923,6 +936,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "camera_shot"
             | "prop"
             | "speech"
+            | "screen_effect"
             | "command"
             | "face"
             | "action"

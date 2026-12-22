@@ -28,7 +28,7 @@ impl std::error::Error for RoutineError {}
 /// Maximum encoded checkpoint size, independent of input lengths.
 pub const MAX_ROUTINE_IMAGE_SIZE: usize = 4 * 1024 * 1024;
 /// Format identifier for the checkpoint, including its active face cues.
-const MAGIC: &[u8; 8] = b"OSROUT06";
+const MAGIC: &[u8; 8] = b"OSROUT07";
 
 pub(crate) const MAX_ROUTINE_CUES: usize = 4096;
 
@@ -319,6 +319,7 @@ impl<'a> Simulation<'a> {
         self.write_speech(&mut out)?;
         self.write_shot(&mut out)?;
         self.write_room_light(&mut out)?;
+        self.write_screen(&mut out)?;
         out.finish()
     }
 
@@ -445,6 +446,7 @@ impl<'a> Simulation<'a> {
         self.read_speech(&mut input)?;
         self.read_shot(&mut input)?;
         self.read_room_light(&mut input)?;
+        self.read_screen(&mut input)?;
         input.finish()?;
         self.actor.accumulator = crate::root::RootAccumulator::default();
         self.actor.callbacks.clear();

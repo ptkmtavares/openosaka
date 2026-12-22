@@ -22,7 +22,7 @@ use crate::{
     constants::{SceneExtent, UniformSlots},
     context::GpuContext,
     draws::encode_draws,
-    group::{FrameKey, lock},
+    group::{FrameKey, Picture, lock},
     pipelines::{PresentKind, create_fade_pipeline},
     presenter::Presenter,
     resources::SceneResources,
@@ -384,107 +384,113 @@ impl GpuContext {
             if let Some(timer) = &self.pass_timer {
                 timer.mark(&mut encoder, Mark::Shadows);
             }
-            let encoded: Result<(), RenderError>;
-            {
-                // Multisampled: the scene is drawn into the multisampled targets, which are never stored, and resolved
-                // into the single-sample colour target everything after this pass reads. Nothing reads the scene's depth
-                // after the pass (the interface has a depth target of its own), so it is never stored either.
-                let (color_view, resolve_target, store) = match &group.multisampled_color_view {
-                    Some(view) => (view, Some(&group.color_view), wgpu::StoreOp::Discard),
-                    None => (&group.color_view, None, wgpu::StoreOp::Store),
-                };
-                let color_attachments = [Some(wgpu::RenderPassColorAttachment {
-                    view: color_view,
-                    depth_slice: None,
-                    resolve_target,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(scene.clear_rgba[0]),
-                            g: f64::from(scene.clear_rgba[1]),
-                            b: f64::from(scene.clear_rgba[2]),
-                            a: f64::from(scene.clear_rgba[3]),
-                        }),
-                        store,
-                    },
-                })];
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: None,
-                    color_attachments: &color_attachments,
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &group.depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(scene.clear_depth),
-                            store: wgpu::StoreOp::Discard,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                // A target larger than the extent ([`SceneGroup::capacity`]) is drawn into its corner, with the same raster as
-                // a target of the extent itself.
-                if group.capacity != (key.width, key.height) {
-                    pass.set_viewport(0.0, 0.0, key.width as f32, key.height as f32, 0.0, 1.0);
-                    pass.set_scissor_rect(0, 0, key.width, key.height);
+            // A mod's screen effect runs over the room picture, below the interface: the room is drawn, its picture
+            // copied, and a second pass draws the effect over it and the rest on top.
+            let screen = scene.screen.and_then(|screen| primary.effects.screen(screen.effect));
+            let picture = screen.map(|_| {
+                let (effects, size) = (&primary.effects, (key.width, key.height));
+                Picture::at(&mut group.picture, &self.device, size, &effects.picture_layout, &effects.sampler)
+            });
+            // Multisampled: the scene is drawn into the multisampled targets, which are stored only for the second pass
+            // of a screen effect, and resolved into the single-sample colour target everything after the passes reads.
+            // Nothing reads the scene's depth after a pass (the interface has a depth target of its own), so it is never
+            // stored.
+            let (color_view, resolve_target, store) = match &group.multisampled_color_view {
+                Some(view) => (view, Some(&group.color_view), wgpu::StoreOp::Discard),
+                None => (&group.color_view, None, wgpu::StoreOp::Store),
+            };
+            let attachments = SceneAttachments {
+                color_view,
+                resolve_target,
+                depth_view: &group.depth_view,
+                clear_depth: scene.clear_depth,
+                viewport: (group.capacity != (key.width, key.height)).then_some((key.width, key.height)),
+            };
+            let overlay_draws = group_overlay.and_then(|(_, scene)| {
+                self.overlay
+                    .as_ref()
+                    .zip(group.overlay_uniforms.as_ref())
+                    .map(|((_, resources), uniforms)| (scene, resources, uniforms))
+            });
+            // With a fade or a screen effect, the room first, then what goes over it, then what of the interface is in
+            // the passes.
+            let room = if scene.fade.is_some() || screen.is_some() {
+                scene.interface_start().unwrap_or(scene.draws.len()).min(world_end)
+            } else {
+                world_end
+            };
+            let clear = wgpu::LoadOp::Clear(wgpu::Color {
+                r: f64::from(scene.clear_rgba[0]),
+                g: f64::from(scene.clear_rgba[1]),
+                b: f64::from(scene.clear_rgba[2]),
+                a: f64::from(scene.clear_rgba[3]),
+            });
+            // Kept inside a closure so that the pass has ended before an error returns.
+            let encoded: Result<(), RenderError> = (|| {
+                // The first of two passes keeps its samples for the second.
+                let first_store = if screen.is_some() { wgpu::StoreOp::Store } else { store };
+                let mut pass = attachments.begin(&mut encoder, clear, first_store);
+                let bundle = primary_uniforms
+                    .retained_bundle()
+                    .filter(|_| self.retain_draws && scene.fade.is_none() && screen.is_none());
+                match bundle {
+                    Some(bundle) => pass.execute_bundles([bundle]),
+                    None => encode_draws(
+                        &mut pass,
+                        scene,
+                        primary,
+                        primary.scene_pass_pipelines(),
+                        primary_uniforms.bindings(),
+                        0..room,
+                    )?,
                 }
-                let overlay_draws = group_overlay.and_then(|(_, scene)| {
-                    self.overlay
-                        .as_ref()
-                        .zip(group.overlay_uniforms.as_ref())
-                        .map(|((_, resources), uniforms)| (scene, resources, uniforms))
-                });
-                encoded = (|| {
-                    let bundle =
-                        primary_uniforms.retained_bundle().filter(|_| self.retain_draws && scene.fade.is_none());
-                    // With a fade, the room first, then the fade over it, then what of the interface is in this pass.
-                    let room = match scene.fade {
-                        Some(_) => scene.interface_start().unwrap_or(scene.draws.len()).min(world_end),
-                        None => world_end,
-                    };
-                    match bundle {
-                        Some(bundle) => pass.execute_bundles([bundle]),
-                        None => encode_draws(
-                            &mut pass,
-                            scene,
-                            primary,
-                            primary.scene_pass_pipelines(),
-                            primary_uniforms.bindings(),
-                            0..room,
-                        )?,
-                    }
-                    if let Some([red, green, blue]) = scene.fade {
-                        let fade = self.fade.as_ref().ok_or_else(|| RenderError("no fade pipeline".into()))?;
-                        pass.set_pipeline(fade);
-                        pass.set_blend_constant(wgpu::Color {
-                            r: f64::from(red),
-                            g: f64::from(green),
-                            b: f64::from(blue),
-                            a: 1.0,
-                        });
-                        pass.draw(0..3, 0..1);
-                        encode_draws(
-                            &mut pass,
-                            scene,
-                            primary,
-                            primary.scene_pass_pipelines(),
-                            primary_uniforms.bindings(),
-                            room..world_end,
-                        )?;
-                    }
-                    if let Some((scene, resources, uniforms)) = overlay_draws {
-                        encode_draws(
-                            &mut pass,
-                            scene,
-                            resources,
-                            resources.scene_pass_pipelines(),
-                            uniforms.bindings(),
-                            0..scene.draws.len(),
-                        )?;
-                    }
-                    Ok(())
-                })();
-            }
+                if let Some([red, green, blue]) = scene.fade {
+                    let fade = self.fade.as_ref().ok_or_else(|| RenderError("no fade pipeline".into()))?;
+                    pass.set_pipeline(fade);
+                    pass.set_blend_constant(wgpu::Color {
+                        r: f64::from(red),
+                        g: f64::from(green),
+                        b: f64::from(blue),
+                        a: 1.0,
+                    });
+                    pass.draw(0..3, 0..1);
+                }
+                if let Some((screen, picture)) = screen.zip(picture) {
+                    drop(pass);
+                    encoder.copy_texture_to_texture(
+                        group.color.as_image_copy(),
+                        picture.texture.as_image_copy(),
+                        wgpu::Extent3d { width: key.width, height: key.height, depth_or_array_layers: 1 },
+                    );
+                    pass = attachments.begin(&mut encoder, wgpu::LoadOp::Load, store);
+                    pass.set_pipeline(screen);
+                    pass.set_bind_group(0, &picture.bindings, &[]);
+                    // The screen effect reads the frame constants alone: any palette window will do.
+                    pass.set_bind_group(1, primary_uniforms.bindings().frame_group, &[0]);
+                    pass.draw(0..3, 0..1);
+                }
+                if room < world_end {
+                    encode_draws(
+                        &mut pass,
+                        scene,
+                        primary,
+                        primary.scene_pass_pipelines(),
+                        primary_uniforms.bindings(),
+                        room..world_end,
+                    )?;
+                }
+                if let Some((scene, resources, uniforms)) = overlay_draws {
+                    encode_draws(
+                        &mut pass,
+                        scene,
+                        resources,
+                        resources.scene_pass_pipelines(),
+                        uniforms.bindings(),
+                        0..scene.draws.len(),
+                    )?;
+                }
+                Ok(())
+            })();
             encoded?;
             if let Some(timer) = &self.pass_timer {
                 timer.mark(&mut encoder, Mark::Scene);
@@ -680,6 +686,55 @@ impl GpuContext {
             source_draw_count: group_draws + interface_draws,
             presentation_draw_count: u8::from(staged) + u8::from(!presenter.offscreen),
         })
+    }
+}
+
+/// The targets of the scene passes: one, or two around a screen effect.
+struct SceneAttachments<'a> {
+    color_view: &'a wgpu::TextureView,
+    resolve_target: Option<&'a wgpu::TextureView>,
+    depth_view: &'a wgpu::TextureView,
+    clear_depth: f32,
+    /// The extent, when the targets are larger ([`SceneGroup::capacity`]): it is drawn into their corner, with the same
+    /// raster as targets of the extent itself.
+    viewport: Option<(u32, u32)>,
+}
+
+impl SceneAttachments<'_> {
+    /// Begins a pass that loads the colour as `load` says and keeps it as `store` says; the depth starts clear and is
+    /// never kept.
+    fn begin<'e>(
+        &self,
+        encoder: &'e mut wgpu::CommandEncoder,
+        load: wgpu::LoadOp<wgpu::Color>,
+        store: wgpu::StoreOp,
+    ) -> wgpu::RenderPass<'e> {
+        let color_attachments = [Some(wgpu::RenderPassColorAttachment {
+            view: self.color_view,
+            depth_slice: None,
+            resolve_target: self.resolve_target,
+            ops: wgpu::Operations { load, store },
+        })];
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &color_attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: self.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(self.clear_depth),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if let Some((width, height)) = self.viewport {
+            pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+            pass.set_scissor_rect(0, 0, width, height);
+        }
+        pass
     }
 }
 

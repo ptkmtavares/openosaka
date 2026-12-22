@@ -57,6 +57,17 @@ pub(super) static ENTRIES: &[Entry] = &[
         confirm: None,
     },
     Entry {
+        key: "graphics.mod_shaders",
+        group: Group::Graphics,
+        label: "Mod shaders",
+        about: "Glows and screen effects that mods draw with their own shaders. Off draws their things with the game's shading.",
+        options: &[],
+        basics: false,
+        needs: None,
+        avail: None,
+        confirm: None,
+    },
+    Entry {
         key: "graphics.texture_compression",
         group: Group::Graphics,
         label: "Texture compression",

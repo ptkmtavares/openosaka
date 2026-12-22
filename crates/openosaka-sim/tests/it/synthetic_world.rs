@@ -454,6 +454,57 @@ fn a_room_light_lasts_its_time_and_refuses_values_out_of_range() {
     assert_eq!(sim.room_light(), Some([0.0; 3]));
 }
 
+/// `a.screen` (or its `a.emit` form) runs a screen effect until its time runs out, a routine image keeps what is left of
+/// it, and a name or time out of range stops the script.
+#[test]
+fn a_screen_effect_lasts_its_time_and_refuses_what_it_does_not_know() {
+    let source = r#"data:extend {
+        { type = "screen_effect", name = "tako:flash", shader = "tako--flash" },
+        { type = "script", name = "tako:show", run = function(a) a.screen("tako:flash", 1500) a.emit("stand", "1t") end },
+        { type = "script", name = "tako:emit", run = function(a) a.emit("screen", "tako:flash", 2000) a.emit("stand", "1t") end },
+        { type = "script", name = "tako:nothing", run = function(a) a.screen("tako:none", 100) end },
+        { type = "script", name = "tako:forever", run = function(a) a.screen("tako:flash", 60001) end },
+        { type = "script", name = "tako:short", run = function(a) a.emit("screen", "tako:flash") end },
+    }"#;
+    let mods = [ModRules {
+        id: "tako".to_owned(),
+        files: vec![RuleFile { name: "tako/show.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let mut sim = world.simulation(3);
+    for (key, said) in [
+        ("tako:nothing", "names no screen_effect"),
+        ("tako:forever", "1 to 60000 ms"),
+        ("tako:short", "a screen_effect name and milliseconds"),
+    ] {
+        let error = sim.run_script(key, true).unwrap_err().to_string();
+        assert!(error.contains("tako/show.luau") && error.contains(said), "{key}: {error}");
+    }
+    let run = |sim: &mut Simulation<'_>, updates: u32| {
+        for _ in 0..updates {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        }
+    };
+    let shown = |sim: &Simulation<'_>| sim.screen_effect().map(|effect| (effect.name.to_owned(), effect.fade));
+    assert_eq!(sim.screen_effect(), None);
+    assert!(sim.run_script("tako:show", true).unwrap());
+    run(&mut sim, 60);
+    assert_eq!(shown(&sim), Some(("tako:flash".to_owned(), 1.0)), "held at the middle");
+    assert_eq!(sim.screen_effect().unwrap().shader, "tako--flash");
+    assert!(sim.shader_seconds() > 0.0);
+    let mut restored = world.simulation(3);
+    restored.restore_routine(&sim.routine_image().unwrap()).unwrap();
+    assert_eq!(shown(&restored), Some(("tako:flash".to_owned(), 1.0)));
+    for sim in [&mut sim, &mut restored] {
+        run(sim, 40);
+        assert_eq!(sim.screen_effect(), None, "past 1500 ms");
+    }
+    assert!(sim.run_script("tako:emit", true).unwrap());
+    run(&mut sim, 60);
+    assert_eq!(shown(&sim), Some(("tako:flash".to_owned(), 1.0)));
+}
+
 /// What the world did on one update: the running action and the numbers a determinism check compares.
 #[derive(Debug, Clone, PartialEq)]
 struct Observation {

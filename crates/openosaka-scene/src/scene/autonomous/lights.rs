@@ -1,4 +1,5 @@
-//! The lights a mod adds and the tint a script puts on the room's own light. Not in the original.
+//! The lights a mod adds, the tint a script puts on the room's own light and the screen effect it runs over the room. Not
+//! in the original.
 //!
 //! A light is a node of a mod's model (`extras.openosaka.light`). Each pass gathers the ones that show: the node places
 //! it, the node's gates show or hide it (so a clip or `a.show` does), and the node's x scale sets how bright it is. At
@@ -6,7 +7,7 @@
 //! to the earlier model and node.
 
 use super::{AutonomousScene, PoseNodeId, PoseState, PreparedDraw, PreparedLight, SceneAssets, SceneError};
-use crate::scene::prepared::{MAX_MOD_LIGHTS, ModLights, PreparedModLight};
+use crate::scene::prepared::{MAX_MOD_LIGHTS, ModLights, PreparedModLight, PreparedScreen};
 
 /// Brightest a node's x scale makes its light: far past what saturates the picture, and it keeps the sum finite.
 const MAX_INTENSITY: f32 = 100.0;
@@ -43,6 +44,16 @@ impl AutonomousScene<'_> {
     /// or white leaves it as it is.
     pub fn set_room_light(&mut self, tint: Option<[f32; 3]>) {
         self.room_light = tint.filter(|tint| *tint != [1.0; 3]);
+    }
+
+    /// Runs the screen effect of the shader `effect` at its fade, and gives the mods' shaders `seconds`, from the next
+    /// prepared scene on. A shader no loaded model or rule names draws nothing.
+    pub fn set_screen(&mut self, effect: Option<(&str, f32)>, seconds: f32) {
+        self.screen = effect.and_then(|(shader, fade)| {
+            let effect = self.assets.effects.iter().position(|candidate| candidate.name == shader)?;
+            Some(PreparedScreen { effect, fade })
+        });
+        self.shader_seconds = seconds;
     }
 
     /// Applies the room tint to the point light and to the ambient of the draws it lights. `draws` are those of the main
@@ -169,6 +180,7 @@ mod tests {
             worn_start: 1,
             speeches: false,
             actor_asset: Some(0),
+            effects: Vec::new(),
         }
     }
 

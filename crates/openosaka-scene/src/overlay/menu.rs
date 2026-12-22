@@ -808,6 +808,8 @@ impl<'source> MenuScene<'source> {
             ambient: [1.0; 4],
             lights: self.pools.lights.finish(light_buffer),
             mod_lights: Default::default(),
+            screen: None,
+            shader_seconds: 0.0,
             fade: None,
             cloth: None,
             cloths: self.pools.cloths.finish(cloths),

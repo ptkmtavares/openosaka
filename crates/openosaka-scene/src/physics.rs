@@ -100,6 +100,7 @@ mod tests {
             bone_names: vec!["DynamicsBone".into(), "koshi".into()],
             cloth: Some(ClothDef { kind: material_type, groups, dynamics_bone: "DynamicsBone".into() }),
             texture_name: None,
+            effect: None,
         }
     }
 

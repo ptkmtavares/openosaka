@@ -92,6 +92,8 @@ pub(crate) struct SceneGroup {
     /// Scene passes run into the target so far. A presenter's frame is the target's content while its own count equals
     /// this one; another presenter's pass makes it stale.
     pub(crate) generation: u64,
+    /// The copy of the room picture a screen effect reads, made by the first frame that runs one.
+    pub(crate) picture: Option<Picture>,
     /// The frame the last pass drew, when it was drawn for sharing ([`crate::GpuContext::draw_shared`]); `None` after
     /// any other pass, which may have drawn a scene its revision does not describe.
     pub(crate) drawn: Option<FrameKey>,
@@ -167,6 +169,7 @@ impl SceneGroup {
             readback_size,
             padded_bytes_per_row,
             generation: 0,
+            picture: None,
             drawn: None,
         })
     }
@@ -190,6 +193,51 @@ impl SceneGroup {
         self.readback = None;
         self.drawn = None;
         Ok(())
+    }
+}
+
+/// The room picture as a screen effect reads it: the scene's colour before the effect, at the extent.
+pub(crate) struct Picture {
+    pub(crate) size: (u32, u32),
+    pub(crate) texture: wgpu::Texture,
+    /// The picture and its sampler, group 0 of the screen effects.
+    pub(crate) bindings: wgpu::BindGroup,
+}
+
+impl Picture {
+    /// The picture in `slot` of `size`, made again when the slot holds another size or none.
+    pub(crate) fn at<'a>(
+        slot: &'a mut Option<Self>,
+        device: &wgpu::Device,
+        size: (u32, u32),
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+    ) -> &'a Self {
+        if slot.as_ref().is_some_and(|picture| picture.size != size) {
+            *slot = None;
+        }
+        slot.get_or_insert_with(|| {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("room picture of a screen effect"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("room picture of a screen effect"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                ],
+            });
+            Self { size, texture, bindings }
+        })
     }
 }
 

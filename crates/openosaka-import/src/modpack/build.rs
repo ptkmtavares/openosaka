@@ -12,7 +12,7 @@ use super::lint::{self, ProvidedModels};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
-use super::{order, reject, rules_in, transaction};
+use super::{order, reject, rules_in, shader_in, transaction};
 use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
@@ -222,6 +222,7 @@ const ROUTES: &[Route] = &[
     Route { dir: "textures", exts: TEXTURE_EXTS, convert: texture_file },
     Route { dir: "ui", exts: TEXTURE_EXTS, convert: texture_file },
     Route { dir: "sounds", exts: &["opus", "wav"], convert: sound_file },
+    Route { dir: shader_in::DIR, exts: &["wgsl"], convert: shader_file },
 ];
 
 /// A KTX2 is validated and copied; a PNG is decoded and encoded as one.
@@ -237,7 +238,8 @@ fn conversion_hint(dir: &str) -> &'static str {
         "sounds" => "convert the sound to WAV or Opus",
         "models" => "export the model as glTF/GLB",
         "rules" => "rules are Luau text: `rules/<name>.luau`",
-        _ => "place the file under models/, anims/, textures/, ui/, sounds/ or rules/",
+        shader_in::DIR => "shaders are WGSL text: `shaders/<mod>--<slug>.wgsl`",
+        _ => "place the file under models/, anims/, textures/, ui/, sounds/, rules/ or shaders/",
     }
 }
 
@@ -285,7 +287,7 @@ fn route(rel: &str) -> Result<(&'static Route, String, String)> {
     Ok((route, stem.to_owned(), ext))
 }
 
-fn content_error(e: ContentError) -> ImportError {
+pub(super) fn content_error(e: ContentError) -> ImportError {
     ImportError::Mod(e.to_string())
 }
 
@@ -307,6 +309,11 @@ fn decoration_file(input: Input) -> Result<Vec<Output>> {
 
 fn rule_file(input: Input) -> Result<Vec<Output>> {
     Ok(same(input, "luau"))
+}
+
+fn shader_file(input: Input) -> Result<Vec<Output>> {
+    shader_in::check_text(&input.stem, &input.bytes)?;
+    Ok(same(input, "wgsl"))
 }
 
 /// `models/<M>.glb|gltf` (a whole model) or `models/<M>.meshes.glb|gltf` (a mesh patch): normalised to the
@@ -628,6 +635,7 @@ fn write_layer(
             }
         }
     }
+    shader_in::check_names(id, &files)?;
     let ruleset = rules_in::check(id, &files, source, store, opened)?;
     // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
@@ -857,6 +865,7 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
                 .filter_map(|record| record.logical.as_deref())
                 .map(|name| format!("textures/{}", name.to_ascii_lowercase())),
         );
+        shader_in::check_effects(&spec.name, &model, outputs, store, &mut provided.effects)?;
         if key == "osaka" {
             osaka = Some(Osaka::of(&model));
         }

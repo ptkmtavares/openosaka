@@ -327,6 +327,7 @@ mod tests {
                 bone_names: vec![bone.into()],
                 cloth: None,
                 texture_name: None,
+                effect: None,
             }],
             geometries: vec![GeometryDef {
                 name: "shape".into(),

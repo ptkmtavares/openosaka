@@ -103,6 +103,23 @@ pub struct SceneAssets {
     pub(crate) speeches: bool,
     /// Index of the actor's model in [`assets`](Self::assets), when it is loaded.
     pub(crate) actor_asset: Option<usize>,
+    /// The mods' shaders a material of a loaded model or a `screen_effect` rule names, by name.
+    pub effects: Vec<ModEffect>,
+}
+
+/// A mod's WGSL shader and the roles it plays in this scene.
+#[derive(Debug, Clone)]
+pub struct ModEffect {
+    /// `<mod>--<slug>`.
+    pub name: String,
+    /// The mod that owns it.
+    pub mod_id: String,
+    /// The author's WGSL.
+    pub source: String,
+    /// A material of a loaded model names it.
+    pub material: bool,
+    /// A `screen_effect` rule names it.
+    pub screen: bool,
 }
 
 /// Triangle-list (`4`) or strip (`5`) D3D primitive type and primitive count of one geometry's index span.
@@ -207,6 +224,29 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
     }
 }
 
+/// The shaders of `store` that a material of `assets` or a `screen_effect` of the rules names. A name with no shader (a
+/// layer left out) draws with the default shading.
+fn effects_of(store: &ContentStore, catalog: &Catalog<'_>, assets: &[Asset]) -> Vec<ModEffect> {
+    store
+        .mod_shaders()
+        .iter()
+        .filter_map(|shader| {
+            let name = shader.name.as_str();
+            let material = assets
+                .iter()
+                .any(|asset| asset.model.materials.iter().any(|material| material.effect.as_deref() == Some(name)));
+            let screen = catalog.screen_shaders().contains(&name);
+            (material || screen).then(|| ModEffect {
+                name: shader.name.clone(),
+                mod_id: shader.mod_id.clone(),
+                source: shader.source.clone(),
+                material,
+                screen,
+            })
+        })
+        .collect()
+}
+
 /// Index of the transform of `model` named `name` that carries a bind pose (a skin bone).
 fn find_bound_transform(model: &ModelAsset, name: &str) -> Option<usize> {
     model.transforms.iter().position(|transform| transform.name == name && transform.bind_tail.is_some())
@@ -279,6 +319,7 @@ impl SceneAssets {
         };
         let mut result = Self::build(catalog, models, &mut fetch, texture_files, names.len())?;
         result.decorations = decorations;
+        result.effects = effects_of(store, catalog, &result.assets);
         result.worn_start = worn_start;
         Ok(result)
     }
@@ -455,6 +496,7 @@ impl SceneAssets {
             decorations: Vec::new(),
             source_asset_count,
             actor_asset: osaka_asset,
+            effects: Vec::new(),
         })
     }
 
@@ -603,6 +645,7 @@ mod tests {
             worn_start: 1,
             speeches: false,
             actor_asset: None,
+            effects: Vec::new(),
         };
         assert_eq!(assets.draw_capacity(), 4);
     }

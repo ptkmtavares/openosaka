@@ -113,6 +113,15 @@ pub struct Options {
     pub clip: bool,
 }
 
+/// A screen effect that runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScreenShown {
+    /// The name of its `screen_effect` rule.
+    pub name: String,
+    /// How far it has eased in, from 0 to 1.
+    pub fade: f32,
+}
+
 /// The face the actor shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Face {
@@ -176,6 +185,8 @@ pub struct WorldState<'r> {
     pub speech: Option<String>,
     /// What a script multiplies the room's own light by now, red, green and blue; `None` while none does.
     pub room_light: Option<[f32; 3]>,
+    /// The screen effect that runs over the room picture, `None` while none does.
+    pub screen_effect: Option<ScreenShown>,
     /// Receiver keys that are owned (active), in registry order.
     pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.

@@ -26,6 +26,7 @@ mod model_in;
 mod order;
 mod profile;
 mod rules_in;
+mod shader_in;
 mod sound_in;
 mod targets;
 mod templates;

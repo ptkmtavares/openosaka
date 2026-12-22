@@ -21,6 +21,8 @@ pub(super) struct ProvidedModels {
     pub places: HashMap<String, [f32; 3]>,
     /// The lowercase logical names of the textures their materials use.
     pub textures: HashSet<String>,
+    /// `shaders/<name>` of the effects their materials name.
+    pub effects: HashSet<String>,
     /// Why the TV shop could not draw a model as an item's, by lowercase model name.
     pub shop_problems: HashMap<String, String>,
 }
@@ -84,8 +86,12 @@ fn unused(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
             named.push(format!("anims/{}", variant.clip));
         }
     }
-    let used: HashSet<String> =
-        named.iter().map(|name| name.to_ascii_lowercase()).chain(layer.models.textures.iter().cloned()).collect();
+    let used: HashSet<String> = named
+        .iter()
+        .map(|name| name.to_ascii_lowercase())
+        .chain(layer.models.textures.iter().cloned())
+        .chain(layer.models.effects.iter().cloned())
+        .collect();
     let mut warnings = Vec::new();
     for &logical in outputs {
         let Some((directory, name)) = logical.split_once('/') else { continue };
@@ -95,6 +101,7 @@ fn unused(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
             "anims" => "no action or rule names this new clip",
             "models" if !is_patch(name) => "no `item_model`, model set or decoration names this new model",
             "ui" => "the game reads no image of this name",
+            "shaders" => "no model material and no `screen_effect` rule names this shader",
             _ => continue,
         };
         // The resources of a decoration are private to it, and `write_layer` already refuses one no decoration owns.

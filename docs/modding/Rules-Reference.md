@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `wind`, `reaction`, `obstacle`, `counter`, `camera_shot`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `wind`, `reaction`, `obstacle`, `counter`, `camera_shot`, `option`, `prop`, `speech`, `screen_effect`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -306,6 +306,14 @@ An image she says or thinks: `a.say` shows it over her head for a time, on top o
 |---|---|---|---|
 | `texture` | catalog name of an image | yes | The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size on a canvas 480 pixels high, its bottom edge above her head. |
 
+### `screen_effect`
+
+A WGSL effect of a mod's shader over the room picture, below the interface: `a.screen` runs it for a time, easing in and out. One runs at a time, the latest. `graphics.mod_shaders = false` draws none.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `shader` | string | yes | The shader, `<mod>--<slug>` of `shaders/<mod>--<slug>.wgsl`, the mod's or an earlier one's. |
+
 ### `item_handle`
 
 A clip the shop holds at its first frame while it shows an item: `name` is the model of an item model and the clip poses it.
@@ -476,6 +484,7 @@ Only `a` has these, which queue commands and draw.
 | `shot` | `(shot: string, ms: number) -> ()` | Queues framing the camera as the `camera_shot` says for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing, and the player's own camera wins over it. |
 | `say` | `(speech: string, ms: number) -> ()` | Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing. |
 | `roomlight` | `(r: number, g: number, b: number, ms: number) -> ()` | Queues multiplying the room's own light by `r`, `g` and `b`, each 0 to 4, for `ms` milliseconds of the game, up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it replaces the one holding. The lights of mods, the TV shop, the speech balloon and the menu keep theirs. `a.emit("roomlight", r, g, b, ms)` queues the same. |
+| `screen` | `(effect: string, ms: number) -> ()` | Queues running the `screen_effect` over the room picture, below the interface, for `ms` milliseconds of the game, up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it replaces the one running. `a.emit("screen", effect, ms)` queues the same. |
 | `give` | `(item: string) -> ()` | Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one she already owns. |
 | `walk` | `(x: number, z: number, blend: Blend) -> ()` | Queues a walk to the room position `x`, `z`. `blend` is `"both"`, `"before"`, `"after"` or `"neither"`. |
 | `walk_drawn` | `(blend: Blend) -> ()` | Queues a walk to a position drawn from the random stream. |

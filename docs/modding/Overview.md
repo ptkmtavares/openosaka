@@ -43,6 +43,7 @@ mod cannot prevent the game from starting.
 | Play an extra sound on an event | A sound in `sounds/` and an `audio_event` in `rules/<name>.luau` | [Make an effect](Asset-Recipes.md#make-an-effect-and-play-it-on-an-event) |
 | Tune how hair and cloth react to the body and the room | `extras.openosaka.physics` in a model | [Secondary-Physics](Secondary-Physics.md) |
 | Put a coloured light in the room, or dim the room's own | `extras.openosaka.light` in a model, `a.roomlight` in a script | [Rules](Rules.md#lights) |
+| Draw a material of your model, or the whole room picture, with a shader of your own | `shaders/<mod>--<slug>.wgsl`, then `extras.openosaka.effect` or a `screen_effect` rule | [Shaders](Shaders.md) |
 | Change the odds of a draw, or what Osaka picks and does | `rules/<name>.luau` | [Rule recipes](Rule-Recipes.md) |
 | Add an actor action, an expression or a named audio event | `rules/<name>.luau` and the clip, texture or sound it names | [Rules](Rules.md#actions-faces-and-audio-events) |
 | Add or change an item, a piece of clothing, the TV shop or the ending | `rules/<name>.luau` | [Rules](Rules.md) |
@@ -82,6 +83,7 @@ static rigid model has been tried in the game; skinned garments and actor animat
 - [Mesh-Patches](Mesh-Patches.md): the `<MODEL>.meshes.glb` file.
 - [Animations](Animations.md): glTF animations and the exact-track extension.
 - [Model-Extras](Model-Extras.md): the `extras.openosaka` reference.
+- [Shaders](Shaders.md): WGSL effects on a mod's materials and over the room picture.
 - [Secondary-Physics](Secondary-Physics.md): capsules, volumes, the body, cloth profiles.
 - [Blender-Guide](Blender-Guide.md): exporting from Blender and writing the `openosaka` custom property.
 

@@ -23,6 +23,7 @@ description: Use when creating, editing, packaging, testing, or troubleshooting 
 | Hair, cloth, body mesh, capsules and room volumes | [Secondary physics](physics.md) |
 | Sound replacements, ending music, scene cues and Luau audio events | [Audio](audio.md) |
 | Palettes, fades, overlay and room lights, clock | [Lighting and clock](lighting-clock.md) |
+| WGSL effects on a mod's materials or over the room picture | [Shaders](shaders.md) |
 | Build or runtime failure, deterministic traces, captures, examples and release checks | [Verification](verification.md) |
 | Maintainer changing a public format, feature gate, rule or mod command | [API maintenance](api-maintenance.md) |
 

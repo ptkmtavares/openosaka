@@ -77,6 +77,8 @@ pub struct CatalogDefs {
     pub props: Vec<PropDef>,
     /// `(name, texture)` of the mods' speech images, in declaration order.
     pub speeches: Vec<PairedName>,
+    /// `(name, shader)` of the mods' screen effects, in declaration order.
+    pub screen_effects: Vec<PairedName>,
     /// Item models whose handle pose is held at its first frame, with the clip group.
     pub item_handles: Vec<PairedName>,
     /// Registry key to the card texture on the shop's name plate.
@@ -214,6 +216,15 @@ pub(super) fn declare_speech(
     what: &str,
 ) -> Result<(), ScriptError> {
     paired("speech", &mut defs.catalog.speeches, prototype, name, what, "texture")
+}
+
+pub(super) fn declare_screen_effect(
+    defs: &mut TableDefs,
+    prototype: &Table,
+    name: &str,
+    what: &str,
+) -> Result<(), ScriptError> {
+    paired("screen_effect", &mut defs.catalog.screen_effects, prototype, name, what, "shader")
 }
 
 pub(super) fn declare_clothing_sprite(

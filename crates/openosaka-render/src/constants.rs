@@ -70,11 +70,14 @@ const FRAME_MOD_COUNT: usize = FRAME_LIGHTS + MAX_LIGHTS * LIGHT_BYTES;
 const FRAME_MOD_LIGHTS: usize = FRAME_MOD_COUNT + ROW_BYTES;
 /// Bytes of one mod light: position and radius, then colour.
 const MOD_LIGHT_BYTES: usize = 2 * ROW_BYTES;
+/// Offset of the effect row of a mod's shaders: the time and the fade of the screen effect. It is the last row, where
+/// `shaders/effect_screen.wgsl` reads it.
+const FRAME_EFFECT: usize = FRAME_MOD_LIGHTS + MAX_MOD_LIGHTS * MOD_LIGHT_BYTES;
 /// Lights one frame may carry: the main light, the shop's overlay light, an overlay skin's light and the ending
 /// indicator's (`PreparedScene::lights`), with room to spare.
 pub(crate) const MAX_LIGHTS: usize = 8;
 /// Bytes of the frame constants binding.
-pub(crate) const FRAME_BLOCK_BYTES: u64 = (FRAME_MOD_LIGHTS + MAX_MOD_LIGHTS * MOD_LIGHT_BYTES) as u64;
+pub(crate) const FRAME_BLOCK_BYTES: u64 = (FRAME_EFFECT + ROW_BYTES) as u64;
 /// Rows of the palette window a draw is drawn with: 16 KiB, the largest uniform binding the GLES 3.0 baseline
 /// guarantees. A frame's palette may hold any number of rows; draws reach it through windows of this size.
 pub(crate) const PALETTE_BINDING_ROWS: usize = 1024;
@@ -486,7 +489,8 @@ impl UniformSlots {
         }
         let pass = self.shadow.as_ref().and(resources.shadow.as_ref());
         let lit = !scene.mod_lights.is_empty();
-        let inverse_view = (pass.is_some() || lit).then(|| inverse_view(scene));
+        let effects = &resources.effects;
+        let inverse_view = (pass.is_some() || lit || effects.has_materials()).then(|| inverse_view(scene));
         let stride = usize::try_from(resources.uniform_stride)
             .map_err(|_| RenderError("uniform stride does not fit host address space".into()))?;
         for (index, draw) in scene.draws.iter().enumerate() {
@@ -509,7 +513,7 @@ impl UniformSlots {
             });
             let rows = inverse_view
                 .as_ref()
-                .filter(|_| receiver != 0 || (lit && takes_mod_lights(draw)))
+                .filter(|_| receiver != 0 || (lit && takes_mod_lights(draw)) || effects.of_draw(draw).is_some())
                 .map(|inverse| lit_to_world(draw, inverse));
             write_draw_block(dest, scene, draw, clip_scale, window, (receiver, rows.unwrap_or_default()))?;
         }
@@ -671,6 +675,8 @@ pub(crate) fn write_frame_constants(
         let [r, g, b] = light.color;
         put_rows(dest, FRAME_MOD_LIGHTS + index * MOD_LIGHT_BYTES, [&[x, y, z, light.radius], &[r, g, b, 0.0]])?;
     }
+    let fade = scene.screen.map_or(0.0, |screen| screen.fade);
+    put_words(dest, FRAME_EFFECT, [scene.shader_seconds, fade, 0.0, 0.0])?;
     Ok(())
 }
 

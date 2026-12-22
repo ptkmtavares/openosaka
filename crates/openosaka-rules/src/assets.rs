@@ -45,6 +45,8 @@ pub trait Assets {
     fn has_decoration(&self, decor: &str) -> bool;
     /// Whether a decoration can pick the named private clip.
     fn has_decoration_clip(&self, decor: &str, clip: &str) -> bool;
+    /// Whether the content holds the mod shader `<mod>--<slug>`.
+    fn has_shader(&self, name: &str) -> bool;
     /// The spelling under which a resource resolves; registry entries must name it exactly.
     fn canonical_name(&self, logical: &str) -> Option<&str>;
     /// Whether the content holds the image of this wardrobe texture file, such as `osaka_armEtona.tga`.
@@ -117,6 +119,7 @@ enum Reference<'a> {
     CatalogTexture(&'a str),
     Model(&'a str),
     ClipGroup(&'a str),
+    Shader(&'a str),
 }
 
 /// Longest supplementary event sound, in seconds. Source: `docs/modding/Sounds.md`.
@@ -175,6 +178,7 @@ impl Ruleset {
                     Reference::CatalogTexture(name) => assets.has_catalog_texture(name),
                     Reference::Model(name) => assets.has_model(name),
                     Reference::ClipGroup(group) => assets.has_clip_group(group),
+                    Reference::Shader(name) => assets.has_shader(name),
                 };
                 if found {
                     continue;
@@ -184,6 +188,7 @@ impl Ruleset {
                     Reference::Texture(value) | Reference::CatalogTexture(value) => ("texture", value),
                     Reference::Model(value) => ("model", value),
                     Reference::ClipGroup(value) => ("clip group", value),
+                    Reference::Shader(value) => ("shader", value),
                 };
                 let owner = touches
                     .iter()
@@ -614,6 +619,11 @@ impl Ruleset {
                     references.push(("texture", Reference::CatalogTexture(&speech.value)));
                 }
             }
+            "screen_effect" => {
+                if let Some(effect) = tables.catalog.screen_effects.iter().find(|effect| effect.name == name) {
+                    references.push(("shader", Reference::Shader(&effect.value)));
+                }
+            }
             "prop" => {
                 if let Some(prop) = tables.catalog.props.iter().find(|prop| prop.name == name) {
                     references.push(("model", Reference::Model(&prop.model)));
@@ -682,6 +692,9 @@ impl Ruleset {
         }
         for texture in &catalog.end_textures {
             push("textures", texture);
+        }
+        for effect in &catalog.screen_effects {
+            push("shaders", &effect.value);
         }
         for model in catalog.model_sets.iter().flat_map(|set| &set.models) {
             push("models", model);
@@ -807,6 +820,10 @@ impl Assets for ContentAssets<'_> {
         })
     }
 
+    fn has_shader(&self, name: &str) -> bool {
+        self.store.mod_shaders().iter().any(|shader| shader.name == name)
+    }
+
     fn canonical_name(&self, logical: &str) -> Option<&str> {
         self.store.canonical_name(logical)
     }
@@ -887,6 +904,10 @@ mod tests {
         }
 
         fn has_decoration_clip(&self, _decor: &str, _clip: &str) -> bool {
+            false
+        }
+
+        fn has_shader(&self, _name: &str) -> bool {
             false
         }
 

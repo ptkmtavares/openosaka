@@ -36,6 +36,7 @@ mod context;
 /// Offscreen renderer experiments.
 pub mod debug;
 mod draws;
+mod effects;
 mod frame;
 mod group;
 mod layout;
@@ -87,6 +88,8 @@ pub struct SceneQuality {
     pub pixel_lighting: bool,
     /// Draw soft shadows from room geometry on the shared scene target.
     pub room_shadows: bool,
+    /// Draw the material and screen effects of the mods' shaders.
+    pub mod_shaders: bool,
     /// Build the room shadow maps so that `GpuContext::read_shadow_map` can copy them out. Only the debug tools set it;
     /// it adds a copy usage to three textures and changes nothing else.
     pub inspect_shadows: bool,
@@ -113,6 +116,7 @@ impl SceneQuality {
         mipmaps: false,
         pixel_lighting: false,
         room_shadows: false,
+        mod_shaders: false,
         inspect_shadows: false,
         time_passes: false,
         anisotropy: 1,
@@ -127,6 +131,7 @@ impl SceneQuality {
             mipmaps: settings.graphics.mipmaps,
             pixel_lighting: false,
             room_shadows: settings.graphics.room_shadows,
+            mod_shaders: settings.graphics.mod_shaders,
             inspect_shadows: false,
             time_passes: false,
             anisotropy: settings.graphics.anisotropy,
@@ -391,6 +396,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.graphics.mipmaps = true;
         settings.graphics.room_shadows = true;
+        settings.graphics.mod_shaders = false;
         settings.graphics.anisotropy = 8;
         settings.graphics.mipmap_bias_milli = -250;
         settings.graphics.texture_compression = TextureCompression::Off;
@@ -411,6 +417,7 @@ mod tests {
                 mipmaps: true,
                 pixel_lighting: false,
                 room_shadows: true,
+                mod_shaders: false,
                 inspect_shadows: false,
                 time_passes: false,
                 anisotropy: 8,

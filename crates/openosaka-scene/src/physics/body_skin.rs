@@ -639,6 +639,7 @@ mod tests {
                 bone_names: vec!["osaka2002".into()],
                 cloth: None,
                 texture_name: None,
+                effect: None,
             }],
             geometries,
             meshes: vec![MeshDef { name: "body".into(), submeshes }],
@@ -665,6 +666,7 @@ mod tests {
             worn_start: 1,
             speeches: false,
             actor_asset: Some(0),
+            effects: Vec::new(),
         }
     }
 

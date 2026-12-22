@@ -198,6 +198,7 @@ impl<'c> Run<'c> {
                 "winds",
                 "speech",
                 "room_light",
+                "screen_effect",
                 "counters",
                 "face",
                 "facts",

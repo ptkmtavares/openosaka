@@ -554,6 +554,9 @@ impl Gpu {
             None => self.context.draw(&mut self.presenter, assets, &frame.scene, None),
         }
         .map_err(|error| format!("drawing the frame: {error}"))?;
+        for warning in self.context.take_effect_warnings() {
+            openosaka_runtime::warning!("tools", "{warning}");
+        }
         if !drawn.submitted {
             return Err("the renderer drew nothing".into());
         }

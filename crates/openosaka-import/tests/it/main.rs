@@ -31,6 +31,8 @@ mod mod_profile;
 #[cfg(feature = "mods")]
 mod mod_rules;
 #[cfg(feature = "mods")]
+mod mod_shaders;
+#[cfg(feature = "mods")]
 mod modpack;
 mod original;
 mod save_item_boundaries;

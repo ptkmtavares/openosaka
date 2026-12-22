@@ -504,6 +504,9 @@ impl Wall {
                     .draw_shared(presenter, assets, &frame.scene, None)
                     .map_err(|error| format!("{}: drawing frame: {error}", out.name))?;
             }
+            for warning in context.take_effect_warnings() {
+                openosaka_runtime::warning!("graphics", "output {}: {warning}", out.name);
+            }
             if drawn.presented {
                 if let Some(started) = rebuilt_from {
                     println!(

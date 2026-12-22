@@ -42,6 +42,7 @@
 - [Mesh patches](modding/Mesh-Patches.md)
 - [Animations](modding/Animations.md)
 - [Model extras](modding/Model-Extras.md)
+- [Shaders](modding/Shaders.md)
 - [Secondary physics](modding/Secondary-Physics.md)
 - [Blender guide](modding/Blender-Guide.md)
 

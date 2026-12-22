@@ -675,6 +675,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     .draw_shared(presenter, self.assets, &frame.scene, None)
                     .map_err(|error| format!("drawing frame: {error}"))?;
             }
+            for warning in context.take_effect_warnings() {
+                openosaka_runtime::warning!("graphics", "{warning}");
+            }
             presented |= drawn.presented;
         }
         self.dirty = false;

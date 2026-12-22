@@ -1,0 +1,861 @@
+//! The WGSL effects of mods: a material effect replaces the fragment program of the draws whose material names it, and a
+//! screen effect runs over the room picture. An author writes `fn effect(in: Effect) -> vec4<f32>`; this module adds
+//! the rest (`shaders/effect*.wgsl`), compiles it when the renderer is built and, for a shader the GPU refuses, keeps the
+//! game's shading and says why once. The interface between the two is documented in `docs/modding/Shaders.md`. Not in
+//! the original.
+
+use std::collections::HashSet;
+use std::fmt::Write as _;
+
+use openosaka_scene::scene::{Asset, ModEffect, PreparedDraw, ShaderFamily, VertexSource};
+
+use crate::{
+    constants::{FRAME_BLOCK_BYTES, ROW_BYTES},
+    context::block_on,
+    pipelines::{
+        EffectProgram, PIPELINES_PER_EFFECT, create_clamp_sampler, effect_pipeline_index, scene_pipeline_layout,
+        scene_source, source_sample,
+    },
+};
+
+const INPUT: &str = include_str!("shaders/effect.wgsl");
+const MATERIAL: &str = include_str!("shaders/effect_material.wgsl");
+const MATERIAL_SHADOWS: &str = include_str!("shaders/effect_shadows.wgsl");
+const SCREEN: &str = include_str!("shaders/effect_screen.wgsl");
+/// What the names the game declares in an effect's module start with.
+const PREFIX: &str = "oo_";
+/// Longest compiler message a warning quotes, in characters.
+const MESSAGE_CHARS: usize = 600;
+
+/// What the effects are compiled for: the scene pass they draw in.
+pub(crate) struct EffectTarget<'a> {
+    pub(crate) depth_format: wgpu::TextureFormat,
+    pub(crate) samples: u32,
+    pub(crate) mip_bias_milli: i32,
+    pub(crate) scene_layout: &'a wgpu::BindGroupLayout,
+    pub(crate) frame_layout: &'a wgpu::BindGroupLayout,
+    pub(crate) shadow_layout: Option<&'a wgpu::BindGroupLayout>,
+}
+
+/// The compiled effects of a scene, by index into [`openosaka_scene::scene::SceneAssets::effects`].
+pub(crate) struct Effects {
+    /// The material module of each effect a material names; `None` for one that does not compile or is not a material's.
+    materials: Vec<Option<wgpu::ShaderModule>>,
+    /// The screen pipeline of each effect a rule names; `None` likewise.
+    screens: Vec<Option<wgpu::RenderPipeline>>,
+    /// By asset and material: the effect that draws it.
+    by_material: Vec<Vec<Option<usize>>>,
+    /// The layout of the material pipelines, when any material module exists.
+    material_layout: Option<wgpu::PipelineLayout>,
+    /// The layout of a screen effect's picture (group 0).
+    pub(crate) picture_layout: wgpu::BindGroupLayout,
+    pub(crate) sampler: wgpu::Sampler,
+    depth_format: wgpu::TextureFormat,
+    samples: u32,
+    shadows: bool,
+    /// The messages for the frontend to show, taken by [`crate::GpuContext::take_effect_warnings`].
+    pub(crate) warnings: Vec<String>,
+}
+
+impl Effects {
+    /// Compiles the effects `list`, which the materials of `assets` name by name, for `target`; `enabled` false
+    /// (`graphics.mod_shaders`) compiles none.
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        list: &[ModEffect],
+        assets: &[Asset],
+        target: &EffectTarget<'_>,
+        enabled: bool,
+    ) -> Self {
+        let picture_layout = picture_layout(device);
+        let mut effects = Self {
+            materials: Vec::new(),
+            screens: Vec::new(),
+            by_material: Vec::new(),
+            material_layout: None,
+            picture_layout,
+            sampler: create_clamp_sampler(device),
+            depth_format: target.depth_format,
+            samples: target.samples,
+            shadows: target.shadow_layout.is_some(),
+            warnings: Vec::new(),
+        };
+        if !enabled || list.is_empty() {
+            return effects;
+        }
+        let engine = prefixed(&scene_source(effects.shadows, target.mip_bias_milli));
+        let sample = source_sample(target.mip_bias_milli).replace("source_", "oo_source_");
+        for effect in list {
+            let module = effect.material.then(|| {
+                let source = material_source(&effect.source, &engine, &sample, effects.shadows);
+                effects.checked(device, effect, "material", || module(device, effect, source))
+            });
+            effects.materials.push(module.flatten());
+            let screen = effect.screen.then(|| {
+                let source = screen_source(&effect.source);
+                let layout = &effects.picture_layout.clone();
+                effects.checked(device, effect, "screen", || screen_pipeline(device, effect, source, layout, target))
+            });
+            effects.screens.push(screen.flatten());
+        }
+        if effects.materials.iter().any(Option::is_some) {
+            effects.material_layout =
+                Some(scene_pipeline_layout(device, target.scene_layout, target.frame_layout, target.shadow_layout));
+            effects.by_material = assets
+                .iter()
+                .map(|asset| {
+                    let index = |name: &str| list.iter().position(|effect| effect.name == name);
+                    let named = asset.model.materials.iter();
+                    named.map(|material| material.effect.as_deref().and_then(index)).collect()
+                })
+                .collect();
+        }
+        effects
+    }
+
+    /// What `build` made, or `None` with a warning when the GPU refuses it.
+    fn checked<T>(
+        &mut self,
+        device: &wgpu::Device,
+        effect: &ModEffect,
+        role: &str,
+        build: impl FnOnce() -> T,
+    ) -> Option<T> {
+        match checked(device, build) {
+            Ok(value) => Some(value),
+            Err(message) => {
+                let fallback = if role == "screen" { "not drawn" } else { "drawn with the game's shading" };
+                self.warnings.push(format!(
+                    "mod `{}`: shaders/{}.wgsl does not compile as a {role} effect, so it is {fallback}: {message}",
+                    effect.mod_id, effect.name
+                ));
+                None
+            }
+        }
+    }
+
+    /// The effect that draws `draw`'s material, when it compiled: a surface of a model in the room, not the interface.
+    pub(crate) fn of_draw(&self, draw: &PreparedDraw<'_, '_>) -> Option<usize> {
+        if draw.generated
+            || draw.vertex_source == VertexSource::Speech
+            || matches!(
+                draw.shader_family,
+                ShaderFamily::OverlayStatic | ShaderFamily::OverlayRoom | ShaderFamily::OverlayFlat
+            )
+        {
+            return None;
+        }
+        let effect = (*self.by_material.get(draw.asset_index)?.get(draw.material_index)?)?;
+        self.materials.get(effect)?.as_ref().map(|_| effect)
+    }
+
+    /// The place of the pipeline that draws `draw` in [`crate::pipelines::PipelineSet::effects`].
+    pub(crate) fn slot(&self, draw: &PreparedDraw<'_, '_>) -> Option<usize> {
+        effect_pipeline_index(self.of_draw(draw)?, draw)
+    }
+
+    /// Whether any material has an effect.
+    pub(crate) fn has_materials(&self) -> bool {
+        self.material_layout.is_some()
+    }
+
+    /// Makes the material pipelines of `draws` that are not in `pipelines` yet, the effects being `list`. An effect the
+    /// GPU refuses at this step draws with the game's shading from now on.
+    pub(crate) fn add_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        list: &[ModEffect],
+        draws: &[PreparedDraw<'_, '_>],
+        pipelines: &mut Vec<Option<wgpu::RenderPipeline>>,
+    ) {
+        if !self.has_materials() {
+            return;
+        }
+        for draw in draws {
+            let Some(effect) = self.of_draw(draw) else { continue };
+            let Some(slot) = effect_pipeline_index(effect, draw) else { continue };
+            if pipelines.get(slot).is_some_and(Option::is_some) {
+                continue;
+            }
+            let (Some(Some(module)), Some(layout)) = (self.materials.get(effect), &self.material_layout) else {
+                continue;
+            };
+            let program = EffectProgram {
+                device,
+                depth_format: self.depth_format,
+                layout,
+                module,
+                shadows: self.shadows,
+                samples: self.samples,
+            };
+            match checked(device, || program.pipeline(draw)) {
+                Ok(Some(pipeline)) => {
+                    if pipelines.len() <= slot {
+                        pipelines.resize(list.len() * PIPELINES_PER_EFFECT, None);
+                    }
+                    pipelines[slot] = Some(pipeline);
+                }
+                Ok(None) => {}
+                Err(message) => {
+                    self.materials[effect] = None;
+                    if let Some(effect) = list.get(effect) {
+                        self.warnings.push(format!(
+                            "mod `{}`: shaders/{}.wgsl cannot draw a material, so it is drawn with the game's shading: \
+                             {message}",
+                            effect.mod_id, effect.name
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The pipeline of the screen effect `effect`, when it compiled.
+    pub(crate) fn screen(&self, effect: usize) -> Option<&wgpu::RenderPipeline> {
+        self.screens.get(effect)?.as_ref()
+    }
+}
+
+fn picture_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("room picture of a screen effect"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
+/// The module of a material effect: the author's text first, so the compiler's line numbers are the author's.
+fn material_source(author: &str, engine: &str, sample: &str, shadows: bool) -> String {
+    let shadows = if shadows { MATERIAL_SHADOWS } else { "" };
+    let program = MATERIAL.replace("__SAMPLE_SOURCE__", sample);
+    format!("{author}\n{INPUT}\n{engine}\n{program}\n{shadows}")
+}
+
+fn screen_source(author: &str) -> String {
+    let rows = (FRAME_BLOCK_BYTES as usize / ROW_BYTES).to_string();
+    format!("{author}\n{INPUT}\n{}", SCREEN.replace("__FRAME_ROWS__", &rows))
+}
+
+fn module(device: &wgpu::Device, effect: &ModEffect, source: String) -> wgpu::ShaderModule {
+    let mut label = String::new();
+    // Writing to a `String` cannot fail.
+    let _ = write!(label, "shaders/{}.wgsl", effect.name);
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(&label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    })
+}
+
+/// The screen pipeline draws in the scene pass, so it has that pass's depth target and sample count; it keeps the
+/// picture's alpha.
+fn screen_pipeline(
+    device: &wgpu::Device,
+    effect: &ModEffect,
+    source: String,
+    picture_layout: &wgpu::BindGroupLayout,
+    target: &EffectTarget<'_>,
+) -> wgpu::RenderPipeline {
+    let shader = module(device, effect, source);
+    let layouts = [Some(picture_layout), Some(target.frame_layout)];
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("screen effect pipeline layout"),
+        bind_group_layouts: &layouts,
+        immediate_size: 0,
+    });
+    let targets = [Some(wgpu::ColorTargetState {
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        blend: None,
+        write_mask: wgpu::ColorWrites::COLOR,
+    })];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("screen effect"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("oo_vs_screen"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: target.depth_format,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: target.samples, mask: !0, alpha_to_coverage_enabled: false },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("oo_fs_screen"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &targets,
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// What `build` made, or the compiler's message on one line when the device refuses it.
+fn checked<T>(device: &wgpu::Device, build: impl FnOnce() -> T) -> Result<T, String> {
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let value = build();
+    let validation = block_on(validation.pop());
+    let internal = block_on(internal.pop());
+    match validation.or(internal) {
+        Some(error) => Err(one_line(&error.to_string())),
+        None => Ok(value),
+    }
+}
+
+/// A compiler's report without its drawing and its excerpts of the source: the lines that say something, joined. Line
+/// numbers in it are those of the author's file.
+fn one_line(report: &str) -> String {
+    let mut line = String::new();
+    for part in report.lines().map(|part| part.trim_matches([' ', '│', '┌', '─', '=', '^', '╭', '╰', '·'])) {
+        let excerpt = part.split_once('│').is_some_and(|(number, _)| number.trim().parse::<u32>().is_ok());
+        let internal = part.starts_with("In Device::") || part.starts_with("naga::") || part == "Caused by:";
+        if part.is_empty() || part.ends_with("Error") || excerpt || internal {
+            continue;
+        }
+        let part = part.strip_prefix("Shader validation error: ").unwrap_or(part);
+        let part = match part.split_once("' parsing error: ") {
+            Some((head, error)) if head.starts_with("Shader '") => error,
+            _ => part,
+        };
+        // The report repeats a validation error once for each level of its causes.
+        if line.split("; ").any(|said| said == part) {
+            continue;
+        }
+        if !line.is_empty() {
+            line.push_str("; ");
+        }
+        line.push_str(part);
+    }
+    if let Some((end, _)) = line.char_indices().nth(MESSAGE_CHARS) {
+        line.truncate(end);
+        line.push_str("...");
+    }
+    line
+}
+
+/// `source` with every name it declares at module scope prefixed with [`PREFIX`], so the engine's names cannot clash with
+/// an author's.
+fn prefixed(source: &str) -> String {
+    let mut names = HashSet::new();
+    let (mut depth, mut declaring, mut angle) = (0usize, false, 0usize);
+    for line in source.lines() {
+        let code = line.split_once("//").map_or(line, |(code, _)| code);
+        for token in tokens(code) {
+            match token {
+                "{" => depth += 1,
+                "}" => depth = depth.saturating_sub(1),
+                "fn" | "struct" | "const" | "var" | "override" | "alias" if depth == 0 => declaring = true,
+                "<" if declaring => angle += 1,
+                ">" if declaring => angle = angle.saturating_sub(1),
+                _ if declaring && angle == 0 && token.starts_with(is_word) => {
+                    names.insert(token);
+                    declaring = false;
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = String::with_capacity(source.len() + source.len() / 4);
+    for token in tokens(source) {
+        if names.contains(token) {
+            out.push_str(PREFIX);
+        }
+        out.push_str(token);
+    }
+    out
+}
+
+fn is_word(c: char) -> bool {
+    c == '_' || c.is_alphanumeric()
+}
+
+/// The words and every other character of `text`, one token each, nothing dropped.
+fn tokens(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let first = rest.chars().next()?;
+        let length = if is_word(first) { rest.find(|c| !is_word(c)).unwrap_or(rest.len()) } else { first.len_utf8() };
+        let (token, tail) = rest.split_at(length);
+        rest = tail;
+        Some(token)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use openosaka_content::model::{
+        GeometryDef, MaterialDef, MeshDef, ModelAsset, PrimitiveMode, ShaderKind, SubmeshDef,
+    };
+    use openosaka_content::{Origin, vertex_layout};
+    use openosaka_scene::scene::QueuePass;
+    use wgpu::util::DeviceExt;
+
+    use super::*;
+    use crate::constants::{DRAW_BLOCK_BYTES, PALETTE_BYTES};
+    use crate::pipelines::{create_scene_pipelines, frame_bind_layout, pipeline_index, scene_bind_layout};
+
+    /// The side of the square targets the test draws into.
+    const SIDE: u32 = 8;
+    /// The ambient colour the test's quad is lit by, so its default colour.
+    const AMBIENT: [f32; 4] = [0.2, 0.4, 0.8, 0.0];
+
+    fn effect(name: &str, source: &str, material: bool) -> ModEffect {
+        ModEffect { name: name.into(), mod_id: "fest".into(), source: source.into(), material, screen: !material }
+    }
+
+    fn asset(effect: Option<&str>) -> (Asset, MaterialDef) {
+        let material = MaterialDef {
+            name: "glow".into(),
+            shader: ShaderKind::Static,
+            source_type: 1,
+            resource: String::new(),
+            source_resource: String::new(),
+            rgba: [1.0; 4],
+            extra: None,
+            bone_names: Vec::new(),
+            cloth: None,
+            texture_name: None,
+            effect: effect.map(str::to_owned),
+        };
+        let model = ModelAsset {
+            name: "panel".into(),
+            nodes: Vec::new(),
+            transforms: Vec::new(),
+            materials: vec![material.clone()],
+            geometries: Vec::new(),
+            meshes: Vec::new(),
+            roots: Vec::new(),
+            textures: Vec::new(),
+            physics: None,
+            lights: Vec::new(),
+        };
+        let asset = Asset {
+            name: "panel".into(),
+            layer: Origin::Mod("fest".into()),
+            model,
+            resources: Vec::new(),
+            material_bones: Vec::new(),
+            material_resources: Vec::new(),
+            geometry_bounds: Vec::new(),
+        };
+        (asset, material)
+    }
+
+    /// The bytes of the uniform block of `rows` rows of four floats.
+    fn rows(rows: &[[f32; 4]]) -> Vec<u8> {
+        rows.iter().flatten().flat_map(|value| value.to_ne_bytes()).collect()
+    }
+
+    /// The objects the quad is drawn with: the groups of the draw and of the frame, its buffers and targets.
+    struct Stage {
+        context: crate::GpuContext,
+        scene_layout: wgpu::BindGroupLayout,
+        frame_layout: wgpu::BindGroupLayout,
+        draw_group: wgpu::BindGroup,
+        frame_group: wgpu::BindGroup,
+        vertices: wgpu::Buffer,
+        indices: wgpu::Buffer,
+    }
+
+    fn stage() -> Stage {
+        let context = crate::tests::headless((SIDE, SIDE)).0;
+        let device = &context.device;
+        let uniform = |contents: &[u8]| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+        };
+        // The `DrawBlock` of the scene programs: identity matrix, white material, the ambient, a light in front.
+        let mut block = [[0.0; 4]; DRAW_BLOCK_BYTES as usize / ROW_BYTES];
+        for (axis, row) in block.iter_mut().take(4).enumerate() {
+            row[axis] = 1.0;
+        }
+        block[4] = [1.0; 4];
+        block[5] = AMBIENT;
+        block[6] = [0.0, 0.0, 100.0, 1.0];
+        block[7] = [1.0, 0.0, 0.0, 0.0];
+        block[8] = [0.0, 1.0, 0.0, 0.0];
+        block[10] = [1.0, 1.0, 0.0, 0.0];
+        for (axis, row) in block.iter_mut().skip(12).take(3).enumerate() {
+            row[axis] = 1.0;
+        }
+        // The `FrameConstants`: no raster shift, gain 1, a black light of alpha 1, the screen effect half eased in.
+        let mut frame = [[0.0; 4]; FRAME_BLOCK_BYTES as usize / ROW_BYTES];
+        frame[0] = [0.0, 0.0, 1.0, 0.0];
+        frame[1] = [1.0; 4];
+        frame[2] = [0.0, 0.5, 1.0, 2.0];
+        frame[3] = [1.0; 4];
+        frame[4] = [0.0, 0.0, 0.0, 1.0];
+        frame[FRAME_BLOCK_BYTES as usize / ROW_BYTES - 1] = [1.0, 0.5, 0.0, 0.0];
+        let white = device.create_texture_with_data(
+            &context.queue,
+            &texture_descriptor(wgpu::TextureUsages::TEXTURE_BINDING, 1),
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[255; 4],
+        );
+        let scene_layout = scene_bind_layout(device);
+        let frame_layout = frame_bind_layout(device);
+        let block = uniform(&rows(&block));
+        let draw_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &scene_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&white.create_view(&Default::default())),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&create_clamp_sampler(device)),
+                },
+            ],
+        });
+        let (constants, palette) = (uniform(&rows(&frame)), uniform(&vec![0; PALETTE_BYTES as usize]));
+        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &frame_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: constants.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: palette.as_entire_binding() },
+            ],
+        });
+        let layout = vertex_layout(0x0803, 32).unwrap();
+        let mut vertices = vec![0u8; 4 * 32];
+        for (vertex, (x, y)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
+            let at = vertex * 32;
+            for (offset, value) in [(layout.position, [x, y, 0.5]), (layout.normal, [0.0, 0.0, 1.0])] {
+                for (axis, value) in value.into_iter().enumerate() {
+                    let start = at + offset + axis * 4;
+                    vertices[start..start + 4].copy_from_slice(&value.to_le_bytes());
+                }
+            }
+        }
+        let buffer = |contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
+        };
+        let indices: Vec<u8> = [0u16, 1, 2, 3].into_iter().flat_map(u16::to_le_bytes).collect();
+        Stage {
+            scene_layout,
+            frame_layout,
+            draw_group,
+            frame_group,
+            vertices: buffer(&vertices, wgpu::BufferUsages::VERTEX),
+            indices: buffer(&indices, wgpu::BufferUsages::INDEX),
+            context,
+        }
+    }
+
+    fn texture_descriptor(usage: wgpu::TextureUsages, side: u32) -> wgpu::TextureDescriptor<'static> {
+        wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage,
+            view_formats: &[],
+        }
+    }
+
+    impl Stage {
+        /// The middle pixel of a cleared target after `encode` draws into it, with a depth target.
+        fn pixel(&self, encode: impl FnOnce(&mut wgpu::RenderPass<'_>)) -> [u8; 4] {
+            let device = &self.context.device;
+            let color = device.create_texture(&texture_descriptor(
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                SIDE,
+            ));
+            let depth = device.create_texture(&wgpu::TextureDescriptor {
+                format: self.context.depth_format,
+                ..texture_descriptor(wgpu::TextureUsages::RENDER_ATTACHMENT, SIDE)
+            });
+            let view = color.create_view(&Default::default());
+            let depth_view = depth.create_view(&Default::default());
+            let readback = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: u64::from(256 * SIDE),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let color_attachments = [Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })];
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &color_attachments,
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                encode(&mut pass);
+            }
+            encoder.copy_texture_to_buffer(
+                color.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: Some(SIDE),
+                    },
+                },
+                color.size(),
+            );
+            self.context.queue.submit([encoder.finish()]);
+            readback.slice(..).map_async(wgpu::MapMode::Read, |result| result.unwrap());
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let bytes = readback.slice(..).get_mapped_range().unwrap();
+            let at = (SIDE / 2 * 256 + SIDE / 2 * 4) as usize;
+            [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
+        }
+
+        /// The quad drawn with `pipeline`.
+        fn quad(&self, pipeline: &wgpu::RenderPipeline) -> [u8; 4] {
+            self.pixel(|pass| {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.draw_group, &[0]);
+                pass.set_bind_group(1, &self.frame_group, &[0]);
+                pass.set_vertex_buffer(0, Some(self.vertices.slice(..)));
+                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..4, 0, 0..1);
+            })
+        }
+
+        fn target(&self) -> EffectTarget<'_> {
+            EffectTarget {
+                depth_format: self.context.depth_format,
+                samples: 1,
+                mip_bias_milli: 0,
+                scene_layout: &self.scene_layout,
+                frame_layout: &self.frame_layout,
+                shadow_layout: None,
+            }
+        }
+    }
+
+    /// A material effect replaces the colour the game would draw, which it is given, and a screen effect the room
+    /// picture; a shader that does not compile says so once and leaves the default, and the setting off draws none.
+    #[test]
+    fn effects_change_pixels_and_broken_or_disabled_ones_leave_the_default() {
+        let stage = stage();
+        let device = &stage.context.device;
+        let list = [
+            effect("fest--swap", "fn effect(in: Effect) -> vec4<f32> { return vec4<f32>(in.color.bgr, 1.0); }", true),
+            effect("fest--broken", "fn effect(in: Effect) -> vec4<f32> { return nothing; }", true),
+            effect(
+                "fest--flip",
+                "fn effect(in: Effect) -> vec4<f32> { return vec4<f32>(mix(room(in.uv).rgb, vec3<f32>(1.0), \
+                 in.fade), 1.0); }",
+                false,
+            ),
+        ];
+        let geometry = GeometryDef {
+            name: "quad".into(),
+            vertex_count: 4,
+            vertex_bytes: Vec::new(),
+            index_bytes: Vec::new(),
+            index_count: 4,
+            mode: PrimitiveMode::TriangleStrip,
+            stride: 32,
+            mask: 0x0803,
+        };
+        let submesh =
+            SubmeshDef { material: "glow".into(), geometry: "quad".into(), material_index: 0, geometry_index: 0 };
+        let mesh = MeshDef { name: "panel".into(), submeshes: vec![submesh.clone()] };
+        let defaults = create_scene_pipelines(
+            device,
+            stage.context.depth_format,
+            &stage.scene_layout,
+            &stage.frame_layout,
+            0,
+            false,
+            None,
+            &[1],
+            &[false],
+        )
+        .remove(0);
+        let drawn = |name: &str, enabled: bool| {
+            let (asset, material) = asset(Some(name));
+            let assets = [asset];
+            let draw = PreparedDraw {
+                queue_sequence: 0,
+                blend_queue_id: None,
+                material_sequence: 0,
+                context_slot: 0,
+                pass: QueuePass::Primary,
+                bucket: 0,
+                source_mesh_name: "panel",
+                source_transform_name: "panel",
+                asset_index: 0,
+                mesh_index: 0,
+                submesh_index: 0,
+                geometry_index: 0,
+                material_index: 0,
+                mesh: &mesh,
+                submesh: &submesh,
+                geometry: &geometry,
+                material: &material,
+                primitive_type: 5,
+                first_index: 0,
+                index_count: 4,
+                vertex_count: 4,
+                primitive_count: 2,
+                vertex_source: VertexSource::Model,
+                cloth_index: None,
+                shader_family: ShaderFamily::Static,
+                depth_write: true,
+                texture_resource_name: None,
+                texture_frame: 0,
+                texture_frame_id: 0,
+                matrix_register_base: 0,
+                matrix_rows: [[0.0; 4]; 4],
+                perspective_projection: false,
+                world: [0.0; 16],
+                palette_rows: 0..0,
+                material_rgba: [1.0; 4],
+                material_extra: None,
+                source_flags: [0; 3],
+                ambient: AMBIENT,
+                uv_rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]],
+                light_index: 0,
+                object_light_position: [0.0; 4],
+                generated: false,
+                balloon_tip: None,
+            };
+            let mut effects = Effects::new(device, &list, &assets, &stage.target(), enabled);
+            let mut pipelines = Vec::new();
+            effects.add_pipelines(device, &list, std::slice::from_ref(&draw), &mut pipelines);
+            let effect = effects.slot(&draw).and_then(|slot| pipelines.get(slot)?.as_ref());
+            let pixel = stage.quad(effect.unwrap_or(&defaults[pipeline_index(&draw)]));
+            (pixel, effects)
+        };
+
+        let (default, _) = drawn("fest--swap", false);
+        assert_eq!(default, [51, 102, 204, 255], "the setting off draws the game's shading");
+        let (swapped, effects) = drawn("fest--swap", true);
+        assert_eq!(swapped, [204, 102, 51, 255], "the effect replaces the colour");
+        assert_eq!(effects.warnings.len(), 1, "only the broken shader: {:?}", effects.warnings);
+        let warning = &effects.warnings[0];
+        assert!(warning.starts_with("mod `fest`: shaders/fest--broken.wgsl does not compile"), "{warning}");
+        assert!(warning.contains("nothing") && !warning.contains('\n'), "{warning}");
+        assert_eq!(drawn("fest--broken", true).0, default, "a broken shader leaves the default");
+
+        // The screen effect reads the picture, a plain colour here, and whitens it by the fade of one half.
+        let picture = device.create_texture_with_data(
+            &stage.context.queue,
+            &texture_descriptor(wgpu::TextureUsages::TEXTURE_BINDING, 1),
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[65, 1, 201, 255],
+        );
+        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &effects.picture_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&picture.create_view(&Default::default())),
+                },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&effects.sampler) },
+            ],
+        });
+        let screen = effects.screen(2).expect("the screen effect compiles");
+        let whitened = stage.pixel(|pass| {
+            pass.set_pipeline(screen);
+            pass.set_bind_group(0, &bindings, &[]);
+            pass.set_bind_group(1, &stage.frame_group, &[0]);
+            pass.draw(0..3, 0..1);
+        });
+        // The alpha is the target's own, cleared opaque.
+        assert_eq!(whitened, [160, 128, 228, 255]);
+        assert!(Effects::new(device, &list, &[], &stage.target(), false).screen(2).is_none());
+    }
+
+    /// With room shadows the effect takes the colour the shadow program computes: it must compile there too.
+    #[test]
+    fn a_material_effect_compiles_with_room_shadows() {
+        let context = crate::GpuContext::headless(
+            (4, 4),
+            openosaka_config::Backend::Auto,
+            crate::GpuProfile::Interactive,
+            &openosaka_config::Gpu::Auto,
+            crate::SceneQuality { room_shadows: true, ..crate::SceneQuality::LEVEL_ZERO },
+        )
+        .unwrap()
+        .0;
+        if context.shadows_warning().is_some() {
+            return;
+        }
+        let device = &context.device;
+        let shadow = crate::shadow::shadow_bind_layout(device);
+        let (scene, frame) = (scene_bind_layout(device), frame_bind_layout(device));
+        let target = EffectTarget {
+            depth_format: context.depth_format,
+            samples: 1,
+            mip_bias_milli: -500,
+            scene_layout: &scene,
+            frame_layout: &frame,
+            shadow_layout: Some(&shadow),
+        };
+        let list = [effect("fest--swap", "fn effect(in: Effect) -> vec4<f32> { return in.color; }", true)];
+        let (asset, _) = asset(Some("fest--swap"));
+        let effects = Effects::new(device, &list, &[asset], &target, true);
+        assert_eq!(effects.warnings, Vec::<String>::new());
+        assert!(effects.has_materials());
+    }
+
+    #[test]
+    fn the_engines_module_scope_names_are_prefixed() {
+        let out = prefixed(
+            "struct Light { rgba: vec4<f32> }\n@group(0) var<uniform> draw: Light;\n// fn comment\nfn lit(a: f32) -> \
+             f32 {\n    let draw_x = draw.rgba.x + a;\n    return lit(draw_x);\n}",
+        );
+        assert_eq!(
+            out,
+            "struct oo_Light { rgba: vec4<f32> }\n@group(0) var<uniform> oo_draw: oo_Light;\n// fn comment\nfn oo_lit(a: \
+             f32) -> f32 {\n    let draw_x = oo_draw.rgba.x + a;\n    return oo_lit(draw_x);\n}"
+        );
+    }
+}

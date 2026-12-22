@@ -6,6 +6,7 @@ use crate::mods::{
 };
 use crate::mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile};
 use crate::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
+use crate::shader::{MAX_SHADER_BYTES, MAX_SHADERS, ModShader, check_shader_source, is_shader_name};
 use crate::{ClipGroup, ClipMask, ContentError, CursorImage, DecodedTexture, Member, ModInfo, ModelAsset, Result};
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -203,6 +204,7 @@ pub struct ContentStore {
     warnings: Vec<String>,
     decorations: Vec<RoomDecoration>,
     rules: Vec<ModRules>,
+    shaders: Vec<ModShader>,
     /// Canonical spelling -> current provider; sorted by canonical spelling (the order `list_prefix` returns).
     resources: BTreeMap<String, Entry>,
     /// ASCII-lowercase name -> canonical spelling.
@@ -256,6 +258,7 @@ impl ContentStore {
             warnings: Vec::new(),
             decorations: Vec::new(),
             rules: Vec::new(),
+            shaders: Vec::new(),
             resources: BTreeMap::new(),
             canonical: BTreeMap::new(),
             cursors: BTreeMap::new(),
@@ -291,12 +294,13 @@ impl ContentStore {
                 continue;
             }
             match load_layer(mods_dir, id, &store.mods) {
-                Ok(LoadedLayer { info, manifest, decorations, rules }) => {
+                Ok(LoadedLayer { info, manifest, decorations, rules, shaders }) => {
                     store.roots.push(info.root.clone());
                     store.mods.push(info);
                     store.merge(store.roots.len() - 1, manifest);
                     store.decorations.extend(decorations);
                     store.rules.extend(rules);
+                    store.shaders.extend(shaders);
                 }
                 Err(reason) => warnings.push(format!("mod `{id}` ignored: {reason}")),
             }
@@ -348,6 +352,11 @@ impl ContentStore {
     /// after the game's own.
     pub fn mod_rules(&self) -> &[ModRules] {
         &self.rules
+    }
+
+    /// The shaders of the applied mods, in layer order and by name within a mod.
+    pub fn mod_shaders(&self) -> &[ModShader] {
+        &self.shaders
     }
 
     /// A digest of the applied mods' rule files (their owners, names and text, in order), `None` when no applied mod has
@@ -684,6 +693,7 @@ struct LoadedLayer {
     manifest: LayerManifest,
     decorations: Vec<RoomDecoration>,
     rules: Option<ModRules>,
+    shaders: Vec<ModShader>,
 }
 
 fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::Result<LoadedLayer, String> {
@@ -728,11 +738,13 @@ fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::R
     }
     let decorations = read_decorations(&built, id, &manifest)?;
     let rules = read_rules(&built, id, &manifest)?;
+    let shaders = read_shaders(&built, id, &manifest)?;
     Ok(LoadedLayer {
         info: ModInfo { id: info.id, name: info.name, version: info.version, root: built },
         manifest,
         decorations,
         rules,
+        shaders,
     })
 }
 
@@ -827,6 +839,29 @@ fn read_rules(root: &Path, id: &str, manifest: &LayerManifest) -> std::result::R
         files.push(RuleFile { name: format!("{id}/{slug}.luau"), source });
     }
     Ok(Some(ModRules { id: id.to_owned(), files }))
+}
+
+/// The shaders of the layer `id` (`shaders/<id>--<slug>`), sorted by name.
+fn read_shaders(root: &Path, id: &str, manifest: &LayerManifest) -> std::result::Result<Vec<ModShader>, String> {
+    let mut shaders = Vec::new();
+    for ManifestResource { logical, file, ext } in &manifest.resources {
+        let Some(name) =
+            logical.split_once('/').filter(|(dir, _)| dir.eq_ignore_ascii_case("shaders")).map(|(_, name)| name)
+        else {
+            continue;
+        };
+        if ext != "wgsl" || !is_shader_name(name, id) {
+            return Err(format!("{logical}: invalid shader resource"));
+        }
+        if shaders.len() == MAX_SHADERS {
+            return Err(format!("shaders: at most {MAX_SHADERS} are allowed"));
+        }
+        let source = read_declaration(root, file, MAX_SHADER_BYTES)?;
+        check_shader_source(logical, &source).map_err(|e| e.to_string())?;
+        shaders.push(ModShader { name: name.to_owned(), mod_id: id.to_owned(), source });
+    }
+    shaders.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    Ok(shaders)
 }
 
 #[cfg(test)]

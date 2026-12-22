@@ -33,6 +33,15 @@ pub(super) fn read(label: &str, json: &Value, names: &TextureNames<'_>) -> Resul
         let cloth = osaka.get("cloth").map(|cloth| read_cloth(&here, cloth)).transpose()?;
         let source_type = read_source_type(&here, osaka, shader, cloth.as_ref())?;
         let extra = osaka.get("extra").map(|extra| parse_f32_array::<4>(&here, extra)).transpose()?;
+        let effect = osaka
+            .get("effect")
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| ContentError::Format(format!("{here}: effect is not a string")))
+            })
+            .transpose()?;
         let source_resource = match osaka.get("resource") {
             Some(value) => value
                 .as_str()
@@ -51,6 +60,7 @@ pub(super) fn read(label: &str, json: &Value, names: &TextureNames<'_>) -> Resul
             bone_names: Vec::new(),
             cloth,
             texture_name,
+            effect,
         });
     }
     Ok(materials)

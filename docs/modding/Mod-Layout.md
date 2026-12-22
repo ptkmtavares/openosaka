@@ -17,6 +17,7 @@ my-mod/
   sounds/                       sounds
   decor/                        room decoration declarations
   rules/                        Luau rule files
+  shaders/                      WGSL shaders
 ```
 
 ## Accepted files
@@ -37,6 +38,7 @@ glTF/GLB.
 | `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds.md) |
 | `decor/` | `<slug>.toml` | A room decoration using the corresponding private model and clips. | See below |
 | `rules/` | `<name>.luau` | Luau text that changes the rules. `<name>` is 1 to 64 characters: lowercase letters and digits, and `_` or `-` after the first character. The files run in name order. | [Rules](Rules.md) |
+| `shaders/` | `<mod>--<slug>.wgsl` | A WGSL fragment shader, `<mod>` being the mod's own id. | [Shaders](Shaders.md) |
 
 Notes:
 
@@ -138,6 +140,7 @@ one:
 - a new texture that no model material or rule names, a new sound that no `audio_event` plays, a new clip that no
   action or rule names, a new model that no `item_model`, model set or decoration names, and a new `ui/` image;
 - a `ui/sticker_<key>` whose `<key>` is not an item;
+- a shader that no model material and no `screen_effect` rule names;
 - a clip track on a node that no model has.
 
 A warning does not refuse the mod: a mod may bring a resource for another mod to use.

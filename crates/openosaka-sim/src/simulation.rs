@@ -57,6 +57,9 @@ pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, Owed, RoutineError};
 mod room_light;
 pub(crate) use room_light::{ROOM_LIGHT_MAX, ROOM_LIGHT_MAX_MS};
+mod screen;
+pub(crate) use screen::SCREEN_MAX_MS;
+pub use screen::ScreenEffect;
 mod shot;
 mod speech;
 
@@ -306,6 +309,10 @@ pub struct Simulation<'a> {
     shot: Option<shot::Shot>,
     /// What a script multiplies the room's own light by.
     room_light: Option<room_light::RoomLight>,
+    /// The screen effect a script runs.
+    screen: Option<screen::Screen>,
+    /// The clock the mods' shaders read, in milliseconds.
+    shader_ms: f64,
     decor: decor::Decor,
     reactions: reactions::Reactions,
     /// A click on the actor, which the next update takes.
@@ -408,6 +415,8 @@ impl<'a> Simulation<'a> {
             picks: None,
             balloon: None,
             room_light: None,
+            screen: None,
+            shader_ms: 0.0,
             shot: None,
             decor,
             reactions: reactions::Reactions::default(),
@@ -521,6 +530,7 @@ impl<'a> Simulation<'a> {
         self.age_speech(dt);
         self.age_shot(dt);
         self.age_room_light(dt);
+        self.age_screen(dt);
         self.remember_worn();
 
         let was_open = self.shop.is_open();
@@ -623,6 +633,7 @@ impl<'a> Simulation<'a> {
             CallbackEvent::Speech { speech, ms } => return self.say(speech, *ms),
             CallbackEvent::Shot { name, ms } => return self.show_shot(name, *ms),
             CallbackEvent::RoomLight { color, ms } => return self.set_room_light(*color, *ms),
+            CallbackEvent::Screen { name, ms } => return self.show_screen(name, *ms),
             CallbackEvent::Prop { element, shown } => {
                 self.actor.pose.set_gate(element, if *shown { 1.0 } else { 0.0 });
                 return;

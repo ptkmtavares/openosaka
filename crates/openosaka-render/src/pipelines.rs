@@ -147,6 +147,50 @@ pub(crate) fn create_present_group(
     })
 }
 
+/// The pipeline layout of the scene programs: the draw's and the frame's bindings, and the room shadows' with them.
+pub(crate) fn scene_pipeline_layout(
+    device: &wgpu::Device,
+    scene_layout: &wgpu::BindGroupLayout,
+    frame_layout: &wgpu::BindGroupLayout,
+    shadow_layout: Option<&wgpu::BindGroupLayout>,
+) -> wgpu::PipelineLayout {
+    let layouts = [Some(scene_layout), Some(frame_layout), shadow_layout];
+    let count = if shadow_layout.is_some() { layouts.len() } else { layouts.len() - 1 };
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("source scene pipeline layout"),
+        bind_group_layouts: &layouts[..count],
+        immediate_size: 0,
+    })
+}
+
+/// How a program samples a draw's texture at its `uv`: with the mip bias when there is one.
+pub(crate) fn source_sample(mip_bias_milli: i32) -> String {
+    if mip_bias_milli == 0 {
+        "textureSample(source_texture, source_sampler, input.uv)".to_owned()
+    } else {
+        format!(
+            "textureSampleBias(source_texture, source_sampler, input.uv, {:.3})",
+            f64::from(mip_bias_milli) / f64::from(openosaka_config::MILLI)
+        )
+    }
+}
+
+/// The text of the scene programs, with the room shadows' when `shadows`.
+pub(crate) fn scene_source(shadows: bool, mip_bias_milli: i32) -> String {
+    // The array sizes of the shader are the Rust constants that size the buffers: substituted, never copied. A scene
+    // sampled with a mip bias reads `textureSampleBias`; without one it keeps the plain `textureSample`.
+    let source = if shadows {
+        crate::debug::tune::apply(&inject(&format!("{}\n{}", include_str!("shaders/scene.wgsl"), SCENE_SHADOWS_SHADER)))
+    } else {
+        include_str!("shaders/scene.wgsl").to_owned()
+    };
+    source
+        .replace("__MAX_LIGHTS__", &MAX_LIGHTS.to_string())
+        .replace("__MAX_MOD_LIGHTS__", &MAX_MOD_LIGHTS.to_string())
+        .replace("__PALETTE_BINDING_ROWS__", &PALETTE_BINDING_ROWS.to_string())
+        .replace("__SAMPLE_SOURCE__", &source_sample(mip_bias_milli))
+}
+
 fn scene_program(
     device: &wgpu::Device,
     scene_layout: &wgpu::BindGroupLayout,
@@ -154,36 +198,8 @@ fn scene_program(
     shadow_layout: Option<&wgpu::BindGroupLayout>,
     mip_bias_milli: i32,
 ) -> (wgpu::PipelineLayout, wgpu::ShaderModule) {
-    let layouts = [Some(scene_layout), Some(frame_layout), shadow_layout];
-    let count = if shadow_layout.is_some() { layouts.len() } else { layouts.len() - 1 };
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("source scene pipeline layout"),
-        bind_group_layouts: &layouts[..count],
-        immediate_size: 0,
-    });
-    // The array sizes of the shader are the Rust constants that size the buffers: substituted, never copied. A scene
-    // sampled with a mip bias reads `textureSampleBias`; without one it keeps the plain `textureSample`.
-    let sample = if mip_bias_milli == 0 {
-        "textureSample(source_texture, source_sampler, input.uv)".to_owned()
-    } else {
-        format!(
-            "textureSampleBias(source_texture, source_sampler, input.uv, {:.3})",
-            f64::from(mip_bias_milli) / f64::from(openosaka_config::MILLI)
-        )
-    };
-    let source = match shadow_layout {
-        Some(_) => crate::debug::tune::apply(&inject(&format!(
-            "{}\n{}",
-            include_str!("shaders/scene.wgsl"),
-            SCENE_SHADOWS_SHADER
-        ))),
-        None => include_str!("shaders/scene.wgsl").to_owned(),
-    };
-    let source = source
-        .replace("__MAX_LIGHTS__", &MAX_LIGHTS.to_string())
-        .replace("__MAX_MOD_LIGHTS__", &MAX_MOD_LIGHTS.to_string())
-        .replace("__PALETTE_BINDING_ROWS__", &PALETTE_BINDING_ROWS.to_string())
-        .replace("__SAMPLE_SOURCE__", &sample);
+    let layout = scene_pipeline_layout(device, scene_layout, frame_layout, shadow_layout);
+    let source = scene_source(shadow_layout.is_some(), mip_bias_milli);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene vertex programs"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -198,6 +214,9 @@ pub(crate) struct PipelineSet {
     pub(crate) draws: Vec<wgpu::RenderPipeline>,
     /// By [`light_pipeline_index`]: what the lights of mods add over a lit draw; empty until a scene has one.
     pub(crate) lights: Vec<wgpu::RenderPipeline>,
+    /// By [`effect_pipeline_index`]: the draws of mods' material effects, made when a scene first draws one. Only the
+    /// scene pass's set holds any.
+    pub(crate) effects: Vec<Option<wgpu::RenderPipeline>>,
 }
 
 /// What every scene pipeline of one layout and shader shares.
@@ -661,6 +680,69 @@ pub(crate) fn light_pipeline_index(draw: &PreparedDraw<'_, '_>) -> usize {
         return usize::MAX;
     };
     usize::from(draw.primitive_type == TRIANGLE_LIST) * LIT_FAMILIES + family
+}
+
+/// Effect pipelines of one material effect: each lit family, both topologies, depth read and write.
+pub(crate) const PIPELINES_PER_EFFECT: usize = LIT_FAMILIES * 4;
+
+/// The place of the pipeline of `draw` with the material effect `effect` in [`PipelineSet::effects`]; `None` for a family
+/// that has no effect, one the room's light does not light.
+pub(crate) fn effect_pipeline_index(effect: usize, draw: &PreparedDraw<'_, '_>) -> Option<usize> {
+    let family = FAMILIES
+        .iter()
+        .filter(|family| family.3.is_some())
+        .position(|&(family, narrow, ..)| family == draw.shader_family && narrow == dynamic_narrow(draw))?;
+    let list = usize::from(draw.primitive_type == TRIANGLE_LIST);
+    Some(effect * PIPELINES_PER_EFFECT + family * 4 + list * 2 + usize::from(draw.depth_write))
+}
+
+/// What the effect pipeline of one draw is built from.
+pub(crate) struct EffectProgram<'a> {
+    pub(crate) device: &'a wgpu::Device,
+    pub(crate) depth_format: wgpu::TextureFormat,
+    pub(crate) layout: &'a wgpu::PipelineLayout,
+    /// The composed module of one effect (`effects::material_source`).
+    pub(crate) module: &'a wgpu::ShaderModule,
+    pub(crate) shadows: bool,
+    pub(crate) samples: u32,
+}
+
+impl EffectProgram<'_> {
+    /// The pipeline of `draw`, whose family has an effect ([`effect_pipeline_index`]); it blends and writes depth as the
+    /// draw does.
+    pub(crate) fn pipeline(&self, draw: &PreparedDraw<'_, '_>) -> Option<wgpu::RenderPipeline> {
+        let narrow = dynamic_narrow(draw);
+        let &(family, _, vertex_entry, pixel_entry, name) =
+            FAMILIES.iter().find(|&&(family, is_narrow, ..)| family == draw.shader_family && is_narrow == narrow)?;
+        // The names `effects::material_source` gives the engine's entry points.
+        let (vertex_entry, fragment_entry) = if self.shadows {
+            (format!("oo_{}", pixel_entry?), "oo_fs_effect_shadows")
+        } else {
+            (format!("oo_{vertex_entry}_effect"), "oo_fs_effect")
+        };
+        let label = format!("{name} mod effect");
+        let variant = Variant {
+            label: &label,
+            list: draw.primitive_type == TRIANGLE_LIST,
+            family,
+            narrow,
+            vertex_entry: &vertex_entry,
+            fragment_entry,
+            blend: SCENE_BLEND,
+            depth_write: draw.depth_write,
+            bias: wgpu::DepthBiasState::default(),
+        };
+        let program = SceneProgram {
+            device: self.device,
+            depth_format: self.depth_format,
+            layout: self.layout.clone(),
+            shader: self.module.clone(),
+            sample_counts: &[self.samples],
+        };
+        let mut made = Vec::with_capacity(1);
+        program.push(&variant, std::iter::once(&mut made));
+        made.pop()
+    }
 }
 
 /// Triangle-list draws use the second topology block.

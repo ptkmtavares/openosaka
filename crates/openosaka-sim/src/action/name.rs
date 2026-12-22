@@ -28,10 +28,14 @@ enum Repr {
     Count(Arc<str>),
     /// The room's own light multiplied by the command's parameters: red, green, blue and the milliseconds.
     RoomLight,
+    /// A screen effect to run for the command's one parameter, in milliseconds.
+    Screen(Arc<str>),
 }
 
 /// The name of the command that multiplies the room's own light, which `a.emit` takes too.
 pub(crate) const ROOM_LIGHT: &str = "roomlight";
+/// The name of the command that runs a screen effect, which `a.emit` takes too.
+pub(crate) const SCREEN: &str = "screen";
 
 impl Name {
     /// A literal, usable in a `const` table.
@@ -114,6 +118,19 @@ impl Name {
         matches!(self.0, Repr::RoomLight)
     }
 
+    /// Runs the screen effect `name` for the command's parameter.
+    pub(crate) fn screen(name: impl Into<Arc<str>>) -> Self {
+        Self(Repr::Screen(name.into()))
+    }
+
+    /// The effect's name, when the name runs a screen effect.
+    pub(crate) fn screen_effect(&self) -> Option<&Arc<str>> {
+        match &self.0 {
+            Repr::Screen(name) => Some(name),
+            _ => None,
+        }
+    }
+
     /// Gives her the item `key`.
     pub(crate) fn give(key: impl Into<Arc<str>>) -> Self {
         Self(Repr::Gift(key.into()))
@@ -158,6 +175,7 @@ impl Name {
                 | Repr::Gift(_)
                 | Repr::Count(_)
                 | Repr::RoomLight
+                | Repr::Screen(_)
         )
     }
 
@@ -175,6 +193,7 @@ impl Name {
             Repr::Speech(_) => 8,
             Repr::Shot(_) => 9,
             Repr::RoomLight => 10,
+            Repr::Screen(_) => 11,
         }
     }
 
@@ -189,7 +208,8 @@ impl Name {
             | Repr::Speech(text)
             | Repr::Shot(text)
             | Repr::Gift(text)
-            | Repr::Count(text) => text,
+            | Repr::Count(text)
+            | Repr::Screen(text) => text,
             Repr::RoomLight => ROOM_LIGHT,
         }
     }

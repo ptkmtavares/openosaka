@@ -119,6 +119,8 @@ pub struct MaterialDef {
     pub cloth: Option<ClothDef>,
     /// Texture record name the material samples, if any.
     pub texture_name: Option<String>,
+    /// The mod shader that draws it (`extras.openosaka.effect`, `<mod>--<slug>`); a base model has none.
+    pub effect: Option<String>,
 }
 
 /// One texture record of the source model (`asset.extras.openosaka.textures`): the resource name materials and

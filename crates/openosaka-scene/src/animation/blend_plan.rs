@@ -334,6 +334,19 @@ impl BlendPlan {
         out.ambient = blend::mix_all(&from.ambient, &to.ambient, t);
         out.mod_lights = to.mod_lights;
         out.mod_lights.blend_from(&from.mod_lights, t);
+        // The effect of the newer frame, eased from the same effect's fade in the older one.
+        out.screen = to.screen.map(|mut screen| {
+            if let Some(before) = from.screen.filter(|before| before.effect == screen.effect) {
+                screen.fade = before.fade + (screen.fade - before.fade) * t;
+            }
+            screen
+        });
+        // Across the hour's wrap the newer time stands.
+        out.shader_seconds = if to.shader_seconds < from.shader_seconds {
+            to.shader_seconds
+        } else {
+            from.shader_seconds + (to.shader_seconds - from.shader_seconds) * t
+        };
         for (((palette, a), b), ends) in
             out.palette_rows.make_mut().iter_mut().zip(&from.palette_rows).zip(&to.palette_rows).zip(&self.palette)
         {
@@ -396,6 +409,7 @@ mod tests {
             bone_names: Vec::new(),
             cloth: None,
             texture_name: None,
+            effect: None,
         };
         let draw = PreparedDraw {
             queue_sequence: 1,
@@ -461,6 +475,8 @@ mod tests {
                 ambient: [0.0; 4],
                 lights: Vec::new().into(),
                 mod_lights: Default::default(),
+                screen: None,
+                shader_seconds: 0.0,
                 fade: None,
                 cloth: None,
                 cloths: Vec::new().into(),

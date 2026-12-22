@@ -15,7 +15,7 @@ mod name;
 mod params;
 
 pub use name::Name;
-pub(crate) use name::ROOM_LIGHT;
+pub(crate) use name::{ROOM_LIGHT, SCREEN};
 pub use params::{MAX_PARAMS, Params, ParamsError, Token};
 
 /// X scale for a 15-bit draw when the kotatsu is inactive: binary32 0x3c7a01f4, about 0.0153.

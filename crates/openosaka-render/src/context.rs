@@ -828,6 +828,12 @@ impl GpuContext {
         self.adapter_warning().into_iter().chain(self.samples_warning()).chain(self.shadows_warning())
     }
 
+    /// The warnings about mods' shaders the GPU refused since the last call, one per shader and role. A frontend shows
+    /// them after a draw; the game draws on with its own shading.
+    pub fn take_effect_warnings(&mut self) -> Vec<String> {
+        self.primary.as_mut().map_or_else(Vec::new, |(_, resources)| std::mem::take(&mut resources.effects.warnings))
+    }
+
     /// What the device's allocator holds now; `None` on a backend that does not report it (Vulkan and Direct3D 12 do).
     pub fn memory(&self) -> Option<GpuMemory> {
         let report = self.device.generate_allocator_report()?;

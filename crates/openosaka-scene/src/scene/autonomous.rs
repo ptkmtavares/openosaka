@@ -244,6 +244,10 @@ pub struct AutonomousScene<'source> {
     fade: Option<[f32; 3]>,
     /// What a script multiplies the room's own light by.
     room_light: Option<[f32; 3]>,
+    /// The screen effect over the room picture.
+    screen: Option<super::PreparedScreen>,
+    /// The seconds the mods' shaders read.
+    shader_seconds: f32,
     /// The light nodes of the mods' models in the room.
     light_nodes: Vec<lights::SceneLight>,
 }

@@ -110,6 +110,8 @@ impl<'source> SceneState<'source> {
             ambient,
             lights: self.phase_lights.clone().into(),
             mod_lights: Default::default(),
+            screen: None,
+            shader_seconds: 0.0,
             fade: None,
             overlay: None,
             ui: None,

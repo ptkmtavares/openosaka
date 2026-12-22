@@ -86,6 +86,8 @@ impl<'source> AutonomousScene<'source> {
             ambient: self.gates.time_of_day_vectors[1],
             lights: self.cache.lights.finish(light_buffer),
             mod_lights,
+            screen: self.screen,
+            shader_seconds: self.shader_seconds,
             fade: self.fade,
             overlay,
             ui,

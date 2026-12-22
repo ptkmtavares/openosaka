@@ -60,6 +60,13 @@ pub(super) static KEYS: &[Key] = &[
         "Draw soft shadows from room geometry and Osaka in place of the painted ones. Needs Vulkan or Direct3D 12. Warns and stays off when unsupported.",
         |s| s.graphics.room_shadows
     ),
+    bool_key!(
+        "graphics.mod_shaders",
+        Scope::Shared,
+        "true",
+        "Let mods draw with their own shaders: material effects and screen effects. false draws their models with the game's shading and no screen effect.",
+        |s| s.graphics.mod_shaders
+    ),
     enum_key!(
         "graphics.texture_compression",
         Scope::Shared,

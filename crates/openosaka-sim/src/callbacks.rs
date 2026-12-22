@@ -93,6 +93,13 @@ pub enum CallbackEvent {
         /// How long, in milliseconds.
         ms: f32,
     },
+    /// A script's `a.screen`. Not in the original.
+    Screen {
+        /// The screen effect's name.
+        name: Arc<str>,
+        /// How long, in milliseconds.
+        ms: f32,
+    },
     /// A script's `a.give`. Not in the original.
     Gift {
         /// The item key.
@@ -124,6 +131,8 @@ impl CallbackEvent {
         } else if name.is_room_light() {
             let at = |index| command.params.get(index).map_or(0.0, Token::number);
             Self::RoomLight { color: [at(0), at(1), at(2)], ms: at(3) }
+        } else if let Some(effect) = name.screen_effect() {
+            Self::Screen { name: Arc::clone(effect), ms: number() }
         } else if let Some(key) = name.gift() {
             Self::Gift { key: Arc::clone(key) }
         } else {

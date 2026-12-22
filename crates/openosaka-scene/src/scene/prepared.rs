@@ -178,6 +178,15 @@ impl FromIterator<PreparedModLight> for ModLights {
     }
 }
 
+/// A mod's screen effect over the room picture this frame. Not in the original.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreparedScreen {
+    /// The shader, an index into [`SceneAssets::effects`](crate::scene::SceneAssets::effects).
+    pub effect: usize,
+    /// How far it has eased in, from 0 to 1.
+    pub fade: f32,
+}
+
 /// One light as the vertex shaders read it, in world and view space.
 #[derive(Clone, Copy)]
 pub struct PreparedLight<'source> {
@@ -351,6 +360,10 @@ pub struct PreparedScene<'scene, 'source> {
     pub lights: FrameVec<PreparedLight<'source>>,
     /// The point lights of mods that add to the draws of the main light.
     pub mod_lights: ModLights,
+    /// The mod's screen effect over the room picture; `None` while none runs.
+    pub screen: Option<PreparedScreen>,
+    /// Seconds of game time the mods' shaders read; it starts again at 0 every hour.
+    pub shader_seconds: f32,
     /// The first of `cloths`, kept for callers that handle a single garment.
     pub cloth: Option<PreparedCloth>,
     /// Deformed vertex output of every dynamic garment; draws select one by `cloth_index`.
@@ -608,6 +621,7 @@ impl GeneratedModel {
                 bone_names: Vec::new(),
                 cloth: None,
                 texture_name: None,
+                effect: None,
             },
         }
     }

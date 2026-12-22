@@ -58,6 +58,8 @@ pub struct Rules {
     props: HashMap<String, Arc<str>>,
     /// The catalog texture of each speech declared, by the speech's name.
     speeches: HashMap<String, Arc<str>>,
+    /// The shader of each screen effect declared, by the effect's name.
+    screen_effects: HashMap<String, Arc<str>>,
     /// The counters declared.
     counters: HashSet<String>,
     /// The options declared.
@@ -109,6 +111,7 @@ impl Rules {
         let mut camera_shots = HashSet::new();
         let mut props = HashMap::new();
         let mut speeches = HashMap::new();
+        let mut screen_effects = HashMap::new();
         for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
             match touch.kind.as_str() {
                 "item" => drop(items.insert(touch.name.clone())),
@@ -126,6 +129,11 @@ impl Rules {
                 "speech" => {
                     if let Some(texture) = read::text(&prototype.table, "texture", &prototype.name)? {
                         speeches.insert(prototype.name.clone(), texture.into());
+                    }
+                }
+                "screen_effect" => {
+                    if let Some(shader) = read::text(&prototype.table, "shader", &prototype.name)? {
+                        screen_effects.insert(prototype.name.clone(), shader.into());
                     }
                 }
                 "prop" => {
@@ -162,6 +170,7 @@ impl Rules {
             camera_shots,
             props,
             speeches,
+            screen_effects,
             faces,
             supplier_guard,
             actions,
@@ -197,6 +206,11 @@ impl Rules {
     /// The texture of the speech `name`, or `None` when the rules declare no such speech.
     pub fn speech_texture(&self, name: &str) -> Option<&Arc<str>> {
         self.speeches.get(name)
+    }
+
+    /// The shader of the screen effect `name`, or `None` when the rules declare no such effect.
+    pub fn screen_shader(&self, name: &str) -> Option<&Arc<str>> {
+        self.screen_effects.get(name)
     }
 
     /// Whether `key` names a camera shot the rules declare.

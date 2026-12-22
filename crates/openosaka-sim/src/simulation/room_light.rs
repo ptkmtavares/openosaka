@@ -10,7 +10,7 @@ pub(crate) const ROOM_LIGHT_MAX: f32 = 4.0;
 /// The longest a script holds the room light, in milliseconds.
 pub(crate) const ROOM_LIGHT_MAX_MS: f32 = 60_000.0;
 /// How long the colour takes to ease in and, at the end, to ease out. A shorter hold splits its time between the two.
-const EASE_MS: f32 = 500.0;
+pub(super) const EASE_MS: f32 = 500.0;
 
 /// The colour a script holds the room's light at.
 #[derive(Debug, Clone, Copy)]
@@ -25,10 +25,15 @@ pub(super) struct RoomLight {
     elapsed_ms: f32,
 }
 
-/// `from` to `to` as `t` goes from 0 to 1, without a corner at either end.
-fn ease(from: [f32; 3], to: [f32; 3], t: f32) -> [f32; 3] {
+/// 0 to 1 as `t` goes from 0 to 1, without a corner at either end.
+pub(super) fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
-    let t = t * t * (3.0 - 2.0 * t);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// `from` to `to` as `t` goes from 0 to 1, eased by [`smooth`].
+fn ease(from: [f32; 3], to: [f32; 3], t: f32) -> [f32; 3] {
+    let t = smooth(t);
     std::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * t)
 }
 

@@ -105,7 +105,9 @@ pub use openosaka_sim::{
     FactValue,
     choice::{PickReport, RecordReport, StageReport, StageState, Verdict},
 };
-pub use state::{Event, EventKind, Face, GameClock, Offer, OfferPhase, Options, Reach, RuleFacts, WorldState};
+pub use state::{
+    Event, EventKind, Face, GameClock, Offer, OfferPhase, Options, Reach, RuleFacts, ScreenShown, WorldState,
+};
 
 /// Updates after a [`Timing::Now`] command in which the next controller boundary is a presentation cut. The controller
 /// retires the interrupted action at the next update and starts the forced one at the one after.
@@ -533,6 +535,9 @@ impl<'s> Session<'s> {
             winds: sim.winds().filter(|(_, on)| *on).map(|(wind, _)| wind.name.clone()).collect(),
             speech: sim.speech().map(str::to_owned),
             room_light: sim.room_light(),
+            screen_effect: sim
+                .screen_effect()
+                .map(|effect| ScreenShown { name: effect.name.to_owned(), fade: effect.fade }),
             face: sim.face().map(|(slot, name)| Face { slot, name: name.map(str::to_owned) }),
             clock: GameClock { seconds: clock.seconds, ratio: clock.ratio },
             speed: self.speed,
