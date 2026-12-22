@@ -119,13 +119,23 @@ impl Counters {
         true
     }
 
+    /// The values of the counters that reset when she wakes, in declaration order. The catch-up of the time the game was
+    /// closed can reset them after the save was read, so a routine image holds them.
+    pub(crate) fn wake_values(&self) -> impl Iterator<Item = u32> {
+        self.declared.iter().filter(|counter| counter.reset == CounterReset::Wake).map(|counter| counter.record.value)
+    }
+
+    /// [`Self::wake_values`], to change them.
+    pub(crate) fn wake_values_mut(&mut self) -> impl Iterator<Item = &mut u32> {
+        self.declared
+            .iter_mut()
+            .filter(|counter| counter.reset == CounterReset::Wake)
+            .map(|counter| &mut counter.record.value)
+    }
+
     /// The actor woke up: the counters that reset then go back to 0.
     pub(crate) fn wake(&mut self) {
-        for counter in &mut self.declared {
-            if counter.reset == CounterReset::Wake {
-                counter.record.value = 0;
-            }
-        }
+        self.wake_values_mut().for_each(|value| *value = 0);
     }
 
     /// What a save writes: every declared counter that is not 0, then the kept records.

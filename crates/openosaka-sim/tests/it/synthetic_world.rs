@@ -7,7 +7,7 @@
 use openosaka_content::ModelAsset;
 use openosaka_content::mods::{ModRules, RuleFile};
 use openosaka_content::native_save::{encode_native_save, parse_native_save};
-use openosaka_content::save::ProgressView;
+use openosaka_content::save::{ProgressView, SavedCounter};
 use openosaka_rules::Ruleset;
 use openosaka_sim::Tables;
 use openosaka_sim::action::{Command, Params};
@@ -646,6 +646,37 @@ fn play(sim: &mut Simulation<'_>, key: &str) {
         }
     }
     panic!("{key} never finished");
+}
+
+/// The catch-up can wake her, which resets counters the save still holds: the routine image has them as they are then,
+/// so a world built from that save, as a replay is, starts with the same counts.
+#[test]
+fn a_routine_image_keeps_the_counters_a_wakeup_reset() {
+    let source = r#"data:extend { { type = "counter", name = "nap:yawns", max = 9, reset = "wake" } }"#;
+    let mods = [ModRules {
+        id: "nap".to_owned(),
+        files: vec![RuleFile { name: "nap/count.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let counters = [SavedCounter { name: "nap:yawns", value: 3, day: 20_010_604 }];
+    let progress = ProgressView { camera_words: [0; 4], balance: MONEY, items: &[], counters: &counters };
+    let yawns = |sim: &Simulation<'_>| sim.counters().value("nap:yawns", sim.date());
+
+    let mut live = world.simulation_from(7, &progress);
+    live.set_world_seconds(11.0 * 3600.0);
+    live.set_sleeping(true);
+    for _ in 0..1200 {
+        live.step_routine(INTERVAL_MS).unwrap();
+        if !live.brain().sleeping {
+            break;
+        }
+    }
+    assert_eq!(yawns(&live), Some(0), "she woke while catching up");
+
+    let mut replayed = world.simulation_from(7, &progress);
+    replayed.restore_routine(&live.routine_image().unwrap()).unwrap();
+    assert_eq!(yawns(&replayed), Some(0));
 }
 
 /// A mod's counters stop at their `max`, reset as declared, are read by conditions, and stay in the save, also while

@@ -27,7 +27,7 @@ impl std::error::Error for RoutineError {}
 /// Maximum encoded checkpoint size, independent of input lengths.
 pub const MAX_ROUTINE_IMAGE_SIZE: usize = 4 * 1024 * 1024;
 /// Format identifier for the checkpoint, including its active face cues.
-const MAGIC: &[u8; 8] = b"OSROUT04";
+const MAGIC: &[u8; 8] = b"OSROUT05";
 
 pub(crate) const MAX_ROUTINE_CUES: usize = 4096;
 
@@ -165,7 +165,8 @@ impl<'a> Reader<'a> {
 }
 
 impl<'a> Simulation<'a> {
-    /// Encodes renderer-independent routine state, without the authoritative wallet or inventory.
+    /// Encodes renderer-independent routine state, without the authoritative wallet or inventory. Of the durable
+    /// progress it holds only the counters that reset when she wakes.
     ///
     /// # Errors
     /// Returns [`RoutineError::UnsafeChain`] when progression work is in flight, or
@@ -215,6 +216,10 @@ impl<'a> Simulation<'a> {
         for name in pending {
             out.text(name)?;
         }
+        out.len(self.brain.counters.wake_values().count())?;
+        for value in self.brain.counters.wake_values() {
+            out.u32(value);
+        }
         out.text(self.clothing)?;
         self.appearance.write_routine(&mut out)?;
         out.len(self.items.worn.len())?;
@@ -241,7 +246,8 @@ impl<'a> Simulation<'a> {
         out.finish()
     }
 
-    /// Restores a routine from the same content and build, keeping the current durable progress.
+    /// Restores a routine from the same content and build, keeping the current durable progress except the counters that
+    /// reset when she wakes, which are as the image has them.
     ///
     /// A failed restore may have modified the simulation; the caller must discard and rebuild it.
     /// Content and build identity must be checked by the enclosing persistence format.
@@ -315,6 +321,13 @@ impl<'a> Simulation<'a> {
         for _ in 0..input.len(self.rules.reactions().len())? {
             let index = reaction(&mut input)?;
             self.brain.pending.push(index);
+        }
+        let wake = self.brain.counters.wake_values().count();
+        if input.len(wake)? != wake {
+            return Err(RoutineError::Invalid);
+        }
+        for value in self.brain.counters.wake_values_mut() {
+            *value = input.u32()?;
         }
         self.clothing = self.tables.clothing(input.text(256)?).ok_or(RoutineError::Invalid)?;
         self.appearance.read_routine(self.tables, &mut input)?;
