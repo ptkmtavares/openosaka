@@ -41,6 +41,7 @@ macro_rules! world_of {
     };
 }
 
+mod accessories;
 mod debug;
 mod marker;
 pub(crate) mod routine;
@@ -625,9 +626,7 @@ impl<'a> Simulation<'a> {
         let owned = simulation.items.active("ending");
         simulation.actor.pose.set_gate("Tv", if owned { 0.0 } else { 1.0 });
         simulation.actor.pose.set_gate("tv2003lcdvc", if owned { 1.0 } else { 0.0 });
-        for (key, node) in tables.accessory_nodes() {
-            simulation.actor.pose.set_gate(node, if simulation.items.is_worn(key) { 1.0 } else { 0.0 });
-        }
+        simulation.sync_accessory_gates();
         simulation
     }
 
@@ -638,12 +637,6 @@ impl<'a> Simulation<'a> {
         for gate in self.appearance.node_gates() {
             self.actor.pose.set_gate(gate.node, gate.gate);
         }
-    }
-
-    /// Whether the accessory at `index` in constructor order is worn. Candidates are built in receiver order, so a receiver
-    /// position indexes `worn`.
-    fn accessory_worn(&self, index: usize) -> bool {
-        self.accessory_slots[index].is_some_and(|slot| self.items.worn[slot])
     }
 
     /// Enables or disables presentation-only action observations.
@@ -716,9 +709,7 @@ impl<'a> Simulation<'a> {
             Some(SceneStep::Running) | None => {}
         }
         self.lighting = self.clock.tick(self.tables, dt);
-        let mut worn_before = std::mem::take(&mut self.worn_before);
-        worn_before.clear();
-        worn_before.extend((0..self.accessory_slots.len()).map(|index| self.accessory_worn(index)));
+        self.remember_worn();
 
         let was_open = self.shop.is_open();
         let shop_al = !offline
@@ -781,13 +772,7 @@ impl<'a> Simulation<'a> {
             }
         }
         self.actor.callbacks.clear();
-        for (index, &before) in worn_before.iter().enumerate() {
-            let worn = self.accessory_worn(index);
-            if worn != before {
-                self.actor.pose.set_gate(self.tables.accessory_nodes()[index].1, if worn { 1.0 } else { 0.0 });
-            }
-        }
-        self.worn_before = worn_before;
+        self.sync_changed_accessories();
         if !offline && ending_requested {
             self.ending = Some(EndingScene::new(self.tables, self.ending_roll_period));
         }

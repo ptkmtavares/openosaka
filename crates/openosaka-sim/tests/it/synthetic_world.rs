@@ -218,6 +218,31 @@ fn granting_and_revoking_items_changes_ownership() {
     assert!(!sim.grant_item("no-such-item"), "an unknown item is refused");
 }
 
+/// What takes an accessory off between two updates hides its node at once: an update writes only what it changes.
+#[test]
+fn an_accessory_taken_off_by_a_command_is_hidden() {
+    let mut world = World::new();
+    let mut cap = world.model.transforms[1].clone();
+    "capGreenBeret".clone_into(&mut cap.name);
+    world.model.transforms.push(cap);
+    let mut sim = world.simulation(1);
+    let gate = |sim: &Simulation<'_>| {
+        let transforms = sim.actor().pose.transforms();
+        transforms.iter().find(|transform| transform.name() == "capGreenBeret").unwrap().render_gate()
+    };
+    type Change = fn(&mut Simulation<'_>);
+    let changes: [(&str, Change); 2] =
+        [("revoke", |sim| assert!(sim.revoke_item("greenCap"))), ("grant", |sim| assert!(sim.grant_item("greenCap")))];
+
+    for (name, change) in changes {
+        sim.wear_accessory("greenCap");
+        assert_eq!(gate(&sim), 1.0, "{name}: worn");
+        change(&mut sim);
+        assert!(!sim.items().is_worn("greenCap"), "{name}: off");
+        assert_eq!(gate(&sim), 0.0, "{name}: hidden");
+    }
+}
+
 #[test]
 fn a_forced_offer_is_bought_for_its_price_and_the_item_becomes_owned() {
     let world = World::new();

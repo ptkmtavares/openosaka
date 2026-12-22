@@ -38,25 +38,25 @@ impl Simulation<'_> {
     pub fn set_time_ratio(&mut self, ratio: f32) {
         self.clock.ratio = ratio;
     }
-    /// [`Items::grant`] on the running progression.
+    /// [`Items::grant`] on the running progression. An accessory granted again comes off.
     pub fn grant_item(&mut self, key: &str) -> bool {
-        self.items.grant(key)
+        let known = self.items.grant(key);
+        self.sync_accessory_gates();
+        known
     }
     /// Owns the accessory `key` and wears it alone, as `changeAcce` would had it drawn that one.
     pub fn wear_accessory(&mut self, key: &str) {
         self.items.grant(key);
         callbacks::unwear_active(&mut self.items);
         self.items.set_worn(key, true);
-        // An update syncs the scene gates only for what it changes itself.
-        for &(other, node) in self.tables.accessory_nodes() {
-            self.actor.pose.set_gate(node, if self.items.is_worn(other) { 1.0 } else { 0.0 });
-        }
+        self.sync_accessory_gates();
     }
     /// Receiver `vt+14(0)` for a known key; `false` for an unknown one.
     pub fn revoke_item(&mut self, key: &str) -> bool {
         let known = self.items.candidates.iter().any(|candidate| candidate.key == key);
         if known {
             self.items.deactivate(key);
+            self.sync_accessory_gates();
         }
         known
     }
