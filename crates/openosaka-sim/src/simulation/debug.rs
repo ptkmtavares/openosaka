@@ -1,7 +1,7 @@
 //! Debug hooks of a running [`Simulation`]. Each change goes through a mechanism the simulation already has (the
 //! controller queue, the item setters, the shop open, the `ending` callback's flag), so a changed state evolves by the
 //! normal rules; the queries change nothing.
-use super::{Simulation, World};
+use super::{Origin, Simulation, World};
 use crate::FactValue;
 use crate::action::ExpansionError;
 use crate::callbacks;
@@ -150,6 +150,7 @@ impl Simulation<'_> {
         let items = &self.items;
         let active = |key: &str| items.active(key);
         let world = world_of!(self, active);
-        self.brain.select(key, &world, &mut self.controller, &self.objects, &mut self.rng, false, interrupt)
+        let origin = Origin::Debug { interrupt };
+        self.brain.select(key, &world, &mut self.controller, &self.objects, &mut self.rng, origin)
     }
 }

@@ -271,7 +271,7 @@ fn scan<'r>(
         }
         let picked = if stage.draw { weighted_index(&weights[..len], call.next_u15()) } else { 0 };
         let key = stage.records[eligible[picked]].key.as_str();
-        if let Some(report) = report.as_deref_mut() {
+        if let Some(report) = report {
             key.clone_into(&mut report.picked);
         }
         Ok(key)

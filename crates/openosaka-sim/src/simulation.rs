@@ -50,6 +50,15 @@ const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
 /// spare.
 const COMMANDS_HINT: usize = 64;
 
+/// What selects a script.
+enum Origin {
+    /// The supplier drew it; `offline` while the catch-up of the time the game was closed runs.
+    Supplier { offline: bool },
+    /// A debug tool asked for it: with `interrupt`, the running action and the queue are abandoned first, once the
+    /// script has expanded.
+    Debug { interrupt: bool },
+}
+
 /// Actor-owned decision state read and written by root preparation.
 #[derive(Debug, Clone, Default)]
 pub struct Brain {
@@ -184,12 +193,11 @@ impl Brain {
         if key.is_empty() {
             return Ok(());
         }
-        self.select(key, world, controller, objects, rng, offline, false).map(drop)
+        self.select(key, world, controller, objects, rng, Origin::Supplier { offline }).map(drop)
     }
 
     /// Expands the script of `key` for the actor and queues its commands: the effect of selecting it applies and the
-    /// history counts it. With `interrupt`, the running action and the queue are abandoned first, once the script has
-    /// expanded. `false` when no script has the key or it queues nothing, which changes only the generator.
+    /// history counts it. `false` when no script has the key or it queues nothing, which changes only the generator.
     fn select(
         &mut self,
         key: &str,
@@ -197,9 +205,12 @@ impl Brain {
         controller: &mut Controller,
         objects: &Objects<'_>,
         rng: &mut Rng,
-        offline: bool,
-        interrupt: bool,
+        origin: Origin,
     ) -> Result<bool, ExpansionError> {
+        let (offline, interrupt) = match origin {
+            Origin::Supplier { offline } => (offline, false),
+            Origin::Debug { interrupt } => (false, interrupt),
+        };
         // The expansion works in a scratch the brain keeps, taken out so that the actor inputs can borrow the brain.
         let mut commands = std::mem::take(&mut self.commands);
         commands.clear();
