@@ -111,7 +111,7 @@ fn forced(
 ) -> Result<RunOut, AuditError> {
     let pointer = CameraPointer::default();
     let pose_entries: Vec<usize> = (0..builtin_entries().len())
-        .filter(|&i| matches!(builtin_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
+        .filter(|&i| matches!(builtin_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper { .. }))
         .collect();
     let all = cycles(&pose_entries, cfg.forced_stride);
     with_world(spec(cfg.content, mode, &pointer, FORCED_SEED, MEDIUM), |input| {

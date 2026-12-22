@@ -134,9 +134,11 @@ data:extend {
   its own. A mod's walk goes straight to the target; only the game's `walk` and `walkSleep00` go around the furniture.
 - An `action` of `kind = "wrapper"` plays its clip and moves a node of a room object, `child`, under `parent`, with its
   translation and rotation set to zero: at the start when `at_set = true`, and when the next action takes over when
-  `false`. The game takes a carton in her hand with `parent = "osakaHandlingL", child = "milkHandling", at_set = false`
-  and puts it back with `parent = "milkInit", at_set = true`. The nodes are the ones
-  `openosaka mod targets --model MILK` lists; `child` is a node of a room object, and `parent` cannot be under it.
+  `false`. It needs `zero_root` as a `clip` does: `false` for a gesture made where she stands, `true` for a clip
+  authored at a room position, as the game's own wrappers are. The game takes a carton in her hand with
+  `parent = "osakaHandlingL", child = "milkHandling", at_set = false` and puts it back with
+  `parent = "milkInit", at_set = true`. The nodes are the ones `openosaka mod targets --model MILK` lists; `child` is a
+  node of a room object, and `parent` cannot be under it.
 - A `face` binds an image under `textures/` to a selector value. A script shows it with the `face` command, whose
   parameters are a delay in milliseconds and then pairs of a face, by name or number, and a duration in milliseconds:
   `a.emit("face", 0, "dance:smile", 1500)`. It starts with the next action in the queue.
@@ -449,9 +451,9 @@ room, hidden, until a script or a clip shows it:
 ```lua
 data:extend {
   { type = "prop", name = "tako:pick", model = "TAKOPICK", element = "takoPick_root" },
-  { type = "action", name = "tako:take", kind = "wrapper", group = "osakaMilkHandle00",
+  { type = "action", name = "tako:take", kind = "wrapper", group = "osakaMilkHandle00", zero_root = false,
     parent = "osakaHandlingL", child = "takoPickHandling", at_set = false },
-  { type = "action", name = "tako:put", kind = "wrapper", group = "osakaMilkRelease00",
+  { type = "action", name = "tako:put", kind = "wrapper", group = "osakaMilkRelease00", zero_root = false,
     parent = "takoPickInit", child = "takoPickHandling", at_set = true },
   { type = "script", name = "tako:turn", run = function(a)
     a.show("tako:pick")

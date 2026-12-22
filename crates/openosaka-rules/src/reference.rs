@@ -324,11 +324,11 @@ fn commands(out: &mut String) {
     let _ = writeln!(
         out,
         "\n### Wrappers\n\nThe parameters of a clip. Each also moves `child` under `parent`, when it starts if `at_set`, \
-         else when the next action takes over.\n\n| Command | Clip group | `parent` | `child` | `at_set` |\n\
+         else when the next action takes over. The game's wrappers all have `zero_root`: they play where their clip was authored.\n\n| Command | Clip group | `parent` | `child` | `at_set` |\n\
          |---|---|---|---|---|"
     );
     for action in actions {
-        if let ActionKindDef::Wrapper { parent, child, at_set } = &action.kind {
+        if let ActionKindDef::Wrapper { parent, child, at_set, .. } = &action.kind {
             let name = command_name(action);
             let _ = writeln!(out, "| {name} | `{}` | `{parent}` | `{child}` | `{at_set}` |", action.group);
         }

@@ -107,8 +107,10 @@ pub enum ActionKindDef {
         /// The `+8c` word, constructor argument 5.
         rate: f32,
     },
-    /// A wrapper: the clip path with `+10 = 1`, re-parenting a prop.
+    /// A wrapper: the clip path, re-parenting a prop.
     Wrapper {
+        /// Byte `+10`, which the original's wrapper constructor always sets.
+        zero_root: bool,
         /// The `+7c` node the setter or the retire hook re-parents.
         parent: String,
         /// The `+80` node it re-parents under it.
@@ -344,11 +346,12 @@ pub(super) fn declare_action(
         }
         "wrapper" => (
             ActionKindDef::Wrapper {
+                zero_root: required_flag(prototype, "zero_root", what)?,
                 parent: required_text(prototype, "parent", what)?,
                 child: required_text(prototype, "child", what)?,
                 at_set: required_flag(prototype, "at_set", what)?,
             },
-            &["group", "parent", "child", "at_set", "teleports"],
+            &["group", "zero_root", "parent", "child", "at_set", "teleports"],
         ),
         "wait" => (ActionKindDef::Wait, &[]),
         "fade" => (ActionKindDef::Fade, &[]),

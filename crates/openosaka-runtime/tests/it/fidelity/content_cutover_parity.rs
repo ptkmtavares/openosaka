@@ -375,7 +375,9 @@ fn the_face_selector_and_node_visibility_match_the_original_per_flow_and_clip() 
         );
     }
     let mut clips = serde_json::Map::new();
-    for entry in TABLES.base_entries().iter().filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper)) {
+    for entry in
+        TABLES.base_entries().iter().filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper { .. }))
+    {
         let trace = clip_trace(entry.action);
         clips.insert(
             entry.action.to_owned(),

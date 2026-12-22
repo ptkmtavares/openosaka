@@ -804,7 +804,8 @@ pub(crate) const KINDS: &[Kind] = &[
                 "zero_root",
                 Shape::Boolean,
                 false,
-                "For a `clip`, which needs it: use an absolute root instead of starting at the actor's position.",
+                "For a `clip` or a `wrapper`, which need it: use the clip's own root, a position of the room, instead of \
+                 starting at the actor's position.",
             ),
             field(
                 "rate",
@@ -1042,7 +1043,7 @@ mod tests {
         match (kind, field) {
             ("action", "rate") => r#"kind = "walk", rate = 1, group = "probe","#,
             ("action", "parent" | "child" | "at_set") => {
-                r#"kind = "wrapper", parent = "p", child = "c", at_set = true, group = "probe","#
+                r#"kind = "wrapper", zero_root = true, parent = "p", child = "c", at_set = true, group = "probe","#
             }
             ("action", _) => r#"kind = "clip", zero_root = true, group = "probe","#,
             _ => "",

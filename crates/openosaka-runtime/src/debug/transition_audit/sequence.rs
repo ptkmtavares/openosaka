@@ -79,7 +79,7 @@ fn entry_of(name: &str) -> Option<usize> {
 
 /// Registry entries that carry or hold the actor's pose: the ones a transition is judged between.
 fn pose_bearing(entry: usize) -> bool {
-    matches!(builtin_entries()[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper | Kind::Wait)
+    matches!(builtin_entries()[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper { .. } | Kind::Wait)
 }
 
 /// The builders' own queues, every branch they take within [`SEQUENCE_DRAWS`] draws. A script that does not start with a walk gets

@@ -1031,7 +1031,7 @@ mod tests {
         ] {
             let source = format!(
                 r#"data:extend {{ {{ type = "action", name = "grip:take", kind = "wrapper", group = "grab",
-                    parent = "{parent}", child = "{child}", at_set = true }} }}"#
+                    zero_root = false, parent = "{parent}", child = "{child}", at_set = true }} }}"#
             );
             let ruleset = Ruleset::with_mods(&[mod_with("grip", &source)]).expect("the rules load");
             let assets = Listed { nodes: &[], textures: &[], models: &[], groups: &["grab"] };

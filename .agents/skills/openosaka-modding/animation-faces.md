@@ -6,8 +6,9 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
   with a uniquely named clip. Wire a script or other consumer. Preserve required stock actions and check references
   before removing anything. Use the exact clip spelling.
 - A new action is a `clip`, a `walk` with a `rate` (the script gives `x` and `z`), or a `wrapper` that moves a node of a
-  room object into a hand and back. A take needs its put-back, or the object stays in the hand. Read the node names from
-  `mod targets --model`, and watch the object in a capture.
+  room object into a hand and back, with `zero_root = false` for a gesture made where she stands. A take needs its
+  put-back, or the object stays in the hand. Read the node names from `mod targets --model`, and watch the object and
+  `world_state`'s `position` in captures.
 - For an object nobody buys, declare a [`prop`](../../../docs/modding/Rules.md#props): hidden until `a.show` or a clip's
   `visible` track on its element, and moved into a hand by `wrapper` actions like any room object. Hide it again at the
   end of the script.

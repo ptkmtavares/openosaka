@@ -371,7 +371,7 @@ An actor action. A mod adds one under its own name or edits the clip group of a 
 |---|---|---|---|
 | `kind` | `"clip"`, `"walk"`, `"wrapper"` | yes | The kind of an action added by a mod. |
 | `group` | name of a clip group | yes | The animation clip group. |
-| `zero_root` | boolean | no | For a `clip`, which needs it: use an absolute root instead of starting at the actor's position. |
+| `zero_root` | boolean | no | For a `clip` or a `wrapper`, which need it: use the clip's own root, a position of the room, instead of starting at the actor's position. |
 | `rate` | number | no | For a `walk`, which needs it: the room units she moves per tick, above 0. The game's walk is 0.936292 and the sleepy one 0.4355638. |
 | `parent` | string | no | For a `wrapper`, which needs it: the node that takes `child`, a hand such as `osakaHandlingR`, a node of a room object to put it back, or the actor's element `osaka_mdl_root`. |
 | `child` | string | no | For a `wrapper`, which needs it: the node of a room object that is moved, with its translation and rotation set to zero. |
@@ -665,7 +665,7 @@ Optionally how long the clip plays, once without: a number of times, `"500t"` fo
 
 ### Wrappers
 
-The parameters of a clip. Each also moves `child` under `parent`, when it starts if `at_set`, else when the next action takes over.
+The parameters of a clip. Each also moves `child` under `parent`, when it starts if `at_set`, else when the next action takes over. The game's wrappers all have `zero_root`: they play where their clip was authored.
 
 | Command | Clip group | `parent` | `child` | `at_set` |
 |---|---|---|---|---|

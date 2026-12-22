@@ -540,7 +540,7 @@ mod tests {
             ),
             ("data:extend { { type = \"alternative\", name = \"n\", pairs = { { \"m\" } } } }", "two strings"),
             (
-                "data:extend { { type = \"action\", name = \"x\", kind = \"wrapper\", group = \"g\", child = \"c\", at_set = true } }",
+                "data:extend { { type = \"action\", name = \"x\", kind = \"wrapper\", group = \"g\", zero_root = false, child = \"c\", at_set = true } }",
                 "parent",
             ),
             ("data:extend { { type = \"action\", name = \"x\", kind = \"wait\", rate = 1 } }", "`rate`"),

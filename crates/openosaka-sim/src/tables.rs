@@ -122,9 +122,9 @@ impl<'r> Tables<'r> {
             let kind = match &action.kind {
                 ActionKindDef::Clip { zero_root } => Kind::Clip { zero_root: *zero_root },
                 ActionKindDef::Walk { rate } => Kind::Walk { rate: *rate },
-                ActionKindDef::Wrapper { parent, child, at_set } => {
+                ActionKindDef::Wrapper { zero_root, parent, child, at_set } => {
                     wrappers.push(Binding { action: name, parent, child, at_set: *at_set });
-                    Kind::Wrapper
+                    Kind::Wrapper { zero_root: *zero_root }
                 }
                 ActionKindDef::Wait => Kind::Wait,
                 ActionKindDef::Fade => Kind::Fade,

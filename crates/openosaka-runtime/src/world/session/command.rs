@@ -184,7 +184,7 @@ pub fn actions<'r>(tables: &Tables<'r>) -> Vec<ActionInfo<'r>> {
             kind: match entry.kind {
                 Kind::Clip { .. } => ActionKind::Clip,
                 Kind::Walk { .. } => ActionKind::Walk,
-                Kind::Wrapper => ActionKind::Wrapper,
+                Kind::Wrapper { .. } => ActionKind::Wrapper,
                 Kind::Wait => ActionKind::Wait,
                 Kind::Fade => ActionKind::Fade,
                 Kind::Callback(_) => ActionKind::Callback,
@@ -229,14 +229,16 @@ pub fn items<'r>(tables: &Tables<'r>) -> Vec<ItemInfo<'r>> {
 
 /// Whether the registry action `name` is an animation clip (a clip, or a wrapper that plays one).
 pub(super) fn is_clip(tables: &Tables<'_>, name: &str, layers: Layers) -> bool {
-    tables.entries(layers).any(|entry| entry.action == name && matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
+    tables
+        .entries(layers)
+        .any(|entry| entry.action == name && matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper { .. }))
 }
 
 /// Every clip action name, for the error that lists the valid ones.
 pub(super) fn clip_names(tables: &Tables<'_>, layers: Layers) -> Vec<String> {
     tables
         .entries(layers)
-        .filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper))
+        .filter(|entry| matches!(entry.kind, Kind::Clip { .. } | Kind::Wrapper { .. }))
         .map(|entry| entry.action.to_owned())
         .collect()
 }

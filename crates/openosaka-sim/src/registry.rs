@@ -24,9 +24,12 @@ pub enum Kind {
         /// `+8c` word, argument 5.
         rate: f32,
     },
-    /// `00403e90`, vtable `004e3698`: the clip path with `+10 = 1` for Osaka's pose. Its
-    /// companion prop resources (`+7c/+80`) are item animation, outside the actor pose.
-    Wrapper,
+    /// `00403e90`, vtable `004e3698`: the clip path for Osaka's pose. Its companion prop
+    /// resources (`+7c/+80`) are item animation, outside the actor pose.
+    Wrapper {
+        /// Byte `+10`; the original's constructor always sets it.
+        zero_root: bool,
+    },
     /// `00404130`, vtable `004e36bc`.
     Wait,
     /// `004042c0`, vtable `004e36e0`: the `fadeColor` timer (pose-free).
@@ -122,7 +125,7 @@ fn pose_free_object<'a>(kind: Kind) -> Option<Box<dyn Action + 'a>> {
         Kind::Wait => Some(Box::new(WaitAction::default())),
         Kind::Fade => Some(Box::new(FadeAction::new())),
         Kind::Callback(callback) => Some(Box::new(CallbackAction::new(callback))),
-        Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper => None,
+        Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper { .. } => None,
     }
 }
 
@@ -174,8 +177,8 @@ pub fn build<'a>(
         let object: Box<dyn Action + 'a> = match entry.kind {
             Kind::Clip { zero_root } => Box::new(ClipAction::new(tracks, stored, zero_root)),
             Kind::Walk { rate } => Box::new(WalkAction::new(tracks, stored, rate)),
-            Kind::Wrapper => {
-                let clip = ClipAction::new(tracks, stored, true);
+            Kind::Wrapper { zero_root } => {
+                let clip = ClipAction::new(tracks, stored, zero_root);
                 let binding = wrapper_binding(tables, entry.action);
                 let bind = (pose.index_of(binding.parent), pose.index_of(binding.child));
                 Box::new(WrapperAction::new(clip, bind, binding.at_set))

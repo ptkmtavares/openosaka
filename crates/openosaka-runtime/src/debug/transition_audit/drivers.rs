@@ -234,7 +234,7 @@ pub(super) fn forced(
 ) -> Result<Output, AuditError> {
     let pointer = CameraPointer::default();
     let pose_entries: Vec<usize> = (0..builtin_entries().len())
-        .filter(|&i| matches!(builtin_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper))
+        .filter(|&i| matches!(builtin_entries()[i].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper { .. }))
         .collect();
     let mut all = cycles(&pose_entries, cfg.stride);
     // Worker `w` runs cycles `w, w + workers, ...` in order on one persistent world, so a run is deterministic for a thread
