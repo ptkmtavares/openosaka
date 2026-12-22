@@ -364,35 +364,11 @@ fn handle<'s>(
                 return Err(Failure::Refused(format!("passes {passes} is above the limit of {MAX_PASSES} per call")));
             }
             session.step(passes)?;
-            let events: Vec<Value> = session.drain_events().map(|event| view::event(&event)).collect();
-            ok(json!({
-                "state": view::state(&session.state()),
-                "events": events,
-            }))
+            ok(step_answer(session))
         }
-        Request::State => {
-            let mut state = view::state(&session.state());
-            state["physics"] = view::physics(&session.physics());
-            ok(state)
-        }
-        Request::Drain => ok(Value::Array(session.drain_events().map(|event| view::event(&event)).collect())),
-        Request::Commands(build) => {
-            let commands = build(&session.state());
-            let total = commands.len();
-            for (applied, command) in commands.into_iter().enumerate() {
-                session.command(command).map_err(|error| {
-                    let applied = if applied == 0 {
-                        String::new()
-                    } else {
-                        format!(" ({applied} of {total} commands were applied before it)")
-                    };
-                    Failure::Refused(format!("{error}{applied}"))
-                })?;
-            }
-            ok(
-                json!({ "applied": total, "takes_effect": "at the next world_step", "state": view::state(&session.state()) }),
-            )
-        }
+        Request::State => ok(state_answer(session)),
+        Request::Drain => ok(drain_answer(session)),
+        Request::Commands(build) => apply(session, build).map_err(Failure::Refused).and_then(ok),
         Request::ConfigGet => ok(config(setup, Some(session))),
         Request::Capture => {
             let (png, (width, height)) = capture.png(session).map_err(Failure::Refused)?;
@@ -437,6 +413,41 @@ fn handle<'s>(
         }
         Request::Start(_) | Request::Stop => unreachable!("handled by the caller"),
     }
+}
+
+/// What `world_step` answers once its ticks have run.
+pub(super) fn step_answer(session: &mut Session<'_>) -> Value {
+    let events = drain_answer(session);
+    json!({ "state": view::state(&session.state()), "events": events })
+}
+
+/// What `world_state` answers.
+pub(super) fn state_answer(session: &mut Session<'_>) -> Value {
+    let mut state = view::state(&session.state());
+    state["physics"] = view::physics(&session.physics());
+    state
+}
+
+/// What `events_drain` answers: the events since the last drain.
+pub(super) fn drain_answer(session: &mut Session<'_>) -> Value {
+    Value::Array(session.drain_events().map(|event| view::event(&event)).collect())
+}
+
+/// Applies the commands of a tool that changes the world, and what such a tool answers.
+pub(super) fn apply(session: &mut Session<'_>, build: Commands) -> Result<Value, String> {
+    let commands = build(&session.state());
+    let total = commands.len();
+    for (applied, command) in commands.into_iter().enumerate() {
+        session.command(command).map_err(|error| {
+            let applied = if applied == 0 {
+                String::new()
+            } else {
+                format!(" ({applied} of {total} commands were applied before it)")
+            };
+            format!("{error}{applied}")
+        })?;
+    }
+    Ok(json!({ "applied": total, "takes_effect": "at the next world_step", "state": view::state(&session.state()) }))
 }
 
 /// What `config_get` reports: the server's paths, the effective settings, the build and (with a world) its options.

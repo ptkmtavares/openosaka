@@ -28,7 +28,8 @@ use std::{error::Error, path::PathBuf};
 
 use openosaka_config::{Backend, Fit, Fullscreen, MenuKind, Pacing, Persistence, Settings};
 use openosaka_content::ContentStore;
-use openosaka_runtime::{CameraPointer, Console, WorldSpec, headless, with_world_recovering};
+use openosaka_runtime::session::Director;
+use openosaka_runtime::{CameraPointer, Console, WorldInput, WorldSpec, headless, with_world, with_world_recovering};
 #[cfg(feature = "window")]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "window")]
@@ -97,6 +98,8 @@ pub(crate) struct Options {
     /// Lines the previous run could not finish before it restarted this one: the menu shows them when it first opens.
     #[cfg_attr(not(feature = "window"), expect(dead_code, reason = "only the menu of the window shows them"))]
     pub notices: Vec<String>,
+    /// The calls of `play --scenario`, made on the window's world.
+    pub director: Option<Box<dyn Director>>,
 }
 
 /// The directories the settings file may not live in or alias: the content directory and the mods directory (sources,
@@ -105,7 +108,7 @@ pub(crate) fn settings_protected(content: &std::path::Path, settings: &Settings)
     vec![content.to_path_buf(), settings.mods_dir()]
 }
 
-pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "window")]
     let began = Instant::now();
     if options.pacing == Pacing::Original && options.settings.game.speed_milli != openosaka_config::MILLI {
@@ -150,7 +153,8 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
         console: Console::to(&print_line),
         journal: options.journal.clone(),
     };
-    let exit = with_world_recovering(spec, |input| -> Result<Exit, Box<dyn Error>> {
+    let director = options.director.take();
+    let run_world = |input: WorldInput<'_>| -> Result<Exit, Box<dyn Error>> {
         match options.headless_passes {
             Some(passes) => headless(&mut input.build()?, passes).map(|()| Exit::Closed(no_ops())).map_err(Into::into),
             #[cfg(feature = "window")]
@@ -165,7 +169,18 @@ pub(crate) fn run(options: Options) -> Result<(), Box<dyn Error>> {
             #[cfg(not(feature = "window"))]
             None => unreachable!("a window run is refused above"),
         }
-    })?;
+    };
+    let exit = match director {
+        None => with_world_recovering(spec, run_world)?,
+        // A scenario tests the mods it was given: a world without one of them is a failure, not a fallback.
+        Some(director) => with_world(spec, |mut input| {
+            if let Some(reason) = &input.fallback {
+                return Err(reason.clone().into());
+            }
+            input.director = Some(director);
+            run_world(input)
+        })?,
+    };
     // The world has saved and let go of the content and the profile: what the menu queued can touch them now.
     drop(content);
     #[cfg(feature = "window")]

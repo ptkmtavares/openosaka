@@ -25,6 +25,7 @@ use super::input::CameraPointer;
 use super::lighting::LampTransition;
 use super::profile;
 use super::routine;
+use super::session::Director;
 use super::transition::Transition;
 use crate::journal::{self, Journal, JournalSpec, ModEntry};
 use crate::persistence::ProfileStore;
@@ -105,6 +106,9 @@ pub struct WorldInput<'s> {
     pub journal: Option<Arc<Journal>>,
     /// The mod whose rule stops the world, for [`with_world_recovering`] ([`blame`]).
     culprit: &'s OnceLock<String>,
+    /// Commands and observes the world while the pass thread of the modern game clock plays it; `None` leaves it to
+    /// itself. A [`super::session::Session`] and the coupled original pacing ignore it.
+    pub director: Option<Box<dyn Director>>,
 }
 
 /// Records in `culprit` the mod accountable for a failed step, if a mod's rule made it fail. The world records it where
@@ -187,6 +191,7 @@ impl<'s> WorldInput<'s> {
             replay_routine: None,
             initialize: None,
             console: Console::silent(),
+            director: None,
             ..*self
         }
         .assemble(false)
@@ -723,6 +728,7 @@ where
         console: if spec.headless { spec.console } else { Console::silent() },
         fallback,
         culprit,
+        director: None,
         start: Start {
             seed,
             clock: WorldClock {

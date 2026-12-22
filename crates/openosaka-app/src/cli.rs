@@ -168,6 +168,17 @@ pub(crate) struct DeveloperArgs {
     /// Left click at window pixel (X, Y) once UPDATE updates have run; repeatable
     #[arg(long, num_args = 3, value_names = ["UPDATE", "X", "Y"], allow_negative_numbers = true)]
     pub click: Vec<i64>,
+    /// Play the calls of a `debug run` scenario in the window, to watch what it tests. Its first call, `world_start`,
+    /// gives the seed, the time of day, the canvas and the save (none unless it names a `profile`)
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["seed", "world_seconds", "persistence", "saves_dir", "recover_backup", "headless", "capture", "click"]
+    )]
+    pub scenario: Option<PathBuf>,
+    /// Play the calls after `world_start` again each time the scenario ends
+    #[arg(long = "loop", requires = "scenario")]
+    pub repeat_scenario: bool,
 }
 
 impl DeveloperArgs {
@@ -199,7 +210,7 @@ impl DeveloperArgs {
 
     /// Whether any developer option was given.
     pub(crate) fn any(&self) -> bool {
-        self.headless.is_some() || self.capture.is_some() || !self.click.is_empty()
+        self.headless.is_some() || self.capture.is_some() || !self.click.is_empty() || self.scenario.is_some()
     }
 }
 
@@ -685,6 +696,11 @@ mod tests {
         let Some(Command::Play(play)) = capture.command else { panic!("not play") };
         assert_eq!(play.developer.capture().unwrap(), Some((9, PathBuf::from("out.ppm"))));
         assert!(parse_from(&["play", "--headless", "1", "--capture", "1", "a"]).is_err());
+        assert!(parse_from(&["play", "--scenario", "s.jsonl", "--loop"]).is_ok());
+        for refused in [["--seed", "3"], ["--headless", "1"], ["--persistence", "off"]] {
+            assert!(parse_from(&["play", "--scenario", "s.jsonl", refused[0], refused[1]]).is_err(), "{refused:?}");
+        }
+        assert!(parse_from(&["play", "--loop"]).is_err());
         assert!(parse_from(&["play", "--world-seconds", "86400"]).is_err());
         assert!(parse_from(&["play", "--backend", "vulkan"]).is_err(), "--backend became --set graphics.backend");
     }

@@ -121,6 +121,18 @@ got, and exits with a non-zero status. Only the fields you name are compared. An
 so `"expect":{"items":["milk"]}` passes when Osaka owns milk and more; `[]` requires an empty array.
 `openosaka debug tools` lists the calls and their arguments.
 
+The same file plays in the game's window, with sound, to watch what the test checks:
+
+```sh
+openosaka play --scenario test-tap.jsonl --loop --config recipe-settings.toml --set paths.mods=./recipe-mods
+```
+
+A `world_step` of N passes lets the window play N updates before the next call, so give the last one enough time to
+watch: 180 passes are three seconds. `--loop` runs the calls after `world_start` again each time they end; without it
+the game goes on by itself after the last call. The first call must be `world_start`, which also picks the seed, the
+time of day and the canvas; the window saves nothing unless it names a `profile`. Calls that draw or list, such as
+`frame_capture`, are left out, and a call that is refused or misses its expectations closes the window with an error.
+
 ## Place a decoration
 
 ```sh

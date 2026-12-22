@@ -14,6 +14,7 @@ use openosaka_sim::{
 
 use super::canvas::CanvasError;
 use super::profile::ProfileError;
+use super::session::DirectorError;
 
 /// Why a world could not be built, advanced or ended.
 #[derive(Debug)]
@@ -56,6 +57,8 @@ pub enum WorldError {
     Poisoned(&'static str),
     /// The world was handed to the frontend twice.
     HandedOver,
+    /// The [`Director`](super::session::Director) of the run stopped it.
+    Directed(DirectorError),
 }
 
 impl fmt::Display for WorldError {
@@ -80,6 +83,7 @@ impl fmt::Display for WorldError {
             Self::NoAudioFeature => f.write_str("this build has no `audio` feature"),
             Self::Poisoned(what) => write!(f, "{what} poisoned"),
             Self::HandedOver => f.write_str("internal error: the world was handed over twice"),
+            Self::Directed(error) => error.fmt(f),
         }
     }
 }
@@ -99,6 +103,7 @@ impl std::error::Error for WorldError {
             Self::Canvas(error) => Some(error),
             Self::Profile(error) | Self::FinalSave(error) => Some(error),
             Self::Pass(error) => Some(error.as_ref()),
+            Self::Directed(error) => Some(error),
             Self::Contract(_) | Self::NoAudioEngine | Self::NoAudioFeature | Self::Poisoned(_) | Self::HandedOver => {
                 None
             }

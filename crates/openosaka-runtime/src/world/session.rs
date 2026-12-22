@@ -55,6 +55,7 @@
 //! [`Profile::Directory`], or grants items with debug commands.
 mod command;
 mod config;
+mod director;
 mod error;
 mod state;
 
@@ -92,6 +93,7 @@ pub use command::{
     ActionInfo, ActionKind, Command, ItemInfo, MAX_SPEED, MAX_TIME_RATIO, Setting, Timing, actions, items,
 };
 pub use config::{Canvas, Profile, SessionConfig};
+pub use director::{Director, DirectorError};
 pub use openosaka_scene::physics::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
 pub use state::{Event, EventKind, GameClock, Offer, OfferPhase, Options, Reach, WorldState};
 
@@ -187,22 +189,7 @@ impl<'s> Session<'s> {
             let assets = input.assets;
             let mut world = input.build()?;
             world.set_prepare_presentation(false);
-            world.audio.recorded = Some(Vec::with_capacity(AUDIO_HINT));
-            if let Some(events) = &mut world.sound_events {
-                events.recorded = Some(Vec::new());
-            }
-            let watch = Watch::new(&world);
-            let mut session = Session {
-                world,
-                assets,
-                watch,
-                canvas_changed: false,
-                events: Vec::with_capacity(EVENT_LOG_HINT),
-                speed: 1.0,
-                carry: 0.0,
-                paused: false,
-                shown: None,
-            };
+            let mut session = Session::adopt(world, assets);
             let value = run(&mut session)?;
             session.world.finish().map_err(WorldError::FinalSave)?;
             Ok(value)

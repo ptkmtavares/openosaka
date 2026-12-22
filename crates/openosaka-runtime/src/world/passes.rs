@@ -21,6 +21,7 @@ use super::autonomous::Autonomous;
 use super::build::WorldInput;
 use super::diagnostics::report;
 use super::error::WorldError;
+use super::session::{Director, DirectorError, Session};
 use super::shared::{Frame, ORIGINAL_SPEED_MILLI, Shared, Wake};
 use crate::background::Background;
 
@@ -56,11 +57,21 @@ fn run_passes<'s>(
     capture_after: Option<u64>,
     background: &Background<'_>,
 ) -> Result<(), WorldError> {
+    let mut input = input;
+    let director = input.director.take();
+    let assets = input.assets;
     let mut world = input.build()?;
     shared.publish(world.initial_frame()?);
     // A frontend that is already gone ends the run before its first pass; the journal records the end either way.
     if wake(Wake::Pass) {
-        drive_passes(&mut world, shared, wake, clock, capture_after, background)?;
+        match director {
+            Some(director) => {
+                let mut session = Session::adopt(world, assets);
+                drive_directed(&mut session, director, shared, wake, clock)?;
+                world = session.into_world();
+            }
+            None => drive_passes(&mut world, shared, wake, clock, capture_after, background)?,
+        }
     }
     world.journal_end("quit", None);
     // Every frontend calls `Shared::finish` right after its loop returns.
@@ -195,6 +206,65 @@ fn drive_passes<'s>(
         report(world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
         if !wake(Wake::Pass) {
             break;
+        }
+    }
+    Ok(())
+}
+
+/// [`drive_passes`] with a [`Director`](super::session::Director): one tick of the game clock at a time through the
+/// director's [`Session`], so that its calls fall exactly between updates. A directed window is there to be watched:
+/// it draws every tick and never batches while hidden.
+fn drive_directed<'s>(
+    session: &mut Session<'s>,
+    director: Box<dyn Director>,
+    shared: &Shared<'s>,
+    wake: &(dyn Fn(Wake) -> bool + Sync),
+    clock: Instant,
+) -> Result<(), WorldError> {
+    let mut game = GameClock::default();
+    let mut ticks = (game.us(clock.elapsed(), game_speed(shared)) / TICK_US) as u64;
+    let mut director = Some(director);
+    // Ticks left before the director is called again.
+    let mut wait_ticks = 0;
+    let mut last_report = 0;
+    while !shared.stop.load(Ordering::Acquire) {
+        let Some(resumed) = shared.apply_pause(session.world_mut(), wake)? else { break };
+        let speed = game_speed(shared);
+        let now = game.us(clock.elapsed(), speed);
+        // Paused time is never caught up.
+        if resumed {
+            ticks = (now / TICK_US) as u64;
+        }
+        let due = owed(ticks, now);
+        if due == 0 {
+            thread::sleep(Duration::from_secs_f64(wait_us(ticks, 1, now, speed) / US_PER_SECOND).min(MAX_SLEEP));
+            continue;
+        }
+        // A stall is not caught up beyond `MAX_CATCH_UP_BATCHES` ticks.
+        ticks += due.saturating_sub(MAX_CATCH_UP_BATCHES) + 1;
+        if wait_ticks == 0
+            && let Some(active) = &mut director
+        {
+            match active.direct(session).map_err(WorldError::Directed)? {
+                Some(next) => wait_ticks = next.get(),
+                None => director = None,
+            }
+        }
+        wait_ticks = wait_ticks.saturating_sub(1);
+        let before = session.world_mut().sim.updates();
+        session.world_mut().set_prepare_presentation(true);
+        session.step(1).map_err(|error| WorldError::Directed(DirectorError::new(error.to_string())))?;
+        if director.is_none() {
+            // Nobody reads the events any more.
+            drop(session.drain_events());
+        }
+        // A paused or slowed session runs no update on some ticks, and there is nothing new to show.
+        if session.world_mut().sim.updates() != before {
+            publish_frame(session.world_mut(), shared, clock, None)?;
+            report(session.world_mut(), clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
+            if !wake(Wake::Pass) {
+                break;
+            }
         }
     }
     Ok(())

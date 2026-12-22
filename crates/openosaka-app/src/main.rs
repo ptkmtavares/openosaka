@@ -70,8 +70,8 @@ use std::{error::Error, io, path::PathBuf, process, sync::OnceLock};
 use clap::CommandFactory;
 use cli::{Cli, Command, ImportArgs, ModCommand, PlayArgs};
 use debug_args::{AuditCommand, DebugCommand};
-use openosaka_config::{Mode, Overrides, Settings, cli::SettingsArgs};
-use openosaka_runtime::{diagnostics, journal::JournalSpec};
+use openosaka_config::{Mode, Overrides, Persistence, Settings, cli::SettingsArgs};
+use openosaka_runtime::{diagnostics, journal::JournalSpec, session::Director};
 
 /// The session directory of this run, once its journal exists: where the crash hook writes `crash.json`.
 static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -559,7 +559,15 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         (Err(message), _) | (_, Err(message)) => cli::usage_error(message),
     };
     let _span = tracing::info_span!(target: "openosaka::startup", "startup").entered();
+    let mut settings_args = settings_args.clone();
+    let scenario =
+        developer.scenario.as_deref().map(|file| scenario_play(&mut settings_args, file, developer.repeat_scenario));
+    let scenario = scenario.transpose()?;
+    let settings_args = &settings_args;
     let mut settings = settings_args.load(Some(Mode::Window))?;
+    if scenario.is_some() && settings.game.pacing != openosaka_config::Pacing::Modern {
+        return Err("--scenario needs the modern game clock: add --set game.pacing=modern".into());
+    }
     let headless_passes = developer.headless;
     // The plugin records its own run: a wallpaper handoff opens a capture here only when it fails.
     let wallpaper_handoff = cfg!(feature = "wallpaper") && settings.mode == Mode::Wallpaper;
@@ -586,7 +594,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
             let handoff = (|| -> Result<(), AppError> {
                 resolve(&settings)?;
                 if developer.any() || world_seconds.is_some() {
-                    return Err("--headless, --capture, --click and --world-seconds are window-only and cannot be used with app.mode = \"wallpaper\"".into());
+                    return Err("--headless, --capture, --click, --scenario and --world-seconds are window-only and cannot be used with app.mode = \"wallpaper\"".into());
                 }
                 content_dir(settings_args, &mut settings, launch)?;
                 run_wallpaper_plugin(&openosaka_config::cli::frontend_args(
@@ -608,7 +616,11 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         #[cfg(not(feature = "wallpaper"))]
         compiled_out("wallpaper", "app.mode = \"wallpaper\" (running as an ordinary window instead)");
     }
-    let persistence = resolve(&settings)?;
+    // A scenario names its own save, so that watching it never writes the player's.
+    let persistence = match &scenario {
+        Some(scenario) => scenario.persistence.clone(),
+        None => resolve(&settings)?,
+    };
     let content = content_dir(settings_args, &mut settings, launch)?;
     let overrides: Overrides = settings_args.overrides();
     let frontend = match (headless_passes, &capture) {
@@ -616,7 +628,9 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         (None, Some(_)) => "capture",
         (None, None) => "window",
     };
-    let journal = JournalSpec::for_play(frontend, build_info(), &settings, &overrides);
+    // A journal could not replay the calls a scenario makes.
+    let journal =
+        scenario.is_none().then(|| JournalSpec::for_play(frontend, build_info(), &settings, &overrides)).flatten();
     if let Some(journal) = &journal {
         // Set once per process: nothing else sets it before this point.
         drop(SESSION_DIR.set(journal.dir.clone()));
@@ -658,12 +672,12 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     );
     let options = simulate::Options {
         content,
-        seed: seed.or(settings.game.seed),
+        seed: scenario.as_ref().map(|scenario| scenario.seed).or(seed).or(settings.game.seed),
         backend: settings.graphics.backend,
         fit: settings.fit,
         headless_passes,
         capture,
-        world_seconds,
+        world_seconds: scenario.as_ref().map_or(world_seconds, |scenario| scenario.start_time),
         pacing: settings.game.pacing,
         visual: settings.visual,
         clicks,
@@ -683,11 +697,47 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
         restart,
         notices,
+        director: scenario.map(|scenario| scenario.director),
     };
     if headless_passes.is_some() {
         println!("{}", settings.describe());
     }
     Ok(simulate::run(options)?)
+}
+
+/// What `play --scenario` changes about an ordinary run.
+struct ScenarioPlay {
+    seed: u32,
+    start_time: Option<f32>,
+    persistence: Option<Persistence>,
+    director: Box<dyn Director>,
+}
+
+/// Loads the scenario of `play --scenario` and adds to `settings_args` what its world needs: the settings of a debug
+/// session, on the canvas the scenario names. As overrides of this run they survive a reload of the settings file.
+#[cfg(all(feature = "debug", feature = "window"))]
+fn scenario_play(
+    settings_args: &mut SettingsArgs,
+    file: &std::path::Path,
+    repeat: bool,
+) -> Result<ScenarioPlay, AppError> {
+    let live = debug::live::Live::load(file, repeat)?;
+    settings_args.set.extend(
+        [("display.resolution", live.resolution), ("game.autobuy", "false"), ("game.initialize", "false")]
+            .map(|(key, value)| (key.to_owned(), value.to_owned())),
+    );
+    Ok(ScenarioPlay {
+        seed: live.seed,
+        start_time: live.start_time,
+        persistence: live.profile.clone().map(|dir| Persistence::new(dir, openosaka_config::SaveName::default())),
+        director: live.director(),
+    })
+}
+
+#[cfg(not(all(feature = "debug", feature = "window")))]
+fn scenario_play(_: &mut SettingsArgs, _: &std::path::Path, _: bool) -> Result<ScenarioPlay, AppError> {
+    let feature = if cfg!(feature = "debug") { "window" } else { "debug" };
+    Err(nothing_to_run(feature, "`play --scenario`"))
 }
 
 /// The failure lines a restarting run left in `file`; the file is removed. Each line is shown as a warning.

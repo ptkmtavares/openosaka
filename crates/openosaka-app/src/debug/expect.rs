@@ -32,6 +32,12 @@ impl Expect {
         Ok(Self { state, event })
     }
 
+    /// Whether the line expects nothing.
+    #[cfg(feature = "window")]
+    pub(super) fn is_empty(&self) -> bool {
+        self.state.is_none() && self.event.is_none()
+    }
+
     /// Compares `answer`, the result of the call, with the expectations. The state is the answer's `state` when it has
     /// one (`world_start`, `world_step` and the commands), else the whole answer (`world_state`).
     ///

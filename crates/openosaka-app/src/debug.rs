@@ -7,7 +7,7 @@
 //! - `client`: the blocking handle on that thread for the commands that run on the main thread.
 //! - `params`: the tool parameters and their mapping to requests; `tools`: tool names to requests, `debug tools`.
 //! - `scenario`: `debug run`, the JSON-lines scenario files, and `expect`, what their lines require of an answer;
-//!   `mcp`: the MCP server over stdio.
+//!   `live`: the same files driving the window of `play --scenario`; `mcp`: the MCP server over stdio.
 //! - `bundle`: a recorded session (folder or report zip) read into memory; `replay`: `debug replay` and the cursor
 //!   that feeds a recording back into a world.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` supplies shared world-driving
@@ -32,6 +32,8 @@ pub(crate) mod compare;
 mod engine;
 mod expect;
 pub(crate) mod guard;
+#[cfg(feature = "window")]
+pub(crate) mod live;
 pub(crate) mod mcp;
 mod params;
 pub(crate) mod power;
@@ -75,6 +77,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
   transition or dress regressions: openosaka debug audit transitions --out DIR; openosaka debug audit dress --out DIR
   interactive probing: openosaka debug mcp; a fixed sequence of calls: openosaka debug run SCENARIO
   a test of a behavior: a scenario whose lines carry `expect` (state fields) or `expect_event`; `debug run` exits non-zero
+  to watch a scenario in the window, with sound: openosaka play --scenario SCENARIO [--loop]
   native reference captures: openosaka debug reference --help
   test crash reporting: openosaka debug crash-test
   environment problems: openosaka doctor --json
