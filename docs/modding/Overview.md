@@ -48,6 +48,9 @@ mod cannot prevent the game from starting.
 | Change the sound cues, the lighting palettes or the clock's start | `rules/<name>.luau` | [Rules](Rules.md) |
 | Give an item a model in the room and a card in the shop | `rules/<name>.luau`, `models/`, `textures/` | [Rules](Rules.md#models-cards-and-images) |
 
+[Room and rig](Room-and-Rig.md) gives the room's axes and units, which way Osaka faces, the layout of her face textures
+and how to read `mod targets --model`.
+
 ## What a mod cannot do
 
 A mod cannot register a second actor or a second room.

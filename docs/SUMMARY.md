@@ -31,6 +31,7 @@
 - [Rule recipes](modding/Rule-Recipes.md)
 - [Mod manifest](modding/Mod-Manifest.md)
 - [Mod layout](modding/Mod-Layout.md)
+- [Room and rig](modding/Room-and-Rig.md)
 - [Textures and UI](modding/Textures-and-UI.md)
 - [Sounds](modding/Sounds.md)
 - [Rules](modding/Rules.md)

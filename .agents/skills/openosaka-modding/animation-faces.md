@@ -7,6 +7,7 @@ Read [`Animations.md`](../../../docs/modding/Animations.md) and [Actions, faces 
   before removing anything. Use the exact clip spelling.
 - Put clips in `anims/`. Use named-node glTF channels for ordinary transforms or `OPENOSAKA_scalar_tracks` for exact
   native channels, render gates or the face selector. Check time units, period, component, target type and node names.
+  Joint translations are in rig units, and she faces +z at rest ([room and rig](../../../docs/modding/Room-and-Rig.md)).
   A missing node can yield an inert track even after a clean build.
 - Decide whether root motion is relative to the actor or positioned at a room mark. Check the approach, heading, clip entry, repeats and exit in a real session. For generated motion, keep the authoring source and put only accepted assets in the package.
 - Bind a script to an [animation marker](../../../docs/modding/Animations.md#animation-markers) in `rules/`. Keep marker
