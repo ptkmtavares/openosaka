@@ -501,6 +501,7 @@ data:extend {
   time, so another `a.say` replaces it.
 - It follows her while it shows, is drawn over the room and the shop, and is hidden while she is out of the room and
   during the ending.
+- `world_state` names the speech that shows under `speech`, so a scenario can expect it.
 
 ### Camera shots
 

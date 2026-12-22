@@ -18,7 +18,7 @@ enum Repr {
     Wardrobe(Arc<str>, bool),
     /// The element of a prop to show (`true`) or hide.
     Prop(Arc<str>, bool),
-    /// The texture of a speech balloon to show for the command's one parameter, in milliseconds.
+    /// The speech whose balloon shows for the command's one parameter, in milliseconds.
     Speech(Arc<str>),
     /// A camera shot to show for the command's one parameter, in milliseconds.
     Shot(Arc<str>),
@@ -73,15 +73,15 @@ impl Name {
         }
     }
 
-    /// Shows the speech balloon of `texture` for the command's parameter.
-    pub(crate) fn say(texture: impl Into<Arc<str>>) -> Self {
-        Self(Repr::Speech(texture.into()))
+    /// Shows the balloon of the speech `name` for the command's parameter.
+    pub(crate) fn say(name: impl Into<Arc<str>>) -> Self {
+        Self(Repr::Speech(name.into()))
     }
 
-    /// The texture, when the name shows a speech balloon.
+    /// The speech, when the name shows a balloon.
     pub(crate) fn speech(&self) -> Option<&Arc<str>> {
         match &self.0 {
-            Repr::Speech(texture) => Some(texture),
+            Repr::Speech(name) => Some(name),
             _ => None,
         }
     }

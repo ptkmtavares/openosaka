@@ -13,8 +13,8 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
   `visible` track on its element, and moved into a hand by `wrapper` actions like any room object. Hide it again at the
   end of the script.
 - For words or a thought over her head, declare a [`speech`](../../../docs/modding/Rules.md#speech-balloons) image and
-  queue `a.say(name, ms)`. The image carries the balloon and the text; check in a capture that it does not cover her
-  face.
+  queue `a.say(name, ms)`, and expect it in `world_state`'s `speech`. The image carries the balloon and the text; check
+  in a capture that it does not cover her face.
 - To draw the eye to a moment, declare a [`camera_shot`](../../../docs/modding/Rules.md#camera-shots) and call `a.shot(name, ms)` before the movement. Keep it short and rare (the player did not ask for it) and capture before, during and after.
 - For air on her hair (a window draught, a storm), declare a [`wind`](../../../docs/modding/Rules.md#wind) with a `when` and check `world_state`'s `winds` and two captures of the same seed, with the wind and without it.
 - Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip JSON compiled with

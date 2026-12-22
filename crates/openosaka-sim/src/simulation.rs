@@ -614,7 +614,7 @@ impl<'a> Simulation<'a> {
                 }
                 return;
             }
-            CallbackEvent::Speech { texture, ms } => return self.say(texture, *ms),
+            CallbackEvent::Speech { speech, ms } => return self.say(speech, *ms),
             CallbackEvent::Shot { name, ms } => return self.show_shot(name, *ms),
             CallbackEvent::Prop { element, shown } => {
                 self.actor.pose.set_gate(element, if *shown { 1.0 } else { 0.0 });

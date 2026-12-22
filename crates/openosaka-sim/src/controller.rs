@@ -770,7 +770,7 @@ impl Controller {
             }
             // No registered action has an empty name. Keep the stock routine layout for ordinary commands: a cue is an
             // empty name followed by its text, a wardrobe change with `+` or `-` before the accessory, a prop change with
-            // `>` (show) or `<` (hide) before the element, a speech balloon with `!` before the texture, a gift with `*`
+            // `>` (show) or `<` (hide) before the element, a speech balloon with `!` before the speech, a gift with `*`
             // before the item, a count with `#` before the counter, a camera shot with `@` before the shot.
             if let Some((key, wear)) = command.name.wardrobe() {
                 out.text("")?;
@@ -778,9 +778,9 @@ impl Controller {
             } else if let Some((element, shown)) = command.name.prop() {
                 out.text("")?;
                 out.text(&format!("{}{element}", if shown { '>' } else { '<' }))?;
-            } else if let Some(texture) = command.name.speech() {
+            } else if let Some(speech) = command.name.speech() {
                 out.text("")?;
-                out.text(&format!("!{texture}"))?;
+                out.text(&format!("!{speech}"))?;
             } else if let Some(name) = command.name.camera_shot() {
                 out.text("")?;
                 out.text(&format!("@{name}"))?;

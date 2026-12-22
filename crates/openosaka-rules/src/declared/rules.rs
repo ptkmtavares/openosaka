@@ -199,11 +199,6 @@ impl Rules {
         self.speeches.get(name)
     }
 
-    /// The speech texture equal to `texture`, shared with the declaration.
-    pub fn declared_speech_texture(&self, texture: &str) -> Option<&Arc<str>> {
-        self.speeches.values().find(|declared| declared.as_ref() == texture)
-    }
-
     /// Whether `key` names a camera shot the rules declare.
     pub fn names_camera_shot(&self, key: &str) -> bool {
         self.camera_shots.contains(key)

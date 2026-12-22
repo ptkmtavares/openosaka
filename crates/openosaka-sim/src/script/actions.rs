@@ -81,14 +81,13 @@ impl ActionState<'_> {
     /// Queues showing the speech balloon `name` for `ms` milliseconds.
     fn say(&self, name: &str, ms: f64) -> mlua::Result<()> {
         const MAX_MS: f64 = 60_000.0;
-        let Some(texture) = self.rules.speech_texture(name) else {
+        if self.rules.speech_texture(name).is_none() {
             return Err(mlua::Error::runtime(format!("`a.say(\"{name}\")` names no speech")));
-        };
+        }
         if !(1.0..=MAX_MS).contains(&ms) {
             return Err(mlua::Error::runtime(format!("`a.say(\"{name}\", {ms})` shows from 1 to {MAX_MS} ms")));
         }
-        let name = Name::say(Arc::clone(texture));
-        self.out.borrow_mut().push(Command { name, params: Params::floats(&[ms as f32]) });
+        self.out.borrow_mut().push(Command { name: Name::say(name), params: Params::floats(&[ms as f32]) });
         Ok(())
     }
 

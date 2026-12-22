@@ -172,6 +172,8 @@ pub struct WorldState<'r> {
     pub ambiences: Vec<String>,
     /// The winds of the mods that blow, by `<mod>:<slug>`, in declaration order.
     pub winds: Vec<String>,
+    /// The speech whose balloon shows over the actor, by `<mod>:<slug>`; `None` while none does.
+    pub speech: Option<String>,
     /// Receiver keys that are owned (active), in registry order.
     pub items: Vec<&'r str>,
     /// Owned accessories the actor currently wears.

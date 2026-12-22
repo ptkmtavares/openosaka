@@ -196,6 +196,7 @@ impl<'c> Run<'c> {
                 "waiting_reactions",
                 "ambiences",
                 "winds",
+                "speech",
                 "counters",
                 "face",
                 "facts",

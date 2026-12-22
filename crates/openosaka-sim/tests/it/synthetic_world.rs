@@ -374,11 +374,11 @@ fn a_marker_script_cue_takes_effect_on_its_frame() {
     }
     assert!(sim.controller().queue_len() > 0, "the running action has more queued behind it");
     assert_eq!(gate(&sim), 1.0);
-    assert_eq!(sim.speech(), Some("TAKO_YUM"));
+    assert_eq!(sim.speech(), Some("tako:yum"));
     assert!(sim.camera_shot().is_some());
 }
 
-/// `a.say` shows the speech's texture until its time runs out, and a routine image keeps what is left of it.
+/// `a.say` shows the speech until its time runs out, and a routine image keeps what is left of it.
 #[test]
 fn a_speech_balloon_lasts_its_time_and_survives_a_routine_image() {
     let source = r#"data:extend {
@@ -399,13 +399,13 @@ fn a_speech_balloon_lasts_its_time_and_survives_a_routine_image() {
     };
     assert!(sim.run_script("tako:talk", true).unwrap());
     run(&mut sim, 4);
-    assert_eq!(sim.speech(), Some("TAKO_YUM"));
+    assert_eq!(sim.speech(), Some("tako:yum"));
     let mut restored = world.simulation(3);
     restored.restore_routine(&sim.routine_image().unwrap()).unwrap();
-    assert_eq!(restored.speech(), Some("TAKO_YUM"));
+    assert_eq!(restored.speech(), Some("tako:yum"));
     for sim in [&mut sim, &mut restored] {
         run(sim, 20);
-        assert_eq!(sim.speech(), Some("TAKO_YUM"), "some 400 ms in");
+        assert_eq!(sim.speech(), Some("tako:yum"), "some 400 ms in");
         run(sim, 12);
         assert_eq!(sim.speech(), None, "past 500 ms");
     }

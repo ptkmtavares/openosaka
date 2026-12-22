@@ -1,4 +1,4 @@
-//! The speech balloon a script shows with `a.say`: which image, and for how long still. It is presentation the scene
+//! The speech balloon a script shows with `a.say`: which speech, and for how long still. It is presentation the scene
 //! reads; nothing in the simulation depends on it. Not in the original.
 
 use super::Simulation;
@@ -8,21 +8,26 @@ use std::sync::Arc;
 /// The balloon that shows.
 #[derive(Debug, Clone)]
 pub(super) struct Balloon {
-    /// The catalog name of its texture.
-    texture: Arc<str>,
+    /// The name of its speech.
+    speech: Arc<str>,
     /// The milliseconds it still shows.
     left_ms: f32,
 }
 
 impl Simulation<'_> {
-    /// The catalog texture of the speech balloon that shows over the actor, if one does.
+    /// The speech whose balloon shows over the actor, by name, if one does.
     pub fn speech(&self) -> Option<&str> {
-        self.balloon.as_ref().map(|balloon| &*balloon.texture)
+        self.balloon.as_ref().map(|balloon| &*balloon.speech)
     }
 
-    /// Shows the balloon of `texture` for `ms`, in place of the one that shows.
-    pub(super) fn say(&mut self, texture: &Arc<str>, ms: f32) {
-        self.balloon = Some(Balloon { texture: Arc::clone(texture), left_ms: ms });
+    /// The catalog texture of the speech balloon that shows, if one does.
+    pub fn speech_texture(&self) -> Option<&str> {
+        self.rules.speech_texture(self.speech()?).map(|texture| &**texture)
+    }
+
+    /// Shows the balloon of `speech` for `ms`, in place of the one that shows.
+    pub(super) fn say(&mut self, speech: &Arc<str>, ms: f32) {
+        self.balloon = Some(Balloon { speech: Arc::clone(speech), left_ms: ms });
     }
 
     /// Takes `dt` off the balloon's time and drops it once none is left.
@@ -38,7 +43,7 @@ impl Simulation<'_> {
     pub(super) fn write_speech(&self, out: &mut Writer) -> Result<(), RoutineError> {
         out.bool(self.balloon.is_some());
         if let Some(balloon) = &self.balloon {
-            out.text(&balloon.texture)?;
+            out.text(&balloon.speech)?;
             out.f32(balloon.left_ms);
         }
         Ok(())
@@ -47,13 +52,16 @@ impl Simulation<'_> {
     pub(super) fn read_speech(&mut self, input: &mut Reader<'_>) -> Result<(), RoutineError> {
         self.balloon = None;
         if input.bool()? {
-            let texture = self.rules.declared_speech_texture(input.text(256)?).ok_or(RoutineError::Invalid)?;
-            let texture = Arc::clone(texture);
+            let speech = input.text(256)?;
+            if self.rules.speech_texture(speech).is_none() {
+                return Err(RoutineError::Invalid);
+            }
+            let speech = Arc::from(speech);
             let left_ms = input.f32()?;
             if !left_ms.is_finite() || left_ms <= 0.0 {
                 return Err(RoutineError::Invalid);
             }
-            self.balloon = Some(Balloon { texture, left_ms });
+            self.balloon = Some(Balloon { speech, left_ms });
         }
         Ok(())
     }
