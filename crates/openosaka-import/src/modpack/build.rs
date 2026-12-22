@@ -7,6 +7,7 @@
 
 use super::anim_in::{convert_nodes, has_exact_tracks};
 use super::install::{LIMITS, ModSource};
+use super::lint::{self, ProvidedModels};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
@@ -685,9 +686,9 @@ fn write_layer(
             outputs.push((output.logical, output.ext));
         }
     }
-    let provided = validate_models(store, staging, &outputs)?;
+    let models = validate_models(store, staging, &outputs)?;
     if let Some(ruleset) = &ruleset {
-        let assets = rules_in::Staged::new(store, ruleset, provided, &outputs, staging, &decorations);
+        let assets = rules_in::Staged::new(store, ruleset, &models.nodes, &outputs, staging, &decorations);
         for marker in &ruleset.tables().animation_markers {
             let logical = format!("anims/{}", marker.clip);
             if outputs.iter().any(|(name, _)| name.eq_ignore_ascii_case(&logical))
@@ -731,12 +732,21 @@ fn write_layer(
         .write(staging)
         .map_err(|e| reject(format!("build.toml: {e}")))?;
 
-    let mut resources: Vec<String> = outputs.into_iter().map(|(logical, _)| logical).collect();
-    resources.sort();
     let mut warnings = store.warnings().to_vec();
-    if resources.is_empty() {
+    warnings.extend(lint::warnings(&lint::Layer {
+        id,
+        store,
+        ruleset: ruleset.as_ref().unwrap_or_else(|| Ruleset::builtin()),
+        staging,
+        outputs: &outputs,
+        models: &models,
+        decorations: &decorations,
+    }));
+    if outputs.is_empty() {
         warnings.push(format!("mod `{id}` contains only {MANIFEST_FILE}: no resources to convert"));
     }
+    let mut resources: Vec<String> = outputs.into_iter().map(|(logical, _)| logical).collect();
+    resources.sort();
     Ok(BuildReport { id: id.to_owned(), resources, warnings })
 }
 
@@ -753,11 +763,7 @@ struct Touched {
 /// Models the mod replaces or patches, merged the way the runtime merges them (earlier layers first), and checked
 /// against the model contract. Garments (models without a skeleton of their own) must only name bones that OSAKA, as
 /// merged by this mod, or the garment itself has.
-fn validate_models(
-    store: &ContentStore,
-    dir: &Path,
-    outputs: &[(String, &'static str)],
-) -> Result<HashMap<String, HashSet<String>>> {
+fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'static str)]) -> Result<ProvidedModels> {
     let mut touched: BTreeMap<String, Touched> = BTreeMap::new();
     let mut textures: HashSet<String> = HashSet::new();
     for (logical, _) in outputs {
@@ -782,7 +788,7 @@ fn validate_models(
         textures.contains(&name.to_ascii_lowercase()) || store.origin(&format!("textures/{name}")).is_some()
     };
 
-    let mut provided: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut provided = ProvidedModels::default();
     let mut osaka_bones: Option<HashSet<String>> = None;
     let mut keys: Vec<&String> = touched.keys().collect();
     keys.sort_by_key(|key| key.as_str() != "osaka");
@@ -790,7 +796,14 @@ fn validate_models(
         let spec = &touched[key];
         let model = assemble(store, dir, &texture_exists, spec)
             .map_err(|why| reject(format!("models/{}: {why}", spec.name)))?;
-        provided.insert(key.clone(), scene_node_names(&model).map(str::to_owned).collect());
+        provided.nodes.insert(key.clone(), scene_node_names(&model).map(str::to_owned).collect());
+        provided.textures.extend(
+            model
+                .textures
+                .iter()
+                .filter_map(|record| record.logical.as_deref())
+                .map(|name| format!("textures/{}", name.to_ascii_lowercase())),
+        );
         if key == "osaka" {
             osaka_bones = Some(model.transforms.iter().map(|t| t.name.clone()).collect());
         }

@@ -96,7 +96,7 @@ pub(super) struct Staged<'a> {
     staging: &'a Path,
     decorations: &'a BTreeMap<String, RoomDecoration>,
     /// The scene nodes of each model this mod provides, by lowercase model name.
-    provided: HashMap<String, HashSet<String>>,
+    provided: &'a HashMap<String, HashSet<String>>,
     /// The lowercase logical names this mod produced.
     outputs: HashMap<String, &'a str>,
     nodes: OnceCell<HashSet<String>>,
@@ -106,7 +106,7 @@ impl<'a> Staged<'a> {
     pub(super) fn new(
         store: &'a ContentStore,
         ruleset: &Ruleset,
-        provided: HashMap<String, HashSet<String>>,
+        provided: &'a HashMap<String, HashSet<String>>,
         outputs: &'a [(String, &'static str)],
         staging: &'a Path,
         decorations: &'a BTreeMap<String, RoomDecoration>,

@@ -371,6 +371,63 @@ impl Ruleset {
         references
     }
 
+    /// The content resources the prototypes name, as logical names (`textures/OSAKA_FACE_1`, `anims/osakaWalk04`): every
+    /// texture, model, clip group and sound some rule shows or plays, and the sticker of each item. `mod build` warns
+    /// about a mod's new resource that is not among them.
+    pub fn named_resources(&self) -> Vec<String> {
+        let tables = self.tables();
+        let catalog = &tables.catalog;
+        let mut names = Vec::new();
+        let mut push = |directory: &str, name: &str| names.push(format!("{directory}/{name}"));
+        for action in tables.actions.iter().filter(|action| !action.group.is_empty()) {
+            push("anims", &action.group);
+        }
+        if let Some(shop) = &tables.shop {
+            for clip in [&shop.normal_clip, &shop.ending_clip, &shop.animate_clip] {
+                push("anims", clip);
+            }
+        }
+        if let Some(ending) = &tables.ending {
+            push("anims", &ending.roll_group);
+        }
+        for handle in &catalog.item_handles {
+            push("anims", &handle.value);
+        }
+        for marker in &tables.animation_markers {
+            push("anims", &marker.clip);
+        }
+        for face in &tables.faces {
+            push("textures", &face.texture);
+        }
+        for pair in tables.garments.iter().flat_map(|garment| &garment.pairs) {
+            if let Some(name) = texture_logical_name(&pair.texture) {
+                push("textures", &name);
+            }
+        }
+        for pair in catalog.shop_cards.iter().chain(&catalog.clothing_sprites) {
+            push("textures", &pair.value);
+        }
+        for texture in &catalog.end_textures {
+            push("textures", texture);
+        }
+        for model in catalog.model_sets.iter().flat_map(|set| &set.models) {
+            push("models", model);
+        }
+        for model in catalog.model_roles.iter().map(|role| &role.model) {
+            push("models", model);
+        }
+        for item in &catalog.item_models {
+            push("models", &item.model);
+        }
+        for event in &tables.audio_events {
+            push("sounds", &event.sound);
+        }
+        for item in &tables.items {
+            push("ui", &format!("sticker_{}", item.name));
+        }
+        names
+    }
+
     /// The models the scene loads for the actor and the room, which hold the scene nodes a rule may name.
     pub fn scene_models(&self) -> Vec<String> {
         self.tables()

@@ -16,6 +16,7 @@ mod anim_in;
 mod author;
 mod build;
 mod install;
+mod lint;
 mod list;
 mod model_in;
 mod order;

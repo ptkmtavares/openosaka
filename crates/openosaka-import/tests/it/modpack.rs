@@ -492,3 +492,30 @@ fn the_rules_starter_refuses_a_bad_id_and_an_existing_folder() {
     assert!(openosaka_import::modpack::init_rules("fine", &source).is_err());
     assert!(std::fs::read_dir(&source).unwrap().next().is_none());
 }
+
+#[test]
+fn build_warns_about_a_new_resource_that_nothing_names() {
+    let scratch = Scratch::synthetic("unused");
+    let source = scratch.root.join("source");
+    let texture = synthetic_texture();
+    write_mod(
+        &source,
+        "source",
+        &[
+            ("textures/WHITETEX.ktx2", &texture),
+            ("textures/WHITETEY.ktx2", &texture),
+            ("ui/sticker_milk.ktx2", &texture),
+            ("ui/sticker_milks.ktx2", &texture),
+        ],
+    );
+    let report = modpack::check(&scratch.content(), &scratch.mods(), &source, None).expect("check");
+    assert_eq!(
+        report.warnings,
+        [
+            "mod `source`: `textures/WHITETEY`: no model material and no rule names this new texture \
+             (did you mean `textures/WHITETEX`?)",
+            "mod `source`: `ui/sticker_milks`: no item is named `milks`, so the menu never shows it \
+             (did you mean `ui/sticker_milk`?)",
+        ]
+    );
+}

@@ -104,6 +104,16 @@ A replacement uses a name that the base content already uses. An added resource 
 as a material patch that names a texture, a room decoration that names a private clip, or a Luau action, face or audio
 event. Follow an [asset recipe](Asset-Recipes.md) to create the resource and its binding together.
 
+`mod build` and `mod add` warn about what loads and then does nothing, and name the closest existing name when there is
+one:
+
+- a new texture that no model material or rule names, a new sound that no `audio_event` plays, a new clip that no
+  action or rule names, a new model that no `item_model`, model set or decoration names, and a new `ui/` image;
+- a `ui/sticker_<key>` whose `<key>` is not an item;
+- a clip track on a node that no model has.
+
+A warning does not refuse the mod: a mod may bring a resource for another mod to use.
+
 ## Where next
 
 Each kind of file has its own page: [Models](Models.md), [Textures-and-UI](Textures-and-UI.md), [Sounds](Sounds.md) and

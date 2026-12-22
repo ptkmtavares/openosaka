@@ -29,7 +29,7 @@ The input file must have exactly one animation. Every channel targets a node by 
 such as a bone.
 
 Animations bind to the nodes of whatever model has a node with that name when the game runs. A node that exists in the file
-but not in the model is accepted and does nothing.
+but not in the model is accepted and does nothing; `mod build` warns when no model has a node of that name.
 
 What is accepted:
 
