@@ -17,7 +17,7 @@ use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_content::contract::{validate_model, validate_osaka_model, validate_shop_model};
-use openosaka_content::model::decode_glb_model;
+use openosaka_content::model::{NO_TEXTURE, decode_glb_model};
 use openosaka_content::mods::{
     MAX_DECORATION_BYTES, MAX_DECORATIONS, parse_decoration, validate_decoration_clip, validate_decoration_textures,
     validate_rigid_model,
@@ -787,8 +787,24 @@ struct Touched {
     materials: Option<String>,
 }
 
+/// What another model may take from OSAKA: the bones a garment binds and the texture records a material names.
+struct Osaka {
+    bones: HashSet<String>,
+    textures: HashSet<String>,
+}
+
+impl Osaka {
+    fn of(model: &ModelAsset) -> Self {
+        Self {
+            bones: model.transforms.iter().map(|t| t.name.clone()).collect(),
+            textures: model.textures.iter().map(|record| record.name.clone()).collect(),
+        }
+    }
+}
+
 /// Models the mod replaces or patches, merged the way the runtime merges them (earlier layers first), and checked
-/// against the model contract. Garments (models without a skeleton of their own) must only name bones that OSAKA, as
+/// against the model contract. A material's texture must be a record of the model or of OSAKA, with an image in the
+/// content, as the game loads it. Garments (models without a skeleton of their own) must only name bones that OSAKA, as
 /// merged by this mod, or the garment itself has.
 fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'static str)]) -> Result<ProvidedModels> {
     let mut touched: BTreeMap<String, Touched> = BTreeMap::new();
@@ -816,7 +832,11 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
     };
 
     let mut provided = ProvidedModels::default();
-    let mut osaka_bones: Option<HashSet<String>> = None;
+    let mut osaka: Option<Osaka> = None;
+    let earlier_osaka = |name: &str| {
+        let model = store.load_model("OSAKA");
+        model.map(|model| Osaka::of(&model)).map_err(|e| reject(format!("models/{name}: could not load OSAKA: {e}")))
+    };
     let mut keys: Vec<&String> = touched.keys().collect();
     keys.sort_by_key(|key| key.as_str() != "osaka");
     for key in keys {
@@ -835,19 +855,43 @@ fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'stati
                 .map(|name| format!("textures/{}", name.to_ascii_lowercase())),
         );
         if key == "osaka" {
-            osaka_bones = Some(model.transforms.iter().map(|t| t.name.clone()).collect());
+            osaka = Some(Osaka::of(&model));
+        }
+        // A decoration owns every texture it names, which the check of its own files proves.
+        let shared = model.materials.iter().filter(|material| material.source_resource != NO_TEXTURE);
+        for material in shared.filter(|_| !key.starts_with("openosaka-mod/")) {
+            let resource = &material.source_resource;
+            let why = match model.textures.iter().find(|record| &record.name == resource) {
+                Some(record) => match record.logical.as_deref() {
+                    Some(image) if image != NO_TEXTURE && !texture_exists(image) => {
+                        format!("`textures/{image}` is missing from the mod and all earlier layers")
+                    }
+                    _ => continue,
+                },
+                None => {
+                    if osaka.is_none() {
+                        osaka = Some(earlier_osaka(&spec.name)?);
+                    }
+                    if osaka.as_ref().is_some_and(|osaka| osaka.textures.contains(resource)) {
+                        continue;
+                    }
+                    "neither the model nor OSAKA has a texture of that name".to_owned()
+                }
+            };
+            return Err(reject(format!(
+                "models/{}: material `{}` names the texture `{resource}`, but {why}; embed the image as its \
+                 `baseColorTexture`, or remove `extras.openosaka.resource`",
+                spec.name, material.name
+            )));
         }
         let own_skeleton = model.transforms.iter().any(|t| t.bind_tail.is_some());
         if own_skeleton || model.materials.iter().all(|m| m.bone_names.is_empty()) {
             continue;
         }
-        if osaka_bones.is_none() {
-            let osaka = store
-                .load_model("OSAKA")
-                .map_err(|e| reject(format!("models/{}: could not load OSAKA to check bones: {e}", spec.name)))?;
-            osaka_bones = Some(osaka.transforms.iter().map(|t| t.name.clone()).collect());
+        if osaka.is_none() {
+            osaka = Some(earlier_osaka(&spec.name)?);
         }
-        let known = osaka_bones.as_ref();
+        let known = osaka.as_ref().map(|osaka| &osaka.bones);
         for material in &model.materials {
             let missing = material.bone_names.iter().find(|bone| {
                 !known.is_some_and(|osaka| osaka.contains(bone.as_str()))

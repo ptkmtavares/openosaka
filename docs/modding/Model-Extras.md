@@ -42,7 +42,7 @@ Keys outside the tables below are ignored at this level, but the blocks `physics
 | `shader` | `"room"`, `"static"`, `"skinned"` or `"dynamic"` | inferred: `skinned` when a primitive using it has `JOINTS_0`; `room` when every primitive has `COLOR_0` and the material has no texture; else `static` | The vertex layout and the way the game draws the material. Any other value is refused |
 | `source_type` | integer | `room` 5, `static` 1, `skinned` 4, `dynamic` the cloth `kind` (or 7 without one) | The material type of the original game. It selects layouts: 6 and 7 are the two dynamic cloth types, 4 is the body material |
 | `extra` | four numbers | none | The four extra floats of the original's material record, passed on to the renderer as they are |
-| `resource` | string | the name of the material's texture (`__NOTEX__` without one) | The name of the texture record the material points at |
+| `resource` | string | the name of the material's texture (`__NOTEX__` without one) | The name of the texture record the material points at, one of the model's or of OSAKA's. `mod build` refuses any other |
 | `cloth` | object | none | Makes the material a swinging garment: `{ "kind": 6 or 7, "groups": [[...], ...], "dynamics_bone": "name" }`. `kind` and `dynamics_bone` are required in it. `groups` is optional: one list of vertex indices of the same primitive per vertex; without it the game derives the links from the triangles (see [Secondary Physics](Secondary-Physics.md)) |
 | `physics` | object | none | The behaviour profile of this cloth; only allowed on a material that has `cloth`. See [Secondary Physics](Secondary-Physics.md) |
 

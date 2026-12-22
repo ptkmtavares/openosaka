@@ -1,7 +1,9 @@
 //! The files a model names: `uri` buffers and images that must stay inside the model's folder, `data:` URIs, neighbours
 //! beside a model in a mod folder or an archive, textures a model brings, and files that are not models.
-use crate::support::mod_models::{convert_files, decoded, png, prop};
-use crate::support::modpack::{Scratch, error, write_files};
+use crate::support::mod_models::{convert_files, convert_glb, decoded, png, prop};
+use crate::support::modpack::{Scratch, error, write_files, write_mod};
+use openosaka_content::contract::{DYNAMICS_BONE, HAIR_NAMES};
+use openosaka_import::modpack;
 use serde_json::json;
 
 fn gltf_with_buffer_uri(uri: &str) -> (Vec<u8>, Vec<u8>) {
@@ -141,4 +143,26 @@ fn optional_basis_texture_uses_a_supported_source() {
     assert!(error.contains("image 1"), "{error}");
     let result = convert(&document, jpeg, &ktx).expect("required supported KTX2");
     assert_eq!(decoded(&result).geometries.len(), 1);
+}
+
+/// A material naming a texture that neither the model nor OSAKA has keeps the game from starting with the mod, so the
+/// build refuses it.
+#[test]
+fn a_material_naming_a_texture_without_an_image_is_refused() {
+    let scratch = Scratch::new("model-unbound-texture");
+    let content = scratch.root.join("content");
+    let mut writer = openosaka_import::ContentWriter::new(&content.join("base")).expect("writer");
+    let mut actor = prop();
+    for name in ["osakaRoot", DYNAMICS_BONE].into_iter().chain(HAIR_NAMES) {
+        let node = actor.node(json!({ "name": name }));
+        actor.roots.push(node);
+    }
+    writer.put("models/OSAKA", "glb", &convert_glb(&actor).expect("actor")).expect("OSAKA");
+    writer.finish(Vec::new(), Vec::new()).expect("base");
+    let mut gl = prop();
+    gl.materials[0]["extras"] = json!({ "openosaka": { "resource": "PICK_WOOD" } });
+    let source = scratch.src("pick");
+    write_mod(&source, "pick", &[("models/PICK.glb", &gl.glb())]);
+    let message = error(modpack::add(&content, &scratch.mods(), &source));
+    assert!(message.contains("material") && message.contains("PICK_WOOD"), "{message}");
 }
