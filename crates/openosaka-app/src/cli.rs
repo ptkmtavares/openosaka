@@ -460,6 +460,35 @@ pub(crate) enum ModTemplate {
     Rules,
 }
 
+/// `openosaka mod clip`.
+#[derive(Subcommand, Debug)]
+pub(crate) enum ModClipCommand {
+    /// Write a clip of the content as a JSON file to edit
+    #[command(long_about = "Write a clip of the content as a JSON file to edit.\n\n\
+The file has the clip's period in frames at 60 Hz and, for each node, texture and material it drives, a number or a \
+list of [frame, value] keys per value: tx ty tz, rx ry rz in degrees, sx sy sz and visible for a node; face, tu tv rw \
+su sv for a texture; alpha for a material.\n\n\
+The clip is what the game plays: the base content with the installed mods applied. The file derives from the original \
+game you imported. Keep it for your own use.")]
+    Dump {
+        /// The clip, as `openosaka mod targets anims/` lists it
+        clip: String,
+        /// The .json file to write; it must not exist
+        file: PathBuf,
+    },
+    /// Turn an edited JSON clip into the GLB a mod puts in `anims/`
+    #[command(long_about = "Turn an edited JSON clip into the GLB a mod puts in `anims/`.\n\n\
+The clip takes its name from the output file. A `base` key, as in \"base\": \"osakaStand01@0\", holds at that \
+frame every value the file does not give, so a short file poses the whole body.\n\n\
+An earlier compiled clip at the output is overwritten; any other file there is refused.")]
+    Compile {
+        /// The JSON file
+        file: PathBuf,
+        /// The .glb file to write, such as my-mod/anims/myClip.glb
+        out: PathBuf,
+    },
+}
+
 /// `openosaka mod`.
 #[derive(Subcommand, Debug)]
 #[command(long_about = "Install, rebuild and manage mods.\n\n\
@@ -504,6 +533,11 @@ them in a mod you share.")]
         resource: String,
         /// The .png or .wav file to write; it must not exist
         file: PathBuf,
+    },
+    /// Read and write animation clips as editable JSON
+    Clip {
+        #[command(subcommand)]
+        command: ModClipCommand,
     },
     /// Create a mod project
     Init {

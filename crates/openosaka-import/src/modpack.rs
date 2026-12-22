@@ -9,12 +9,14 @@
 //! standard TRS channels ([`convert_animation`]) and models (glTF/GLB, whole or as a mesh patch; [`convert_model`]; the
 //! `.bin` and images beside them are read by the model, not converted on their own). Room decorations use
 //! `decor/<slug>.toml`; rule files `rules/<name>.luau` run with the game's rules and the layers before the mod.
+//! [`dump_clip`] and [`compile_clip`] turn a clip into an editable JSON file and back.
 //! [`build`]'s dispatch table registers input formats. Documentation at the mod root (`README*`, `LICENSE*`,
 //! `CREDITS*`, `*.md`, `*.txt`) is ignored: part of the source hash, never converted or listed.
 
 mod anim_in;
 mod author;
 mod build;
+mod clip;
 mod export;
 mod install;
 mod levels;
@@ -34,6 +36,7 @@ mod wav_out;
 pub use anim_in::convert_animation;
 pub use author::{check, init, init_decor, init_rules, init_sound_event};
 pub use build::{BuildOutcome, BuildReport, build};
+pub use clip::{CompiledClip, DumpedClip, compile_clip, dump_clip};
 pub use export::{Exported, export};
 pub use install::{AddReport, RemovalReport, UpdateReport, add, archive_id, remove, update};
 pub use list::{Conflict, ListReport, ListedMod, ListedResource, ModState, list};

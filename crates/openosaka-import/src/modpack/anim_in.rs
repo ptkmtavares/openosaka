@@ -82,34 +82,64 @@ pub(super) fn convert_nodes(
     let gltf = Gltf::parse(bytes)?;
     let (clips, period) = read_clip(&gltf)?;
 
-    let mut bin = Bin::default();
     let mut tracks = Vec::with_capacity(clips.len() * TRS_COMPONENTS as usize);
     for clip in &clips {
         let tag = target_type(&clip.name)?.unwrap_or(PLAIN_NODE_TARGET);
         for (component, segments) in node_components(clip, period)? {
-            let data: Vec<u8> = segments.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
-            let view = bin.view(&data, None, None);
-            let accessor = bin.accessor(
-                json!({ "bufferView": view, "componentType": FLOAT, "count": segments.len(), "type": "VEC3" }),
-            );
-            tracks.push(json!({
-                "target": { "node": clip.name },
-                "target_type": tag,
-                "component": component,
-                "curve": format!("{}.{}", clip.name, COMPONENTS.get(component).copied().unwrap_or("?")),
-                "mode": CURVE_MODE,
-                "segments": accessor,
-            }));
+            tracks.push(Track {
+                kind: "node",
+                curve: format!("{}.{}", clip.name, COMPONENTS.get(component).copied().unwrap_or("?")),
+                target: clip.name.clone(),
+                target_type: tag,
+                component: component as u32,
+                segments,
+            });
         }
+    }
+    exact_glb(group, period, "openosaka-import (mod animation)", &tracks)
+}
+
+/// One scalar curve of a clip to write.
+pub(super) struct Track {
+    /// The kind of the target: `node`, `texture` or `material`.
+    pub(super) kind: &'static str,
+    pub(super) target: String,
+    pub(super) target_type: u32,
+    pub(super) component: u32,
+    pub(super) curve: String,
+    /// `(duration, delta, base)` segments in frames.
+    pub(super) segments: Vec<[f32; 3]>,
+}
+
+/// A GLB that carries `tracks` as `OPENOSAKA_scalar_tracks`; `generator` names what wrote it.
+pub(super) fn exact_glb(group: &str, period: f32, generator: &str, tracks: &[Track]) -> Result<Vec<u8>> {
+    let mut bin = Bin::default();
+    let mut written = Vec::with_capacity(tracks.len());
+    for track in tracks {
+        let data: Vec<u8> = track.segments.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        let view = bin.view(&data, None, None);
+        let accessor = bin.accessor(
+            json!({ "bufferView": view, "componentType": FLOAT, "count": track.segments.len(), "type": "VEC3" }),
+        );
+        let target: serde_json::Map<String, Value> =
+            [(track.kind.to_owned(), Value::from(track.target.as_str()))].into_iter().collect();
+        written.push(json!({
+            "target": target,
+            "target_type": track.target_type,
+            "component": track.component,
+            "curve": track.curve,
+            "mode": CURVE_MODE,
+            "segments": accessor,
+        }));
     }
 
     let ext = Value::Object(
-        [(EXTENSION.to_string(), json!({ "group": group, "period": num(group, period)?, "tracks": tracks }))]
+        [(EXTENSION.to_string(), json!({ "group": group, "period": num(group, period)?, "tracks": written }))]
             .into_iter()
             .collect(),
     );
     let mut root = json!({
-        "asset": { "version": "2.0", "generator": "openosaka-import (mod animation)" },
+        "asset": { "version": "2.0", "generator": generator },
         "extensionsUsed": [EXTENSION],
         "extensions": ext,
     });
@@ -584,6 +614,24 @@ fn segments(label: &str, times: &[f32], values: &[f32], step: bool, period: f32)
     {
         builder.hold_to(period, v_last)?;
     }
+    Ok(builder.out)
+}
+
+/// Segments of one scalar over `keys` of `(frame, value)` with non-decreasing frames, covering `[0, period]`: linear
+/// between keys, held before the first and after the last, and two keys on one frame make the value jump there.
+pub(super) fn keyed_segments(label: &str, keys: &[(f32, f32)], period: f32) -> Result<Vec<[f32; 3]>> {
+    let (Some(&(t_first, v_first)), Some(&(_, v_last))) = (keys.first(), keys.last()) else {
+        return Err(reject(format!("{label}: no keys")));
+    };
+    let mut builder = Builder { label, start: 0.0, out: Vec::new() };
+    builder.hold_to(t_first, v_first)?;
+    for pair in keys.windows(2) {
+        let &[(_, from), (end, to)] = pair else { continue };
+        if end > builder.start {
+            builder.to(end, to - from, from)?;
+        }
+    }
+    builder.hold_to(period, v_last)?;
     Ok(builder.out)
 }
 

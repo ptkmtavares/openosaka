@@ -8,10 +8,13 @@ Read [`Animations.md`](../../../docs/modding/Animations.md) and [Actions, faces 
 - A new action is a `clip`, a `walk` with a `rate` (the script gives `x` and `z`), or a `wrapper` that moves a node of a
   room object into a hand and back. A take needs its put-back, or the object stays in the hand. Read the node names from
   `mod targets --model`, and watch the object in a capture.
-- Put clips in `anims/`. Use named-node glTF channels for ordinary transforms or `OPENOSAKA_scalar_tracks` for exact
-  native channels, render gates or the face selector. Check time units, period, component, target type and node names.
-  Joint translations are in rig units, and she faces +z at rest ([room and rig](../../../docs/modding/Room-and-Rig.md)).
-  A missing node can yield an inert track even after a clean build.
+- Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip JSON compiled with
+  `openosaka mod clip compile` for poses, render gates, materials and the face selector. Do not write a GLB writer:
+  `openosaka mod clip dump <clip> <file>` writes any clip as [that JSON](../../../docs/modding/Animations.md#editing-a-clip-as-json),
+  and `"base": "osakaStand01@0"` fills in every value a short file leaves out. Keep the JSON outside the mod's `anims/`
+  and compile into it. Check period, component and node names; joint translations are in rig units, and she faces +z at
+  rest ([room and rig](../../../docs/modding/Room-and-Rig.md)). A missing node can yield an inert track even after a
+  clean build.
 - Decide whether root motion is relative to the actor or positioned at a room mark. Check the approach, heading, clip entry, repeats and exit in a real session. For generated motion, keep the authoring source and put only accepted assets in the package.
 - Bind a script to an [animation marker](../../../docs/modding/Animations.md#animation-markers) in `rules/`. Keep marker
   declarations separate from their bindings and from the GLB. Drive the clip through the crossing and the next cycle;

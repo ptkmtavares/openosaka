@@ -12,13 +12,15 @@ those names. A replacement can differ in ASCII case and keeps the base spelling.
 that [a Luau action](Rules.md#actions-faces-and-audio-events) can play without replacing a base clip; the action
 must use the clip's exact spelling. Only `.glb` files are accepted under `anims/`.
 
-There are two ways to provide one:
+There are three ways to provide one:
 
 1. A glTF animation with standard `translation`, `rotation` and `scale` channels. This is what an animation tool exports.
    `mod build` converts its key times from seconds to frames at 60 Hz. Most mods use this.
 2. A file that already carries `OPENOSAKA_scalar_tracks`, the format the game reads. Its times are already in frames;
-   `mod build` validates it and copies it as it is, without converting its times. It is for advanced users, and it is the
-   only way to drive things a glTF channel cannot express (see below).
+   `mod build` validates it and copies it as it is, without converting its times. It is the only way to drive things a
+   glTF channel cannot express (see below).
+3. A JSON file of keys that [`openosaka mod clip compile`](#editing-a-clip-as-json) turns into the second kind. It
+   needs no animation tool, and it can start from a clip of the game.
 
 Imported base clips also contain glTF preview channels in seconds. If your imported base content was made by an earlier
 version, reimport it to regenerate the previews, and rebuild glTF animation mods so their key times are converted to frames.
@@ -68,10 +70,49 @@ A converted clip drives joints correctly because `mod build` looks up, for each 
 a plain node or a skin joint of that name and writes the matching `target_type` (4 or 11). A name no base model has is written as
 a plain node.
 
+## Editing a clip as JSON
+
+To change a clip of the game, write it out, edit it and compile it under a new name:
+
+```sh
+openosaka mod clip dump osakaStand01 stand.json
+openosaka mod clip compile stand.json my-mod/anims/myStand.glb
+```
+
+The output's name is the clip's name, and compiling again overwrites it. To pose her from a few numbers, give only what
+moves and take the rest from a frame of a clip with `base`:
+
+```json
+{ "period": 180, "base": "osakaStand01@0",
+  "nodes": {
+    "spine1": { "rx": [[0, -1], [50, -1], [80, -12], [95, 22], [120, 22], [150, -1]] },
+    "head":   { "rx": [[0, 0], [50, 0], [80, -22], [95, 28], [120, 25], [150, 0]] } },
+  "textures": { "osaka_face": { "face": [[0, 1], [50, 1], [50, 4], [80, 4], [80, 8], [95, 8], [95, 3], [125, 3], [125, 1]] } } }
+```
+
+This file is a sneeze: she leans back, snaps forward with her eyes squeezed shut and straightens up. A positive `rx` on
+her head or spine bends it forward.
+
+| Key | Meaning |
+|---|---|
+| `period` | Length in frames at 60 Hz |
+| `base` | `"<clip>@<frame>"`: every value of that clip the file does not give, held at that frame |
+| `nodes` | By node name: `tx` `ty` `tz`, `rx` `ry` `rz` in degrees, `sx` `sy` `sz`, `visible` (0 hides) |
+| `textures` | By texture name: `face` (the [face selector](#the-osaka_face-selector)) and `tu` `tv` `rw` `su` `sv` |
+| `materials` | By material name: `alpha` |
+
+A value is a number held for the whole period, or a list of `[frame, value]` keys. Between two keys the value changes
+linearly; before the first and after the last it is held; two keys on one frame make it jump there. A face is a number, so
+two different faces on two frames would pass through the ones between: write `[[0, 1], [50, 1], [50, 4]]` to switch from
+face 1 to face 4 at frame 50.
+
+`mod clip compile` warns about a node no model has. A dump of a base clip can warn too: the game's clips carry some
+curves for nodes its models do not have.
+
 ## `OPENOSAKA_scalar_tracks`
 
-This is the format to write by hand when a glTF channel cannot say what you need, such as hiding a node, changing the face
-or fading a material. Skip it if you only move nodes.
+This is the format `mod clip compile` writes and the one a glTF channel cannot express: hiding a node, changing the face
+or fading a material. Skip it unless you write GLB files yourself.
 
 The game reads exact curves from the glTF extension `OPENOSAKA_scalar_tracks` at the root of the GLB:
 
@@ -129,7 +170,7 @@ The `target_type` of a node track has to match the kind of the node in the model
 a skin joint), or the game refuses the track. Use only the pairs above.
 
 A clip converted from a glTF animation only has node components 0 to 8. To drive a render gate, the face selector or a material,
-you have to write the extension yourself.
+compile the clip from [JSON](#editing-a-clip-as-json) or write the extension yourself.
 
 ## Animation markers
 

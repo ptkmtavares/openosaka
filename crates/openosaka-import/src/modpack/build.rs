@@ -74,7 +74,7 @@ pub(super) struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    fn new(store: &'a ContentStore, tables: &'a Tables<'a>) -> Self {
+    pub(super) fn new(store: &'a ContentStore, tables: &'a Tables<'a>) -> Self {
         Self {
             store,
             tables,
@@ -139,7 +139,7 @@ impl<'a> Context<'a> {
 
     /// Record tag (11 for a skin joint, else 4) of the first catalog model with this transform, `None` when no model has
     /// it. A broken model is skipped, unless the name is found nowhere else: then it might have been the owner.
-    fn record_tag(&self, name: &str) -> Result<Option<u32>> {
+    pub(super) fn record_tag(&self, name: &str) -> Result<Option<u32>> {
         let mut broken = None;
         for entry in self.prepare_node_tags()? {
             match &entry.tags {

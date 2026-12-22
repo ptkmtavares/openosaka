@@ -7,7 +7,7 @@ use openosaka_config::cli::SettingsArgs;
 use openosaka_import::modpack::{self, BuildReport, ListReport, ModState, RelativeOrder};
 use openosaka_rules::stage::Operation;
 
-use crate::cli::{ModCommand, ModProfileCommand, ModTemplate};
+use crate::cli::{ModClipCommand, ModCommand, ModProfileCommand, ModTemplate};
 
 fn print_build(report: &BuildReport) {
     println!("mod `{}`: {} resource(s) converted", report.id, report.resources.len());
@@ -168,6 +168,30 @@ fn run_inner(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Bo
             let exported = modpack::export(&content, &mods, &resource, &file)?;
             println!("{} ({}) written to {}", exported.logical, exported.summary, file.display());
             println!("It derives from the original game: keep it for your own use.");
+        }
+        ModCommand::Clip { command: ModClipCommand::Dump { clip, file } } => {
+            let dumped = modpack::dump_clip(&content, &mods, &clip, &file)?;
+            println!(
+                "{} ({} frames, {} target(s)) written to {}",
+                dumped.clip,
+                dumped.period,
+                dumped.targets,
+                file.display()
+            );
+            println!("It derives from the original game: keep it for your own use.");
+        }
+        ModCommand::Clip { command: ModClipCommand::Compile { file, out } } => {
+            let compiled = modpack::compile_clip(&content, &mods, &file, &out)?;
+            for warning in &compiled.warnings {
+                openosaka_runtime::warning!("mods", "{warning}");
+            }
+            println!(
+                "clip `{}` ({} frames, {} curve(s)) written to {}",
+                compiled.clip,
+                compiled.period,
+                compiled.tracks,
+                out.display()
+            );
         }
         ModCommand::Init { id, directory, template } => {
             let name = match template {
