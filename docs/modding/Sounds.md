@@ -92,6 +92,21 @@ to install a starter and check when it plays.
 `sounds/HELI2.wav`: a mono, 22 050 Hz, 16-bit WAV of half a second. `mod build` converts it to a 48 kHz Opus sound
 that replaces the `bodyBlade` cue. This is the sound half of the `sound-texture` example ([Example-Mods](Example-Mods.md)).
 
+## Level warnings
+
+`mod build`, `mod add` and `mod build --check` measure each sound of the mod and warn, without refusing it:
+
+- `clips`: a WAV source stays flat at full scale for more than three samples in a row, as audio pushed past the limit
+  does. Lower it in your editor (a peak of -1 dB leaves room for the conversion) and export it again. An `.opus` file
+  is not checked for this.
+- `far louder than the sound it replaces`: the loudest 400 ms of the replacement are more than 6 dB above those of the
+  base sound of that name.
+- `far louder than the loudest imported effect`: for a new sound, more than 3 dB above the loudest of the base effects
+  (the ending music does not count).
+
+The level is the average power over that stretch, in dB below full scale, so a short click counts for less than a tone
+with the same peak. A build without warnings does not say the sound suits the game: listen to it where it plays.
+
 ## Messages you may see
 
 ```text

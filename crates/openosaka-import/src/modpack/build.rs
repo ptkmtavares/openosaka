@@ -7,6 +7,7 @@
 
 use super::anim_in::{convert_nodes, has_exact_tracks};
 use super::install::{LIMITS, ModSource};
+use super::levels::CLIPPED_RUN;
 use super::lint::{self, ProvidedModels};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
@@ -68,11 +69,20 @@ pub(super) struct Context<'a> {
     /// The transform names of OSAKA as the mod will see it: the mod's own `models/OSAKA` when it brings one
     /// ([`Context::set_osaka`]), else the base's, loaded on first use.
     osaka: OnceCell<HashSet<String>>,
+    /// What a converter found wrong in a file without refusing it, for the build's warnings.
+    warnings: RefCell<Vec<String>>,
 }
 
 impl<'a> Context<'a> {
     fn new(store: &'a ContentStore, tables: &'a Tables<'a>) -> Self {
-        Self { store, tables, nodes: OnceCell::new(), groups: OnceCell::new(), osaka: OnceCell::new() }
+        Self {
+            store,
+            tables,
+            nodes: OnceCell::new(),
+            groups: OnceCell::new(),
+            osaka: OnceCell::new(),
+            warnings: RefCell::default(),
+        }
     }
 
     /// Whether `names` are all transforms of OSAKA (see `model_in::OsakaJoints`).
@@ -364,8 +374,14 @@ fn texture_file(input: Input) -> Result<Vec<Output>> {
 /// `sounds/*`: `.opus` as is, WAV converted (see `sound_in`).
 fn sound_file(input: Input) -> Result<Vec<Output>> {
     let logical = format!("{}/{}", input.dir, input.stem);
-    let bytes = convert_sound_bytes(&logical, &input.ext, input.bytes)?;
-    Ok(vec![Output { logical, ext: "opus", bytes, derived: false }])
+    let converted = convert_sound_bytes(&logical, &input.ext, input.bytes)?;
+    if converted.clipped > CLIPPED_RUN {
+        input.ctx.warnings.borrow_mut().push(format!(
+            "`{logical}`: clips: the source stays flat at full scale for {} samples; lower its level and export it again",
+            converted.clipped
+        ));
+    }
+    Ok(vec![Output { logical, ext: "opus", bytes: converted.opus, derived: false }])
 }
 
 /// The mods found in a mods directory.
@@ -717,6 +733,7 @@ fn write_layer(
         })
         .map_err(|e| reject(format!("decor/{slug}.toml: {}: {e}", file.display())))?;
     }
+    let converter_warnings = ctx.warnings.take();
     let source = source.into_inner();
 
     if source.is_zip() {
@@ -733,6 +750,7 @@ fn write_layer(
         .map_err(|e| reject(format!("build.toml: {e}")))?;
 
     let mut warnings = store.warnings().to_vec();
+    warnings.extend(converter_warnings.into_iter().map(|warning| format!("mod `{id}`: {warning}")));
     warnings.extend(lint::warnings(&lint::Layer {
         id,
         store,

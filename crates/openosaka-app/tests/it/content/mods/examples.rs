@@ -82,12 +82,12 @@ fn png() -> Vec<u8> {
     bytes
 }
 
-/// A 16-bit mono PCM WAV: `seconds` of a 440 Hz tone at `rate`.
+/// A 16-bit mono PCM WAV: `seconds` of a 440 Hz tone at `rate`, quiet enough to sit beside the base effects.
 fn wav(rate: u32, seconds: f32) -> Vec<u8> {
     let frames = (rate as f32 * seconds) as usize;
     let mut data = Vec::with_capacity(frames * 2);
     for frame in 0..frames {
-        let sample = (f32::sin(frame as f32 * 440.0 * std::f32::consts::TAU / rate as f32) * 12_000.0) as i16;
+        let sample = (f32::sin(frame as f32 * 440.0 * std::f32::consts::TAU / rate as f32) * 2_000.0) as i16;
         data.extend_from_slice(&sample.to_le_bytes());
     }
     let mut out = b"RIFF".to_vec();

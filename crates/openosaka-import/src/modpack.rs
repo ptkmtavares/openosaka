@@ -17,6 +17,7 @@ mod author;
 mod build;
 mod export;
 mod install;
+mod levels;
 mod lint;
 mod list;
 mod model_in;

@@ -1,6 +1,6 @@
 //! What `mod build` warns about without refusing: a new resource that nothing names, a clip track on a node that no model
-//! has (both load and then do nothing, which is how a misspelled name shows) and a removed base item, which ties the
-//! saves made with the mod to it.
+//! has (both load and then do nothing, which is how a misspelled name shows), a removed base item, which ties the
+//! saves made with the mod to it, and a sound that clips or stands out (`levels`).
 
 use openosaka_content::mods::RoomDecoration;
 use openosaka_content::{ContentStore, TargetKind, anim::decode_glb_anim};
@@ -38,6 +38,7 @@ pub(super) fn warnings(layer: &Layer<'_>) -> Vec<String> {
     let mut warnings = unused(layer, &outputs);
     warnings.extend(dead_tracks(layer, &outputs));
     warnings.extend(removed_items(layer));
+    warnings.extend(super::levels::warnings(layer, &outputs));
     warnings
 }
 
