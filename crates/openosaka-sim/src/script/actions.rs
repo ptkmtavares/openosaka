@@ -46,9 +46,12 @@ impl ActionState<'_> {
     /// set, so the shared names are bounded by the files of the rules, not by what scripts ask for.
     fn queue(&self, name: &str, params: Params) -> mlua::Result<()> {
         if self.from_mod {
-            let clip_period =
-                self.actor.action_origins.iter().find(|entry| entry.action_name == name).and_then(|e| e.clip_period);
-            check_params(name, params, clip_period)?;
+            let object = self.actor.action_origins.iter().find(|entry| entry.action_name == name);
+            check_params(name, params, object.and_then(|object| object.clip_period))?;
+            // The objects without a clip period are the walks, which would go to the middle of the room.
+            if object.is_some_and(|object| object.clip_period.is_none()) && params.len() < 2 {
+                return Err(mlua::Error::runtime(format!("`{name}` walks to an `x` and a `z`: give both")));
+            }
         }
         let name = Name::shared(self.rules.command(name).map_or_else(|| Arc::from(name), Arc::clone));
         self.out.borrow_mut().push(Command { name, params });

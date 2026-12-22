@@ -126,9 +126,17 @@ data:extend {
 }
 ```
 
-- An `action` uses a clip from `anims/`. Set `zero_root = false` to start at the actor's position or `true`
-  for a clip authored at an absolute room position. Edit an existing action's `group` instead of replacing its
-  clip file. An action a built-in command still uses cannot be removed.
+- An `action` uses a clip from `anims/`. A `clip` plays it: set `zero_root = false` to start at the actor's position
+  or `true` for a clip authored at an absolute room position. Edit an existing action's `group` instead of replacing
+  its clip file. An action a built-in command still uses cannot be removed.
+- An `action` of `kind = "walk"` plays its clip while she moves `rate` room units per tick to an `x` and a `z`:
+  `a.emit("dance:shuffle", 270, -100)`. The game's walk, at 0.936292, keeps her feet on the floor with a stride like
+  its own. A mod's walk goes straight to the target; only the game's `walk` and `walkSleep00` go around the furniture.
+- An `action` of `kind = "wrapper"` plays its clip and moves a node of a room object, `child`, under `parent`, with its
+  translation and rotation set to zero: at the start when `at_set = true`, and when the next action takes over when
+  `false`. The game takes a carton in her hand with `parent = "osakaHandlingL", child = "milkHandling", at_set = false`
+  and puts it back with `parent = "milkInit", at_set = true`. The nodes are the ones
+  `openosaka mod targets --model MILK` lists; `child` is a node of a room object, and `parent` cannot be under it.
 - A `face` binds an image under `textures/` to a selector value. A script shows it with the `face` command, whose
   parameters are a delay in milliseconds and then pairs of a face, by name or number, and a duration in milliseconds:
   `a.emit("face", 0, "dance:smile", 1500)`. It starts with the next action in the queue.

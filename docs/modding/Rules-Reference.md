@@ -260,13 +260,17 @@ The scene root that carries the room's point light. There is one, named `renderP
 
 ### `action`
 
-An actor action. A mod adds a clip under its own name or edits the clip group of a registered action.
+An actor action. A mod adds one under its own name or edits the clip group of a registered action. A `clip` plays its clip group; a `walk` plays it while she moves to the `x`, `z` of the command; a `wrapper` plays it and moves a node of a room object under another one, to take the object in her hand or to put it back.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `kind` | `"clip"` | yes | The kind of an action added by a mod. |
+| `kind` | `"clip"`, `"walk"`, `"wrapper"` | yes | The kind of an action added by a mod. |
 | `group` | name of a clip group | yes | The animation clip group. |
-| `zero_root` | boolean | yes | Use an absolute root instead of starting at the actor's position. |
+| `zero_root` | boolean | no | For a `clip`, which needs it: use an absolute root instead of starting at the actor's position. |
+| `rate` | number | no | For a `walk`, which needs it: the room units she moves per tick, above 0. The game's walk is 0.936292 and the sleepy one 0.4355638. |
+| `parent` | string | no | For a `wrapper`, which needs it: the node that takes `child`, a hand such as `osakaHandlingR`, a node of a room object to put it back, or the actor's element `osaka_mdl_root`. |
+| `child` | string | no | For a `wrapper`, which needs it: the node of a room object that is moved, with its translation and rotation set to zero. |
+| `at_set` | boolean | no | For a `wrapper`, which needs it: move the node when the action starts, instead of when the next action takes over. |
 | `teleports` | boolean | no | Cut the presentation at the transition. |
 | `layer` | `"original"` or `"openosaka"` | no | When the action is available. |
 

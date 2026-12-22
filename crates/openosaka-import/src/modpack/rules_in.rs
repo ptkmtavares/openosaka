@@ -7,7 +7,7 @@ use crate::Result;
 use openosaka_content::mods::{RoomDecoration, validate_rigid_model};
 use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, model::decode_glb_model, sound::decode_opus_sound};
 use openosaka_content::{ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile, is_valid_slug};
-use openosaka_rules::{Assets, Ruleset, scene_node_names};
+use openosaka_rules::{Assets, Ruleset, scene_node_names, transform_parents};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -190,6 +190,16 @@ impl Assets for Staged<'_> {
             self.store.load_model(model).ok()?
         };
         validate_rigid_model(&model).err().map(|error| error.to_string())
+    }
+
+    fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)> {
+        let loaded = if let Some(logical) = self.output(&format!("models/{model}")) {
+            let file = self.staging.join(format!("{logical}.glb"));
+            std::fs::read(file).ok().and_then(|bytes| decode_glb_model(model, &bytes).ok())
+        } else {
+            self.store.load_model(model).ok()
+        };
+        loaded.map(|model| transform_parents(&model)).unwrap_or_default()
     }
 
     fn has_clip_group(&self, group: &str) -> bool {

@@ -5,6 +5,9 @@ Read [`Animations.md`](../../../docs/modding/Animations.md) and [Actions, faces 
 - Choose between replacing an existing clip, changing an existing `action` binding, and adding a qualified `action`
   with a uniquely named clip. Wire a script or other consumer. Preserve required stock actions and check references
   before removing anything. Use the exact clip spelling.
+- A new action is a `clip`, a `walk` with a `rate` (the script gives `x` and `z`), or a `wrapper` that moves a node of a
+  room object into a hand and back. A take needs its put-back, or the object stays in the hand. Read the node names from
+  `mod targets --model`, and watch the object in a capture.
 - Put clips in `anims/`. Use named-node glTF channels for ordinary transforms or `OPENOSAKA_scalar_tracks` for exact
   native channels, render gates or the face selector. Check time units, period, component, target type and node names.
   Joint translations are in rig units, and she faces +z at rest ([room and rig](../../../docs/modding/Room-and-Rig.md)).

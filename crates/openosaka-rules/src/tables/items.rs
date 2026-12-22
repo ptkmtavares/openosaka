@@ -301,8 +301,12 @@ pub(super) fn declare_action(
             &["group", "zero_root", "teleports"],
         ),
         "walk" => {
-            let rate = required_number(prototype, "rate", what)?;
-            (ActionKindDef::Walk { rate: rate as f32 }, &["group", "rate", "teleports"])
+            let rate = required_number(prototype, "rate", what)? as f32;
+            // A walk that does not move never arrives.
+            if !(rate > 0.0 && rate.is_finite()) {
+                return Err(ScriptError::invalid(format!("{what}: `rate` is {rate}, and a walk moves at more than 0")));
+            }
+            (ActionKindDef::Walk { rate }, &["group", "rate", "teleports"])
         }
         "wrapper" => (
             ActionKindDef::Wrapper {

@@ -576,15 +576,46 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "action",
         family: Family::Tables,
         moddable: true,
-        summary: "An actor action. A mod adds a clip under its own name or edits the clip group of a registered action.",
+        summary: "An actor action. A mod adds one under its own name or edits the clip group of a registered action. \
+                  A `clip` plays its clip group; a `walk` plays it while she moves to the `x`, `z` of the command; a \
+                  `wrapper` plays it and moves a node of a room object under another one, to take the object in her \
+                  hand or to put it back.",
         fields: &[
-            field("kind", Shape::OneOf(&["clip"]), true, "The kind of an action added by a mod."),
+            field("kind", Shape::OneOf(&["clip", "walk", "wrapper"]), true, "The kind of an action added by a mod."),
             field("group", Shape::ClipGroup, true, "The animation clip group."),
             field(
                 "zero_root",
                 Shape::Boolean,
-                true,
-                "Use an absolute root instead of starting at the actor's position.",
+                false,
+                "For a `clip`, which needs it: use an absolute root instead of starting at the actor's position.",
+            ),
+            field(
+                "rate",
+                Shape::Number,
+                false,
+                "For a `walk`, which needs it: the room units she moves per tick, above 0. The game's walk is 0.936292 \
+                 and the sleepy one 0.4355638.",
+            ),
+            field(
+                "parent",
+                Shape::Text,
+                false,
+                "For a `wrapper`, which needs it: the node that takes `child`, a hand such as `osakaHandlingR`, a node \
+                 of a room object to put it back, or the actor's element `osaka_mdl_root`.",
+            ),
+            field(
+                "child",
+                Shape::Text,
+                false,
+                "For a `wrapper`, which needs it: the node of a room object that is moved, with its translation and \
+                 rotation set to zero.",
+            ),
+            field(
+                "at_set",
+                Shape::Boolean,
+                false,
+                "For a `wrapper`, which needs it: move the node when the action starts, instead of when the next action \
+                 takes over.",
             ),
             field("teleports", Shape::Boolean, false, "Cut the presentation at the transition."),
             field("layer", Shape::Layer, false, "When the action is available."),
@@ -779,9 +810,13 @@ mod tests {
 
     /// The fields a prototype of `kind` must carry before its reader looks at the others: an action reads its `kind`
     /// and the fields that kind requires first.
-    fn required_to_read(kind: &str) -> &'static str {
-        match kind {
-            "action" => r#"kind = "clip", zero_root = true, group = "probe","#,
+    fn required_to_read(kind: &str, field: &str) -> &'static str {
+        match (kind, field) {
+            ("action", "rate") => r#"kind = "walk", rate = 1, group = "probe","#,
+            ("action", "parent" | "child" | "at_set") => {
+                r#"kind = "wrapper", parent = "p", child = "c", at_set = true, group = "probe","#
+            }
+            ("action", _) => r#"kind = "clip", zero_root = true, group = "probe","#,
             _ => "",
         }
     }
@@ -791,7 +826,7 @@ mod tests {
     fn the_readers_of_open_types_accept_exactly_the_documented_fields() {
         for kind in KINDS.iter().filter(|kind| kind.moddable) {
             let probe = |field: &str| {
-                let base = required_to_read(kind.name);
+                let base = required_to_read(kind.name, field);
                 let source =
                     format!(r#"data:extend {{ {{ type = "{}", name = "probe", {base} {field} = 1 }} }}"#, kind.name);
                 let files = [("probe.luau", source.as_str())];

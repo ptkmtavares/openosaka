@@ -232,9 +232,15 @@ impl Store {
                     openosaka_content::MAX_SLUG_LEN
                 )));
             }
-            if kind == "action" && required_text(prototype, "kind", "data:extend of action").map_err(invalid)? != "clip"
+            if kind == "action"
+                && !matches!(
+                    &*required_text(prototype, "kind", "data:extend of action").map_err(invalid)?,
+                    "clip" | "walk" | "wrapper"
+                )
             {
-                return Err(mlua::Error::runtime(format!("data:extend: action `{name}` must be a clip")));
+                return Err(mlua::Error::runtime(format!(
+                    "data:extend: action `{name}` must be a clip, a walk or a wrapper"
+                )));
             }
         }
         // The position words are the store's, not a field of the type.

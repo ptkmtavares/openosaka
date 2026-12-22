@@ -6,12 +6,14 @@
 //! it resolves the rules of a session and `mod build` checks them against what the mod brings.
 
 use crate::ruleset::Ruleset;
-use crate::stage::Operation;
-use crate::tables::AccessoryLook;
+use crate::stage::{Operation, Touch};
+use crate::tables::{AccessoryLook, ActionKindDef};
 use openosaka_content::mods::{SoundEventSelector, validate_rigid_model};
-use openosaka_content::{ClipGroup, ContentStore, MUSIC_MEMBER, Member, ModelAsset, TargetKind};
+use openosaka_content::{
+    ClipGroup, ContentStore, MUSIC_MEMBER, Member, ModelAsset, NodeReference, SceneNode, TargetKind,
+};
 use std::cell::OnceCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// What the content holds, as the scene looks it up.
 pub trait Assets {
@@ -27,6 +29,8 @@ pub trait Assets {
     fn model_mod(&self, model: &str) -> Option<&str>;
     /// Why the model `model` cannot be drawn as a rigid model of its own; `None` when it can, or is not held.
     fn rigid_model_problem(&self, model: &str) -> Option<String>;
+    /// Each transform of the model `model` with the transform above it; empty when the content does not hold it.
+    fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)>;
     /// Whether the content holds this clip group.
     fn has_clip_group(&self, group: &str) -> bool;
     /// Reads a clip for checks that need its duration or selector tracks.
@@ -75,6 +79,28 @@ pub fn scene_node_names(model: &ModelAsset) -> impl Iterator<Item = &str> {
         .map(|transform| transform.name.as_str())
         .chain(model.nodes.iter().map(|node| node.name.as_str()))
 }
+
+/// Each transform of `model` with the transform above it, as the actor's pose links them.
+pub fn transform_parents(model: &ModelAsset) -> Vec<(String, Option<String>)> {
+    fn transform(node: &SceneNode) -> Option<&String> {
+        matches!(node.reference, NodeReference::Transform(_)).then_some(&node.name)
+    }
+    let mut parents = HashMap::new();
+    for node in &model.nodes {
+        let Some(name) = transform(node) else { continue };
+        for child in node.children.iter().filter_map(|&child| model.nodes.get(child).and_then(transform)) {
+            parents.entry(child).or_insert(name);
+        }
+    }
+    model
+        .transforms
+        .iter()
+        .map(|transform| (transform.name.clone(), parents.get(&transform.name).map(|&parent| parent.clone())))
+        .collect()
+}
+
+/// The element of the actor's instance, which no model holds: a wrapper gives it a node to leave the node where it is.
+const ACTOR_ELEMENT: &str = "osaka_mdl_root";
 
 /// One reference of a prototype: the field that holds it and the asset it names.
 enum Reference<'a> {
@@ -255,6 +281,7 @@ impl Ruleset {
                 reject(why);
             }
         }
+        self.check_wrappers(assets, missing);
         let removed_faces: Vec<_> = touches
             .iter()
             .filter_map(|touch| touch.removed_face_slot.map(|slot| (touch, slot)))
@@ -320,6 +347,79 @@ impl Ruleset {
                 }
             }
         }
+    }
+
+    /// A mod's wrapper moves a node of a room object, as the game's take a prop in her hand and put it back: the pose
+    /// holds the transforms of the actor's model and of the models of the room objects, and moving a node under one of
+    /// its own would stop the world.
+    fn check_wrappers(&self, assets: &dyn Assets, missing: &mut Vec<MissingAsset>) {
+        let tables = self.tables();
+        let wrappers: Vec<(&str, &str, &str)> = tables
+            .actions
+            .iter()
+            .filter_map(|action| match &action.kind {
+                ActionKindDef::Wrapper { parent, child, .. } => Some((&*action.name, &**parent, &**child)),
+                _ => None,
+            })
+            .collect();
+        // The game's own wrappers cannot be changed: a mod's are the ones named after it.
+        if !wrappers.iter().any(|(name, _, _)| name.contains(':')) {
+            return;
+        }
+        let actor = tables.catalog.model_roles.iter().find(|role| role.name == "actor");
+        let actor = actor.map_or_else(Vec::new, |role| assets.transform_parents(&role.model));
+        let props: Vec<(String, Option<String>)> =
+            self.prop_models().flat_map(|model| assets.transform_parents(model)).collect();
+        let is_actor = |node: &str| actor.iter().any(|(name, _)| name == node);
+        let is_prop = |node: &str| !is_actor(node) && props.iter().any(|(name, _)| name == node);
+        // Everything that can be above a node: the trees of the models and what the wrappers move.
+        let mut above: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (node, parent) in actor.iter().chain(&props) {
+            if let Some(parent) = parent {
+                above.entry(node).or_default().push(parent);
+            }
+        }
+        for &(_, parent, child) in &wrappers {
+            above.entry(child).or_default().push(parent);
+        }
+        for &(name, parent, child) in &wrappers {
+            let touched = |touch: &&Touch| touch.kind == "action" && touch.name == name;
+            let Some(change) = self.touches().iter().rev().find(touched).filter(|_| name.contains(':')) else {
+                continue;
+            };
+            let mut reject = |what: String| {
+                missing.push(MissingAsset { owner: change.owner.clone(), what: format!("action `{name}`: {what}") });
+            };
+            if !is_prop(child) {
+                reject(format!("`child` is `{child}`, which is no node of a model of a room object"));
+            } else if parent != ACTOR_ELEMENT && !is_actor(parent) && !is_prop(parent) {
+                reject(format!("`parent` is `{parent}`, which is no node of the actor or of a room object"));
+            } else {
+                let mut seen = HashSet::new();
+                let mut next = vec![parent];
+                while let Some(node) = next.pop() {
+                    if node == child {
+                        reject(format!("`parent` `{parent}` can be under `child` `{child}`, which cannot move there"));
+                        break;
+                    }
+                    if seen.insert(node) {
+                        next.extend(above.get(node).into_iter().flatten());
+                    }
+                }
+            }
+        }
+    }
+
+    /// The models whose transforms the actor's pose holds besides her own: every model the scene loads that is not the
+    /// actor, a garment or the model of a role other than the room.
+    fn prop_models(&self) -> impl Iterator<Item = &str> {
+        let catalog = &self.tables().catalog;
+        let set =
+            |name: &str| catalog.model_sets.iter().find(|set| set.name == name).map_or(&[][..], |set| &set.models);
+        set("autonomous").iter().map(String::as_str).filter(move |&model| {
+            !set("garments").iter().any(|garment| garment == model)
+                && !catalog.model_roles.iter().any(|role| role.name != "room" && role.model == model)
+        })
     }
 
     pub(crate) fn marker_replacement_owner(&self, store: &ContentStore, missing: &MissingAsset) -> Option<String> {
@@ -550,6 +650,10 @@ impl Assets for ContentAssets<'_> {
         validate_rigid_model(&model).err().map(|error| error.to_string())
     }
 
+    fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)> {
+        self.store.load_model(model).map(|model| transform_parents(&model)).unwrap_or_default()
+    }
+
     fn has_clip_group(&self, group: &str) -> bool {
         self.store.origin(&format!("anims/{group}")).is_some()
     }
@@ -608,6 +712,15 @@ mod tests {
         }
         fn rigid_model_problem(&self, _model: &str) -> Option<String> {
             None
+        }
+        /// A hand of the actor, and the carton of the milk under its resting node.
+        fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)> {
+            let node = |name: &str, parent: Option<&str>| (name.to_owned(), parent.map(str::to_owned));
+            match model {
+                "OSAKA" => vec![node("osakaHandlingR", None)],
+                "MILK" => vec![node("milkInit", None), node("milkHandling", Some("milkInit"))],
+                _ => Vec::new(),
+            }
         }
         fn has_clip_group(&self, group: &str) -> bool {
             self.groups.contains(&group)
@@ -712,6 +825,39 @@ mod tests {
         }
         let held = Listed { nodes: &["noSuchJoint"], textures: &[], models: &["DANGO"], groups: &[] };
         assert!(ruleset.missing_assets(&held).is_empty());
+    }
+
+    /// A wrapper moves a node of a room object under one that is not below it, or the pose could not be linked.
+    #[test]
+    fn a_wrapper_of_a_mod_moves_a_room_object_without_a_loop() {
+        for (parent, child, refused) in [
+            ("osakaHandlingR", "milkHandling", None),
+            ("milkInit", "milkHandling", None),
+            ("osaka_mdl_root", "milkHandling", None),
+            ("osakaHandlingR", "osakaHandlingR", Some("`child`")),
+            ("osakaHandlingR", "nowhere", Some("`child`")),
+            ("nowhere", "milkHandling", Some("`parent`")),
+            ("milkHandling", "milkInit", Some("can be under")),
+        ] {
+            let source = format!(
+                r#"data:extend {{ {{ type = "action", name = "grip:take", kind = "wrapper", group = "grab",
+                    parent = "{parent}", child = "{child}", at_set = true }} }}"#
+            );
+            let ruleset = Ruleset::with_mods(&[mod_with("grip", &source)]).expect("the rules load");
+            let assets = Listed { nodes: &[], textures: &[], models: &[], groups: &["grab"] };
+            let wrapper: Vec<_> = ruleset
+                .missing_assets(&assets)
+                .into_iter()
+                .filter(|missing| !missing.what.contains("one valid period"))
+                .collect();
+            match refused {
+                None => assert!(wrapper.is_empty(), "{parent} {child}: {wrapper:?}"),
+                Some(named) => assert!(
+                    wrapper.len() == 1 && wrapper[0].owner == "grip" && wrapper[0].what.contains(named),
+                    "{parent} {child}: {wrapper:?}"
+                ),
+            }
+        }
     }
 
     #[test]
