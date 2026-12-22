@@ -29,9 +29,9 @@ If `doctor` does not name your problem, look in the table.
 
 ## Reporting a bug
 
-Every play session is recorded in a small journal in the user state directory, under `sessions/`. It holds your inputs and a
-digest of the game state every 600 updates, so a developer can replay what happened. The latest 10 sessions are kept
-(`debug.journal_keep`), and `debug.journal = false` turns the journal off.
+Every play session is recorded in a small journal in the user state directory, under `sessions/`. It holds your inputs, the
+date and a digest of the game state every 600 updates, so a developer can replay what happened. The latest 10 sessions are
+kept (`debug.journal_keep`), and `debug.journal = false` turns the journal off.
 
 While playing in the window, press `F12` (`controls.report_key`) at the moment something goes wrong. It marks that
 moment with a screenshot. Afterwards:

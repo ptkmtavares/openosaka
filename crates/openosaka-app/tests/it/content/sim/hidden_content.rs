@@ -8,7 +8,14 @@ use openosaka_sim::world::WorldClock;
 
 fn simulation(hidden_content: bool, progression: &Progression) -> Simulation<'static> {
     let layers = Layers::with_openosaka(hidden_content);
-    let start = Start { seed: 1, clock: WorldClock::of(tables()), hirahira: true, context_flag: false, layers };
+    let start = Start {
+        seed: 1,
+        clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
+        hirahira: true,
+        context_flag: false,
+        layers,
+    };
     let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     sim.set_scripted_only(true);
     sim

@@ -240,10 +240,13 @@ pub(super) fn add_shared(lua: &Lua, ambient: &Rc<Ambient>, table: &Table, name: 
 }
 
 /// The numbers and booleans among the facts of the moment, in the order the tables are given them.
-pub(crate) fn scalars(facts: &Facts<'_>) -> [(&'static CStr, Scalar); 12] {
+pub(crate) fn scalars(facts: &Facts<'_>) -> [(&'static CStr, Scalar); 15] {
     [
         (c"hour", Scalar::Number(f64::from(facts.hour))),
         (c"minute", Scalar::Number(f64::from(facts.minute))),
+        (c"month", Scalar::Number(f64::from(facts.date.month()))),
+        (c"day", Scalar::Number(f64::from(facts.date.day()))),
+        (c"weekday", Scalar::Number(f64::from(facts.date.weekday()))),
         (c"money", Scalar::Number(f64::from(facts.balance))),
         (c"hunger", Scalar::Number(f64::from(facts.needs.hunger))),
         (c"sleepiness", Scalar::Number(f64::from(facts.needs.sleepiness))),
@@ -265,7 +268,7 @@ impl FactsApi {
     fn new(lua: &Lua, facts: &Facts<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`f` can be used only during the pick it was given for"));
         let shared = Rc::new(Ambient::new("`f` can be used only during the pick it was given for"));
-        let table = lua.create_table_with_capacity(0, 24)?;
+        let table = lua.create_table_with_capacity(0, 27)?;
         populate(&table, &scalars(facts))?;
         add_shared(lua, &shared, &table, "f")?;
         table.set("shop_offer", function(lua, &ambient, |state, (): ()| state.shop_offer())?)?;

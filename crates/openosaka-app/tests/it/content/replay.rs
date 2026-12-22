@@ -230,6 +230,7 @@ fn a_modern_routine_replays_without_the_live_profile() {
         content: &content,
         seed: None,
         world_seconds: None,
+        date: None,
         pacing: Pacing::Modern,
         visual: settings.visual,
         resolution: settings.resolution,

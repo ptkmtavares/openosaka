@@ -85,6 +85,7 @@ fn wakeup_selection_matches_the_live_wake_receipt() {
     let active = |_: &str| false;
     let world = |seconds: f32| World {
         seconds,
+        date: openosaka_sim::Date::FIXED,
         context_flag: false,
         layers: Layers::ORIGINAL,
         rules: crate::support::rules(),

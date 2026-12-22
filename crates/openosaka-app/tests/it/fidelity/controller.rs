@@ -71,6 +71,7 @@ fn the_cold_start_performs_what_the_original_root_preparation_queues_in_order() 
         assert!(hour_of_day(seconds) < 21 && !brain.sleeping);
         let world = World {
             seconds,
+            date: openosaka_sim::Date::FIXED,
             context_flag: false,
             layers: Layers::ORIGINAL,
             rules: &rules,

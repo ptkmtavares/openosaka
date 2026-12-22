@@ -7,6 +7,7 @@
 //! A pick can fill a [`PickReport`] as it goes, which is how the debug tools answer why a record was or was not picked.
 //! The report only writes down what the pick computed: it calls no function and takes no draw of its own.
 
+use crate::date::Date;
 use crate::layer::Layers;
 use crate::script::{PickCall, with_facts};
 use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate};
@@ -33,6 +34,8 @@ pub struct Facts<'a> {
     pub hour: i32,
     /// Minute of the current hour.
     pub minute: i32,
+    /// The calendar date of the session.
+    pub date: Date,
     /// Actor needs.
     pub needs: Needs,
     /// Provider context byte `+14` (virtual `+80`).
@@ -66,6 +69,7 @@ impl<'a> Facts<'a> {
             in_nightwear: false,
             hour: 0,
             minute: 0,
+            date: Date::FIXED,
             needs: Needs::default(),
             context_flag: false,
             offers_suppressed: false,

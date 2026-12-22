@@ -30,6 +30,7 @@ fn buy_and_close(progression: &Progression) -> Close {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

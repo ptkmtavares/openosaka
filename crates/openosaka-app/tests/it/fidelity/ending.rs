@@ -71,6 +71,7 @@ fn drive(progression: &Progression) -> Drive {
     let start = Start {
         seed: SEED,
         clock: WorldClock { seconds: 75_540.0, ..WorldClock::of(tables()) },
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

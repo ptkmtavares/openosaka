@@ -62,6 +62,8 @@ pub(crate) struct Options {
     pub capture: Option<(u64, PathBuf)>,
     /// Initial world time in seconds; `None` uses the constructor default of 64,800 seconds (18:00).
     pub world_seconds: Option<f32>,
+    /// The calendar date of the rules; `None` follows the local date.
+    pub date: Option<openosaka_runtime::session::Date>,
     /// Project pacing setting; not part of `tsu_han.cfg`.
     pub pacing: Pacing,
     /// Scripted left clicks `(simulation update, window x, window y)` (`--click`, repeatable).
@@ -132,6 +134,7 @@ pub(crate) fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
         content: &content,
         seed: options.seed,
         world_seconds: options.world_seconds,
+        date: options.date,
         pacing: options.pacing,
         visual: options.visual,
         resolution: options.settings.resolution,

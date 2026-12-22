@@ -7,9 +7,9 @@ use std::{
 
 use openosaka_runtime::{
     MenuCommand,
-    session::{self, Canvas, Command, Needs, Setting, Timing, WorldState},
+    session::{self, Canvas, Command, Date, Needs, Setting, Timing, WorldState},
 };
-use openosaka_sim::Tables;
+use openosaka_sim::{Tables, date::InvalidDate};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -87,6 +87,21 @@ pub(super) struct WorldStart {
     pub canvas: Option<CanvasName>,
     /// Seconds of the game day to start at, 0..86400; default 18:00.
     pub start_time: Option<f32>,
+    /// The calendar date the rules read, `YYYY-MM-DD`; default 2001-06-04.
+    pub date: Option<DateArg>,
+}
+
+/// A calendar date written `YYYY-MM-DD`.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(try_from = "String")]
+pub(super) struct DateArg(#[schemars(with = "String")] pub Date);
+
+impl TryFrom<String> for DateArg {
+    type Error = InvalidDate;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse().map(Self)
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -188,6 +203,8 @@ pub(super) struct SetTime {
     pub clock_seconds: Option<f32>,
     /// Game seconds per real second (the source's default is 120).
     pub time_ratio: Option<f32>,
+    /// The calendar date the rules read from the next update, `YYYY-MM-DD`.
+    pub date: Option<DateArg>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -432,6 +449,7 @@ impl WorldStart {
             profile: self.profile.map(PathBuf::from),
             canvas: self.canvas,
             start_time: self.start_time,
+            date: self.date.map(|date| date.0),
             replay: None,
         })
     }
@@ -447,6 +465,7 @@ impl WorldReplay {
             profile: None,
             canvas: None,
             start_time: None,
+            date: None,
             replay: Some(ReplayStart { bundle: Box::new(bundle), run: true, until: self.until }),
         }))
     }
@@ -539,6 +558,7 @@ impl SetTime {
             let mut commands = Vec::new();
             commands.extend(self.time_ratio.map(Command::SetTimeRatio));
             commands.extend(self.clock_seconds.map(|seconds| Command::SetClock { seconds }));
+            commands.extend(self.date.map(|date| Command::SetDate(date.0)));
             commands
         })
     }

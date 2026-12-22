@@ -27,6 +27,7 @@ pub(super) fn spec<'a>(
         content,
         seed: Some(seed),
         world_seconds: None,
+        date: Some(openosaka_sim::Date::FIXED),
         pacing: Pacing::Modern,
         visual: mode.visual(),
         resolution: Some(resolution),

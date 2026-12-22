@@ -1,7 +1,7 @@
 //! Simulation contracts mirroring the original's logic, independent of rendering and platform APIs.
 //!
 //! Modules: `action`, `controller`, `scheduler` (selection and lifecycle), `actor`, `walk`, `root` (actors),
-//! `callbacks`, `registry` (callback and entry tables), `world`, `simulation` (state), `shop`, `items`, `ending`,
+//! `callbacks`, `registry` (callback and entry tables), `world`, `date`, `simulation` (state), `shop`, `items`, `ending`,
 //! `predicate`, `supplier`, `sound`, `audio_event`, `events` (what sounds and reactions wait for), `layer` (the original
 //! and OpenOsaka layers, from `openosaka-rules`),
 //! `declared` (the loaded rules and their declarations, from `openosaka-rules`), plus the clothing helpers and `Rng`.
@@ -21,6 +21,8 @@ pub mod callbacks;
 pub mod choice;
 mod clothing;
 pub mod controller;
+pub mod date;
+pub use date::Date;
 pub mod ending;
 pub mod events;
 pub mod items;

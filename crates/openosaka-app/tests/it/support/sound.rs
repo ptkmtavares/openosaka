@@ -82,6 +82,7 @@ pub(crate) fn run(
     let start = Start {
         seed,
         clock: WorldClock { seconds: clock.unwrap_or(WorldClock::of(tables()).seconds), ..WorldClock::of(tables()) },
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

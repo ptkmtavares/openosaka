@@ -135,6 +135,7 @@ impl Run {
             content: &content,
             seed: self.seed,
             world_seconds: None,
+            date: None,
             pacing: Pacing::Modern,
             visual: self.settings.visual,
             // Gameplay settings apply; the wallpaper has no menu, no startup pause and resolves no menu members.

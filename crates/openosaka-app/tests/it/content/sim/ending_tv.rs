@@ -12,6 +12,7 @@ fn ending_status_sets_the_tv_gates_at_startup() {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

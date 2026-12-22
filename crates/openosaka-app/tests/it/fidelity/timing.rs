@@ -15,6 +15,7 @@ fn first_decisions_follow_the_dense05_timing() {
     let start = Start {
         seed: 1_791_478_514,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

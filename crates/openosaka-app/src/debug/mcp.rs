@@ -240,7 +240,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Sets the time of the game day (seconds) and how fast it runs (game seconds per real second); the lighting follows."
+        description = "Sets the time of the game day (seconds), how fast it runs (game seconds per real second) and the calendar date the rules read; the lighting follows."
     )]
     async fn set_time(&self, Parameters(p): Parameters<params::SetTime>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await

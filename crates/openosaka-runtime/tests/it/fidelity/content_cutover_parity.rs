@@ -228,6 +228,7 @@ fn run_flow(flow: Flow) -> Trace {
             let start = Start {
                 seed: SHOP_SEED,
                 clock: WorldClock::of(&TABLES),
+                date: openosaka_sim::Date::FIXED,
                 hirahira: true,
                 context_flag: false,
                 layers: Layers::ORIGINAL,
@@ -265,6 +266,7 @@ fn run_flow(flow: Flow) -> Trace {
                     Start {
                         seed: SHOP_SEED,
                         clock: WorldClock::of(&TABLES),
+                        date: openosaka_sim::Date::FIXED,
                         hirahira: true,
                         context_flag: false,
                         layers: Layers::ORIGINAL,
@@ -277,6 +279,7 @@ fn run_flow(flow: Flow) -> Trace {
                     Start {
                         seed: ENDING_SEED,
                         clock: WorldClock { seconds: ENDING_CLOCK, ..WorldClock::of(&TABLES) },
+                        date: openosaka_sim::Date::FIXED,
                         hirahira: true,
                         context_flag: false,
                         layers: Layers::ORIGINAL,
@@ -337,6 +340,7 @@ fn clip_trace(action: &'static str) -> Trace {
     let start = Start {
         seed: SHOP_SEED,
         clock: WorldClock::of(&TABLES),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

@@ -680,6 +680,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         headless_passes,
         capture,
         world_seconds: scenario.as_ref().map_or(world_seconds, |scenario| scenario.start_time),
+        date: scenario.as_ref().map(|scenario| scenario.date),
         pacing: settings.game.pacing,
         visual: settings.visual,
         clicks,
@@ -711,6 +712,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
 struct ScenarioPlay {
     seed: u32,
     start_time: Option<f32>,
+    date: openosaka_runtime::session::Date,
     persistence: Option<Persistence>,
     director: Box<dyn Director>,
 }
@@ -731,6 +733,7 @@ fn scenario_play(
     Ok(ScenarioPlay {
         seed: live.seed,
         start_time: live.start_time,
+        date: live.date,
         persistence: live.profile.clone().map(|dir| Persistence::new(dir, openosaka_config::SaveName::default())),
         director: live.director(),
     })

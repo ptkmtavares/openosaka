@@ -184,6 +184,8 @@ pub struct Autonomous<'s> {
     pub(crate) presentation: Presentation<'s>,
     /// The mod sound events bound to simulation conditions; `None` without mods.
     pub(super) sound_events: Option<super::sound_events::SoundEvents>,
+    /// Watches the local date for a world that follows it; `None` for one given its date.
+    pub(super) calendar: Option<super::localtime::Calendar>,
     /// The audio engine and its bookkeeping.
     pub(super) audio: Audio<'s>,
     /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
@@ -380,6 +382,17 @@ impl Autonomous<'_> {
         }
     }
 
+    /// Gives the simulation the local date when a world that follows it sees a new one, and journals the change.
+    fn follow_date(&mut self) {
+        let Some(date) = self.calendar.as_mut().and_then(super::localtime::Calendar::date) else { return };
+        if date != self.sim.date() {
+            self.sim.set_date(date);
+            if let Some(journal) = &self.journal {
+                journal.record(self.sim.updates(), EntryKind::Date(date));
+            }
+        }
+    }
+
     /// Journals an applied pause or resume.
     pub(super) fn journal_paused(&self, paused: bool) {
         if let Some(journal) = &self.journal {
@@ -536,6 +549,7 @@ impl Autonomous<'_> {
     /// matrices, cloth bytes, draw data and palettes are prepared once, for the final state); the callbacks before it
     /// run the logic and the strict secondary physics without emitting any presentation.
     pub fn pass(&mut self, callbacks: u32, capture_state: bool) -> Result<(), WorldError> {
+        self.follow_date();
         for callback in 0..callbacks {
             let last_callback = callback + 1 == callbacks;
             self.update_callback()?;

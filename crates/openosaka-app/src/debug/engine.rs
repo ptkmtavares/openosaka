@@ -17,7 +17,7 @@ use openosaka_rules::Ruleset;
 use openosaka_runtime::{
     BuildInfo, DAY_SECONDS,
     journal::settings_map,
-    session::{Profile, Session, SessionConfig, SessionError},
+    session::{Date, Profile, Session, SessionConfig, SessionError},
 };
 use openosaka_sim::Tables;
 use serde_json::{Value, json};
@@ -72,7 +72,8 @@ pub(super) struct StartRequest {
     pub profile: Option<PathBuf>,
     pub canvas: Option<CanvasName>,
     pub start_time: Option<f32>,
-    /// A recording to rebuild the world from; it replaces `seed`, `profile`, `canvas` and `start_time`.
+    pub date: Option<Date>,
+    /// A recording to rebuild the world from; it replaces `seed`, `profile`, `canvas`, `start_time` and `date`.
     pub replay: Option<ReplayStart>,
 }
 
@@ -344,6 +345,9 @@ fn prepare(setup: &Setup, start: &StartRequest) -> Result<Prepared, String> {
             config.visual = setup.visual;
             config.hidden_content = setup.resolved.game.hidden_content;
             config.world_seconds = start.start_time;
+            if let Some(date) = start.date {
+                config.date = date;
+            }
             if let Some(canvas) = start.canvas {
                 config.canvas = canvas.canvas();
             }

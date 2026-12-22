@@ -94,6 +94,7 @@ pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfi
     let windowed = header.frontend == "window";
     let mut config = SessionConfig::new(header.seed);
     config.world_seconds = header.world_seconds;
+    config.date = header.date;
     config.start_routine = bundle.start_routine.clone();
     config.canvas = match settings.resolution.unwrap_or(DEFAULT_WINDOW_CONFIG) {
         0 => Canvas::Small,
@@ -226,7 +227,7 @@ impl Cursor {
         while let Some(entry) = self.bundle.entries.get(self.next).filter(|entry| entry.u <= target) {
             let entry = entry.clone();
             let inputs = match &entry.kind {
-                EntryKind::Pointer(_) | EntryKind::Check { .. } => true,
+                EntryKind::Pointer(_) | EntryKind::Check { .. } | EntryKind::Date(_) => true,
                 EntryKind::Menu(menu) => !matches!(menu, MenuEntry::Sound(_)),
                 _ => false,
             };
@@ -249,6 +250,9 @@ impl Cursor {
                     .command(Command::Menu(menu.command()))
                     .map_err(|error| Stop::Refused(format!("journal entry at update {}: {error}", entry.u)))?,
                 EntryKind::Check { rng, pose } => self.compare(session, entry.u, rng, pose),
+                EntryKind::Date(date) => session
+                    .command(Command::SetDate(*date))
+                    .map_err(|error| Stop::Refused(format!("journal entry at update {}: {error}", entry.u)))?,
                 // The speed, pause, mark, GPU and end entries do not change the simulation; a sound switch has no
                 // audio engine to change here and the simulation does not read it.
                 _ => {}
@@ -406,6 +410,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ReplayArgs) -> Result<(), 
         profile: None,
         canvas: None,
         start_time: None,
+        date: None,
         replay: Some(ReplayStart { bundle: Box::new(bundle), run: false, until: None }),
     }))?)?;
     let described = started["replay"].clone();

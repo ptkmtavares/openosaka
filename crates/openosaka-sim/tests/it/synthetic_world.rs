@@ -41,6 +41,7 @@ impl World<'_> {
         let start = Start {
             seed,
             clock: WorldClock::of(&self.tables),
+            date: openosaka_sim::Date::FIXED,
             hirahira: false,
             context_flag: false,
             layers: Layers::ORIGINAL,
@@ -74,6 +75,31 @@ fn decoration_conditions_follow_the_facts_without_drawing() {
     assert!(sim.decor_shown("seasons:hat"));
 
     assert_eq!(run(&world, 7, 600), run(&World::new(), 7, 600), "conditions change nothing the actor does");
+}
+
+/// The calendar facts are the session's date, which starts as given and can change between updates.
+#[test]
+fn the_rules_read_the_calendar_date_of_the_session() {
+    let source = r#"data:extend {
+        { type = "decor_visibility", name = "tanabata:bamboo",
+          when = function(f) return f.month == 7 and f.day == 7 and f.weekday == 3 end },
+    }"#;
+    let mods = [ModRules {
+        id: "tanabata".to_owned(),
+        files: vec![RuleFile { name: "tanabata/decor.luau".to_owned(), source: source.to_owned() }],
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let mut sim = world.simulation(1);
+    let shown = |sim: &mut Simulation<'_>| {
+        sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        sim.decor_shown("tanabata:bamboo")
+    };
+    assert!(!shown(&mut sim));
+    sim.set_date("2026-07-07".parse().unwrap());
+    assert!(shown(&mut sim));
+    sim.set_date("2026-07-08".parse().unwrap());
+    assert!(!shown(&mut sim));
 }
 
 /// A reaction waits for the queue to drain, runs once for an event, drops when its `when` is false, and stays in the
@@ -451,6 +477,7 @@ fn a_store_missing_a_clip_group_fails_the_build_with_its_name() {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(&tables),
+        date: openosaka_sim::Date::FIXED,
         hirahira: false,
         context_flag: false,
         layers: Layers::ORIGINAL,
@@ -469,6 +496,7 @@ fn invalid_clip_periods_are_rejected_before_the_world_runs() {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(&tables),
+        date: openosaka_sim::Date::FIXED,
         hirahira: false,
         context_flag: false,
         layers: Layers::ORIGINAL,
@@ -498,6 +526,7 @@ fn clip_periods_of_at_least_one_frame_remain_valid() {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(&tables),
+        date: openosaka_sim::Date::FIXED,
         hirahira: false,
         context_flag: false,
         layers: Layers::ORIGINAL,

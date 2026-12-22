@@ -21,6 +21,7 @@ fn item_element_gates_follow_the_reference_save() {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
@@ -40,6 +41,7 @@ fn purchase_flips_the_item_element_gate_in_the_simulation() {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

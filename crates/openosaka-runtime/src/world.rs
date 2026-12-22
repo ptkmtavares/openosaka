@@ -10,6 +10,7 @@ mod diagnostics;
 mod error;
 mod input;
 mod lighting;
+mod localtime;
 mod passes;
 pub(crate) mod physics;
 mod profile;
@@ -155,6 +156,7 @@ mod tests {
             content: content(),
             seed: Some(seed),
             world_seconds: None,
+            date: Some(openosaka_sim::Date::FIXED),
             pacing: Pacing::Modern,
             visual,
             resolution: Some(resolution),

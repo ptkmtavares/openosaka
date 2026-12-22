@@ -1,7 +1,5 @@
 //! Per-profile continuity for unseeded modern play, independent of progress and presentation.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use openosaka_content::ContentStore;
 use openosaka_sim::{
     Tables,
@@ -11,6 +9,7 @@ use openosaka_sim::{
     world::WorldClock,
 };
 
+use super::localtime::{self, now_ms};
 use crate::persistence::{ProfileStore, StoreError};
 
 /// First bytes of a routine file.
@@ -108,7 +107,7 @@ impl Launch {
             }
         };
         let now_ms = now_ms();
-        Some(Self { identity, now_ms, local_seconds: local_seconds(now_ms), former, writable })
+        Some(Self { identity, now_ms, local_seconds: localtime::at(now_ms).seconds, former, writable })
     }
 
     /// The writer for the end of the run, when this run may write the routine.
@@ -262,84 +261,6 @@ fn decode(mut bytes: Vec<u8>, identity: &blake3::Hash, save: &[u8]) -> Option<Re
 /// `start` moved by `elapsed` seconds, wrapped into the game day.
 fn add_seconds(start: f32, elapsed: f64) -> f32 {
     ((f64::from(start) + elapsed).rem_euclid(f64::from(DAY_SECONDS)) as f32).rem_euclid(DAY_SECONDS)
-}
-
-/// Wall-clock milliseconds since the Unix epoch (`0` before it).
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d| u64::try_from(d.as_millis()).ok()).unwrap_or(0)
-}
-
-/// Local time of day in game-day seconds. Where the platform has no local clock to ask, the game day starts at the
-/// UTC time of day.
-fn local_seconds(now_ms: u64) -> f32 {
-    local_clock_seconds(now_ms / 1000).unwrap_or_else(|| (now_ms / 1000 % DAY_SECONDS as u64) as f32)
-}
-
-/// Local time of day in seconds for the Unix time `epoch`, from the C library's `localtime_r`.
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn local_clock_seconds(epoch: u64) -> Option<f32> {
-    use std::ffi::{c_char, c_int, c_long};
-    #[repr(C)]
-    struct Tm {
-        seconds: c_int,
-        minute: c_int,
-        hour: c_int,
-        day: c_int,
-        month: c_int,
-        year: c_int,
-        weekday: c_int,
-        yearday: c_int,
-        dst: c_int,
-        offset: c_long,
-        zone: *const c_char,
-    }
-    unsafe extern "C" {
-        fn localtime_r(seconds: *const i64, output: *mut Tm) -> *mut Tm;
-    }
-    let seconds = i64::try_from(epoch).ok()?;
-    let mut output = std::mem::MaybeUninit::uninit();
-    // SAFETY: 64-bit Linux time_t and struct tm match these C layouts. `output` is writable; a non-null result
-    // guarantees it was initialized, and the zone pointer is never dereferenced.
-    let output = unsafe {
-        if localtime_r(&seconds, output.as_mut_ptr()).is_null() {
-            return None;
-        }
-        output.assume_init()
-    };
-    Some((output.hour * 3600 + output.minute * 60 + output.seconds) as f32)
-}
-
-/// Local time of day in seconds. Windows reads it from the system, so the epoch time is not needed.
-#[cfg(windows)]
-fn local_clock_seconds(_: u64) -> Option<f32> {
-    #[repr(C)]
-    struct Win32SystemTime {
-        year: u16,
-        month: u16,
-        weekday: u16,
-        day: u16,
-        hour: u16,
-        minute: u16,
-        second: u16,
-        milliseconds: u16,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocalTime(output: *mut Win32SystemTime);
-    }
-    let mut output = std::mem::MaybeUninit::uninit();
-    // SAFETY: GetLocalTime initializes a writable SYSTEMTIME, laid out as eight consecutive WORDs.
-    let output = unsafe {
-        GetLocalTime(output.as_mut_ptr());
-        output.assume_init()
-    };
-    Some(f32::from(output.hour) * 3600.0 + f32::from(output.minute) * 60.0 + f32::from(output.second))
-}
-
-/// No local clock to ask on this platform: the caller falls back to UTC.
-#[cfg(not(any(windows, all(target_os = "linux", target_pointer_width = "64"))))]
-fn local_clock_seconds(_: u64) -> Option<f32> {
-    None
 }
 
 #[cfg(test)]

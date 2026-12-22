@@ -23,8 +23,14 @@ struct Snapshot {
 /// Replays a fixed update window; the flag reports whether the ending scene ran in it.
 fn run(seed: u32, updates: usize) -> (Vec<Snapshot>, bool) {
     let progression = Progression::reference();
-    let start =
-        Start { seed, clock: WorldClock::of(tables()), hirahira: true, context_flag: false, layers: Layers::ORIGINAL };
+    let start = Start {
+        seed,
+        clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
+        hirahira: true,
+        context_flag: false,
+        layers: Layers::ORIGINAL,
+    };
     let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     let mut states = Vec::with_capacity(updates);
     let mut ending_seen = false;
@@ -82,6 +88,7 @@ fn long_sleeve_install_hides_the_base_body_through_updates() {
     let start = Start {
         seed: 5,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

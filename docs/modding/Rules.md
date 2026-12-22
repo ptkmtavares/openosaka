@@ -211,6 +211,21 @@ the name of an item, and `latest_is`, `repetition` and `repeated` the name of a 
 checked when the rules load if the call is in a function the file gives to `when` or `weight`, written there or named
 there, and is made on that function's first parameter. Any other key is checked when the function runs.
 
+`hour` and `minute` are the time of the game day, which by default passes in twelve minutes. `month`, `day` and `weekday`
+(1 for Sunday to 7 for Saturday) are the date on the computer's calendar, read when the game starts and again when the
+day changes. A mod can use them to keep something for a day or a season:
+
+```lua
+data:extend {
+  { type = "decor_visibility", name = "my-mod:bamboo",
+    when = function(f) return f.month == 7 and f.day == 7 end },
+}
+```
+
+A rule has no other way to read the computer's clock. The session journal records the date and every change of it, so a
+replay sees the same days. A debug session and `play --scenario` use 2001-06-04, a Monday; set another one with the
+`date` of `world_start` (`"2026-07-07"`), or change it during the run with the `date` of `set_time`.
+
 The built-in rules are written with the same calls: the Luau files under `crates/openosaka-rules/rules/` of the source tree
 (`gates`, `choices`, `scripts_original`, `scripts_openosaka`, `commands`) are examples for the commands a script queues and
 for the shape of a choice.

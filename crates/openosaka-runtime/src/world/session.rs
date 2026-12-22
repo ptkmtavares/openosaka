@@ -72,6 +72,7 @@ use openosaka_sim::{
     shop::{Shop, ShopStage, ShopView},
 };
 
+pub use openosaka_sim::Date;
 pub use openosaka_sim::supplier::Needs;
 
 use openosaka_scene::scene::SceneAssets;
@@ -169,6 +170,7 @@ impl<'s> Session<'s> {
             content,
             seed: Some(config.seed),
             world_seconds: config.world_seconds,
+            date: Some(config.date),
             pacing: Pacing::Modern,
             visual: config.visual,
             resolution: Some(config.canvas.window_config()),
@@ -291,6 +293,10 @@ impl<'s> Session<'s> {
             Command::SetTimeRatio(ratio) => {
                 ranged("time ratio", ratio, MAX_TIME_RATIO)?;
                 self.world.sim.set_time_ratio(ratio);
+                Ok(())
+            }
+            Command::SetDate(date) => {
+                self.world.sim.set_date(date);
                 Ok(())
             }
             Command::SetSpeed(speed) => {

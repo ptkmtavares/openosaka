@@ -10,7 +10,7 @@ use std::{
     sync::Arc,
 };
 
-use openosaka_runtime::session::{Director, DirectorError, Session};
+use openosaka_runtime::session::{Date, Director, DirectorError, Session};
 use serde_json::Value;
 
 use super::{
@@ -30,6 +30,8 @@ pub(crate) struct Live {
     pub(crate) resolution: &'static str,
     /// The time of day `world_start` names.
     pub(crate) start_time: Option<f32>,
+    /// The calendar date of `world_start`: the one it names, or the debug worlds' fixed one.
+    pub(crate) date: Date,
     steps: Arc<[Step]>,
     repeat: bool,
 }
@@ -85,6 +87,7 @@ impl Live {
                 CanvasName::Big => "big",
             },
             start_time: start.start_time,
+            date: start.date.unwrap_or(Date::FIXED),
             steps: steps.into(),
             repeat,
         })

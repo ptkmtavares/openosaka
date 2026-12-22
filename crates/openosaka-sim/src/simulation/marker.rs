@@ -138,6 +138,7 @@ impl Simulation<'_> {
             let items = &self.items;
             let world = World {
                 seconds: self.clock.seconds,
+                date: self.date,
                 context_flag: self.context_flag,
                 active: &|key| items.active(key),
                 candidate_registry: &items.candidates,

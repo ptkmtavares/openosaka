@@ -10,7 +10,7 @@ use openosaka_scene::Catalog;
 use openosaka_scene::overlay::shop::ShopClips;
 use openosaka_scene::scene::{AutonomousScene, SceneAssets, SceneSetup};
 use openosaka_sim::{
-    Tables,
+    Date, Tables,
     layer::Layers,
     shop::ShopRoots,
     simulation::{Simulation, SimulationError, Start},
@@ -23,6 +23,7 @@ use super::console::Console;
 use super::error::WorldError;
 use super::input::CameraPointer;
 use super::lighting::LampTransition;
+use super::localtime;
 use super::profile;
 use super::routine;
 use super::session::Director;
@@ -108,6 +109,8 @@ pub struct WorldInput<'s> {
     pub journal: Option<Arc<Journal>>,
     /// The mod whose rule stops the world, for [`with_world_recovering`] ([`blame`]).
     culprit: &'s OnceLock<String>,
+    /// Whether the world follows the local date, having been given none.
+    follows_date: bool,
     /// Commands and observes the world while the pass thread of the modern game clock plays it; `None` leaves it to
     /// itself. A [`super::session::Session`] and the coupled original pacing ignore it.
     pub director: Option<Box<dyn Director>>,
@@ -287,6 +290,7 @@ impl<'s> WorldInput<'s> {
             },
             pointer: self.pointer,
             culprit: self.culprit,
+            calendar: self.follows_date.then(Default::default),
             shown_textures: Vec::new(),
             presentation: Presentation { frame: None, updates: 0, state: None, prepare: true },
             audio: Audio {
@@ -355,6 +359,8 @@ pub struct WorldSpec<'a> {
     pub seed: Option<u32>,
     /// Seconds of the game day to start at; `None` is the source's start.
     pub world_seconds: Option<f32>,
+    /// The calendar date the rules read; `None` is the local date, followed as it changes and journaled.
+    pub date: Option<Date>,
     /// Fixed modern game clock or the original one-update-per-frame contract.
     pub pacing: Pacing,
     /// Presentation options; they never change the simulation.
@@ -753,8 +759,10 @@ where
         fallback,
         culprit,
         director: None,
+        follows_date: spec.date.is_none(),
         start: Start {
             seed,
+            date: spec.date.unwrap_or_else(|| localtime::now().date),
             clock: WorldClock {
                 seconds: spec.world_seconds.unwrap_or(WorldClock::of(&tables).seconds),
                 ..WorldClock::of(&tables)
@@ -781,7 +789,7 @@ where
             journal,
             spec,
             basis,
-            seed,
+            &input.start,
             input.fallback.as_deref(),
             source_save.start_image(),
             input.routine.is_some(),
@@ -861,14 +869,15 @@ fn open_journal(
     journal: &JournalSpec,
     spec: &WorldSpec<'_>,
     basis: &Basis<'_>,
-    seed: u32,
+    start: &Start,
     fallback: Option<&str>,
     start_image: Option<&[u8]>,
     start_routine: bool,
 ) -> Option<Arc<Journal>> {
     let content = basis.content;
     let mut header = journal.header.clone();
-    header.seed = seed;
+    header.seed = start.seed;
+    header.date = start.date;
     header.world_seconds = spec.world_seconds;
     header.start_routine = start_routine;
     header.fallback = fallback.map(str::to_owned);

@@ -98,6 +98,7 @@ fn spec<'a>(
         content: content(),
         seed: Some(seed),
         world_seconds: None,
+        date: Some(openosaka_sim::Date::FIXED),
         pacing: Pacing::Modern,
         visual,
         resolution: Some(resolution),

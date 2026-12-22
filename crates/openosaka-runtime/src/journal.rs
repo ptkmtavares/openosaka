@@ -32,12 +32,13 @@ use std::{
 
 use openosaka_config::{Settings, keys};
 use openosaka_scene::camera::CameraInput;
+use openosaka_sim::Date;
 use serde::{Deserialize, Serialize};
 
 use crate::{BuildInfo, world::MenuCommand};
 
 /// The version of the journal's files; a replay refuses a session with another one.
-pub const JOURNAL_FORMAT: u32 = 2;
+pub const JOURNAL_FORMAT: u32 = 3;
 /// The directory under the state directory that holds the sessions.
 pub const SESSIONS_DIR: &str = "sessions";
 /// The session's header file.
@@ -134,6 +135,9 @@ pub struct Header {
     pub world_seconds: Option<f32>,
     /// The session started from a resolved routine stored in `start.routine`.
     pub start_routine: bool,
+    /// The calendar date the rules read at the start; [`EntryKind::Date`] records each change of it.
+    #[serde(with = "date_text")]
+    pub date: Date,
     /// Every registry key with its effective value as a TOML literal, or [`UNSET`].
     pub settings: BTreeMap<String, String>,
     /// The settings file the values came from.
@@ -174,6 +178,7 @@ impl Header {
             seed: 0,
             world_seconds: None,
             start_routine: false,
+            date: Date::FIXED,
             settings: settings_map(settings),
             settings_file: settings.source.as_ref().map(|path| path.display().to_string()),
             overrides: Vec::new(),
@@ -187,6 +192,20 @@ impl Header {
             profile: ProfileInfo { dir: None, start_image: None, initialize: settings.game.initialize },
             warnings: Vec::new(),
         }
+    }
+}
+
+/// A [`Date`] in the journal's files: `YYYY-MM-DD`.
+mod date_text {
+    use openosaka_sim::Date;
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    pub(super) fn serialize<S: Serializer>(date: &Date, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(date)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
+        String::deserialize(deserializer)?.parse().map_err(de::Error::custom)
     }
 }
 
@@ -365,6 +384,8 @@ pub enum EntryKind {
         /// FNV-1a digest of the actor's pose and placement.
         pose: String,
     },
+    /// The calendar date changed between updates `u - 1` and `u`.
+    Date(#[serde(with = "date_text")] Date),
     /// The game speed multiplier changed (window and wallpaper runs).
     Speed(f32),
     /// The game paused (`true`) or resumed.
@@ -705,6 +726,7 @@ mod tests {
             EntryKind::Check { rng: "0000beef".to_owned(), pose: "0123456789abcdef".to_owned() },
             EntryKind::Speed(2.5),
             EntryKind::Paused(true),
+            EntryKind::Date(Date::FIXED),
             EntryKind::Mark { index: 3, screenshot: Some("marks/mark-3.png".to_owned()) },
             EntryKind::Mark { index: 4, screenshot: None },
             EntryKind::Gpu { backend: "Vulkan".to_owned(), adapter: "Some GPU".to_owned() },
@@ -739,6 +761,8 @@ mod tests {
         assert_eq!(serde_json::to_string(&click).expect("serializes"), r#"{"u":1200,"pointer":{"click_ui":[1,2]}}"#);
         let menu = Entry { u: 5, kind: EntryKind::Menu(MenuEntry::Resolution(1)) };
         assert_eq!(serde_json::to_string(&menu).expect("serializes"), r#"{"u":5,"menu":{"resolution":1}}"#);
+        let date = Entry { u: 9, kind: EntryKind::Date(Date::FIXED) };
+        assert_eq!(serde_json::to_string(&date).expect("serializes"), r#"{"u":9,"date":"2001-06-04"}"#);
     }
 
     #[test]

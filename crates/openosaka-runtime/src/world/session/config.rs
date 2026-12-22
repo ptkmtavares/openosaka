@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use openosaka_config::{Persistence, VisualOptions};
+use openosaka_sim::Date;
 
 /// Where a session's progression lives.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +59,8 @@ pub struct SessionConfig {
     pub canvas: Canvas,
     /// Seconds of the game day to start at; `None` is the source's start (18:00).
     pub world_seconds: Option<f32>,
+    /// The calendar date the rules read.
+    pub date: Date,
     /// Resolved modern start routine for replay, independent of wall time and profile persistence.
     pub start_routine: Option<Arc<[u8]>>,
     /// The presentation options ([`super::Command::SetOption`] changes them later). They never change the simulation.
@@ -73,13 +76,14 @@ pub struct SessionConfig {
 }
 
 impl SessionConfig {
-    /// A stateless session at 800x600 from the source's start time, with the original presentation.
+    /// A stateless session at 800x600 from the source's start time on [`Date::FIXED`], with the original presentation.
     pub fn new(seed: u32) -> Self {
         Self {
             seed,
             profile: Profile::Fresh,
             canvas: Canvas::Medium,
             world_seconds: None,
+            date: Date::FIXED,
             start_routine: None,
             visual: VisualOptions::original(),
             hirahira: None,

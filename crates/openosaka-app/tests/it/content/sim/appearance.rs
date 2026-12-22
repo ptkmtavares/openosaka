@@ -15,6 +15,7 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
     let start = Start {
         seed: 1_791_478_514,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
@@ -52,8 +53,14 @@ fn startup_training_then_jazi_change_updates_gates_and_texture_writes() {
 /// The close counts as a source writer call in both cases.
 fn close_the_houchou_offer(context_flag: bool) -> (bool, bool) {
     let progression = Progression::reference();
-    let start =
-        Start { seed: 1, clock: WorldClock::of(tables()), hirahira: true, context_flag, layers: Layers::ORIGINAL };
+    let start = Start {
+        seed: 1,
+        clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
+        hirahira: true,
+        context_flag,
+        layers: Layers::ORIGINAL,
+    };
     let mut sim = Simulation::new(tables(), store(), osaka(), &[], &progression.view(), start).unwrap();
     assert!(sim.force_offer("houchou"));
     let mut clicked = false;

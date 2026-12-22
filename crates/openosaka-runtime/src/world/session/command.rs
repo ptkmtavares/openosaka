@@ -1,7 +1,7 @@
 //! The inputs of a session: [`Command`] and the names and limits it accepts (registry actions, item receivers, speed and
 //! time ratio).
 
-use openosaka_sim::{Tables, items::ItemKind, layer::Layers, registry::Kind};
+use openosaka_sim::{Date, Tables, items::ItemKind, layer::Layers, registry::Kind};
 
 use super::Needs;
 use super::error::{CommandError, Limit};
@@ -119,6 +119,8 @@ pub enum Command {
     },
     /// Game seconds per real second, `(0, MAX_TIME_RATIO]`.
     SetTimeRatio(f32),
+    /// The calendar date the rules read, from the next update on.
+    SetDate(Date),
     /// Engine updates per tick, `(0, MAX_SPEED]`.
     SetSpeed(f32),
     /// Pauses or resumes: a paused session advances no update.

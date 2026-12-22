@@ -28,6 +28,9 @@ const fn member(name: &'static str, luau: &'static str, doc: &'static str) -> Me
 pub const SHARED: &[Member] = &[
     member("hour", "number", "The hour of the game day, 0 to 23."),
     member("minute", "number", "The minute of the hour, 0 to 59."),
+    member("month", "number", "The month of the session's calendar date, 1 to 12."),
+    member("day", "number", "The day of the month, 1 to 31."),
+    member("weekday", "number", "The day of the week, 1 for Sunday to 7 for Saturday."),
     member("money", "number", "The money the actor has, which the shop takes from."),
     member("hunger", "number", "The hunger of the actor, 0 to 100, which eating resets."),
     member("sleepiness", "number", "The sleepiness of the actor, 0 to 100."),

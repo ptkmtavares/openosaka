@@ -115,6 +115,7 @@ fn shop_run(drain_every: usize, miss_first: bool) -> Run {
     let start = Start {
         seed: 1,
         clock: WorldClock::of(tables()),
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,
@@ -131,6 +132,7 @@ fn ending_run(drain_every: usize) -> Run {
     let start = Start {
         seed: ENDING_SEED,
         clock: WorldClock { seconds: 75_540.0, ..WorldClock::of(tables()) },
+        date: openosaka_sim::Date::FIXED,
         hirahira: true,
         context_flag: false,
         layers: Layers::ORIGINAL,

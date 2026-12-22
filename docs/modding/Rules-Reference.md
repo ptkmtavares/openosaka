@@ -346,6 +346,9 @@ A condition, a weight and a stage receive the facts `f`, and the `run` function 
 |---|---|---|
 | `hour` | `number` | The hour of the game day, 0 to 23. |
 | `minute` | `number` | The minute of the hour, 0 to 59. |
+| `month` | `number` | The month of the session's calendar date, 1 to 12. |
+| `day` | `number` | The day of the month, 1 to 31. |
+| `weekday` | `number` | The day of the week, 1 for Sunday to 7 for Saturday. |
 | `money` | `number` | The money the actor has, which the shop takes from. |
 | `hunger` | `number` | The hunger of the actor, 0 to 100, which eating resets. |
 | `sleepiness` | `number` | The sleepiness of the actor, 0 to 100. |

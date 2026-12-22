@@ -5,6 +5,7 @@ use crate::Rng;
 use crate::action::{ActionOrigin, Actor, Command, ExpansionError, expand_selection};
 use crate::choice::{Facts, PickReport, holds, pick_logged};
 use crate::controller::{Controller, Objects};
+use crate::date::Date;
 use crate::layer::Layers;
 use crate::script::with_facts;
 use crate::supplier::{
@@ -65,6 +66,8 @@ pub struct Brain {
 pub struct World<'a> {
     /// Seconds of day.
     pub seconds: f32,
+    /// The calendar date of the session.
+    pub date: Date,
     /// Provider byte `+14` read through context virtual `+80`.
     pub context_flag: bool,
     /// Registry activation `P(k)` (receiver virtual `+18`).
@@ -269,6 +272,7 @@ impl Brain {
             in_nightwear: self.in_nightwear,
             hour,
             minute: minute_of_hour(world.seconds),
+            date: world.date,
             needs: self.needs,
             context_flag: world.context_flag,
             offers_suppressed: self.offers_suppressed,

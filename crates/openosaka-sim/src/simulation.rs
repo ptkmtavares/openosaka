@@ -7,6 +7,7 @@ use crate::callbacks::{self, CallbackEvent, CallbackKind};
 use crate::choice::PickReport;
 use crate::clothing::AppearanceState;
 use crate::controller::{ActionWitness, Controller, Objects};
+use crate::date::Date;
 use crate::ending::{self, EndingScene, SceneStep};
 use crate::layer::Layers;
 use crate::registry::{self, RegistryError};
@@ -26,6 +27,7 @@ macro_rules! world_of {
     ($sim:ident, $active:ident, $worn:ident) => {
         World {
             seconds: $sim.clock.seconds,
+            date: $sim.date,
             context_flag: $sim.context_flag,
             active: &$active,
             candidate_registry: &$sim.items.candidates,
@@ -225,6 +227,8 @@ pub struct Start {
     /// World clock (constructor `0045af90`: 64800f, ratio 120f, flag 1; ratio replaceable by
     /// the `timeratio` property parser `0045bd00`).
     pub clock: WorldClock,
+    /// The calendar date the rules read.
+    pub date: Date,
     /// cfg `HirahiraMode` wardrobe filter.
     pub hirahira: bool,
     /// Provider byte `+14` (context virtual `+80`, `0045a0c0`); constructor value 0 (`0045a029`).
@@ -239,6 +243,7 @@ pub struct Simulation<'a> {
     rng: Rng,
     timing: StartupTiming,
     clock: WorldClock,
+    date: Date,
     lighting: Lighting,
     context_flag: bool,
     layers: Layers,
@@ -344,6 +349,7 @@ impl<'a> Simulation<'a> {
             rng,
             timing: StartupTiming::new(),
             clock: start.clock,
+            date: start.date,
             lighting: start.clock.lighting(tables),
             context_flag: start.context_flag,
             layers: start.layers,
@@ -724,6 +730,14 @@ impl<'a> Simulation<'a> {
             priced += 1;
         }
         owned as f32 / priced as f32
+    }
+    /// The calendar date the rules read.
+    pub fn date(&self) -> Date {
+        self.date
+    }
+    /// The calendar date changed: the next update reads `date`.
+    pub fn set_date(&mut self, date: Date) {
+        self.date = date;
     }
     /// Seconds of day.
     pub fn world_seconds(&self) -> f32 {

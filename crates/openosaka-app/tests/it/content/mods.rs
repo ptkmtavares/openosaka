@@ -147,6 +147,7 @@ fn spec<'a>(content: &'a ContentStore, pointer: &'a CameraPointer) -> WorldSpec<
         content,
         seed: Some(1),
         world_seconds: None,
+        date: Some(openosaka_sim::Date::FIXED),
         pacing: Pacing::Modern,
         visual: VisualOptions::original(),
         resolution: Some(1),
