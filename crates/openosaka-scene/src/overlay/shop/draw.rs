@@ -2,8 +2,8 @@
 //! speech balloon.
 use super::stage::object_light;
 use super::{
-    BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw,
-    QueuePass, SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive, shader_rows,
+    BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw, QueuePass,
+    SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive, shader_rows,
 };
 use crate::Catalog;
 use crate::animation::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};

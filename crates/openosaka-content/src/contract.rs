@@ -109,9 +109,7 @@ pub fn validate_shop_model(model: &ModelAsset) -> Result<()> {
             }
             let outside = material.bone_names.iter().find(|bone| {
                 !model.nodes.iter().enumerate().any(|(at, node)| {
-                    matches!(node.reference, NodeReference::Transform(_))
-                        && node.name == **bone
-                        && under(at, handling)
+                    matches!(node.reference, NodeReference::Transform(_)) && node.name == **bone && under(at, handling)
                 })
             });
             if let Some(bone) = outside {

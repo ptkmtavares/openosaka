@@ -302,7 +302,8 @@ impl Ruleset {
             }
             let Some(owner) = assets.model_mod(&item.model) else { continue };
             if let Some(why) = assets.shop_model_problem(&item.model) {
-                missing.push(MissingAsset { owner: owner.to_owned(), what: format!("item_model `{}`: {why}", item.name) });
+                missing
+                    .push(MissingAsset { owner: owner.to_owned(), what: format!("item_model `{}`: {why}", item.name) });
             }
         }
         // A bound accessory hangs from a node of the actor's model and is drawn as it is, without skin or physics.
