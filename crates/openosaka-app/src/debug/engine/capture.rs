@@ -8,8 +8,10 @@ use openosaka_render::{
     GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint,
     debug::{HYBRID_COLUMNS, LightingComparison, ShadowMap},
 };
+use openosaka_runtime::Frame;
 use openosaka_runtime::saves::Saves;
 use openosaka_runtime::session::Session;
+use openosaka_scene::scene::SceneAssets;
 use openosaka_sim::Tables;
 
 use crate::debug_args::MenuPage;
@@ -210,7 +212,12 @@ impl<'s> Capture<'s> {
                     &self.settings.graphics.gpu,
                     SceneQuality { inspect_shadows: true, ..SceneQuality::from_settings(&self.settings) },
                 )
-                .map_err(|error| format!("creating the offscreen renderer: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "creating the offscreen renderer: {error}; choose another `graphics.backend` (`vulkan`, \
+                         `opengl` or `dx12`) or check the GPU driver"
+                    )
+                })?;
                 for warning in context.warnings() {
                     openosaka_runtime::warning!("tools", "{warning}");
                 }
@@ -497,7 +504,33 @@ impl<'s> Capture<'s> {
     ) -> Result<(Vec<u8>, (u32, u32)), String> {
         let size = session.canvas_size();
         let frame = session.frame().map_err(|error| error.to_string())?;
-        let gpu = self.gpu(size)?;
+        let rgba = match self.gpu(size)?.render(session.assets(), &frame, menu) {
+            Ok(rgba) => rgba,
+            Err(error) => {
+                // A renderer that failed, a lost device above all, is not used again: the next call builds one. The
+                // open menu goes with it, since it uploaded its textures to that renderer.
+                self.gpu = None;
+                self.menu = None;
+                return Err(format!(
+                    "{error}; the renderer was discarded and any open menu closed: call again to draw with a new one, \
+                     or choose another `graphics.backend`"
+                ));
+            }
+        };
+        let mut png = Vec::new();
+        crate::png::encode(&mut png, size, &rgba).map_err(|error| format!("encoding the PNG: {error}"))?;
+        Ok((png, size))
+    }
+}
+
+impl Gpu {
+    /// The pixels of `frame`, with `menu` painted over it.
+    fn render(
+        &mut self,
+        assets: &SceneAssets,
+        frame: &Frame<'_>,
+        menu: Option<&mut openosaka_menu::Frame>,
+    ) -> Result<Vec<u8>, String> {
         let drawn = match menu {
             Some(menu) => {
                 let mut paint = UiPaint {
@@ -506,20 +539,14 @@ impl<'s> Capture<'s> {
                     pixels_per_point: menu.pixels_per_point,
                     reuse_scene: false,
                 };
-                gpu.context.draw_with_ui(&mut gpu.presenter, session.assets(), &frame.scene, None, &mut paint)
+                self.context.draw_with_ui(&mut self.presenter, assets, &frame.scene, None, &mut paint)
             }
-            None => gpu.context.draw(&mut gpu.presenter, session.assets(), &frame.scene, None),
+            None => self.context.draw(&mut self.presenter, assets, &frame.scene, None),
         }
         .map_err(|error| format!("drawing the frame: {error}"))?;
         if !drawn.submitted {
             return Err("the renderer drew nothing".into());
         }
-        let rgba = gpu
-            .context
-            .readback_rgba(&mut gpu.presenter)
-            .map_err(|error| format!("reading back the frame: {error}"))?;
-        let mut png = Vec::new();
-        crate::png::encode(&mut png, size, &rgba).map_err(|error| format!("encoding the PNG: {error}"))?;
-        Ok((png, size))
+        self.context.readback_rgba(&mut self.presenter).map_err(|error| format!("reading back the frame: {error}"))
     }
 }

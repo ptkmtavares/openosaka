@@ -305,8 +305,11 @@ fn plan(selection: Backend, windows: bool) -> &'static [Step] {
 /// The instance options of one step, without a display handle. Direct3D 12 compiles its shaders with FXC, the compiler
 /// of the system's `d3dcompiler_47.dll`: wgpu's automatic choice would also load a `dxcompiler.dll` found on the
 /// search path (any version), and DXC needs `dxcompiler.dll` and `dxil.dll` shipped beside the executable.
+/// Indirect calls are not validated: nothing draws or dispatches indirectly, and the pipeline wgpu builds for that check
+/// loses the device as it is created on NVIDIA's OpenGL.
 fn instance_descriptor(backends: wgpu::Backends) -> wgpu::InstanceDescriptor {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
     descriptor.backends = backends;
     descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
     descriptor
