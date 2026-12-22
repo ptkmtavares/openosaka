@@ -70,6 +70,7 @@ pub(super) fn interaction(state: &State, action: &Action) -> Option<Cue> {
         Action::View(view) => (state.view != *view || !state.settings_search.is_empty()).then_some(Cue::Section),
         Action::SaveSort(sort) => (state.save_sort != *sort).then_some(Cue::Section),
         Action::ModFilter(filter) => (state.mod_filter != *filter).then_some(Cue::Section),
+        Action::SetModOption(..) => Some(Cue::Section),
         Action::ShelfClass(class) => {
             state.shelf.as_ref().is_some_and(|shelf| shelf.class != *class).then_some(Cue::Section)
         }

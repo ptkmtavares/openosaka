@@ -412,7 +412,9 @@ impl<'s> Capture<'s> {
                 let replies = match request {
                     Request::Saves(SavesRequest::List) => menu_data::saves_replies(&saves),
                     Request::Saves(SavesRequest::Owned(name)) => vec![menu_data::owned_reply(&saves, name)],
-                    Request::Mods(ModsRequest::List) => menu_data::mods_replies(&content, &mods),
+                    Request::Mods(ModsRequest::List) => {
+                        menu_data::mods_replies(&content, &mods, &self.settings.mod_options)
+                    }
                     Request::Presets(PresetsRequest::List) => menu_data::presets_replies(&presets),
                     Request::Stickers(keys) => vec![menu_data::stickers_reply(&content, &mods, &keys)],
                     Request::Gpus => vec![menu_data::gpus_reply(self.settings.graphics.backend)],

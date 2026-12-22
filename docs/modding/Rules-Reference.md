@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `obstacle`, `counter`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `obstacle`, `counter`, `option`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -111,6 +111,16 @@ A number the scripts of a mod count, which the save keeps from run to run: `a.co
 |---|---|---|---|
 | `max` | whole number | yes | The most it holds, from 1 to 16777216; counting past it stops there. |
 | `reset` | `"never"`, `"wake"`, `"day"` | no | When it goes back to 0 by itself: `never`, the default; `wake`, when the actor wakes up; `day`, once the calendar date is another than that of its last change. |
+
+### `option`
+
+A choice a mod offers the player: the Mods page of the menu shows it under the mod, the settings file keeps it in `[mod_options]`, and `f.option` and `a.option` read it. It takes effect from the next start. Without `values` it is a toggle, which reads as a boolean; with them it reads as the word chosen.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `label` | string | yes | What the menu calls it, 1 to 64 characters. |
+| `values` | list of strings | no | The words offered, 2 to 8 different ones of 1 to 32 characters. Absent for a toggle. |
+| `default` | boolean or string | yes | What is in effect until the player chooses: `true` or `false` for a toggle, else one of `values`. |
 
 ### `item`
 
@@ -404,6 +414,7 @@ A condition, a weight and a stage receive the facts `f`, and the `run` function 
 | `repetition` | `(key: string) -> number` | `1` for a script that has not run since the actor last woke up, `0` for the latest one, and `0.1`, `0.05` or `0.02` for one that ran once, twice or more. |
 | `repeated` | `(key: string, factor: number) -> number` | `repetition(key)` times `factor`, truncated. |
 | `latest_is` | `(key: string) -> boolean` | Whether the latest script was `key`. |
+| `option` | `(name: string) -> any` | What is chosen for the `option` `name`: a boolean for a toggle, else one of its words. |
 
 ## Facts only
 

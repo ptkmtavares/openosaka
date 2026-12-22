@@ -104,6 +104,7 @@ pub(super) fn config(bundle: &Bundle) -> Result<(SessionConfig, Option<TempProfi
     config.clip = windowed && settings.window.clip;
     config.hirahira = settings.game.hirahira;
     config.hidden_content = settings.game.hidden_content;
+    config.mod_options.clone_from(&settings.mod_options);
     config.camera_auto = settings.game.camera_auto;
     config.visual = settings.visual;
     let mut temp = None;

@@ -441,6 +441,19 @@ fn show_detail(ui: &mut Ui, ctx: &mut Ctx<'_>, page: Rect, rows: &[ModRow], row:
                 });
             });
         });
+        if !row.options.is_empty() {
+            cards::section_heading(ui, ctx.style, "Options");
+            for option in &row.options {
+                ui.label(ctx.style.rich(&option.label, &tokens::BODY, ctx.style.palette.ink));
+                let items: Vec<(&str, Option<u32>)> = option.words.iter().map(|word| (word.as_str(), None)).collect();
+                if let Some(index) = controls::segmented(ui, ctx.style, &items, option.chosen)
+                    && index != option.chosen
+                {
+                    ctx.push(Action::SetModOption(option.name.clone(), option.words[index].clone()));
+                }
+                ui.add_space(6.0);
+            }
+        }
         cards::section_heading(ui, ctx.style, &format!("Files · {}", row.provides.len()));
         let conflicts = overlaps(rows, row, &ctx.state.ops);
         for resource in &row.provides {
@@ -553,6 +566,7 @@ mod tests {
                     provides: vec![],
                     rule_changes: vec![],
                     requires: vec![],
+                    options: Vec::new(),
                 },
                 ModRow {
                     id: "second".into(),
@@ -563,6 +577,7 @@ mod tests {
                     provides: vec![],
                     rule_changes: vec![],
                     requires: vec![],
+                    options: Vec::new(),
                 },
             ],
             conflicts: vec![],

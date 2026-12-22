@@ -184,6 +184,10 @@ impl Bundle {
     pub(super) fn settings(&self) -> Result<Settings, String> {
         let mut settings = Settings::default();
         for (name, literal) in &self.header.settings {
+            if let Some(option) = name.strip_prefix(journal::MOD_OPTION) {
+                settings.mod_options.insert(option.to_owned(), literal.clone());
+                continue;
+            }
             let key = keys::key(name).ok_or_else(|| format!("unknown header setting `{name}`"))?;
             if literal == UNSET || key.section() == "paths" {
                 continue;

@@ -1,6 +1,7 @@
 //! What makes a session's run reproducible: where its progression lives, the canvas it simulates at, the seed and the
 //! settings.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use openosaka_config::{Persistence, VisualOptions};
@@ -69,6 +70,8 @@ pub struct SessionConfig {
     pub hirahira: Option<bool>,
     /// `game.hidden_content`; a session plays the original unless it is set.
     pub hidden_content: bool,
+    /// What is chosen for the options of the mods, by `<mod>:<slug>`; an option left out has its default.
+    pub mod_options: BTreeMap<String, String>,
     /// `CameraMode` Automatic return timer; `None` keeps the shipped default (`openosaka_config::DEFAULT_CAMERA_AUTO`).
     pub camera_auto: Option<bool>,
     /// Start in `Window&Clip`, the square clipped canvas.
@@ -88,6 +91,7 @@ impl SessionConfig {
             visual: VisualOptions::original(),
             hirahira: None,
             hidden_content: false,
+            mod_options: BTreeMap::new(),
             camera_auto: None,
             clip: false,
         }

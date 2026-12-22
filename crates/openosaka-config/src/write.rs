@@ -22,6 +22,7 @@ use std::{
 use openosaka_core::fs::{Outcome, StepError, publish_stage, stage_file, sync_dir};
 
 use super::{IS_WINDOWS, Settings, SettingsError, default_path, default_settings_text, host_env, keys, parse};
+use crate::mod_options;
 use crate::{Address, Mode, locate};
 
 /// One requested edit of the settings file.
@@ -32,12 +33,15 @@ pub enum Change<'a> {
     Set(&'a str, &'a str),
     /// Put `section.key` back to its default: its line is commented out again with the default value.
     Reset(&'a str),
+    /// Choose the word of the option `<mod>:<slug>` in `[mod_options]`, or take the line out, which leaves the option at
+    /// the default its mod gives it.
+    ModOption(&'a str, Option<&'a str>),
 }
 
 impl Change<'_> {
     fn name(&self) -> &str {
         match self {
-            Change::Set(name, _) | Change::Reset(name) => name,
+            Change::Set(name, _) | Change::Reset(name) | Change::ModOption(name, _) => name,
         }
     }
 }
@@ -491,12 +495,21 @@ fn check_changes(changes: &[Change<'_>]) -> Result<(), SettingsWriteError> {
         if name.is_empty() || name != name.trim() || name.chars().any(char::is_control) {
             return Err(invalid(Rejection::BadKey { name: name.to_owned() }));
         }
-        let key = locate(name).map_err(bad_change)?.key;
-        if let Change::Set(_, value) = change {
-            if *value != value.trim() || value.chars().any(char::is_control) {
-                return Err(invalid(Rejection::BadValue { name: name.to_owned(), value: (*value).to_owned() }));
+        if let Change::ModOption(_, word) = change {
+            if !mod_options::is_name(name) {
+                return Err(invalid(Rejection::BadKey { name: name.to_owned() }));
             }
-            key.parse_cli(value).map_err(bad_change)?;
+            if let Some(word) = word.filter(|word| !mod_options::is_word(word)) {
+                return Err(invalid(Rejection::BadValue { name: name.to_owned(), value: word.to_owned() }));
+            }
+        } else {
+            let key = locate(name).map_err(bad_change)?.key;
+            if let Change::Set(_, value) = change {
+                if *value != value.trim() || value.chars().any(char::is_control) {
+                    return Err(invalid(Rejection::BadValue { name: name.to_owned(), value: (*value).to_owned() }));
+                }
+                key.parse_cli(value).map_err(bad_change)?;
+            }
         }
         if changes[..i].iter().any(|earlier| earlier.name() == name) {
             return Err(invalid(Rejection::DuplicateChange { name: name.to_owned() }));
@@ -521,7 +534,11 @@ fn edit(text: &str, changes: &[Change<'_>], surface: Option<Mode>) -> Result<Str
     let mut spelling = Spelling { text, parsed: None };
     let mut edits = Edits::default();
     for change in changes {
-        plan_one(&lines, change, eol, surface, &mut spelling, &mut edits)?;
+        match change {
+            Change::ModOption(name, word) => plan_mod_option(&lines, name, *word, eol, &mut spelling, &mut edits)?,
+            Change::Set(name, value) => plan_one(&lines, name, Some(value), eol, surface, &mut spelling, &mut edits)?,
+            Change::Reset(name) => plan_one(&lines, name, None, eol, surface, &mut spelling, &mut edits)?,
+        }
     }
     Ok(edits.render(&lines, eol))
 }
@@ -594,6 +611,17 @@ struct Edits {
 }
 
 impl Edits {
+    /// Adds `line` to `table`: after its last line `at`, or with the table where the file has none.
+    fn add(&mut self, table: &str, at: Option<usize>, line: &str) {
+        match at {
+            Some(at) => self.after.entry(at).or_default().push_str(line),
+            None => match self.tables.iter_mut().find(|(name, _)| name == table) {
+                Some((_, body)) => body.push_str(line),
+                None => self.tables.push((table.to_owned(), line.to_owned())),
+            },
+        }
+    }
+
     /// The file's lines with the edits applied.
     fn render(&self, lines: &[&str], eol: &str) -> String {
         let mut out = String::new();
@@ -656,6 +684,37 @@ impl Spelling<'_> {
     }
 }
 
+/// One option of a mod: replace or remove its line in `[mod_options]`, or add one.
+fn plan_mod_option(
+    lines: &[&str],
+    name: &str,
+    word: Option<&str>,
+    eol: &str,
+    spelling: &mut Spelling<'_>,
+    edits: &mut Edits,
+) -> Result<(), SettingsWriteError> {
+    let table = mod_options::SECTION;
+    // The key has a `:`, so TOML takes it quoted.
+    let short = toml::Value::String(name.to_owned()).to_string();
+    let Found { live, last, table_seen, .. } = find(lines, table, &short);
+    if live.is_none() {
+        spelling.check(name, table, name, table_seen)?;
+    }
+    match (word.map(|word| toml::Value::String(word.to_owned())), live) {
+        (Some(literal), Some(index)) => {
+            let raw = lines[index];
+            let ending = &raw[raw.trim_end_matches(['\r', '\n']).len()..];
+            edits.lines.insert(index, Some(format!("{short} = {literal}{ending}")));
+        }
+        (None, Some(index)) => {
+            edits.lines.insert(index, None);
+        }
+        (None, None) => {}
+        (Some(literal), None) => edits.add(table, last.filter(|_| table_seen), &format!("{short} = {literal}{eol}")),
+    }
+    Ok(())
+}
+
 /// One change: replace the key's line in its table, else its commented-out line, else insert it at the end of the
 /// table, else append the table. The value that `surface` reads is the one changed: when the file states the key in
 /// the table of that frontend (`[wallpaper.controls]`), a change of the shared key goes there, because a change to
@@ -663,19 +722,19 @@ impl Spelling<'_> {
 /// reads the shared value again.
 fn plan_one(
     lines: &[&str],
-    change: &Change<'_>,
+    name: &str,
+    value: Option<&str>,
     eol: &str,
     surface: Option<Mode>,
     spelling: &mut Spelling<'_>,
     edits: &mut Edits,
 ) -> Result<(), SettingsWriteError> {
-    let name = change.name();
     let mut address = locate(name).map_err(bad_change)?;
     let key = address.key;
     let short = key.short_name();
-    let literal = match change {
-        Change::Set(_, value) => Some(key.parse_cli(value).map_err(bad_change)?.to_string()),
-        Change::Reset(_) => None,
+    let literal = match value {
+        Some(value) => Some(key.parse_cli(value).map_err(bad_change)?.to_string()),
+        None => None,
     };
     if address.mode.is_none()
         && let Some(mode) = surface
@@ -709,14 +768,7 @@ fn plan_one(
         }
         (None, None, _) => {}
         (Some(literal), None, None) => {
-            let line = format!("{short} = {literal}{eol}");
-            match last.filter(|_| table_seen) {
-                Some(at) => edits.after.entry(at).or_default().push_str(&line),
-                None => match edits.tables.iter_mut().find(|(name, _)| *name == table) {
-                    Some((_, body)) => body.push_str(&line),
-                    None => edits.tables.push((table, line)),
-                },
-            }
+            edits.add(&table, last.filter(|_| table_seen), &format!("{short} = {literal}{eol}"));
         }
     }
     Ok(())
@@ -789,6 +841,25 @@ mod tests {
         BEFORE_PUBLISH.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
         let _disarm = Disarm;
         run()
+    }
+
+    #[test]
+    fn a_mods_option_is_chosen_changed_and_left_to_its_default() {
+        let s = Scratch::new("mod-options");
+        let f = s.file("settings.toml");
+        fs::write(&f, "[audio]\nvolume = 10\n[mod_options]\n\"a:loud\" = false\n").unwrap();
+        assert_eq!(Settings::load(Some(&f), None).unwrap().mod_options["a:loud"], "off", "a boolean reads as a word");
+        let choose = |changes: &[Change<'_>]| at(&f).update(changes, &[]).unwrap().mod_options;
+        let chosen = choose(&[Change::ModOption("a:loud", Some("on")), Change::ModOption("b:often", Some("rare"))]);
+        assert_eq!((chosen["a:loud"].as_str(), chosen["b:often"].as_str()), ("on", "rare"));
+        assert_eq!(
+            fs::read_to_string(&f).unwrap(),
+            "[audio]\nvolume = 10\n[mod_options]\n\"a:loud\" = \"on\"\n\"b:often\" = \"rare\"\n"
+        );
+        assert_eq!(choose(&[Change::ModOption("a:loud", None)]).keys().collect::<Vec<_>>(), ["b:often"]);
+        for bad in [Change::ModOption("loud", Some("on")), Change::ModOption("a:loud", Some(""))] {
+            assert!(at(&f).update(&[bad], &[]).is_err());
+        }
     }
 
     #[test]

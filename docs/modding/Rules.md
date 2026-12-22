@@ -98,7 +98,7 @@ limits when rules load:
 ## Names
 
 A mod names what it adds `<mod-id>:<slug>` when the name only identifies the rule: a gate, choice, stage, record,
-replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, prop or speech. The slug is up to 64
+replacement, script, action, face, audio event, animation marker, marker script, reaction, counter, option, prop or speech. The slug is up to 64
 lowercase letters, digits, `-` and `_`. Other mods change or remove the rule by that name, and a function reads a mod's gate as
 `gates["my-mod:odds"]`.
 
@@ -225,7 +225,7 @@ data:extend {
 ```
 
 Reading a member that `f` or `a` does not have is an error, and so is a key that names nothing: `active` and `worn` take
-the name of an item, `count` the name of a [counter](#counters), and `latest_is`, `repetition` and `repeated` the name of a script. A key written as a string is
+the name of an item, `count` the name of a [counter](#counters), `option` the name of an [option](#options), and `latest_is`, `repetition` and `repeated` the name of a script. A key written as a string is
 checked when the rules load if the call is in a function the file gives to `when` or `weight`, written there or named
 there, and is made on that function's first parameter. Any other key is checked when the function runs.
 
@@ -278,6 +278,28 @@ data:extend {
   quit is kept for when they are back, as with [reactions](#reactions).
 - See the values with `openosaka save show` or in `world_state`, and set one with
   `openosaka save grant NAME --count my-mod:days=2`.
+
+## Options
+
+An `option` lets the player choose how your mod behaves. The Mods page of the menu shows it under the mod, and your
+rules read it with `f.option(name)` in a `when` or a weight and `a.option(name)` in a script.
+
+```luau
+data:extend {
+  { type = "option", name = "my-mod:wave", label = "Wave when poked", default = true },
+  { type = "option", name = "my-mod:mood", label = "Mood", values = { "calm", "giggly" }, default = "calm" },
+  { type = "reaction", name = "my-mod:poked", trigger = "poke", script = "my-mod:answer",
+    when = function(f) return f.option("my-mod:wave") end },
+}
+```
+
+- Without `values` an option is a toggle: `default` is `true` or `false`, and `option` answers a boolean. With `values`,
+  2 to 8 words of up to 32 characters, `default` is one of them and `option` answers the word chosen.
+- The choice is kept in the `[mod_options]` table of the [settings file](../play/Settings.md), one line such as
+  `"my-mod:mood" = "giggly"` (a toggle takes `true`, `false`, `"on"` or `"off"`). A word your mod no longer offers
+  counts as not chosen.
+- A change made in the menu applies from the next start, as turning a mod on or off does. `debug run` and `play` read the
+  settings file you give with `--config`, so that is how to try each value.
 
 ## Items, clothes, the shop and the ending
 

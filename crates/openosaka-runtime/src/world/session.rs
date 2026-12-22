@@ -179,6 +179,7 @@ impl<'s> Session<'s> {
             camera_auto: config.camera_auto,
             hirahira: config.hirahira,
             hidden_content: config.hidden_content,
+            mod_options: config.mod_options.clone(),
             menu: false,
             initialize: false,
             clip: config.clip,

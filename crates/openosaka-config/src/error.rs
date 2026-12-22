@@ -90,6 +90,11 @@ pub enum SettingsError {
         /// The section name.
         section: String,
     },
+    /// A line of `[mod_options]` that is not the choice of an option.
+    ModOption {
+        /// The key.
+        name: String,
+    },
     /// A `section.key` that is not in the registry; the message lists what is.
     UnknownKey {
         /// The name as written.
@@ -257,6 +262,10 @@ impl fmt::Display for SettingsError {
             Self::UnknownSection { section } => {
                 write!(f, "unknown section [{section}]; sections: {}", keys::sections().join(", "))
             }
+            Self::ModOption { name } => write!(
+                f,
+                "[mod_options] `{name}`: a line is \"<mod>:<option>\" = true, false or one of the option's words"
+            ),
             Self::UnknownKey { name } => {
                 // `wallpaper.controls.nope` is the key `controls.nope` of the wallpaper's table.
                 let own = Mode::ALL.iter().find_map(|mode| {

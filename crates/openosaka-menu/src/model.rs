@@ -288,6 +288,8 @@ pub(crate) enum Action {
     UndoModOrder,
     /// Toggle a mod in the saved load order.
     ToggleMod(String),
+    /// Choose the word of a mod's option.
+    SetModOption(String, String),
     /// Move a mod by a signed list offset.
     MoveMod(String, i32),
     /// Move a mod before or after another mod.
@@ -773,7 +775,9 @@ impl State {
                 Request::Mods(crate::host::ModsRequest::SetEnabled(_, enabled)) => {
                     self.operations.push_back(PendingOperation::ModToggle(*enabled))
                 }
-                Request::Mods(crate::host::ModsRequest::Move(..)) => self.operations.push_back(PendingOperation::Mod),
+                Request::Mods(crate::host::ModsRequest::Move(..) | crate::host::ModsRequest::SetOption(..)) => {
+                    self.operations.push_back(PendingOperation::Mod)
+                }
                 Request::Presets(crate::host::PresetsRequest::Create { .. }) => {
                     self.operations.push_back(PendingOperation::Preset)
                 }
@@ -1163,6 +1167,7 @@ mod tests {
             provides: Vec::new(),
             rule_changes: Vec::new(),
             requires: vec![Requirement { id: "parent".into(), version: None }],
+            options: Vec::new(),
         };
         assert!(
             mod_problem(std::slice::from_ref(&row), &row)
@@ -1389,6 +1394,7 @@ mod tests {
             provides: vec![crate::host::Provided { path: "room".into(), replaces_base: false }],
             rule_changes: Vec::new(),
             requires: vec![],
+            options: Vec::new(),
         };
         let mut child = ModRow {
             id: "child".into(),
@@ -1399,6 +1405,7 @@ mod tests {
             provides: base.provides.clone(),
             rule_changes: Vec::new(),
             requires: vec![Requirement { id: "base".into(), version: Some("2".into()) }],
+            options: Vec::new(),
         };
         let rows = [base.clone(), child.clone()];
         assert!(!req_status(&rows, &child, &child.requires[0]).ok);
@@ -1456,6 +1463,7 @@ mod tests {
             provides: Vec::new(),
             rule_changes: Vec::new(),
             requires: Vec::new(),
+            options: Vec::new(),
         }
     }
 

@@ -10,6 +10,7 @@
 use crate::counters::Counters;
 use crate::date::Date;
 use crate::layer::Layers;
+use crate::options::ModOptions;
 use crate::script::{PickCall, with_facts};
 use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate};
 use crate::{Rng, original};
@@ -22,6 +23,8 @@ use openosaka_rules::{RuleFunction, ScriptError};
 
 /// The counters of a world with no mod.
 static NO_COUNTERS: Counters = Counters::EMPTY;
+/// Its options.
+static NO_OPTIONS: ModOptions = ModOptions::NONE;
 
 /// What a pick knows of the actor and the world: the facts a function of the rules reads.
 #[derive(Clone, Copy)]
@@ -62,6 +65,8 @@ pub struct Facts<'a> {
     pub worn: &'a dyn Fn(&str) -> bool,
     /// The counters of the mods.
     pub counters: &'a Counters,
+    /// What is in effect for the options of the mods.
+    pub options: &'a ModOptions,
 }
 
 impl<'a> Facts<'a> {
@@ -87,6 +92,7 @@ impl<'a> Facts<'a> {
             clothing: "clothDefault",
             worn: &|_| false,
             counters: &NO_COUNTERS,
+            options: &NO_OPTIONS,
         }
     }
 }

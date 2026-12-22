@@ -2,6 +2,7 @@
 //! `openosaka save`, `mod` and `config preset` commands read. The window answers the menu's questions with these, and
 //! `debug capture --menu` fills the menu the same way.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use openosaka_config::{Settings, presets};
@@ -119,14 +120,22 @@ pub(crate) fn presets_replies(dir: &Path) -> Vec<Reply> {
 
 /// The installed mods in load order with what they provide and where they meet.
 #[cfg(feature = "mods")]
-pub(crate) fn mods_replies(content: &Path, mods: &Path) -> Vec<Reply> {
+pub(crate) fn mods_replies(content: &Path, mods: &Path, chosen: &BTreeMap<String, String>) -> Vec<Reply> {
     use openosaka_import::modpack::{self, ModState};
     use openosaka_menu::host::{
-        ModConflict, ModRow, ModStatus, ModsView, Provided, Requirement, RuleChange, RuleOperation,
+        ModConflict, ModOption, ModRow, ModStatus, ModsView, Provided, Requirement, RuleChange, RuleOperation,
     };
     use openosaka_rules::stage::Operation;
 
     let row = |listed: modpack::ListedMod| ModRow {
+        options: listed
+            .options
+            .into_iter()
+            .map(|option| {
+                let chosen = option.index_of(chosen.get(&option.name).map(String::as_str));
+                ModOption { name: option.name, label: option.label, words: option.words, chosen }
+            })
+            .collect(),
         id: listed.id,
         name: listed.name,
         version: listed.version,
@@ -185,7 +194,7 @@ pub(crate) fn mods_replies(content: &Path, mods: &Path) -> Vec<Reply> {
 
 /// A build without mods has none to list.
 #[cfg(not(feature = "mods"))]
-pub(crate) fn mods_replies(_content: &Path, _mods: &Path) -> Vec<Reply> {
+pub(crate) fn mods_replies(_content: &Path, _mods: &Path, _chosen: &BTreeMap<String, String>) -> Vec<Reply> {
     vec![Reply::Mods(None)]
 }
 

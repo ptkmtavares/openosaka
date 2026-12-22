@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -46,6 +47,8 @@ pub struct WorldInput<'s> {
     warnings: &'s [String],
     /// The `OSAKA` actor model the simulation animates.
     pub hgm: &'s ModelAsset,
+    /// What the player chose for the options of the mods.
+    mod_options: &'s BTreeMap<String, String>,
     /// Prop models whose transforms the actor's animation groups drive (`conga`, `chair`, `doorLocator`, ...).
     pub props: &'s [&'s ModelAsset],
     /// Initial progression: the decoded native primary, alive for `with_world`.
@@ -353,7 +356,9 @@ impl<'s> WorldInput<'s> {
         if let Some(seconds) = seconds {
             start.clock.seconds = seconds;
         }
-        Ok(Simulation::new(self.tables, self.content, self.hgm, self.props, &self.progress, start)?)
+        let mut sim = Simulation::new(self.tables, self.content, self.hgm, self.props, &self.progress, start)?;
+        sim.set_mod_options(self.mod_options);
+        Ok(sim)
     }
 }
 
@@ -381,6 +386,8 @@ pub struct WorldSpec<'a> {
     pub hirahira: Option<bool>,
     /// `game.hidden_content`: the actor also uses content the original stores and never reaches.
     pub hidden_content: bool,
+    /// `[mod_options]`: what the player chose for the options of the mods, by name.
+    pub mod_options: BTreeMap<String, String>,
     /// Resolve the optional CONFIGMENU assets into [`WorldInput::menu`]. Window mode with a HUD flag only;
     /// the wallpaper never sets it and never needs those members.
     pub menu: bool,
@@ -747,6 +754,7 @@ where
         catalog: &catalog,
         assets: &loaded.assets,
         setup: &setup,
+        mod_options: &spec.mod_options,
         shop: &loaded.shop,
         pointer: spec.pointer,
         clicks: &clicks,

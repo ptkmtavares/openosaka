@@ -213,8 +213,12 @@ mod date_text {
 pub fn settings_map(settings: &Settings) -> BTreeMap<String, String> {
     keys::keys()
         .map(|key| (key.name.to_owned(), key.get(settings).map_or_else(|| UNSET.to_owned(), |value| value.to_string())))
+        .chain(settings.mod_options.iter().map(|(name, word)| (format!("{MOD_OPTION}{name}"), word.clone())))
         .collect()
 }
+
+/// The prefix of the header's settings that are choices for options of mods, which hold the word chosen.
+pub const MOD_OPTION: &str = "mod_options.";
 
 /// Where and how a world journals; the frontend builds it, the world fills the rest of the [`Header`] and creates the
 /// session directory once the world is ready to run.

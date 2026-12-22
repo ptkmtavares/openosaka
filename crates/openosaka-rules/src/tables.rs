@@ -11,6 +11,7 @@ mod counters;
 mod faces;
 mod items;
 mod obstacles;
+mod options;
 mod overlay;
 mod shop;
 mod sound;
@@ -25,6 +26,7 @@ pub use items::{
     CallbackName, GarmentDef, ItemClass, ItemDef, MAX_GARMENTS, PairDef, SET_BUCKET,
 };
 pub use obstacles::ObstacleDef;
+pub use options::OptionDef;
 pub use overlay::{
     ButtonDef, DialogDef, LightOwnerDef, MenuButtonDef, MenuDialogDef, MenuLayoutDef, MenuSettingDef, OverlayDefs,
     OverlayLightDef, StarDef,
@@ -57,6 +59,8 @@ pub struct TableDefs {
     pub counters: Vec<CounterDef>,
     /// The circles the mods keep her walks around, in declaration order.
     pub obstacles: Vec<ObstacleDef>,
+    /// The options the mods offer the player, in declaration order.
+    pub options: Vec<OptionDef>,
     /// Added presentation sounds and their triggers.
     pub audio_events: Vec<AudioEventDef>,
     /// Named points on character animation clips.
@@ -303,6 +307,7 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "accessory" => items::declare_accessory(defs, prototype, name, what),
         "counter" => counters::declare_counter(defs, prototype, name, what),
         "obstacle" => obstacles::declare_obstacle(defs, prototype, name, what),
+        "option" => options::declare_option(defs, prototype, name, what),
         "action" => items::declare_action(defs, prototype, name, what),
         "face" => faces::declare_face(defs, prototype, name, what),
         "audio_event" => audio_events::declare_audio_event(defs, prototype, name, what),

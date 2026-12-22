@@ -593,9 +593,14 @@ impl App<'_, '_> {
                 None => Change::Reset(name),
             })
             .collect();
+        self.write_settings(&changes)
+    }
+
+    /// Writes `changes` to the settings file and applies what the file then says to this run.
+    fn write_settings(&mut self, changes: &[Change<'_>]) -> Result<(), String> {
         let before = self.settings.clone();
         let written =
-            self.settings.update(&changes, &self.protected).map_err(|error| Persist::from(error).to_string())?;
+            self.settings.update(changes, &self.protected).map_err(|error| Persist::from(error).to_string())?;
         self.settings = written
             .with_overrides(&self.overrides)
             .map_err(|error| Persist::Published(error.to_string()).to_string())?;
@@ -714,7 +719,14 @@ impl App<'_, '_> {
 
         let (content, mods) = (self.content_dir.clone(), self.startup_settings.mods_dir());
         let replies = match request {
-            ModsRequest::List => menu_data::mods_replies(&content, &mods),
+            ModsRequest::List => menu_data::mods_replies(&content, &mods, &self.settings.mod_options),
+            ModsRequest::SetOption(name, word) => {
+                let result = self.write_settings(&[Change::ModOption(&name, Some(&word))]);
+                let text = format!("`{name}` is `{word}`; it applies from the next start.");
+                let mut replies = vec![Reply::Done(result.map(|()| text))];
+                replies.extend(menu_data::mods_replies(&content, &mods, &self.settings.mod_options));
+                replies
+            }
             ModsRequest::SetEnabled(id, enabled) => {
                 let result = modpack::set_enabled(&mods, &id, enabled).map(|_| ());
                 let mut replies = vec![mod_done(
@@ -724,7 +736,7 @@ impl App<'_, '_> {
                         if enabled { "turned on" } else { "turned off" }
                     ),
                 )];
-                replies.extend(menu_data::mods_replies(&content, &mods));
+                replies.extend(menu_data::mods_replies(&content, &mods, &self.settings.mod_options));
                 replies
             }
             ModsRequest::Move(id, relative) => {
@@ -734,7 +746,7 @@ impl App<'_, '_> {
                 };
                 let result = modpack::move_mod(&mods, &id, relative).map(|_| ());
                 let mut replies = vec![mod_done(result, format!("Mod `{id}` moved; it applies from the next start."))];
-                replies.extend(menu_data::mods_replies(&content, &mods));
+                replies.extend(menu_data::mods_replies(&content, &mods, &self.settings.mod_options));
                 replies
             }
         };
@@ -753,7 +765,7 @@ impl App<'_, '_> {
     fn menu_mods(&mut self, request: ModsRequest) {
         match request {
             ModsRequest::List => self.reply(Reply::Mods(None)),
-            ModsRequest::SetEnabled(..) | ModsRequest::Move(..) => {
+            ModsRequest::SetEnabled(..) | ModsRequest::Move(..) | ModsRequest::SetOption(..) => {
                 self.reply(Reply::Done(Err("this build has no mods".to_owned())));
             }
         }

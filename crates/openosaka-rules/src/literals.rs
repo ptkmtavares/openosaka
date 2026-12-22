@@ -19,7 +19,7 @@ pub(crate) struct FactKey<'a> {
 }
 
 /// The methods of the facts whose first argument is a key.
-const KEYED: [&str; 6] = ["active", "worn", "count", "latest_is", "repetition", "repeated"];
+const KEYED: [&str; 7] = ["active", "worn", "count", "latest_is", "repetition", "repeated", "option"];
 /// The fields of a rule whose function receives the facts.
 const FACT_FIELDS: [&str; 2] = ["when", "weight"];
 

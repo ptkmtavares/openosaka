@@ -51,6 +51,10 @@ pub(crate) enum Shape {
     Rows(usize, usize),
     /// A list of this many strings.
     Texts(usize),
+    /// A list of strings.
+    Words,
+    /// A boolean or a string, as the `default` of an option is.
+    OptionDefault,
     /// The name of a model of the content.
     Model,
     /// The catalog name of an image of the content, in upper case.
@@ -292,6 +296,29 @@ pub(crate) const KINDS: &[Kind] = &[
                 false,
                 "When it goes back to 0 by itself: `never`, the default; `wake`, when the actor wakes up; `day`, once \
                  the calendar date is another than that of its last change.",
+            ),
+        ],
+    },
+    Kind {
+        name: "option",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A choice a mod offers the player: the Mods page of the menu shows it under the mod, the settings file \
+                  keeps it in `[mod_options]`, and `f.option` and `a.option` read it. It takes effect from the next start. \
+                  Without `values` it is a toggle, which reads as a boolean; with them it reads as the word chosen.",
+        fields: &[
+            field("label", Shape::Text, true, "What the menu calls it, 1 to 64 characters."),
+            field(
+                "values",
+                Shape::Words,
+                false,
+                "The words offered, 2 to 8 different ones of 1 to 32 characters. Absent for a toggle.",
+            ),
+            field(
+                "default",
+                Shape::OptionDefault,
+                true,
+                "What is in effect until the player chooses: `true` or `false` for a toggle, else one of `values`.",
             ),
         ],
     },
@@ -824,6 +851,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "reaction"
             | "counter"
             | "obstacle"
+            | "option"
             | "prop"
             | "speech"
             | "command"

@@ -8,6 +8,7 @@ use crate::controller::{Controller, Objects};
 use crate::counters::Counters;
 use crate::date::Date;
 use crate::layer::Layers;
+use crate::options::ModOptions;
 use crate::script::with_facts;
 use crate::supplier::{
     ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, hour_of_day, second_supplier,
@@ -63,6 +64,8 @@ pub struct Brain {
     pub(super) reacting: Option<usize>,
     /// The counters of the mods, which the save keeps.
     pub counters: Counters,
+    /// What is in effect for the options of the mods.
+    pub options: ModOptions,
 }
 
 /// Inputs that are part of the world/save state rather than the actor.
@@ -288,6 +291,7 @@ impl Brain {
             clothing: world.clothing,
             worn: world.worn,
             counters: &self.counters,
+            options: &self.options,
         }
     }
 }

@@ -36,6 +36,8 @@ The file is organised in sections, each with one purpose:
 - `[audio]`, `[modern]`, `[wallpaper]` and `[controls]`.
 - `[drag]`: what a drag does.
 - `[debug]`.
+- `[mod_options]`: what you chose for the [options of your mods](../modding/Rules.md#options), written by the Mods page of
+  the menu. Its keys are the option names, such as `"my-mod:mood" = "giggly"`; `config set` and `--set` do not take them.
 
 Every setting is a `section.key`, for example `frame.present_mode = "immediate"`. Unknown sections, unknown keys and
 values of the wrong type are errors that name the key.

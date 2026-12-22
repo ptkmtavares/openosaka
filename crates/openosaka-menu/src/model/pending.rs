@@ -36,6 +36,22 @@ pub(crate) fn pending_items(state: &State) -> Vec<Pending> {
                 });
             }
         }
+        for row in &current.mods {
+            let Some(old) = running.mods.iter().find(|old| old.id == row.id) else { continue };
+            for option in &row.options {
+                if let Some(was) = old.options.iter().find(|was| was.name == option.name)
+                    && was.words.get(was.chosen) != option.words.get(option.chosen)
+                    && let (Some(was), Some(word)) = (was.words.get(was.chosen), option.words.get(option.chosen))
+                {
+                    let name = row.name.as_deref().unwrap_or(&row.id);
+                    items.push(Pending {
+                        place: "Saved in the settings file",
+                        text: format!("{name}: {} to {word}", option.label),
+                        undo: Action::SetModOption(option.name.clone(), was.clone()),
+                    });
+                }
+            }
+        }
         if common_order(current, running) != common_order(running, current) {
             items.push(Pending {
                 place: "Saved in the mod order",

@@ -14,8 +14,9 @@ use super::word::{INLINE_BYTES, Word};
 use crate::Rng;
 use crate::choice::Facts;
 use crate::layer::Layer;
+use crate::options::OptionValue;
 use crate::supplier::pick_candidate;
-use mlua::{AppDataRef, FromLuaMulti, Function, IntoLuaMulti, Lua, Table};
+use mlua::{AppDataRef, FromLuaMulti, Function, IntoLuaMulti, Lua, Table, Value};
 use openosaka_content::mods::animation_ticket;
 use openosaka_rules::ScriptError;
 use openosaka_rules::declared::Rules;
@@ -236,6 +237,17 @@ pub(super) fn add_shared(lua: &Lua, ambient: &Rc<Ambient>, table: &Table, name: 
         "repetition",
         shared_function(lua, ambient, move |state, key: Word| {
             Ok(f64::from(state.repetition(name, "repetition", &key)?))
+        })?,
+    )?;
+    let chosen = Rc::clone(ambient);
+    table.set(
+        "option",
+        lua.create_function(move |lua, key: Word| {
+            chosen.with(|state: &Shared<'_>| match state.facts.options.value(&key) {
+                Some(OptionValue::Toggle(on)) => Ok(Value::Boolean(*on)),
+                Some(OptionValue::Word(word)) => lua.create_string(word.as_ref()).map(Value::String),
+                None => Err(mlua::Error::runtime(format!("`{name}.option(\"{}\")` names no option", key.as_str()))),
+            })
         })?,
     )?;
     // `trunc(repetition * factor)` with the f32 product (`004abc70`).

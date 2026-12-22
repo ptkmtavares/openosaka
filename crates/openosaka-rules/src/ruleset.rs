@@ -165,6 +165,7 @@ fn check_fact_keys(rules: &Rules, mods: &[ModRules]) -> Result<(), ModRulesError
                 let (known, what) = match call.method {
                     "active" | "worn" => (rules.names_item(call.key), "item"),
                     "count" => (rules.names_counter(call.key), "counter"),
+                    "option" => (rules.names_option(call.key), "option"),
                     _ => (rules.names_script(call.key), "script"),
                 };
                 if !known {

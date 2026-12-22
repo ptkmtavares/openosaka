@@ -113,6 +113,9 @@ pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>)
                 state.events.push(Event::Queued { from: None });
             }
         }
+        Action::SetModOption(name, word) => {
+            out.push(Request::Mods(ModsRequest::SetOption(name.clone(), word.clone())));
+        }
         Action::MoveMod(id, delta) => {
             if let Some(rows) = state.mods.as_ref().map(|m| &m.mods)
                 && let Some(index) = rows.iter().position(|m| m.id == *id)

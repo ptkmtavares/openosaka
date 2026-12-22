@@ -141,6 +141,7 @@ pub(crate) fn run(mut options: Options) -> Result<(), Box<dyn Error>> {
         camera_auto: options.settings.game.camera_auto,
         hirahira: options.settings.game.hirahira,
         hidden_content: options.settings.game.hidden_content,
+        mod_options: options.settings.mod_options.clone(),
         menu: hud_allowed && options.settings.window.menu == MenuKind::Original,
         initialize: windowed_run && options.settings.game.initialize,
         clip: windowed_run && options.settings.window.clip,

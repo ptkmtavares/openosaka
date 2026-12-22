@@ -220,6 +220,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
             let mut config = SessionConfig::new(seed);
             config.visual = setup.visual;
             config.hidden_content = setup.resolved.game.hidden_content;
+            config.mod_options.clone_from(&setup.resolved.mod_options);
             config.canvas = canvas;
             // The menu is the window's panel, not the session's: it is laid out from the catalog of the built-in rules,
             // which is what a session plays today.

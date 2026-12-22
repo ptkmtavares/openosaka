@@ -135,6 +135,8 @@ pub enum ModsRequest {
     SetEnabled(String, bool),
     /// Moves a mod in the load order, from the next start.
     Move(String, Relative),
+    /// Chooses the word of the option of this name (`<mod>:<slug>`), from the next start.
+    SetOption(String, String),
 }
 
 /// A place in the load order, next to another mod.
@@ -455,6 +457,21 @@ pub struct ModRow {
     pub rule_changes: Vec<RuleChange>,
     /// The mods it needs, with the version when one is demanded.
     pub requires: Vec<Requirement>,
+    /// The options it offers the player, in the order its rules declare them; empty while it is not applied.
+    pub options: Vec<ModOption>,
+}
+
+/// An option of a mod and what is chosen for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModOption {
+    /// `<mod>:<slug>`, which [`ModsRequest::SetOption`] takes.
+    pub name: String,
+    /// What the menu calls it.
+    pub label: String,
+    /// The words offered; a toggle's are `off` and `on`.
+    pub words: Vec<String>,
+    /// The index of the word the settings file gives it, which is its default when the file gives none.
+    pub chosen: usize,
 }
 
 /// One thing a mod's rule files do to the game's rules.

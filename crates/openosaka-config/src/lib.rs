@@ -27,6 +27,7 @@ mod binding;
 mod defaults;
 mod error;
 pub mod keys;
+mod mod_options;
 mod names;
 mod options;
 mod paths;

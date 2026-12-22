@@ -60,6 +60,8 @@ pub struct Rules {
     speeches: HashMap<String, Arc<str>>,
     /// The counters declared.
     counters: HashSet<String>,
+    /// The options declared.
+    options: HashSet<String>,
     /// The slot of each face by its name.
     faces: HashMap<String, u32>,
     actions: HashMap<String, Layer>,
@@ -101,6 +103,7 @@ impl Rules {
         let mut removed_scripts = HashSet::new();
         let mut accessories = HashSet::new();
         let mut counters = HashSet::new();
+        let mut options = HashSet::new();
         let mut props = HashMap::new();
         let mut speeches = HashMap::new();
         for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
@@ -115,6 +118,7 @@ impl Rules {
                 "item" => drop(items.insert(prototype.name.clone())),
                 "accessory" => drop(accessories.insert(prototype.name.clone())),
                 "counter" => drop(counters.insert(prototype.name.clone())),
+                "option" => drop(options.insert(prototype.name.clone())),
                 "speech" => {
                     if let Some(texture) = read::text(&prototype.table, "texture", &prototype.name)? {
                         speeches.insert(prototype.name.clone(), texture.into());
@@ -150,6 +154,7 @@ impl Rules {
             items,
             accessories,
             counters,
+            options,
             props,
             speeches,
             faces,
@@ -192,6 +197,11 @@ impl Rules {
     /// The speech texture equal to `texture`, shared with the declaration.
     pub fn declared_speech_texture(&self, texture: &str) -> Option<&Arc<str>> {
         self.speeches.values().find(|declared| declared.as_ref() == texture)
+    }
+
+    /// Whether `key` names an option the rules declare.
+    pub fn names_option(&self, key: &str) -> bool {
+        self.options.contains(key)
     }
 
     /// Whether `key` names a counter the rules declare.

@@ -28,6 +28,8 @@ pub mod ending;
 pub mod events;
 pub mod items;
 pub use openosaka_rules::{declared, layer};
+pub mod options;
+pub use options::{ModOptions, OptionValue};
 pub mod original;
 pub mod predicate;
 pub mod registry;

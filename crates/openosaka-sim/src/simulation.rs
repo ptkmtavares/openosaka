@@ -11,6 +11,7 @@ use crate::counters::{CounterRecord, Counters};
 use crate::date::Date;
 use crate::ending::{self, EndingScene, SceneStep};
 use crate::layer::Layers;
+use crate::options::ModOptions;
 use crate::registry::{self, RegistryError};
 use crate::shop::{Shop, ShopInput, ShopView};
 use crate::sound::SoundGraph;
@@ -21,6 +22,7 @@ use crate::{Rng, StartupTiming, choose_startup_clothing};
 use openosaka_content::save::{ItemKey, ProgressView, SavedCounter, SavedItem};
 use openosaka_core::math::Vec3;
 use openosaka_rules::declared::Rules;
+use std::collections::BTreeMap;
 
 /// The [`World`] the decisions of `$sim` read now, borrowed field by field so that the brain, the queue and the
 /// generator stay free to change.
@@ -346,6 +348,7 @@ impl<'a> Simulation<'a> {
         brain.history = History::with_capacity(rules.script_count());
         brain.balance = crate::Money::new(progress.balance);
         brain.counters = Counters::from_save(&tables.ruleset().tables().counters, progress.counters);
+        brain.options = ModOptions::new(&tables.ruleset().tables().options, &BTreeMap::new());
         let items = crate::items::from_save(tables, progress.items);
         let save_spare = SavedProgress {
             balance: 0,
@@ -759,6 +762,11 @@ impl<'a> Simulation<'a> {
     pub fn dropped_saved(&self) -> usize {
         self.items.dropped_saved
     }
+    /// Puts in effect what the player `chosen` for the options of the mods, by name; a world starts with their defaults.
+    pub fn set_mod_options(&mut self, chosen: &BTreeMap<String, String>) {
+        self.brain.options = ModOptions::new(&self.tables.ruleset().tables().options, chosen);
+    }
+
     /// The counters of the mods.
     pub fn counters(&self) -> &Counters {
         &self.brain.counters

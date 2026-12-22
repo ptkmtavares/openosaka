@@ -60,6 +60,11 @@ pub const SHARED: &[Member] = &[
     ),
     member("repeated", "(key: string, factor: number) -> number", "`repetition(key)` times `factor`, truncated."),
     member("latest_is", "(key: string) -> boolean", "Whether the latest script was `key`."),
+    member(
+        "option",
+        "(name: string) -> any",
+        "What is chosen for the `option` `name`: a boolean for a toggle, else one of its words.",
+    ),
 ];
 
 /// The members only the facts `f` have, which a condition, a weight or a stage receives: they draw from the random
@@ -176,6 +181,8 @@ fn describe(shape: Shape) -> String {
         }
         Shape::Rows(rows, columns) => format!("list of {rows} lists of {columns} numbers"),
         Shape::Texts(count) => format!("list of {count} strings"),
+        Shape::Words => "list of strings".to_owned(),
+        Shape::OptionDefault => "boolean or string".to_owned(),
     }
 }
 
@@ -189,7 +196,8 @@ fn luau_type(shape: Shape) -> String {
         Shape::Numbers(_) => "{ number }".to_owned(),
         Shape::Pairs => "{ { string } }".to_owned(),
         Shape::Rows(..) => "{ { number } }".to_owned(),
-        Shape::Texts(_) => "{ string }".to_owned(),
+        Shape::Texts(_) | Shape::Words => "{ string }".to_owned(),
+        Shape::OptionDefault => "boolean | string".to_owned(),
         Shape::CueKey => {
             openosaka_content::CUES.iter().map(|(key, _)| format!("\"{key}\"")).collect::<Vec<_>>().join(" | ")
         }

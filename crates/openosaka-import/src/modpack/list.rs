@@ -6,6 +6,7 @@ use crate::{ContentManifest, Result};
 use openosaka_content::mods::{ModManifest, ModRequirement};
 use openosaka_content::{BuildRecord, ContentStore};
 use openosaka_rules::stage::{Operation, Touch};
+use openosaka_rules::tables::OptionDef;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -52,6 +53,8 @@ pub struct ListedMod {
     pub rule_changes: Vec<Touch>,
     /// The mods this one needs, from its manifest (empty when the manifest cannot be read).
     pub requires: Vec<ModRequirement>,
+    /// The options its rules offer the player: empty for a mod that is not applied or declares none.
+    pub options: Vec<OptionDef>,
 }
 
 /// One resource provided by several applied mods: the last of `mods` (load order) wins.
@@ -231,6 +234,14 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
         }
         let rule_changes: Vec<Touch> =
             resolution.ruleset().touches().iter().filter(|touch| touch.owner == id).cloned().collect();
+        let options = resolution
+            .ruleset()
+            .tables()
+            .options
+            .iter()
+            .filter(|option| option.name.split_once(':').is_some_and(|(owner, _)| owner == id))
+            .cloned()
+            .collect();
         mods.push(ListedMod {
             name: applied.map(|info| info.name.clone()).or_else(|| info.as_ref().map(|i| i.name.clone())),
             version: applied.map(|info| info.version.clone()).or_else(|| info.as_ref().map(|i| i.version.clone())),
@@ -240,6 +251,7 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
             resources,
             rule_changes,
             requires: info.map(|info| info.requires).unwrap_or_default(),
+            options,
         });
     }
     let mut conflicts: Vec<Conflict> = providers

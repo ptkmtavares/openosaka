@@ -344,6 +344,7 @@ fn prepare(setup: &Setup, start: &StartRequest) -> Result<Prepared, String> {
             let mut config = SessionConfig::new(start.seed);
             config.visual = setup.visual;
             config.hidden_content = setup.resolved.game.hidden_content;
+            config.mod_options.clone_from(&setup.resolved.mod_options);
             config.world_seconds = start.start_time;
             if let Some(date) = start.date {
                 config.date = date;

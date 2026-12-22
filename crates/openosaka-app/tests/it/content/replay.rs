@@ -237,6 +237,7 @@ fn a_modern_routine_replays_without_the_live_profile() {
         camera_auto: None,
         hirahira: None,
         hidden_content: settings.game.hidden_content,
+        mod_options: settings.mod_options.clone(),
         menu: false,
         initialize: false,
         clip: false,

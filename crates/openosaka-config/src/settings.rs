@@ -10,8 +10,8 @@ use crate::sections::{
     GraphicsSettings, InterfaceSettings, WallpaperSettings, WindowSettings,
 };
 use crate::write::SettingsWriteError;
-use crate::{keys, presets, write};
-use std::collections::BTreeSet;
+use crate::{keys, mod_options, presets, write};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use toml::Value;
@@ -67,6 +67,8 @@ pub struct Settings {
     pub wallpaper: WallpaperSettings,
     /// `[debug]`: the session journal.
     pub debug: DebugSettings,
+    /// `[mod_options]`: what was chosen for the options of mods, by `<mod>:<slug>`; a toggle is `on` or `off`.
+    pub mod_options: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -94,6 +96,7 @@ impl Default for Settings {
             audio: AudioSettings::default(),
             wallpaper: WallpaperSettings::default(),
             debug: DebugSettings::default(),
+            mod_options: BTreeMap::new(),
         }
     }
 }
@@ -373,9 +376,11 @@ fn resolve(entries: &[(Address, &toml::Value)], base: &Path, surface: Option<Mod
 /// Parse file text as `surface` reads it; relative paths resolve against `base`. Errors name the offending key. The
 /// tables of the other frontend are checked too, so a file that one frontend cannot start with is found by the other.
 pub fn parse(text: &str, base: &Path, surface: Option<Mode>) -> Result<Settings, SettingsError> {
-    let table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
+    let mut table = text.parse::<toml::Table>().map_err(SettingsError::Syntax)?;
+    let chosen = table.remove(mod_options::SECTION).map(mod_options::read).transpose()?.unwrap_or_default();
     let entries = keyed_values(&table)?;
-    let settings = resolve(&entries, base, surface)?;
+    let mut settings = resolve(&entries, base, surface)?;
+    settings.mod_options = chosen;
     for mode in Mode::ALL.into_iter().filter(|mode| Some(*mode) != surface) {
         resolve(&entries, base, Some(mode))
             .map_err(|source| SettingsError::ForFrontend { mode, source: Box::new(source) })?;

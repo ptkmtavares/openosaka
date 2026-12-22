@@ -57,6 +57,7 @@ fn lists(menu: &mut Menu) {
             provides: Vec::new(),
             rule_changes: Vec::new(),
             requires: Vec::new(),
+            options: Vec::new(),
         })
         .collect();
     menu.reply(Reply::Saves(saves));

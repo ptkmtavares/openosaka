@@ -143,6 +143,7 @@ impl Run {
             camera_auto: self.settings.game.camera_auto,
             hirahira: self.settings.game.hirahira,
             hidden_content: self.settings.game.hidden_content,
+            mod_options: self.settings.mod_options.clone(),
             menu: false,
             initialize: false,
             clip: false,

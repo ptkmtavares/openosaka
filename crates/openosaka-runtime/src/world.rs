@@ -168,6 +168,7 @@ mod tests {
             camera_auto: None,
             hirahira: None,
             hidden_content: false,
+            mod_options: Default::default(),
             menu: false,
             initialize: false,
             clip: false,
