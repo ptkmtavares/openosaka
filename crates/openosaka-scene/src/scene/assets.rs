@@ -3,7 +3,12 @@ use super::{
     PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, shop,
 };
 use crate::Catalog;
-use openosaka_content::{Origin, anim::ClipGroup, model::NO_TEXTURE, mods::RoomDecoration};
+use openosaka_content::{
+    Origin,
+    anim::ClipGroup,
+    model::NO_TEXTURE,
+    mods::{RoomDecoration, validate_rigid_model},
+};
 
 pub(crate) struct DecorationAsset {
     pub(crate) declaration: RoomDecoration,
@@ -92,6 +97,8 @@ pub struct SceneAssets {
     pub(crate) texture_name_indices: HashMap<String, usize>,
     pub(crate) decorations: Vec<DecorationAsset>,
     pub(crate) source_asset_count: usize,
+    /// The first of the models of bound accessories, which are appended after the decorations.
+    pub(crate) worn_start: usize,
     /// Index of the actor's model in [`assets`](Self::assets), when it is loaded.
     pub(crate) actor_asset: Option<usize>,
 }
@@ -216,31 +223,31 @@ impl SceneAssets {
 
     /// Loads `names` (`models/<name>.glb`) and their textures from `store`.
     pub fn resolve(store: &ContentStore, catalog: &Catalog<'_>, names: &[&str]) -> Result<Self, SceneError> {
-        Self::resolve_with_texture04_files(store, catalog, names, &[], &[])
+        Self::resolve_with_texture04_files(store, catalog, names, &[], &[], &[])
     }
 
-    /// [`resolve`](Self::resolve) plus the named wardrobe images (source texture filenames, `texture04`).
+    /// [`resolve`](Self::resolve) plus the named wardrobe images (source texture filenames, `texture04`), the room's
+    /// decorations and the models of the bound accessories.
     pub fn resolve_with_texture04_files(
         store: &ContentStore,
         catalog: &Catalog<'_>,
         names: &[&str],
         texture_files: &[&str],
         decor: &[RoomDecoration],
+        worn: &[&str],
     ) -> Result<Self, SceneError> {
-        let mut models = names
-            .iter()
-            .map(|&name| {
-                let model = store.load_model(name).map_err(|source| SceneError::content("model", name, source))?;
-                let origin = store
-                    .model_origin(&format!("models/{name}"))
-                    .ok_or_else(|| contract(format!("loaded model {name} has no origin")))?;
-                let layer = match origin {
-                    Origin::Base => Origin::Base,
-                    Origin::Mod(id) => Origin::Mod(id.to_owned()),
-                };
-                Ok((model, layer))
-            })
-            .collect::<Result<Vec<_>, SceneError>>()?;
+        let load = |name: &str| {
+            let model = store.load_model(name).map_err(|source| SceneError::content("model", name, source))?;
+            let origin = store
+                .model_origin(&format!("models/{name}"))
+                .ok_or_else(|| contract(format!("loaded model {name} has no origin")))?;
+            let layer = match origin {
+                Origin::Base => Origin::Base,
+                Origin::Mod(id) => Origin::Mod(id.to_owned()),
+            };
+            Ok((model, layer))
+        };
+        let mut models = names.iter().map(|&name| load(name)).collect::<Result<Vec<_>, SceneError>>()?;
         let mut decorations = Vec::with_capacity(decor.len());
         for declaration in decor {
             let (mut model, clips) = store
@@ -257,6 +264,12 @@ impl SceneAssets {
             models.push((model, layer));
             decorations.push(DecorationAsset { declaration: declaration.clone(), clips });
         }
+        let worn_start = models.len();
+        for &name in worn {
+            let (model, layer) = load(name)?;
+            validate_rigid_model(&model).map_err(|source| SceneError::content("model", name, source))?;
+            models.push((model, layer));
+        }
         let mut fetch = |name: &str| match store.load_texture_image(name) {
             Ok(texture) => Ok(Some(texture)),
             Err(ContentError::Missing(_)) => Ok(None),
@@ -264,6 +277,7 @@ impl SceneAssets {
         };
         let mut result = Self::build(catalog, models, &mut fetch, texture_files, names.len())?;
         result.decorations = decorations;
+        result.worn_start = worn_start;
         Ok(result)
     }
 
@@ -421,7 +435,9 @@ impl SceneAssets {
         let textures = textures.list;
         let texture_name_indices = texture_name_indices(&textures);
         let source_asset_count = source_asset_count.min(assets.len());
+        let worn_start = assets.len();
         Ok(Self {
+            worn_start,
             assets,
             textures,
             texture_file_indices,
@@ -432,9 +448,14 @@ impl SceneAssets {
         })
     }
 
-    /// Number of stock assets, excluding appended decorations.
+    /// Number of stock assets, excluding appended decorations and accessory models.
     pub fn source_asset_count(&self) -> usize {
         self.source_asset_count
+    }
+
+    /// Whether the asset at `index` is the model of an accessory the actor wears, which moves with her.
+    pub fn is_worn_model(&self, index: usize) -> bool {
+        index >= self.worn_start
     }
 
     pub(super) fn appearance_texture_index(&self, filename: &str) -> Option<usize> {

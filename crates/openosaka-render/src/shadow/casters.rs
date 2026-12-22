@@ -95,12 +95,13 @@ pub(crate) struct Span {
     pub(crate) end: u32,
 }
 
-/// The base model of the actor, whose parts do not shadow each other.
+/// The base model of the actor, whose parts do not shadow each other; nor does a mod's accessory she wears.
 const ACTOR_ASSET: &str = "OSAKA";
 
-/// Whether `draw` is a part of the actor's own model.
+/// Whether `draw` is a part of the actor's own model or of an accessory model she wears.
 fn is_actor(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> bool {
-    assets.assets.get(draw.asset_index).is_some_and(|asset| asset.is_base() && asset.name == ACTOR_ASSET)
+    assets.is_worn_model(draw.asset_index)
+        || assets.assets.get(draw.asset_index).is_some_and(|asset| asset.is_base() && asset.name == ACTOR_ASSET)
 }
 
 /// The built-in shadow quad that the room-shadow pass replaces.

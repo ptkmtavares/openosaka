@@ -251,7 +251,9 @@ impl<'source> ShopScene<'source> {
         let receivers = catalog
             .item_models()
             .iter()
-            .filter_map(|&(_, model, _)| assets.assets.iter().position(|asset| asset.name == model))
+            .map(|&(_, model, _)| model)
+            .chain(catalog.bound_accessories().iter().map(|accessory| accessory.model))
+            .filter_map(|model| assets.assets.iter().position(|asset| asset.name == model))
             .collect::<Vec<_>>();
         for &asset in &receivers {
             let (draws, palette_rows) = assets.demand(asset);

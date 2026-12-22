@@ -5,7 +5,20 @@
 
 use crate::overlay::menu::Layout;
 use openosaka_rules::Ruleset;
-use openosaka_rules::tables::{LightOwnerDef, ModelRoleDef, OverlayLightDef, PairedName, TableDefs};
+use openosaka_rules::tables::{AccessoryLook, LightOwnerDef, ModelRoleDef, OverlayLightDef, PairedName, TableDefs};
+
+/// A mod's accessory with a model of its own, which the scene hangs from a joint of the actor.
+#[derive(Debug, Clone, Copy)]
+pub struct BoundAccessory<'r> {
+    /// The accessory's registry key.
+    pub key: &'r str,
+    /// The content's model name.
+    pub model: &'r str,
+    /// The node of the actor's model that carries it.
+    pub joint: &'r str,
+    /// The model's translation, rotation and scale in the joint's frame.
+    pub transform: [f32; 9],
+}
 
 /// The catalogs of one ruleset, with every name borrowed from it.
 #[derive(Debug)]
@@ -15,6 +28,7 @@ pub struct Catalog<'r> {
     garments: Vec<&'r str>,
     autonomous: Vec<&'r str>,
     item_models: Vec<(&'r str, &'r str, &'r str)>,
+    bound_accessories: Vec<BoundAccessory<'r>>,
     item_handles: Vec<(&'r str, &'r str)>,
     shop_cards: Vec<(&'r str, &'r str)>,
     clothing_sprites: Vec<(&'r str, &'r str)>,
@@ -84,6 +98,19 @@ impl<'r> Catalog<'r> {
                 .iter()
                 .map(|item| (item.name.as_str(), item.model.as_str(), item.element.as_str()))
                 .collect(),
+            bound_accessories: tables
+                .accessories
+                .iter()
+                .filter_map(|accessory| match &accessory.look {
+                    AccessoryLook::Node(_) => None,
+                    AccessoryLook::Bound(look) => Some(BoundAccessory {
+                        key: &accessory.name,
+                        model: &look.model,
+                        joint: &look.joint,
+                        transform: look.transform,
+                    }),
+                })
+                .collect(),
             item_handles: pairs(&defs.item_handles),
             shop_cards: pairs(&defs.shop_cards),
             clothing_sprites: pairs(&defs.clothing_sprites),
@@ -122,6 +149,11 @@ impl<'r> Catalog<'r> {
     /// Item receivers (`004e550c`) as `(receiver key, model, element instance root)`.
     pub fn item_models(&self) -> &[(&'r str, &'r str, &'r str)] {
         &self.item_models
+    }
+
+    /// The accessories that show a model of their own on a joint of the actor, in declaration order.
+    pub fn bound_accessories(&self) -> &[BoundAccessory<'r>] {
+        &self.bound_accessories
     }
 
     /// `(model, clip group)` of the items whose handle pose is held at its first frame.

@@ -12,13 +12,15 @@ use crate::layer::{Layer, Layers};
 use crate::registry::{Binding, Entry, Kind};
 use openosaka_rules::Ruleset;
 use openosaka_rules::stage::Operation;
-use openosaka_rules::tables::{ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, WorldDef};
+use openosaka_rules::tables::{
+    AccessoryLook, ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, WorldDef,
+};
 
-/// One accessory: its key, its scene node and its `changeAcce` bucket.
+/// One accessory: its key, its `changeAcce` bucket and its scene node; a mod's model on a joint has none.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Accessory<'r> {
     pub(crate) key: &'r str,
-    pub(crate) node: &'r str,
+    pub(crate) node: Option<&'r str>,
     pub(crate) bucket: usize,
 }
 
@@ -99,9 +101,16 @@ impl<'r> Tables<'r> {
         let accessories: Vec<Accessory<'r>> = defs
             .accessories
             .iter()
-            .map(|accessory| Accessory { key: &accessory.name, node: &accessory.node, bucket: accessory.bucket })
+            .map(|accessory| {
+                let node = match &accessory.look {
+                    AccessoryLook::Node(node) => Some(node.as_str()),
+                    AccessoryLook::Bound(_) => None,
+                };
+                Accessory { key: &accessory.name, node, bucket: accessory.bucket }
+            })
             .collect();
-        let nodes = accessories.iter().map(|accessory| (accessory.key, accessory.node)).collect();
+        let nodes =
+            accessories.iter().filter_map(|accessory| accessory.node.map(|node| (accessory.key, node))).collect();
         let mut entries = Vec::new();
         let mut hidden_entries = Vec::new();
         let mut wrappers = Vec::new();
@@ -190,16 +199,17 @@ impl<'r> Tables<'r> {
         &self.receivers
     }
 
-    /// The accessories' `(key, scene node)` in constructor order: the node in the OSAKA HGM (constructor `00421420` type-4
-    /// lookup) whose gate `+124` wearing sets to 1.0.
+    /// The `(key, scene node)` of the accessories shown by a node, in constructor order: the node in the OSAKA HGM
+    /// (constructor `00421420` type-4 lookup) whose gate `+124` wearing sets to 1.0. A mod's accessory with a model of
+    /// its own is not among them; the scene shows it from whether it is worn.
     pub fn accessory_nodes(&self) -> &[(&'r str, &'r str)] {
         &self.nodes
     }
 
     /// The scene node of the accessory `key` in the OSAKA HGM (constructor `00421420` type-4 lookup), or `None` for a key
-    /// that is no accessory. Wearing sets the node gate `+124` to 1.0.
+    /// that no node shows. Wearing sets the node gate `+124` to 1.0.
     pub fn accessory_node(&self, key: &str) -> Option<&'r str> {
-        self.accessories.iter().find(|accessory| accessory.key == key).map(|accessory| accessory.node)
+        self.accessories.iter().find(|accessory| accessory.key == key).and_then(|accessory| accessory.node)
     }
 
     /// Bucket index of an accessory key (the `changeAcce` bucket: 0 caps, 1 ears, 2 glasses, 3 tails/belt, 4 sets), or

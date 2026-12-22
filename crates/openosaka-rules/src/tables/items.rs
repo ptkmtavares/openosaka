@@ -34,15 +34,35 @@ pub struct ItemDef {
     pub price: u32,
 }
 
-/// An accessory's scene node and `changeAcce` bucket.
+/// An accessory's look and `changeAcce` bucket.
 #[derive(Debug, Clone)]
 pub struct AccessoryDef {
     /// The registry key of the accessory item.
     pub name: String,
-    /// The scene node worn in the OSAKA HGM.
-    pub node: String,
+    /// What shows while it is worn.
+    pub look: AccessoryLook,
     /// The `changeAcce` bucket: 0 caps, 1 ears, 2 glasses, 3 tails and belt, 4 sets.
     pub bucket: usize,
+}
+
+/// What an accessory shows on the actor while it is worn.
+#[derive(Debug, Clone)]
+pub enum AccessoryLook {
+    /// A scene node of the OSAKA HGM, shown in place.
+    Node(String),
+    /// A rigid model of its own that follows a joint of the actor.
+    Bound(BoundModel),
+}
+
+/// A model fixed to a joint of the actor.
+#[derive(Debug, Clone)]
+pub struct BoundModel {
+    /// The content's model name.
+    pub model: String,
+    /// The node of the actor's model that carries it.
+    pub joint: String,
+    /// The model's translation, rotation (radians) and scale in the joint's frame.
+    pub transform: [f32; 9],
 }
 
 /// A callback object of the registry.
@@ -206,6 +226,45 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
     Ok(())
 }
 
+/// The look of the accessory `prototype` declares: its `node`, or a `model` on a `joint`.
+fn look_of(prototype: &Table, what: &str) -> Result<AccessoryLook, ScriptError> {
+    const PLACEMENT: [&str; 3] = ["position", "rotation", "scale"];
+    let node = text(prototype, "node", what)?;
+    let model = text(prototype, "model", what)?;
+    let joint = text(prototype, "joint", what)?;
+    let mut transform = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    let mut placed = None;
+    for (field, part) in PLACEMENT.iter().zip(transform.as_chunks_mut::<3>().0) {
+        if let Some(list) = read::table(prototype, field, what)? {
+            part.copy_from_slice(&read::float_list::<3>(&list, field, what)?);
+            if !part.iter().all(|value| value.is_finite()) {
+                return Err(ScriptError::invalid(format!("{what}: `{field}` is not finite")));
+            }
+            placed = Some(*field);
+        }
+    }
+    match (node, model, joint) {
+        (Some(node), None, None) => match placed {
+            None => Ok(AccessoryLook::Node(node)),
+            Some(field) => Err(ScriptError::invalid(format!(
+                "{what}: `{field}` places a `model`; a `node` stays where the actor's model has it"
+            ))),
+        },
+        (None, Some(model), Some(joint)) => {
+            if model.is_empty() || joint.is_empty() {
+                return Err(ScriptError::invalid(format!("{what}: `model` and `joint` name something")));
+            }
+            if transform[6..].iter().any(|scale| *scale <= 0.0) {
+                return Err(ScriptError::invalid(format!("{what}: `scale` must be above zero")));
+            }
+            Ok(AccessoryLook::Bound(BoundModel { model, joint, transform }))
+        }
+        _ => Err(ScriptError::invalid(format!(
+            "{what}: give either `node`, or `model` with the `joint` that carries it"
+        ))),
+    }
+}
+
 pub(super) fn declare_accessory(
     defs: &mut TableDefs,
     prototype: &Table,
@@ -213,7 +272,7 @@ pub(super) fn declare_accessory(
     what: &str,
 ) -> Result<(), ScriptError> {
     only_fields(prototype, &registry::accepted("accessory"), what)?;
-    let node = required_text(prototype, "node", what)?;
+    let look = look_of(prototype, what)?;
     let bucket = required_whole(prototype, "bucket", SET_BUCKET as u32, what)? as usize;
     // `changeAcce` wears the accessories of this bucket as parts of a set only.
     if bucket == SET_BUCKET && !ACCESSORY_SETS.iter().any(|set| set.head == name || set.partners.contains(&name)) {
@@ -225,7 +284,7 @@ pub(super) fn declare_accessory(
     if defs.accessories.iter().any(|accessory| accessory.name == name) {
         return Err(declared_twice(what));
     }
-    defs.accessories.push(AccessoryDef { name: name.to_owned(), node, bucket });
+    defs.accessories.push(AccessoryDef { name: name.to_owned(), look, bucket });
     Ok(())
 }
 

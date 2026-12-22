@@ -2,7 +2,7 @@ use crate::contract::{validate_model, validate_osaka_model};
 use crate::layers::{BUILD_API, BuildRecord, parse_order};
 use crate::mods::{
     MAX_DECORATION_BYTES, MAX_DECORATIONS, ModManifest, RoomDecoration, parse_decoration, validate_decoration_clip,
-    validate_decoration_model, validate_decoration_textures,
+    validate_decoration_textures, validate_rigid_model,
 };
 use crate::mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile};
 use crate::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
@@ -407,7 +407,7 @@ impl ContentStore {
             )));
         }
         let model = self.load_model(&decor.model)?;
-        validate_decoration_model(&model)?;
+        validate_rigid_model(&model)?;
         validate_decoration_textures(&model, &|name| self.origin(&format!("textures/{name}")) == Some(owner))?;
         let mut clips = Vec::new();
         if let Some(animation) = &decor.animation {

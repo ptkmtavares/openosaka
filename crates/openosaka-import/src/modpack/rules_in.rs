@@ -4,7 +4,8 @@
 use super::install::ModSource;
 use super::reject;
 use crate::Result;
-use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, mods::RoomDecoration, sound::decode_opus_sound};
+use openosaka_content::mods::{RoomDecoration, validate_rigid_model};
+use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, model::decode_glb_model, sound::decode_opus_sound};
 use openosaka_content::{ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile, is_valid_slug};
 use openosaka_rules::{Assets, Ruleset, scene_node_names};
 use std::cell::OnceCell;
@@ -179,6 +180,16 @@ impl Assets for Staged<'_> {
             openosaka_content::Origin::Mod(id) => Some(id),
             openosaka_content::Origin::Base => None,
         }
+    }
+
+    fn rigid_model_problem(&self, model: &str) -> Option<String> {
+        let model = if let Some(logical) = self.output(&format!("models/{model}")) {
+            let file = self.staging.join(format!("{logical}.glb"));
+            decode_glb_model(model, &std::fs::read(file).ok()?).ok()?
+        } else {
+            self.store.load_model(model).ok()?
+        };
+        validate_rigid_model(&model).err().map(|error| error.to_string())
     }
 
     fn has_clip_group(&self, group: &str) -> bool {

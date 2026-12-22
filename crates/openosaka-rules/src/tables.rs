@@ -18,8 +18,8 @@ pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
 pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName};
 pub use faces::FaceDef;
 pub use items::{
-    ACCESSORY_SETS, AccessoryDef, AccessorySet, ActionDef, ActionKindDef, AlternativeDef, CallbackName, GarmentDef,
-    ItemClass, ItemDef, MAX_GARMENTS, PairDef, SET_BUCKET,
+    ACCESSORY_SETS, AccessoryDef, AccessoryLook, AccessorySet, ActionDef, ActionKindDef, AlternativeDef, BoundModel,
+    CallbackName, GarmentDef, ItemClass, ItemDef, MAX_GARMENTS, PairDef, SET_BUCKET,
 };
 pub use overlay::{
     ButtonDef, DialogDef, LightOwnerDef, MenuButtonDef, MenuDialogDef, MenuLayoutDef, MenuSettingDef, OverlayDefs,
@@ -469,6 +469,27 @@ mod tests {
             (
                 "data:extend { { type = \"accessory\", name = \"x\", node = \"n\", bucket = 1 } }",
                 "not an item of the class accessory",
+            ),
+            (
+                "data:extend { { type = \"accessory\", name = \"x\", node = \"n\", model = \"M\", joint = \"head\", bucket = 1 } }",
+                "either `node`, or `model`",
+            ),
+            (
+                "data:extend { { type = \"accessory\", name = \"x\", model = \"M\", bucket = 1 } }",
+                "either `node`, or `model`",
+            ),
+            (
+                "data:extend { { type = \"accessory\", name = \"x\", node = \"n\", position = { 0, 1, 0 }, bucket = 1 } }",
+                "`position` places a `model`",
+            ),
+            (
+                "data:extend { { type = \"accessory\", name = \"x\", model = \"M\", joint = \"head\", scale = { 1, 0, 1 }, bucket = 1 } }",
+                "`scale`",
+            ),
+            (
+                "data:extend { { type = \"item\", name = \"x\", class = \"accessory\", price = 1 }, \
+                 { type = \"accessory\", name = \"x\", model = \"OSAKA\", joint = \"head\", bucket = 1 } }",
+                "scene uses for something else",
             ),
             (
                 "data:extend { { type = \"item\", name = \"x\", class = \"accessory\", price = 1 } }",

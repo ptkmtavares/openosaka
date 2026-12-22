@@ -693,13 +693,14 @@ impl Autonomous<'_> {
         Ok(())
     }
 
-    /// Presents the actor's wardrobe and the owned items' scene elements.
+    /// Presents the actor's wardrobe, the owned items' scene elements and the bound accessories she wears.
     fn sync_appearance(&mut self) -> Result<(), WorldError> {
         self.scene.set_appearance(
             self.sim.appearance().node_gates().iter().map(|gate| (gate.node, gate.gate)),
             self.sim.appearance().textures().iter().map(|texture| (texture.material, texture.texture)),
         )?;
         self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
+        self.scene.set_bound_accessories(|key| self.sim.items().is_worn(key))?;
         Ok(())
     }
 

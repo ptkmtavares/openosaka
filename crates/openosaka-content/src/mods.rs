@@ -283,12 +283,16 @@ pub fn animation_ticket(seed: u32, family: &str, ordinal: u64, total: NonZeroU32
     ((u128::from(u64::from_le_bytes(first)) * u128::from(total.get())) >> 64) as u32
 }
 
-/// Checks the rigid role shared by build and scene composition.
-pub fn validate_decoration_model(model: &ModelAsset) -> Result<()> {
+/// Prefix of the node names the scene gives the roots it hangs mod models under.
+pub const RESERVED_NODE_PREFIX: &str = "__openosaka_";
+
+/// Checks a model a mod adds to the scene as it is, a decoration or a bound accessory: rigid, with a mesh, no physics
+/// and no node name the scene reserves.
+pub fn validate_rigid_model(model: &ModelAsset) -> Result<()> {
     crate::contract::validate_model(model)?;
     if !model.meshes.iter().any(|mesh| !mesh.submeshes.is_empty())
         || model.physics.is_some()
-        || model.transforms.iter().any(|node| node.bind_tail.is_some() || node.name == "__openosaka_decor")
+        || model.transforms.iter().any(|node| node.bind_tail.is_some() || node.name.starts_with(RESERVED_NODE_PREFIX))
         || model.materials.iter().any(|material| {
             !material.bone_names.is_empty()
                 || material.cloth.is_some()
@@ -296,7 +300,7 @@ pub fn validate_decoration_model(model: &ModelAsset) -> Result<()> {
         })
     {
         return Err(ContentError::Contract(format!(
-            "decoration model {} must be rigid, nonempty and have no reserved transform or physics",
+            "model {} must be rigid, nonempty and have no physics or node named `{RESERVED_NODE_PREFIX}…`",
             model.name
         )));
     }

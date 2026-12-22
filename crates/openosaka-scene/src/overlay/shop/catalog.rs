@@ -15,7 +15,8 @@ fn clothing_sprite<'r>(catalog: &Catalog<'r>, key: &str) -> Option<&'r str> {
 
 /// Candidate display kind for a registry key (`00426090`): the caller supplies the constructor-backed
 /// `accessory_nodes()` OSAKA group for `004e5440` accessories; clothing uses its `clothR_*` sprite, and
-/// `004e550c` item receivers use their `item_models` model under `*Handling`.
+/// `004e550c` item receivers use their `item_models` model under `*Handling`. A mod's bound accessory shows its model
+/// as an item does.
 pub fn candidate_display<'r>(
     catalog: &Catalog<'r>,
     key: &str,
@@ -26,6 +27,8 @@ pub fn candidate_display<'r>(
         clothing_sprite(catalog, key).map_or(CandidateDisplay::Card, CandidateDisplay::Clothing)
     } else if let Some(node) = accessory_node {
         CandidateDisplay::Accessory(node)
+    } else if let Some(bound) = catalog.bound_accessories().iter().find(|accessory| accessory.key == key) {
+        CandidateDisplay::Item(bound.model)
     } else if let Some(&(_, model, _)) = catalog.item_models().iter().find(|(item, _, _)| *item == key) {
         CandidateDisplay::Item(model)
     } else {

@@ -9,6 +9,9 @@ use super::{
 };
 use crate::Catalog;
 
+/// Name of the root a bound accessory's model hangs under.
+const BOUND_ROOT: &str = "__openosaka_bound";
+
 impl<'source> AutonomousScene<'source> {
     /// Creates the selected-model scene used by fixture replay tests.
     pub fn new(
@@ -145,6 +148,20 @@ impl<'source> AutonomousScene<'source> {
                     asset,
                 )?);
             }
+        }
+        let mut bound_accessories = Vec::with_capacity(catalog.bound_accessories().len());
+        for accessory in catalog.bound_accessories() {
+            let asset = assets.require(accessory.model, "bound accessory")?;
+            let joint = pose
+                .find_node(osaka_asset, accessory.joint)
+                .ok_or_else(|| contract(format!("{}: the actor has no joint {:?}", accessory.key, accessory.joint)))?;
+            let root = pose.add_instance_root(asset, BOUND_ROOT, accessory.transform, joint)?;
+            for &scene_root in &assets.assets[asset].model.roots {
+                pose.attach_model_root(asset, scene_root, root)?;
+            }
+            pose.set_render_gate(root, 0.0)?;
+            append_asset_scene_queues(catalog, assets, &pose, asset, &mut queue)?;
+            bound_accessories.push((accessory.key, root));
         }
         let item_gate_nodes = catalog
             .item_models()
@@ -309,6 +326,7 @@ impl<'source> AutonomousScene<'source> {
             pose,
             osaka_asset,
             mod_animations,
+            bound_accessories,
             actor_root,
             osaka_root,
             camera_chain,

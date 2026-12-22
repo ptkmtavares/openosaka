@@ -7,7 +7,8 @@
 
 use crate::ruleset::Ruleset;
 use crate::stage::Operation;
-use openosaka_content::mods::SoundEventSelector;
+use crate::tables::AccessoryLook;
+use openosaka_content::mods::{SoundEventSelector, validate_rigid_model};
 use openosaka_content::{ClipGroup, ContentStore, MUSIC_MEMBER, Member, ModelAsset, TargetKind};
 use std::cell::OnceCell;
 use std::collections::HashSet;
@@ -24,6 +25,8 @@ pub trait Assets {
     fn model_has_node(&self, model: &str, name: &str) -> bool;
     /// The mod whose file or patch the model comes from, `None` for a model of the base content.
     fn model_mod(&self, model: &str) -> Option<&str>;
+    /// Why the model `model` cannot be drawn as a rigid model of its own; `None` when it can, or is not held.
+    fn rigid_model_problem(&self, model: &str) -> Option<String>;
     /// Whether the content holds this clip group.
     fn has_clip_group(&self, group: &str) -> bool;
     /// Reads a clip for checks that need its duration or selector tracks.
@@ -231,6 +234,27 @@ impl Ruleset {
                 });
             }
         }
+        // A bound accessory hangs from a node of the actor's model and is drawn as it is, without skin or physics.
+        let actor = tables.catalog.model_roles.iter().find(|role| role.name == "actor");
+        for accessory in &tables.accessories {
+            let AccessoryLook::Bound(look) = &accessory.look else { continue };
+            let declarer = edited("accessory", &accessory.name).map(|change| change.owner.as_str());
+            let Some(owner) = declarer.or_else(|| assets.model_mod(&look.model)) else { continue };
+            let mut reject = |what: String| {
+                missing.push(MissingAsset {
+                    owner: owner.to_owned(),
+                    what: format!("accessory `{}`: {what}", accessory.name),
+                });
+            };
+            if let Some(actor) = actor
+                && !assets.model_has_node(&actor.model, &look.joint)
+            {
+                reject(format!("the joint `{}` is no node of the model `{}`", look.joint, actor.model));
+            }
+            if let Some(why) = assets.rigid_model_problem(&look.model) {
+                reject(why);
+            }
+        }
         let removed_faces: Vec<_> = touches
             .iter()
             .filter_map(|touch| touch.removed_face_slot.map(|slot| (touch, slot)))
@@ -345,7 +369,10 @@ impl Ruleset {
             }
             "accessory" => {
                 if let Some(accessory) = tables.accessories.iter().find(|accessory| accessory.name == name) {
-                    references.push(("node", Reference::Node(&accessory.node)));
+                    match &accessory.look {
+                        AccessoryLook::Node(node) => references.push(("node", Reference::Node(node))),
+                        AccessoryLook::Bound(look) => references.push(("model", Reference::Model(&look.model))),
+                    }
                 }
             }
             "garment" => {
@@ -446,6 +473,11 @@ impl Ruleset {
         for item in &catalog.item_models {
             push("models", &item.model);
         }
+        for accessory in &tables.accessories {
+            if let AccessoryLook::Bound(look) = &accessory.look {
+                push("models", &look.model);
+            }
+        }
         for event in &tables.audio_events {
             push("sounds", &event.sound);
         }
@@ -513,6 +545,11 @@ impl Assets for ContentAssets<'_> {
         }
     }
 
+    fn rigid_model_problem(&self, model: &str) -> Option<String> {
+        let model = self.store.load_model(model).ok()?;
+        validate_rigid_model(&model).err().map(|error| error.to_string())
+    }
+
     fn has_clip_group(&self, group: &str) -> bool {
         self.store.origin(&format!("anims/{group}")).is_some()
     }
@@ -567,6 +604,9 @@ mod tests {
             self.nodes.contains(&name)
         }
         fn model_mod(&self, _model: &str) -> Option<&str> {
+            None
+        }
+        fn rigid_model_problem(&self, _model: &str) -> Option<String> {
             None
         }
         fn has_clip_group(&self, group: &str) -> bool {
@@ -652,6 +692,26 @@ mod tests {
             groups: &["tsu_hanTV", "tsu_hanTVEnding", "noSuchClip"],
         };
         assert!(ruleset.missing_assets(&kept).is_empty());
+    }
+
+    #[test]
+    fn a_bound_accessory_needs_its_model_and_a_joint_of_the_actor() {
+        let ruleset = Ruleset::with_mods(&[mod_with(
+            "hats",
+            r#"data:extend {
+                { type = "item", name = "dango", class = "accessory", price = 1 },
+                { type = "accessory", name = "dango", model = "DANGO", joint = "noSuchJoint", bucket = 0 },
+            }"#,
+        )])
+        .expect("the rules load");
+        let assets = Listed { nodes: &[], textures: &[], models: &[], groups: &[] };
+        let missing = ruleset.missing_assets(&assets);
+        assert!(missing.iter().all(|m| m.owner == "hats"), "{missing:?}");
+        for named in ["names the model `DANGO`", "`noSuchJoint` is no node"] {
+            assert!(missing.iter().any(|m| m.what.contains(named)), "{named}: {missing:?}");
+        }
+        let held = Listed { nodes: &["noSuchJoint"], textures: &[], models: &["DANGO"], groups: &[] };
+        assert!(ruleset.missing_assets(&held).is_empty());
     }
 
     #[test]

@@ -197,6 +197,8 @@ pub struct AutonomousScene<'source> {
     pub(crate) pose: PoseState<'source>,
     pub(super) osaka_asset: usize,
     mod_animations: Vec<ModAnimation<'source>>,
+    /// The roots of the bound accessories' models, by accessory key.
+    bound_accessories: Vec<(&'source str, PoseNodeId)>,
     actor_root: PoseNodeId,
     osaka_root: PoseNodeId,
     /// OSAKA transform indices from koshi up through every animated ancestor, and the static node above them.
@@ -491,6 +493,13 @@ impl<'source> AutonomousScene<'source> {
             self.cache.invalidate();
         }
         self.current_camera = None;
+        Ok(())
+    }
+    /// Shows the bound accessories the actor wears; `worn` answers for an accessory key.
+    pub fn set_bound_accessories(&mut self, worn: impl Fn(&str) -> bool) -> Result<(), SceneError> {
+        for &(key, node) in &self.bound_accessories {
+            self.pose.set_render_gate(node, if worn(key) { 1.0 } else { 0.0 })?;
+        }
         Ok(())
     }
     /// Actor instance element render gate (`[actor+94]+0x134`, element `+124`), written by the

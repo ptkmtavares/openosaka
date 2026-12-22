@@ -19,8 +19,8 @@ use openosaka_content::anim::decode_glb_anim;
 use openosaka_content::contract::{validate_model, validate_osaka_model};
 use openosaka_content::model::decode_glb_model;
 use openosaka_content::mods::{
-    MAX_DECORATION_BYTES, MAX_DECORATIONS, parse_decoration, validate_decoration_clip, validate_decoration_model,
-    validate_decoration_textures,
+    MAX_DECORATION_BYTES, MAX_DECORATIONS, parse_decoration, validate_decoration_clip, validate_decoration_textures,
+    validate_rigid_model,
 };
 use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
 use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
@@ -727,7 +727,7 @@ fn write_layer(
     for (slug, decor) in &decorations {
         let file = staging.join(format!("models/{}.glb", decor.model));
         let model = decode_glb_model(&decor.model, &std::fs::read(&file)?).map_err(content_error)?;
-        validate_decoration_model(&model).map_err(|e| reject(format!("decor/{slug}.toml: {}: {e}", file.display())))?;
+        validate_rigid_model(&model).map_err(|e| reject(format!("decor/{slug}.toml: {}: {e}", file.display())))?;
         validate_decoration_textures(&model, &|texture| {
             taken.contains_key(&format!("textures/{texture}").to_ascii_lowercase())
         })

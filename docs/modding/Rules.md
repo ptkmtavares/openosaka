@@ -262,6 +262,30 @@ data:extend {
 - The models the scene finds by role and its model sets are not open to mods. To change the actor's or the room's model,
   replace its file.
 
+### An accessory with its own model
+
+An `accessory` shows either a `node` that the actor's model already has, or a rigid model of the mod on one of her
+joints. The second form leaves `OSAKA` alone, so two mods with accessories do not replace each other:
+
+```lua
+data:extend {
+  { type = "item", name = "dangoPin", class = "accessory", price = 800 },
+  { type = "accessory", name = "dangoPin", bucket = 0, model = "DANGOPIN", joint = "head",
+    position = { 0.6, 1.2, 0 }, rotation = { 0, 0, -0.4 } },
+}
+```
+
+- The model is `models/DANGOPIN.glb`, a static model without a skin, physics or cloth ([Models](Models.md)). One
+  accessory owns it. Author it in rig units, like the rest of what she wears
+  ([two scales](Room-and-Rig.md#two-scales)).
+- `joint` is a node of the actor's model, such as `head`, `koshi` or a hand ([node names](Room-and-Rig.md#reading-mod-targets---model)).
+  The model follows it in every clip, and is hidden when she is.
+- `position`, `rotation` and `scale` place the model's origin in the joint's axes. Without them the origin sits on the
+  joint. In the rest pose the joint axes are not the room's, so check the placement with
+  `openosaka debug preview --item dangoPin --out DIR`.
+- The shop shows the model when it offers the item, as it does a room item's.
+- The `bucket` is the group `changeAcce` draws one of, so a mod's cap takes turns with the game's caps.
+
 ## Sound, lighting and the clock
 
 Six more types are open: `cue`, `sound_cue`, `sound_element`, `palette`, `time_fade` and `world`.

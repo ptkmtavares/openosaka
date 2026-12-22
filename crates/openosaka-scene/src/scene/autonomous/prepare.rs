@@ -483,6 +483,7 @@ mod tests {
             catalog.autonomous_models(),
             &files,
             &[],
+            &[],
         )
         .unwrap();
         let setup = SceneSetup::source();

@@ -439,6 +439,7 @@ fn load<'r>(
         &model_names,
         &wardrobe_texture_files,
         content.room_decorations(),
+        &catalog.bound_accessories().iter().map(|accessory| accessory.model).collect::<Vec<_>>(),
     )?;
     let menu = menu.then(|| SceneAssets::resolve(content, catalog, catalog.menu_models())).transpose()?;
     Ok(Loaded { shop, assets, menu })

@@ -257,9 +257,37 @@ pub(crate) const KINDS: &[Kind] = &[
         family: Family::Tables,
         moddable: true,
         summary: "How an accessory item looks on the actor. Every item of the class `accessory` has exactly one, and the \
-                  accessories keep their declaration order.",
+                  accessories keep their declaration order. It shows either a `node` of the actor's model or a `model` \
+                  of its own on a `joint`, which moves with that joint in every clip.",
         fields: &[
-            field("node", Shape::Node, true, "The scene node shown while the accessory is worn."),
+            field(
+                "node",
+                Shape::Node,
+                false,
+                "The scene node of the actor's model shown while the accessory is worn. Give it, or `model` and `joint`.",
+            ),
+            field(
+                "model",
+                Shape::Model,
+                false,
+                "A rigid model shown while the accessory is worn. No other accessory or item may use it.",
+            ),
+            field("joint", Shape::Text, false, "The node of the actor's model that carries `model`, such as `head`."),
+            field(
+                "position",
+                Shape::Numbers(3),
+                false,
+                "Where the model's origin sits from the joint, along the joint's axes, in rig units. The default is \
+                 `{ 0, 0, 0 }`.",
+            ),
+            field(
+                "rotation",
+                Shape::Numbers(3),
+                false,
+                "The model's turn about the joint's axes, in radians, composed `Rz · Ry · Rx` as in a clip. The default \
+                 is `{ 0, 0, 0 }`.",
+            ),
+            field("scale", Shape::Numbers(3), false, "The model's scale, above zero. The default is `{ 1, 1, 1 }`."),
             field(
                 "bucket",
                 Shape::Whole,

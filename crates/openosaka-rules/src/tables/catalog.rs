@@ -304,6 +304,26 @@ impl TableDefs {
                 return invalid(format!("the element `{}` of `{}` is taken by the scene", item.element, item.name));
             }
         }
+        let mut bound: Vec<(&str, &str)> = Vec::new();
+        for accessory in &self.accessories {
+            let super::AccessoryLook::Bound(look) = &accessory.look else { continue };
+            let same = |other: &str| other.eq_ignore_ascii_case(&look.model);
+            if catalog.model_roles.iter().any(|role| same(&role.model))
+                || catalog.model_sets.iter().flat_map(|set| &set.models).any(|model| same(model))
+            {
+                return invalid(format!(
+                    "the model `{}` of the accessory `{}` is one the scene uses for something else",
+                    look.model, accessory.name
+                ));
+            }
+            if let Some((earlier, _)) = bound.iter().find(|(_, model)| same(model)) {
+                return invalid(format!(
+                    "the accessories `{earlier}` and `{}` share the model `{}`",
+                    accessory.name, look.model
+                ));
+            }
+            bound.push((&accessory.name, &look.model));
+        }
         for card in &catalog.shop_cards {
             if class_of(&card.name).is_none() {
                 return invalid(format!("the shop card `{}` is not for a receiver", card.name));

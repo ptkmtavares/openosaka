@@ -81,11 +81,16 @@ Something the shop sells and the actor can own: an accessory, a piece of clothin
 
 ### `accessory`
 
-How an accessory item looks on the actor. Every item of the class `accessory` has exactly one, and the accessories keep their declaration order.
+How an accessory item looks on the actor. Every item of the class `accessory` has exactly one, and the accessories keep their declaration order. It shows either a `node` of the actor's model or a `model` of its own on a `joint`, which moves with that joint in every clip.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `node` | name of a scene node | yes | The scene node shown while the accessory is worn. |
+| `node` | name of a scene node | no | The scene node of the actor's model shown while the accessory is worn. Give it, or `model` and `joint`. |
+| `model` | name of a model | no | A rigid model shown while the accessory is worn. No other accessory or item may use it. |
+| `joint` | string | no | The node of the actor's model that carries `model`, such as `head`. |
+| `position` | list of 3 numbers | no | Where the model's origin sits from the joint, along the joint's axes, in rig units. The default is `{ 0, 0, 0 }`. |
+| `rotation` | list of 3 numbers | no | The model's turn about the joint's axes, in radians, composed `Rz · Ry · Rx` as in a clip. The default is `{ 0, 0, 0 }`. |
+| `scale` | list of 3 numbers | no | The model's scale, above zero. The default is `{ 1, 1, 1 }`. |
 | `bucket` | whole number | yes | The group the accessory changes within: 0 caps, 1 ears, 2 glasses, 3 tails and belts. 4 is the two sets the game wears together (`haibane` and `etonaOsage` with their pieces), which no other accessory can join. |
 
 ### `garment`
