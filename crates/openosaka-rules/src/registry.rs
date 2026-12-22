@@ -259,6 +259,26 @@ pub(crate) const KINDS: &[Kind] = &[
         ],
     },
     Kind {
+        name: "obstacle",
+        family: Family::Tables,
+        moddable: true,
+        summary: "A circle of the floor her walks go around, so that a mod's furniture is not walked through. She goes past \
+                  its side, as she goes past the room's own furniture. A walk that ends or starts inside it goes straight, \
+                  so a mod's own script can still walk her up to the furniture.",
+        fields: &[
+            field("x", Shape::Number, true, "Room X of its middle, within 1000 of the middle of the room."),
+            field("z", Shape::Number, true, "Room Z of its middle, within 1000 of the middle of the room."),
+            field("radius", Shape::Number, true, "Its radius in room units, from 1 to 200."),
+            field(
+                "item",
+                Shape::Name("item"),
+                false,
+                "The room item that stands there: the circle is there only while the room shows it. Without it the circle \
+                 is always there, as for a decoration.",
+            ),
+        ],
+    },
+    Kind {
         name: "counter",
         family: Family::Tables,
         moddable: true,
@@ -803,6 +823,7 @@ pub(crate) fn namespaced(name: &str) -> bool {
             | "decor_visibility"
             | "reaction"
             | "counter"
+            | "obstacle"
             | "prop"
             | "speech"
             | "command"

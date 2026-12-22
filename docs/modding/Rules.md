@@ -472,6 +472,28 @@ data:extend {
 - It follows her while it shows, is drawn over the room and the shop, and is hidden while she is out of the room and
   during the ending.
 
+## Obstacles
+
+Her walks go around the desk, the chair, the chest and the kotatsu. Furniture a mod puts on the floor is walked through
+unless an `obstacle` keeps her off it: a circle of the floor, at `x` and `z` in [room units](Room-and-Rig.md#the-floor),
+of `radius` room units.
+
+```lua
+data:extend {
+  { type = "item", name = "myTable", class = "room", price = 800 },
+  { type = "obstacle", name = "<mod>:table", item = "myTable", x = 120, z = 100, radius = 50 },
+}
+```
+
+- With `item`, a room item, the circle stands only while the room shows it, that is, while she owns it. Without `item` it
+  is always there, as for a [decoration](Mod-Layout.md).
+- A walk that crosses the circle first goes to a point beside it, then on. She is about 150 units tall, so give the
+  furniture's footprint and a little margin.
+- A walk that starts or ends inside a circle goes straight, so a script of the mod can walk her up to its furniture. A
+  point beside the circle that would fall inside another circle, or leave her no nearer her goal, is skipped, and she
+  walks through. Circles that overlap or stand against a wall are the usual cause.
+- The walks the game draws at random can still end inside a circle.
+
 ## Sound, lighting and the clock
 
 Six more types are open: `cue`, `sound_cue`, `sound_element`, `palette`, `time_fade` and `world`.

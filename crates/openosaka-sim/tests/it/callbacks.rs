@@ -112,8 +112,9 @@ fn controller_consumes_japanet_and_finishes_it_in_the_same_update() {
     let mut actor = ActorState::cold_start(built.construction_pose);
     let mut controller = Controller::default();
     assert!(controller.push(&Command { name: "japanet".into(), params: Params::NONE }, &built.objects));
-    let mut predicate =
-        |state: &ActorState<'_>, context: &str, command: &Command| command_predicate(state, context, command, false);
+    let mut predicate = |state: &ActorState<'_>, context: &str, command: &Command| {
+        command_predicate(state, context, command, false, std::iter::empty())
+    };
     controller.update(0.0, &mut built.objects, &mut actor, &mut predicate).unwrap();
     assert_eq!(actor.callbacks, vec![CallbackEvent::Call { kind: CallbackKind::Japanet, params: Params::NONE }]);
     assert_eq!(controller.current(), None);

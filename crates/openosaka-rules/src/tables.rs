@@ -10,6 +10,7 @@ mod catalog;
 mod counters;
 mod faces;
 mod items;
+mod obstacles;
 mod overlay;
 mod shop;
 mod sound;
@@ -23,6 +24,7 @@ pub use items::{
     ACCESSORY_SETS, AccessoryDef, AccessoryLook, AccessorySet, ActionDef, ActionKindDef, AlternativeDef, BoundModel,
     CallbackName, GarmentDef, ItemClass, ItemDef, MAX_GARMENTS, PairDef, SET_BUCKET,
 };
+pub use obstacles::ObstacleDef;
 pub use overlay::{
     ButtonDef, DialogDef, LightOwnerDef, MenuButtonDef, MenuDialogDef, MenuLayoutDef, MenuSettingDef, OverlayDefs,
     OverlayLightDef, StarDef,
@@ -53,6 +55,8 @@ pub struct TableDefs {
     pub faces: Vec<FaceDef>,
     /// The durable counters of the mods, in declaration order.
     pub counters: Vec<CounterDef>,
+    /// The circles the mods keep her walks around, in declaration order.
+    pub obstacles: Vec<ObstacleDef>,
     /// Added presentation sounds and their triggers.
     pub audio_events: Vec<AudioEventDef>,
     /// Named points on character animation clips.
@@ -225,6 +229,12 @@ impl TableDefs {
                 item.name
             ));
         }
+        for obstacle in &self.obstacles {
+            let Some(key) = &obstacle.item else { continue };
+            if !self.items.iter().any(|item| item.name == *key && item.class == ItemClass::RoomItem) {
+                return invalid(format!("the obstacle `{}` stands for `{key}`, which is no room item", obstacle.name));
+            }
+        }
         for item in self.items.iter().filter(|item| item.class == ItemClass::Clothing) {
             if !self.garments.iter().any(|garment| garment.name == item.name) {
                 return invalid(format!("the clothing item `{}` has no garment", item.name));
@@ -292,6 +302,7 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "item" => items::declare_item(defs, prototype, name, what),
         "accessory" => items::declare_accessory(defs, prototype, name, what),
         "counter" => counters::declare_counter(defs, prototype, name, what),
+        "obstacle" => obstacles::declare_obstacle(defs, prototype, name, what),
         "action" => items::declare_action(defs, prototype, name, what),
         "face" => faces::declare_face(defs, prototype, name, what),
         "audio_event" => audio_events::declare_audio_event(defs, prototype, name, what),

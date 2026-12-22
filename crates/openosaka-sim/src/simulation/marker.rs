@@ -5,7 +5,7 @@ use crate::action::Command;
 use crate::callbacks::CallbackEvent;
 use crate::controller::{ActionWitness, Objects};
 use crate::layer::Layers;
-use crate::predicate::command_predicate;
+use crate::predicate::{Circle, command_predicate};
 use crate::tables::Tables;
 use openosaka_rules::declared::{Rules, ScriptDef};
 use openosaka_rules::tokens;
@@ -102,8 +102,17 @@ impl Simulation<'_> {
         kotatsu: bool,
         offline: bool,
     ) -> Result<(), SimulationError> {
+        // The mods' obstacles that stand now: those of no item, and those of a room item the room shows.
+        let obstacles = &self.tables.ruleset().tables().obstacles;
+        let items = &self.items;
         let mut predicate = |state: &crate::actor::ActorState<'_>, context: &str, command: &Command| {
-            command_predicate(state, context, command, kotatsu)
+            let standing =
+                obstacles.iter().filter(|obstacle| obstacle.item.as_deref().is_none_or(|key| items.scene_gate(key)));
+            let circles = standing.map(|obstacle| {
+                let [x, z] = obstacle.center;
+                Circle { center: [x, 0.0, z], radius: obstacle.radius }
+            });
+            command_predicate(state, context, command, kotatsu, circles)
         };
         let mut frame = None;
         let has_markers = self.marker_scripts.is_some();

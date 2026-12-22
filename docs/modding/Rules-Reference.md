@@ -4,7 +4,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 ## Types
 
-Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `counter`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
+Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `reaction`, `obstacle`, `counter`, `prop`, `speech`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
 `data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
@@ -91,6 +91,17 @@ A script she runs after an event, as soon as no command waits behind the action 
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
 | `script` | the name of a `script` | yes | The script to run. |
 | `when` | `(f: Facts) -> boolean` | no | Read when she is about to queue the script: a false answer drops the reaction. |
+
+### `obstacle`
+
+A circle of the floor her walks go around, so that a mod's furniture is not walked through. She goes past its side, as she goes past the room's own furniture. A walk that ends or starts inside it goes straight, so a mod's own script can still walk her up to the furniture.
+
+| Field | Holds | Required | Meaning |
+|---|---|---|---|
+| `x` | number | yes | Room X of its middle, within 1000 of the middle of the room. |
+| `z` | number | yes | Room Z of its middle, within 1000 of the middle of the room. |
+| `radius` | number | yes | Its radius in room units, from 1 to 200. |
+| `item` | the name of a `item` | no | The room item that stands there: the circle is there only while the room shows it. Without it the circle is always there, as for a decoration. |
 
 ### `counter`
 
