@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use openosaka_content::{native_save::encode_native_save, save::ProgressView};
 use openosaka_scene::Catalog;
@@ -16,6 +16,7 @@ use openosaka_sim::{
     simulation::{Items, SavedProgress, Simulation},
 };
 
+use super::build::blame;
 use super::canvas::{projection, window_size_for};
 use super::console::Console;
 use super::diagnostics::{DIGEST_EVERY, pose_digest, state_line};
@@ -173,6 +174,8 @@ pub struct Autonomous<'s> {
     pub(super) shown_textures: Vec<(&'s str, f32)>,
     /// Camera input read at each camera update.
     pub(super) pointer: &'s CameraPointer,
+    /// The mod whose rule stops the world ([`super::build::blame`]).
+    pub(super) culprit: &'s OnceLock<String>,
     /// Scripted clicks `(update, x, y)` not yet fed to a step, in the order they were given (stable by update).
     pub(super) clicks: VecDeque<(u64, i32, i32)>,
     /// The canvas and UI layout the overlays are built for.
@@ -565,7 +568,7 @@ impl Autonomous<'_> {
         // The journal keeps the shop click the step takes (after autobuy, so a replay needs no autobuy) and the
         // update it belongs to.
         let (u, click_ui) = (self.sim.updates(), shop_input.click);
-        let frame = self.sim.step(INTERVAL_MS, shop_input)?;
+        let frame = self.sim.step(INTERVAL_MS, shop_input).inspect_err(|error| blame(self.culprit, error))?;
         self.journal_check();
         if frame.frozen {
             // A frozen update reads no camera input.

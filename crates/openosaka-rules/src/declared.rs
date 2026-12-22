@@ -32,8 +32,8 @@ pub use script::{ScriptDef, Selection};
 use crate::layer::Layer;
 use crate::read;
 use crate::registry::{Family, family_of};
-use crate::stage::Prototypes;
-use crate::vm::{ScriptError, Vm};
+use crate::stage::{Prototype, Prototypes};
+use crate::vm::{RuleFunction, ScriptError, Vm};
 use choice::{PendingRecord, PendingStage};
 use gate::GateDef;
 use mlua::Table;
@@ -73,9 +73,7 @@ impl Declared {
         let mut declared = Self::default();
         for prototype in prototypes.iter().filter(|p| family_of(&p.kind) == Some(Family::Rules)) {
             let what = format!("{} `{}`", prototype.kind, prototype.name);
-            declared
-                .declare(gates, &prototype.kind, &prototype.table, &prototype.name, &what)
-                .map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
+            declared.declare(gates, prototype, &what).map_err(|e| e.located(&prototypes.whereabouts(prototype)))?;
         }
         declared.assemble_choices()?;
         vm.freeze();
@@ -105,25 +103,25 @@ impl Declared {
         Ok(())
     }
 
-    fn declare(
-        &mut self,
-        gates: &Table,
-        kind: &str,
-        prototype: &Table,
-        name: &str,
-        what: &str,
-    ) -> Result<(), ScriptError> {
-        match kind {
-            "gate" => self.declare_gate(gates, prototype, name, what),
-            "choice" => self.declare_choice(prototype, name, what),
-            "choice_stage" => self.declare_choice_stage(prototype, name, what),
-            "choice_record" => self.declare_choice_record(prototype, name, what),
-            "replace" => self.declare_replace(prototype, name, what),
-            "script" => self.declare_script(prototype, name, what),
-            "command" => self.declare_command(prototype, name, what),
-            _ => Err(ScriptError::invalid(format!("{what}: the type `{kind}` is not read by the rules"))),
+    fn declare(&mut self, gates: &Table, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+        let (table, name) = (&prototype.table, prototype.name.as_str());
+        match prototype.kind.as_str() {
+            "gate" => self.declare_gate(gates, table, name, what),
+            "choice" => self.declare_choice(table, name, what),
+            "choice_stage" => self.declare_choice_stage(prototype, what),
+            "choice_record" => self.declare_choice_record(prototype, what),
+            "replace" => self.declare_replace(prototype, what),
+            "script" => self.declare_script(prototype, what),
+            "command" => self.declare_command(table, name, what),
+            kind => Err(ScriptError::invalid(format!("{what}: the type `{kind}` is not read by the rules"))),
         }
     }
+}
+
+/// The function `field` of `prototype` holds, if it holds anything, with the mod file accountable for it.
+fn rule_function(prototype: &Prototype, field: &str, what: &str) -> Result<Option<RuleFunction>, ScriptError> {
+    Ok(read::function(&prototype.table, field, what)?
+        .map(|function| RuleFunction { function, mod_file: prototype.mod_file_of(field).cloned() }))
 }
 
 /// Fails unless `name` is a mod's `<mod>:<slug>` or an identifier of at most [`MAX_NAME`] bytes, lowercase letters,

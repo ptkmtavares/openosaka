@@ -21,8 +21,8 @@ use crate::controller::Clip;
 use crate::layer::Layer;
 use mlua::state::RawLua;
 use mlua::{AppDataRef, FromLua, FromLuaMulti, Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
+use openosaka_rules::ScriptError;
 use openosaka_rules::declared::{Rules, ScriptDef};
-use openosaka_rules::{ScriptError, location};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_int};
 use std::rc::Rc;
@@ -34,7 +34,7 @@ struct ActionState<'a> {
     actor: &'a Actor<'a>,
     rng: RefCell<&'a mut Rng>,
     out: RefCell<&'a mut Vec<Command>>,
-    /// Whether a mod wrote the script ([`ScriptDef::from_mod`]).
+    /// Whether a mod is accountable for the script: what it queues is checked.
     from_mod: bool,
     /// The action object a script asked for that the actor has no origin for.
     missing: RefCell<Option<String>>,
@@ -363,19 +363,19 @@ impl ActionCall<'_> {
             actor,
             rng: RefCell::new(rng),
             out: RefCell::new(out),
-            from_mod: script.from_mod,
+            from_mod: script.run.mod_file.is_some(),
             missing: RefCell::new(None),
         };
         let result = {
             let _installed = api.ambient.install(&state);
             vm.begin_call();
-            script.run.call::<()>(api.table.clone())
+            script.run.function.call::<()>(api.table.clone())
         };
         let what = || format!("script `{}`", script.name);
         match (state.missing.take(), result) {
             (Some(object), _) => Err(ExpansionError::MissingActionOrigin {
                 object,
-                script: format!("{}: {}", location(&script.run), what()),
+                script: ScriptError::invalid(what()).at(&script.run),
             }),
             (None, Err(error)) => Err(ExpansionError::Script(ScriptError::lua(what(), error).at(&script.run))),
             (None, Ok(())) => Ok(()),

@@ -127,8 +127,8 @@ fn run_script(body: &str) -> Result<Vec<Command>, ExpansionError> {
 }
 
 /// The rules with a mod whose script `tuner:run` runs `script` and whose choice `tuner:probe` asks `when` and `weight`,
-/// and what running both reports.
-fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
+/// and what running both reports: the mod to blame and the message.
+fn failures_of(script: &str, when: &str, weight: &str) -> Vec<(Option<String>, String)> {
     let source =
         probe_named("tuner:probe", &format!("{when} end, weight = function(f) {weight}")).replace("weight = 1,\n", "");
     let source = format!(
@@ -147,8 +147,12 @@ fn failures_of(script: &str, when: &str, weight: &str) -> Vec<String> {
     // `stand` is a clip of 200 frames.
     let origins = [ActionOrigin { action_name: "stand", stored_origin: [0.0; 3], clip_period: Some(200.0) }];
     let with_clip = Actor { action_origins: &origins, ..actor(&rules) };
-    let ran = expand_script("tuner:run", &with_clip, &mut Rng::new(1)).err().map(|error| error.to_string());
-    ran.into_iter().chain(picked_from(&rules, "tuner:probe").err().map(|error| error.to_string())).collect()
+    let blamed = |error: &ScriptError| error.mod_id().map(str::to_owned);
+    let ran = expand_script("tuner:run", &with_clip, &mut Rng::new(1))
+        .err()
+        .map(|error| (blamed(error.script_error()), error.to_string()));
+    let picked = picked_from(&rules, "tuner:probe").err().map(|error| (blamed(&error), error.to_string()));
+    ran.into_iter().chain(picked).collect()
 }
 
 /// The game leaves a mod out when an error names one of its files, so every way a mod's function can fail must.
@@ -188,10 +192,43 @@ fn a_failing_rule_of_a_mod_names_its_file() {
     ];
     for (case, script, when, weight, named) in CASES {
         let errors = failures_of(script, when, weight);
-        let [error] = errors.as_slice() else { panic!("{case}: {errors:?}") };
+        let [(blamed, error)] = errors.as_slice() else { panic!("{case}: {errors:?}") };
+        assert_eq!(blamed.as_deref(), Some("tuner"), "{case}: {error}");
         assert!(error.starts_with("rules: tuner/a.luau:"), "{case}: {error}");
         assert!(error.contains(named), "{case}: {error}");
     }
+}
+
+/// A mod may give a rule a function it did not write. Its failure is the mod's, and what such a script queues is checked
+/// as if the mod had written it.
+#[test]
+fn a_function_a_mod_borrows_fails_as_the_mods() {
+    // Stands for `go_out`: a function of the game's own files.
+    const HELPER: &str = r#"function borrowed(x) x.cue("stnad") end
+data:extend { { type = "script", name = "stock", run = function(a) end } }"#;
+    let failure = |source: &str, run: &dyn Fn(&Rules) -> Option<ScriptError>| {
+        let files = [
+            SourceFile::builtin("required.luau", REQUIRED),
+            SourceFile::builtin("helper.luau", HELPER),
+            SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source },
+        ];
+        let rules = Rules::load_files(&files).expect("the rules load");
+        let error = run(&rules).unwrap_or_else(|| panic!("{source}: no failure"));
+        assert_eq!(error.mod_id(), Some("tuner"), "{source}: {error}");
+        assert!(error.to_string().starts_with("rules: tuner/a.luau: "), "{source}: {error}");
+    };
+    let expanded = |key: &'static str| {
+        move |rules: &Rules| {
+            expand_script(key, &actor(rules), &mut Rng::new(1)).err().map(|error| error.script_error().clone())
+        }
+    };
+    for run in ["borrowed", "error"] {
+        let added = format!("data:extend {{ {{ type = \"script\", name = \"tuner:run\", run = {run} }} }}");
+        failure(&added, &expanded("tuner:run"));
+        failure(&format!("data:modify {{ type = \"script\", name = \"stock\", run = {run} }}"), &expanded("stock"));
+    }
+    let condition = probe_named("tuner:probe", "").replace("function(f)  end", "borrowed");
+    failure(&condition, &|rules| picked_from(rules, "tuner:probe").err());
 }
 
 #[test]

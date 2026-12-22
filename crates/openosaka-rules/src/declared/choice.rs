@@ -10,12 +10,13 @@
 //! - `choice_record`: a candidate of a stage (`stage`), with its `key`, `weight`, `when` and `layer`. The records of a
 //!   stage are scanned in the order they are declared, which is the order of the draws.
 
-use super::{Declared, check_name, layer_of, require_source};
+use super::{Declared, check_name, layer_of, require_source, rule_function};
 use crate::layer::Layer;
 use crate::read::{self, only_fields, required_text};
 use crate::registry;
-use crate::vm::ScriptError;
-use mlua::{Function, Table, Value};
+use crate::stage::Prototype;
+use crate::vm::{RuleFunction, ScriptError};
+use mlua::{Table, Value};
 
 /// Most records one stage may hold. The engine picks among them without allocating, in a fixed array this size.
 pub const MAX_STAGE_RECORDS: usize = 32;
@@ -31,7 +32,7 @@ pub enum WeightDef {
     /// A whole number.
     Fixed(i32),
     /// A function of the facts, truncated to a whole number.
-    Computed(Function),
+    Computed(RuleFunction),
 }
 
 /// One candidate of a stage.
@@ -42,7 +43,7 @@ pub struct RecordDef {
     /// The weight of the record in the scan.
     pub weight: WeightDef,
     /// The record is a candidate only while this returns true.
-    pub when: Option<Function>,
+    pub when: Option<RuleFunction>,
     /// The layer the record belongs to: it is a candidate only while the layer is played.
     pub layer: Layer,
 }
@@ -51,7 +52,7 @@ pub struct RecordDef {
 #[derive(Debug, Clone)]
 pub struct StageDef {
     /// The stage is used while this returns true; only the last stage has none.
-    pub when: Option<Function>,
+    pub when: Option<RuleFunction>,
     /// Whether the pick draws; a stage that does not draw answers its first candidate.
     pub draw: bool,
     /// The candidates, from 1 to [`MAX_STAGE_RECORDS`], one of which always holds.
@@ -70,7 +71,7 @@ pub struct ChoiceDef {
 pub(super) struct PendingStage {
     name: String,
     choice: String,
-    when: Option<Function>,
+    when: Option<RuleFunction>,
     draw: Option<bool>,
 }
 
@@ -90,33 +91,27 @@ impl Declared {
         Ok(())
     }
 
-    pub(super) fn declare_choice_stage(
-        &mut self,
-        prototype: &Table,
-        name: &str,
-        what: &str,
-    ) -> Result<(), ScriptError> {
-        only_fields(prototype, &registry::accepted("choice_stage"), what)?;
+    pub(super) fn declare_choice_stage(&mut self, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+        let (table, name) = (&prototype.table, prototype.name.as_str());
+        only_fields(table, &registry::accepted("choice_stage"), what)?;
         check_name(what, name, true)?;
         self.stages.push(PendingStage {
             name: name.to_owned(),
-            choice: required_text(prototype, "choice", what)?,
-            when: read::function(prototype, "when", what)?,
-            draw: read::flag(prototype, "draw", what)?,
+            choice: required_text(table, "choice", what)?,
+            when: rule_function(prototype, "when", what)?,
+            draw: read::flag(table, "draw", what)?,
         });
         Ok(())
     }
 
-    pub(super) fn declare_choice_record(
-        &mut self,
-        prototype: &Table,
-        name: &str,
-        what: &str,
-    ) -> Result<(), ScriptError> {
-        only_fields(prototype, &registry::accepted("choice_record"), what)?;
-        check_name(what, name, true)?;
-        let weight = match prototype.get::<Value>("weight").map_err(|e| ScriptError::lua(what, e))? {
-            Value::Function(function) => WeightDef::Computed(function),
+    pub(super) fn declare_choice_record(&mut self, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+        let table = &prototype.table;
+        only_fields(table, &registry::accepted("choice_record"), what)?;
+        check_name(what, &prototype.name, true)?;
+        let weight = match table.get::<Value>("weight").map_err(|e| ScriptError::lua(what, e))? {
+            Value::Function(function) => {
+                WeightDef::Computed(RuleFunction { function, mod_file: prototype.mod_file_of("weight").cloned() })
+            }
             Value::Integer(weight) => fixed_weight(weight, what)?,
             Value::Number(weight) if weight.fract() == 0.0 => fixed_weight(weight as i64, what)?,
             other => {
@@ -127,12 +122,12 @@ impl Declared {
             }
         };
         self.records.push(PendingRecord {
-            stage: required_text(prototype, "stage", what)?,
+            stage: required_text(table, "stage", what)?,
             record: RecordDef {
-                key: required_text(prototype, "key", what)?,
+                key: required_text(table, "key", what)?,
                 weight,
-                when: read::function(prototype, "when", what)?,
-                layer: layer_of(prototype, what)?,
+                when: rule_function(prototype, "when", what)?,
+                layer: layer_of(table, what)?,
             },
         });
         Ok(())

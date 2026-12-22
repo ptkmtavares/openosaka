@@ -8,9 +8,9 @@ use crate::layer::Layers;
 use crate::script::{PickCall, with_facts};
 use crate::supplier::{ChiyoMimiPredicates, History, Needs, RegistryCandidate};
 use crate::{Rng, original};
-use mlua::{Function, Value};
-use openosaka_rules::ScriptError;
+use mlua::Value;
 use openosaka_rules::declared::{ChoiceDef, MAX_STAGE_RECORDS, RecordDef, ReplaceDef, Rules, WeightDef};
+use openosaka_rules::{RuleFunction, ScriptError};
 
 /// What a pick knows of the actor and the world: the facts a function of the rules reads.
 pub struct Facts<'a> {
@@ -43,12 +43,10 @@ pub struct Facts<'a> {
 }
 
 /// Calls a function of the rules that must answer a boolean.
-fn holds(rules: &Rules, what: &str, function: &Function, call: &PickCall<'_, '_>) -> Result<bool, ScriptError> {
-    match rules.vm().call::<Value>(what, function, call.table().clone()).map_err(|e| e.at(function))? {
+fn holds(rules: &Rules, what: &str, rule: &RuleFunction, call: &PickCall<'_, '_>) -> Result<bool, ScriptError> {
+    match rules.vm().call::<Value>(what, &rule.function, call.table().clone()).map_err(|e| e.at(rule))? {
         Value::Boolean(answer) => Ok(answer),
-        other => {
-            Err(ScriptError::invalid(format!("{what} returned a {}, not a boolean", other.type_name())).at(function))
-        }
+        other => Err(ScriptError::invalid(format!("{what} returned a {}, not a boolean", other.type_name())).at(rule)),
     }
 }
 
@@ -56,9 +54,9 @@ fn weight_of(rules: &Rules, record: &RecordDef, call: &PickCall<'_, '_>) -> Resu
     match &record.weight {
         WeightDef::Fixed(weight) => Ok(*weight),
         // `as` truncates toward zero and takes NaN to 0, as the original's integer conversion of the product does.
-        WeightDef::Computed(function) => {
-            let weight = rules.vm().call::<f64>("a record's weight", function, call.table().clone());
-            Ok(weight.map_err(|e| e.at(function))? as i32)
+        WeightDef::Computed(rule) => {
+            let weight = rules.vm().call::<f64>("a record's weight", &rule.function, call.table().clone());
+            Ok(weight.map_err(|e| e.at(rule))? as i32)
         }
     }
 }

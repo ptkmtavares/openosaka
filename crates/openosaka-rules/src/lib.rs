@@ -25,4 +25,4 @@ pub use assets::{Assets, ContentAssets, MissingAsset, node_lookup_name, scene_no
 pub use dump::{Difference, PrototypeView, diff};
 pub use resolve::{Resolution, ResolveError, resolve};
 pub use ruleset::{ModRulesError, Ruleset};
-pub use vm::{ScriptError, Vm, location};
+pub use vm::{RuleFunction, ScriptError, Vm};

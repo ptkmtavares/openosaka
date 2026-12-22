@@ -1,11 +1,11 @@
 //! Scripts: the commands of one key, as a function the run stage calls with the actor, and what selecting the key does to
 //! the actor.
 
-use super::{Declared, check_name};
+use super::{Declared, check_name, rule_function};
 use crate::read::{self, only_fields};
 use crate::registry;
-use crate::vm::{ScriptError, from_mod};
-use mlua::{Function, Table};
+use crate::stage::Prototype;
+use crate::vm::{RuleFunction, ScriptError};
 use std::sync::Arc;
 
 /// Actor-side effect of successfully selecting a script. Source: `0044bf80`.
@@ -57,30 +57,28 @@ impl Selection {
 pub struct ScriptDef {
     /// The key, as the rules spell it.
     pub name: Arc<str>,
-    /// The function of the actor `a` that queues the commands.
-    pub run: Function,
+    /// The function of the actor `a` that queues the commands. What a mod's one queues is checked, because a command the
+    /// game cannot run would fail later, where no file is named.
+    pub run: RuleFunction,
     /// What selecting the script does to the actor.
     pub effect: Selection,
-    /// Whether a mod's file defines `run`: what it queues is checked, because a command the game cannot run would fail
-    /// later, where no file is named.
-    pub from_mod: bool,
 }
 
 impl Declared {
-    pub(super) fn declare_script(&mut self, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
-        only_fields(prototype, &registry::accepted("script"), what)?;
+    pub(super) fn declare_script(&mut self, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+        let (table, name) = (&prototype.table, prototype.name.as_str());
+        only_fields(table, &registry::accepted("script"), what)?;
         check_name(what, name, true)?;
-        let Some(run) = read::function(prototype, "run", what)? else {
+        let Some(run) = rule_function(prototype, "run", what)? else {
             return Err(ScriptError::invalid(format!("{what}: `run` is missing")));
         };
-        let effect = match read::text(prototype, "effect", what)? {
+        let effect = match read::text(table, "effect", what)? {
             None => Selection::Other,
             Some(effect) => Selection::from_name(&effect).ok_or_else(|| {
                 ScriptError::invalid(format!("{what}: the effect `{effect}` is not one the actor has"))
             })?,
         };
-        let from_mod = from_mod(&run);
-        self.scripts.push(ScriptDef { name: Arc::from(name), run, effect, from_mod });
+        self.scripts.push(ScriptDef { name: Arc::from(name), run, effect });
         Ok(())
     }
 

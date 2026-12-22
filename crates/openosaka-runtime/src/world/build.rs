@@ -1,6 +1,6 @@
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use openosaka_content::save::ProgressView;
@@ -13,7 +13,7 @@ use openosaka_sim::{
     Tables,
     layer::Layers,
     shop::ShopRoots,
-    simulation::{Simulation, Start},
+    simulation::{Simulation, SimulationError, Start},
     world::WorldClock,
 };
 
@@ -103,6 +103,19 @@ pub struct WorldInput<'s> {
     /// The session journal this world records into; `None` records nothing. Shared with the frontend (the window
     /// records its bug marks and its adapter into it).
     pub journal: Option<Arc<Journal>>,
+    /// The mod whose rule stops the world, for [`with_world_recovering`] ([`blame`]).
+    culprit: &'s OnceLock<String>,
+}
+
+/// Records in `culprit` the mod accountable for a failed step, if a mod's rule made it fail. The world records it where
+/// the step fails, as a frontend may keep only the text of the error.
+pub(super) fn blame(culprit: &OnceLock<String>, error: &SimulationError) {
+    if let SimulationError::Expansion(error) = error
+        && let Some(id) = error.script_error().mod_id()
+    {
+        // The first failure is the one that stops the world.
+        let _ = culprit.set(id.to_owned());
+    }
 }
 
 /// Source audio engine: the content's `sounds/` cues and the master volume. Opened where the passes run;
@@ -185,7 +198,13 @@ impl<'s> WorldInput<'s> {
     fn assemble(self, keep: bool) -> Result<Autonomous<'s>, WorldError> {
         let ui_viewport = self.visual.ui_viewport(self.viewport);
         let mut sim = match (&self.routine, self.replay_routine) {
-            (Some(routine), None) => routine.start(self.tables, |seconds| self.new_simulation(seconds))?,
+            (Some(routine), None) => {
+                routine.start(self.tables, |seconds| self.new_simulation(seconds)).inspect_err(|error| {
+                    if let WorldError::Simulation(error) = error {
+                        blame(self.culprit, error);
+                    }
+                })?
+            }
             (None, Some(image)) => {
                 let mut sim = self.new_simulation(None)?;
                 sim.restore_routine(image)?;
@@ -249,6 +268,7 @@ impl<'s> WorldInput<'s> {
                 clip: self.clip,
             },
             pointer: self.pointer,
+            culprit: self.culprit,
             shown_textures: Vec::new(),
             presentation: Presentation { frame: None, updates: 0, state: None, prepare: true },
             audio: Audio {
@@ -463,10 +483,10 @@ pub fn with_world<R, E: From<WorldError>>(
     with_world_replay(spec, None, run)
 }
 
-/// [`with_world`] for a frontend that can run the world again. A mod whose rule function fails while the game runs,
-/// which an error naming one of its rule files shows, is left out together with the mods that require it, a `warning`
-/// of the store says why, and the world starts again on the rest. A failure that names no rule file of a mod is the
-/// result, like any other. Every mod left out makes the next attempt smaller, so the loop ends.
+/// [`with_world`] for a frontend that can run the world again. A mod whose rule function fails while the game runs is
+/// left out together with the mods that require it, a `warning` of the store says why, and the world starts again on
+/// the rest. A failure that no mod's rule caused is the result, like any other. Every mod left out makes the next
+/// attempt smaller, so the loop ends.
 pub fn with_world_recovering<R, E: From<WorldError> + fmt::Display>(
     spec: WorldSpec<'_>,
     mut run: impl FnMut(WorldInput<'_>) -> Result<R, E>,
@@ -478,25 +498,17 @@ pub fn with_world_recovering<R, E: From<WorldError> + fmt::Display>(
         let content = reduced.as_ref().unwrap_or(spec.content);
         let announce = reduced.is_none();
         let attempt = WorldSpec { content, ..spec.clone() };
-        let error = match world_attempts(attempt, None, announce, &mut run) {
+        let culprit = OnceLock::new();
+        let error = match world_attempts(attempt, None, announce, &culprit, &mut run) {
             Err(error) => error,
             done => return done,
         };
+        let Some(culprit) = culprit.into_inner() else { return Err(error) };
         let message = error.to_string();
-        let culprits: Vec<&str> = content
-            .mod_rules()
-            .iter()
-            .filter(|rules| rules.files.iter().any(|file| names_file(&message, &file.name)))
-            .map(|rules| rules.id.as_str())
-            .collect();
-        if culprits.is_empty() || !message.contains("rules: ") {
-            return Err(error);
-        }
         let first_line = message.lines().next().unwrap_or_default();
         let quoted: String = first_line.chars().take(QUOTED).collect();
         let reason = format!("its rules failed while playing: {quoted}");
-        let skipped: Vec<(&str, &str)> = culprits.iter().map(|id| (*id, reason.as_str())).collect();
-        let next = match content.without_mods(&skipped) {
+        let next = match content.without_mods(&[(culprit.as_str(), reason.as_str())]) {
             Ok(next) if next.mods().len() < content.mods().len() => next,
             Ok(_) => return Err(error),
             Err(source) => return Err(WorldError::Content(source).into()),
@@ -521,7 +533,7 @@ pub(super) fn with_world_replay<R, E: From<WorldError>>(
     replay_routine: Option<&[u8]>,
     run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
 ) -> Result<R, E> {
-    world_attempts(spec, replay_routine, true, run)
+    world_attempts(spec, replay_routine, true, &OnceLock::new(), run)
 }
 
 /// The attempts of [`with_world`]: the session's content and rules, then the base content alone when a layer breaks the
@@ -530,6 +542,7 @@ fn world_attempts<R, E: From<WorldError>>(
     spec: WorldSpec<'_>,
     replay_routine: Option<&[u8]>,
     announce: bool,
+    culprit: &OnceLock<String>,
     run: impl FnOnce(WorldInput<'_>) -> Result<R, E>,
 ) -> Result<R, E> {
     let mut run = Some(run);
@@ -555,6 +568,7 @@ fn world_attempts<R, E: From<WorldError>>(
                 seed,
                 replay_routine,
                 None,
+                culprit,
                 &mut run,
             )
         }
@@ -574,7 +588,7 @@ fn world_attempts<R, E: From<WorldError>>(
             // The base content that was already readable once; a store that cannot reopen it fails like any other.
             let base = spec.content.base_only().map_err(WorldError::BaseContent)?;
             let basis = Basis { content: &base, ruleset: Ruleset::builtin(), warnings: content.warnings() };
-            attempt(&spec, &basis, seed, replay_routine, Some(message), &mut run).map_err(Failure::into_error)
+            attempt(&spec, &basis, seed, replay_routine, Some(message), culprit, &mut run).map_err(Failure::into_error)
         }
         other => other.map_err(Failure::into_error),
     }
@@ -605,6 +619,7 @@ fn attempt<R, E, F>(
     seed: u32,
     replay_routine: Option<&[u8]>,
     fallback: Option<String>,
+    culprit: &OnceLock<String>,
     run: &mut Option<F>,
 ) -> Result<R, Failure<E>>
 where
@@ -707,6 +722,7 @@ where
         autobuy_ms: spec.autobuy_ms,
         console: if spec.headless { spec.console } else { Console::silent() },
         fallback,
+        culprit,
         start: Start {
             seed,
             clock: WorldClock {
@@ -887,17 +903,24 @@ fn audio_unavailable(requested: Option<bool>) -> Option<&'static str> {
         .then_some("audio.enabled = true requested, but this build has no `audio` feature; sound stays off")
 }
 
-/// Whether `message` names the rule file `name` as a whole path, not as the tail of a longer one: `my-tuner/a.luau` does not
-/// name `tuner/a.luau`. A mod id has lowercase letters, digits, `-` and `_`.
-fn names_file(message: &str, name: &str) -> bool {
-    message.match_indices(name).any(|(at, _)| {
-        !message[..at].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_rules::ScriptError;
+    use openosaka_sim::action::ExpansionError;
+
+    /// The mod to leave out is the one that gave the failing function, whatever the message says.
+    #[test]
+    fn only_the_mod_of_the_failing_rule_is_blamed() {
+        let blamed = |error: ScriptError| {
+            let culprit = OnceLock::new();
+            blame(&culprit, &SimulationError::Expansion(ExpansionError::Script(error)));
+            culprit.into_inner()
+        };
+        let failure = "zbad/a.luau:3: see good/10.luau".to_owned();
+        assert_eq!(blamed(ScriptError::Mod { file: "zbad/a.luau".into(), failure }).as_deref(), Some("zbad"));
+        assert_eq!(blamed(ScriptError::invalid("scripts.luau:3: see good/10.luau")), None);
+    }
 
     #[cfg(not(feature = "audio"))]
     #[test]
@@ -905,14 +928,5 @@ mod tests {
         assert!(audio_unavailable(Some(true)).is_some_and(|line| line.contains("no `audio` feature")));
         assert_eq!(audio_unavailable(Some(false)), None);
         assert_eq!(audio_unavailable(None), None);
-    }
-
-    #[test]
-    fn a_rule_file_is_named_only_by_its_whole_path() {
-        let message = "rules: my-tuner/10-a.luau:3: attempt to compare nil with number";
-        assert!(names_file(message, "my-tuner/10-a.luau"));
-        assert!(!names_file(message, "tuner/10-a.luau"));
-        assert!(names_file("[string \"tuner/10-a.luau\"]:3: boom", "tuner/10-a.luau"));
-        assert!(names_file("rules: tuner/10-a.luau and my-tuner/10-a.luau", "tuner/10-a.luau"));
     }
 }

@@ -21,6 +21,7 @@ use mlua::{Table, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// A file of the rules: the game's or a mod's.
 #[derive(Debug, Clone, Copy)]
@@ -82,6 +83,19 @@ pub struct Prototype {
     pub table: Table,
     /// The file that declared it.
     pub origin: Rc<str>,
+    /// The file that declared it, when it is a mod's.
+    declared_by: Option<Arc<str>>,
+    /// The functions `data:modify` calls of mods set on it, each with its field and file, in the order of the calls.
+    rewritten: Vec<(String, Arc<str>)>,
+}
+
+impl Prototype {
+    /// The mod file accountable for what `field` holds: the one that last set a function there, else the one that
+    /// declared the prototype; `None` for what the game's own files declared and no mod replaced.
+    pub(crate) fn mod_file_of(&self, field: &str) -> Option<&Arc<str>> {
+        let rewritten = self.rewritten.iter().rev().find(|(changed, _)| changed == field);
+        rewritten.map(|(_, file)| file).or(self.declared_by.as_ref())
+    }
 }
 
 /// The prototypes that survived the stage, in declaration order, and what the mods did to the store.
@@ -243,7 +257,14 @@ impl Store {
         let slot = self.slots.len();
         self.index.insert((kind.clone(), name.clone()), slot);
         self.order.insert(at, slot);
-        self.slots.push(Some(Prototype { kind, name, table: prototype.clone(), origin: Rc::clone(&self.file) }));
+        self.slots.push(Some(Prototype {
+            kind,
+            name,
+            table: prototype.clone(),
+            origin: Rc::clone(&self.file),
+            declared_by: self.owner.is_some().then(|| Arc::from(&*self.file)),
+            rewritten: Vec::new(),
+        }));
         Ok(())
     }
 
@@ -259,6 +280,7 @@ impl Store {
         let target = prototype.table.clone();
         let mut unset = Vec::new();
         let mut changed = Vec::new();
+        let mut functions = Vec::new();
         for pair in change.pairs::<Value, Value>() {
             let (key, value) = pair?;
             let Value::String(field) = &key else {
@@ -283,6 +305,9 @@ impl Store {
                 _ => {
                     self.admit_field(&kind, &name, &field)?;
                     changed.push(field.clone());
+                    if value.is_function() {
+                        functions.push(field.clone());
+                    }
                     target.set(field, value)?;
                 }
             }
@@ -294,6 +319,12 @@ impl Store {
             self.admit_field(&kind, &name, &field)?;
             changed.push(field.clone());
             target.set(field, Value::Nil)?;
+        }
+        if self.owner.is_some()
+            && let Some(prototype) = self.slots[slot].as_mut()
+        {
+            let file: Arc<str> = Arc::from(&*self.file);
+            prototype.rewritten.extend(functions.into_iter().map(|field| (field, Arc::clone(&file))));
         }
         self.record(Operation::Modify, &kind, &name, changed);
         Ok(())

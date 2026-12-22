@@ -16,6 +16,7 @@ use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Interrupt checks (function calls and loop iterations) one call of the run stage may take: a choice or a script is a
 /// few hundred; a loop that never ends is stopped after this.
@@ -45,6 +46,13 @@ pub enum ScriptError {
     },
     /// A declaration or a value the engine refuses, in words.
     Invalid(String),
+    /// A call of a function a mod gave a prototype failed.
+    Mod {
+        /// The mod file that gave the prototype the function, `<mod>/<file>.luau`.
+        file: Arc<str>,
+        /// Where the function is written and what went wrong.
+        failure: String,
+    },
 }
 
 impl ScriptError {
@@ -58,13 +66,35 @@ impl ScriptError {
         Self::Invalid(what.into())
     }
 
-    /// The failure of a call to `function`, placed at its [`location`]. A failure that names a mod's file is what gets
-    /// that mod left out of the game.
-    pub fn at(self, function: &Function) -> Self {
-        let location = location(function);
+    /// The failure of a call to `rule`, placed where the function is written: `<file>:<line>`. The failure of a mod's
+    /// rule is that mod's ([`mod_id`](Self::mod_id)) and names its file, also when the function is one the mod did not
+    /// write, such as `go_out` or `error`.
+    pub fn at(self, rule: &RuleFunction) -> Self {
+        let info = rule.function.info();
+        let mut place = format!("{}:{}", info.source.unwrap_or_default(), info.line_defined.unwrap_or_default());
+        if let Some(file) = &rule.mod_file
+            && !place.starts_with(&**file)
+        {
+            place = format!("{file}: {place}");
+        }
+        match (self, &rule.mod_file) {
+            (Self::Lua { context, message }, None) => Self::Lua { context: format!("{place}: {context}"), message },
+            (Self::Invalid(what), None) => Self::Invalid(format!("{place}: {what}")),
+            (Self::Lua { context, message }, Some(file)) => {
+                Self::Mod { file: Arc::clone(file), failure: format!("{place}: {context}: {message}") }
+            }
+            (Self::Invalid(what), Some(file)) => {
+                Self::Mod { file: Arc::clone(file), failure: format!("{place}: {what}") }
+            }
+            (placed @ Self::Mod { .. }, _) => placed,
+        }
+    }
+
+    /// The mod whose rule failed, when the failure is a call of a mod's rule.
+    pub fn mod_id(&self) -> Option<&str> {
         match self {
-            Self::Lua { context, message } => Self::Lua { context: format!("{location}: {context}"), message },
-            Self::Invalid(what) => Self::Invalid(format!("{location}: {what}")),
+            Self::Mod { file, .. } => file.split_once('/').map(|(id, _)| id),
+            Self::Lua { .. } | Self::Invalid(_) => None,
         }
     }
 
@@ -73,7 +103,7 @@ impl ScriptError {
     pub(crate) fn located(self, whereabouts: &str) -> Self {
         match self {
             Self::Invalid(what) => Self::Invalid(format!("{what} ({whereabouts})")),
-            lua => lua,
+            other => other,
         }
     }
 }
@@ -83,21 +113,21 @@ impl fmt::Display for ScriptError {
         match self {
             Self::Lua { context, message } => write!(f, "rules: {context}: {message}"),
             Self::Invalid(what) => write!(f, "rules: {what}"),
+            Self::Mod { failure, .. } => write!(f, "rules: {failure}"),
         }
     }
 }
 
 impl std::error::Error for ScriptError {}
 
-/// Where `function` is written: `<file>:<line>`, the file as the loader named it (`<mod>/<file>.luau` for a mod's).
-pub fn location(function: &Function) -> String {
-    let info = function.info();
-    format!("{}:{}", info.source.unwrap_or_default(), info.line_defined.unwrap_or_default())
-}
-
-/// Whether a mod's file defines `function`: the game's own files are not in a mod's folder.
-pub(crate) fn from_mod(function: &Function) -> bool {
-    function.info().source.is_some_and(|source| source.contains('/'))
+/// A function of the rules and the mod it is accountable to.
+#[derive(Debug, Clone)]
+pub struct RuleFunction {
+    /// The function, a handle into the VM.
+    pub function: Function,
+    /// The mod file that declared the prototype or last set this function on it, `<mod>/<file>.luau`; `None` for the
+    /// game's own.
+    pub mod_file: Option<Arc<str>>,
 }
 
 /// The interrupts a call has left; the interrupt callback of the VM spends them.

@@ -64,18 +64,28 @@ pub enum ExpansionError {
     MissingActionOrigin {
         /// The action object the script asked for.
         object: String,
-        /// Where the script is written and its name.
-        script: String,
+        /// Where the script is written and its name, with the mod accountable for it.
+        script: ScriptError,
     },
     /// The script failed: an error, its budget or the memory limit of the VM.
     Script(ScriptError),
+}
+
+impl ExpansionError {
+    /// The failure of the script, which says the mod accountable for it ([`ScriptError::mod_id`]).
+    pub fn script_error(&self) -> &ScriptError {
+        match self {
+            Self::MissingActionOrigin { script, .. } => script,
+            Self::Script(error) => error,
+        }
+    }
 }
 
 impl std::fmt::Display for ExpansionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MissingActionOrigin { object, script } => {
-                write!(f, "rules: {script}: missing stored action origin for `{object}`")
+                write!(f, "{script}: missing stored action origin for `{object}`")
             }
             Self::Script(error) => error.fmt(f),
         }
@@ -84,10 +94,7 @@ impl std::fmt::Display for ExpansionError {
 
 impl std::error::Error for ExpansionError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::MissingActionOrigin { .. } => None,
-            Self::Script(error) => Some(error),
-        }
+        Some(self.script_error())
     }
 }
 
