@@ -236,7 +236,10 @@ impl Assets for Staged<'_> {
     }
 
     fn has_shader(&self, name: &str) -> bool {
-        self.holds(&format!("shaders/{name}"))
+        // The exact name: the game looks the shader up by it.
+        let logical = format!("shaders/{name}");
+        self.output(&logical) == Some(logical.as_str())
+            || self.store.mod_shaders().iter().any(|shader| shader.name == name)
     }
 
     fn canonical_name(&self, logical: &str) -> Option<&str> {

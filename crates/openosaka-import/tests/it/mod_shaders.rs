@@ -81,4 +81,10 @@ fn an_effect_that_no_shader_answers_is_refused() {
     std::fs::remove_dir_all(tree.src("fest")).unwrap();
     let message = tree.refused("fest", &[("rules/flash.luau", rules)]);
     assert!(message.contains("shader `fest--flash`"), "{message}");
+
+    // The game looks a shader up by its exact name, so another case does not do.
+    std::fs::remove_dir_all(tree.src("fest")).unwrap();
+    let wrong_case = br#"data:extend { { type = "screen_effect", name = "fest:flash", shader = "fest--Flash" } }"#;
+    let message = tree.refused("fest", &[("shaders/fest--flash.wgsl", EFFECT), ("rules/flash.luau", wrong_case)]);
+    assert!(message.contains("shader `fest--Flash`"), "{message}");
 }
