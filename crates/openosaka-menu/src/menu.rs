@@ -340,6 +340,13 @@ impl Menu {
     pub fn dormant(&self) -> bool {
         !self.shown()
     }
+    /// For a host whose renderer was replaced: drops the egui context, so the next frame uploads every texture again.
+    /// The menu stays open where it is. Discard the texture changes of frames drawn before this call.
+    pub fn forget_textures(&mut self) {
+        if let Some(ui) = self.ui.take() {
+            self.kept_data = Some(ui.context.data(|data| data.clone()));
+        }
+    }
     /// Drops the egui context and window input; the clipboard remains available to other applications.
     pub fn release(&mut self) {
         self.kept_data = self.ui.take().map(|ui| ui.context.data(|data| data.clone()));
@@ -1018,6 +1025,29 @@ mod tests {
         player.frames(Vec::new());
         let kept = player.menu.ui.as_ref().expect("drawn again").context.data(|data| data.get_temp::<u32>(marker));
         assert_eq!(kept, Some(7), "the scroll offsets and text cursors of the released context come back");
+    }
+
+    #[test]
+    fn a_menu_told_its_textures_are_gone_uploads_them_all_again_on_the_page_it_was_on() {
+        let mut player = Player::new();
+        player.menu.goto(Page::Settings);
+        player.frames(Vec::new());
+        let picture = host::StickerImage { key: "chair".into(), size: [1, 1], rgba: vec![255; 4] };
+        player.menu.reply(Reply::Stickers(vec![picture]));
+        player.frames(Vec::new());
+        let tab = player.menu.state.tab;
+
+        let area = Area { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        let mut settled = player.menu.run_idle(area, player.at);
+        assert!(settled.textures.set.is_empty(), "a settled menu uploads nothing");
+        settled.textures.clear();
+
+        player.menu.forget_textures();
+        let mut redrawn = player.menu.run_idle(area, player.at);
+        let whole = redrawn.textures.set.values().flatten().filter(|delta| delta.pos.is_none()).count();
+        assert!(whole >= 2, "the font atlas and the picture are uploaded whole, got {whole}");
+        assert_eq!(player.menu.state.tab, tab);
+        redrawn.textures.clear();
     }
 
     fn sticker_requests(menu: &mut Menu) -> Vec<Vec<String>> {

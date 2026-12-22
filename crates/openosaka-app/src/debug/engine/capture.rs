@@ -127,11 +127,19 @@ impl<'s> Capture<'s> {
         Self { gpu: None, settings: setup.resolved.clone(), menu: None }
     }
 
-    /// Tunes the shader constants and drops the renderer, so the next frame is drawn with them.
+    /// Tunes the shader constants and drops the renderer, so the next frame is drawn with them. An open menu stays open
+    /// and is drawn again from scratch, since the textures it uploaded went with that renderer.
     pub(super) fn retune(&mut self, values: Option<&[(String, f32)]>) -> Result<serde_json::Value, String> {
         let answer = tune(values)?;
         if values.is_some() {
             self.gpu = None;
+            if let Some(live) = &mut self.menu {
+                if let Some(mut frame) = live.drawn.take() {
+                    frame.textures.clear();
+                }
+                live.menu.forget_textures();
+                self.pump(SETTLE_FRAMES, None)?;
+            }
         }
         Ok(answer)
     }
