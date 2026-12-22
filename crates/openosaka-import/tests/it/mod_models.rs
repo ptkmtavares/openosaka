@@ -5,6 +5,7 @@ mod cloth;
 mod files;
 mod garments;
 mod hostile;
+mod lights;
 mod neighbours;
 mod normalisation;
 mod physics;

@@ -396,6 +396,7 @@ mod tests {
             roots: Vec::new(),
             textures: Vec::new(),
             physics: None,
+            lights: Vec::new(),
         };
         let mut clip = ClipGroup {
             name: "bob".into(),

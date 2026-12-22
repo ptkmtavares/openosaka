@@ -43,6 +43,11 @@ pub(super) fn read<'a>(label: &str, json: &'a Value) -> Result<SceneGraph<'a>> {
 }
 
 impl SceneGraph<'_> {
+    /// The scene node each glTF node became, by glTF index; `None` for a node that is none (an external bone).
+    pub(super) fn scene_nodes(&self) -> &[Option<usize>] {
+        &self.gl_to_scene_node
+    }
+
     fn read_nodes(&mut self, label: &str, mesh_count: usize) -> Result<()> {
         let Self { gl_nodes, nodes, transforms, is_external, gl_to_scene_node, gl_to_transform, .. } = self;
         for (gl_idx, gl_node) in gl_nodes.iter().enumerate() {

@@ -686,6 +686,7 @@ mod tests {
             roots: Vec::new(),
             textures: Vec::new(),
             physics: Some(physics::PhysicsDef { capsules, ..physics::PhysicsDef::default() }),
+            lights: Vec::new(),
         };
         SceneAssets {
             assets: vec![Asset {

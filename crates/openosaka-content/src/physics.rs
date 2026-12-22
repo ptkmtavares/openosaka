@@ -294,6 +294,7 @@ mod tests {
             roots: Vec::new(),
             textures: Vec::new(),
             physics,
+            lights: Vec::new(),
         }
     }
 

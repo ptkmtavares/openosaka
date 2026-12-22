@@ -31,6 +31,9 @@ pub(super) struct NodeOut {
     pub children: Vec<usize>,
     /// `extras.openosaka.physics` of the input node, checked; written back as it came (the runtime decodes it).
     pub physics: Option<Value>,
+    /// `extras.openosaka.light` of the input node, checked; written back as it came. A node with a mesh keeps it on its
+    /// transform, whose x scale a clip can animate.
+    pub light: Option<Value>,
 }
 
 pub(super) struct MeshOut {

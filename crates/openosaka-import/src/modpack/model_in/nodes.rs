@@ -9,6 +9,7 @@ use super::reader::Reader;
 use crate::Result;
 use crate::modpack::anim_in::index;
 use crate::modpack::reject;
+use openosaka_content::model::LightDef;
 use openosaka_content::physics::NodePhysics;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -217,6 +218,13 @@ impl Reader<'_, '_> {
                 }
                 None => None,
             };
+            let light = match extras.and_then(|e| e.get("light")) {
+                Some(block) => {
+                    LightDef::parse(0, block, &what).map_err(|e| reject(e.to_string()))?;
+                    Some(block.clone())
+                }
+                None => None,
+            };
             let children: Vec<usize> = node
                 .get("children")
                 .and_then(Value::as_array)
@@ -236,7 +244,10 @@ impl Reader<'_, '_> {
                 if physics.is_some() {
                     return Err(reject(format!("{what}: an external bone has no `physics` (it is a bone of OSAKA's)")));
                 }
-                out.push(NodeOut { name, kind: Kind::External, children: Vec::new(), physics: None });
+                if light.is_some() {
+                    return Err(reject(format!("{what}: an external bone has no `light` (it is a bone of OSAKA's)")));
+                }
+                out.push(NodeOut { name, kind: Kind::External, children: Vec::new(), physics: None, light: None });
                 mapped[i] = Some(out.len() - 1);
                 roots.push(out.len() - 1);
                 stack.extend(children.iter().rev().map(|&c| (c, None, false)));
@@ -252,7 +263,8 @@ impl Reader<'_, '_> {
             let carries_mesh = node.get("mesh").is_some();
             let (inner, outer) = if carries_mesh {
                 let mesh = index(node.get("mesh")).unwrap_or_default();
-                let needs_transform = !is_identity(&rest) || !has_transform || joint_set.contains(&i);
+                let needs_transform =
+                    !is_identity(&rest) || !has_transform || joint_set.contains(&i) || light.is_some();
                 if needs_transform {
                     // The capsule belongs to the bone (the transform), the volume and the body to the mesh under it.
                     let (bone, shape) = split_physics(physics);
@@ -261,6 +273,7 @@ impl Reader<'_, '_> {
                         kind: Kind::Transform { rest, attribute },
                         children: Vec::new(),
                         physics: bone,
+                        light,
                     });
                     let transform = out.len() - 1;
                     out.push(NodeOut {
@@ -268,19 +281,26 @@ impl Reader<'_, '_> {
                         kind: Kind::Mesh(mesh),
                         children: Vec::new(),
                         physics: shape,
+                        light: None,
                     });
                     let shape = out.len() - 1;
                     out[transform].children.push(shape);
                     (transform, transform)
                 } else {
-                    out.push(NodeOut { name, kind: Kind::Mesh(mesh), children: Vec::new(), physics });
+                    out.push(NodeOut { name, kind: Kind::Mesh(mesh), children: Vec::new(), physics, light: None });
                     (out.len() - 1, out.len() - 1)
                 }
             } else {
                 if physics.as_ref().is_some_and(|block| block.get("volume").is_some() || block.get("body").is_some()) {
                     return Err(reject(format!("{what}: `volume` and `body` of `physics` need a node with a mesh")));
                 }
-                out.push(NodeOut { name, kind: Kind::Transform { rest, attribute }, children: Vec::new(), physics });
+                out.push(NodeOut {
+                    name,
+                    kind: Kind::Transform { rest, attribute },
+                    children: Vec::new(),
+                    physics,
+                    light,
+                });
                 (out.len() - 1, out.len() - 1)
             };
             attach(&mut out, &mut roots, outer);

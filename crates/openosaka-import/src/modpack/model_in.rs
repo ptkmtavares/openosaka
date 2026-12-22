@@ -115,11 +115,19 @@ pub(super) fn convert_bytes(
 /// The runtime's own loader and the model contract.
 fn check(name: &str, glb: &[u8]) -> Result<()> {
     let model = decode_glb_model(name, glb).map_err(|e| reject(e.to_string()))?;
-    if model.physics.is_some() && name.to_ascii_lowercase().ends_with(".meshes") {
-        return Err(reject(format!(
-            "{name}: a mesh patch cannot carry `physics` (it is read from the whole model: ship `models/{}.glb`)",
-            &name[..name.len() - ".meshes".len()]
-        )));
+    if name.to_ascii_lowercase().ends_with(".meshes") {
+        // A patch replaces meshes of another model, so what belongs to nodes would be lost.
+        let lost = match (model.physics.is_some(), model.lights.is_empty()) {
+            (true, _) => Some("physics"),
+            (false, false) => Some("light"),
+            (false, true) => None,
+        };
+        if let Some(lost) = lost {
+            return Err(reject(format!(
+                "{name}: a mesh patch cannot carry `{lost}` (it is read from the whole model: ship `models/{}.glb`)",
+                &name[..name.len() - ".meshes".len()]
+            )));
+        }
     }
     validate_model(&model).map_err(|e| reject(e.to_string()))
 }

@@ -34,8 +34,8 @@ pub use layers::{
     read_order_file,
 };
 pub use model::{
-    ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode, ShaderKind,
-    SubmeshDef, TextureRecord, TransformNode,
+    ClothDef, GeometryDef, LightDef, MaterialDef, MeshDef, ModelAsset, NodeReference, PrimitiveMode, SceneNode,
+    ShaderKind, SubmeshDef, TextureRecord, TransformNode,
 };
 pub use mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, MOD_API, ModRules, RuleFile};
 pub use sound::{AudioError, Member};

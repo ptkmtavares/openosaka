@@ -645,6 +645,7 @@ mod tests {
             roots: Vec::new(),
             textures: Vec::new(),
             physics: None,
+            lights: Vec::new(),
         };
         SceneAssets {
             assets: vec![Asset {

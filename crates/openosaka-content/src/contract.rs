@@ -350,6 +350,7 @@ mod tests {
             roots: vec![0, 2],
             textures: Vec::new(),
             physics: None,
+            lights: Vec::new(),
         }
     }
 

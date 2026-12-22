@@ -24,6 +24,7 @@ fn duplicate_geometry_and_mesh_names_are_rejected() {
         roots: vec![],
         textures: vec![],
         physics: None,
+        lights: Vec::new(),
     };
     assert!(validate_model(&model).is_ok());
     model.geometries.push(geometry);

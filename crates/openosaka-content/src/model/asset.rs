@@ -246,4 +246,6 @@ pub struct ModelAsset {
     /// What the modern secondary physics reads about the model: `None` when the file carries no `extras.openosaka.physics` (the
     /// embedded base entry of its name applies, if any), `Some` when it does (even an empty one: it replaces that entry).
     pub physics: Option<crate::physics::PhysicsDef>,
+    /// The point lights of its nodes (`extras.openosaka.light`), in node order; a base model has none.
+    pub lights: Vec<super::LightDef>,
 }

@@ -157,6 +157,7 @@ pub(crate) mod synthetic {
             roots: Vec::new(),
             textures: Vec::new(),
             physics: Default::default(),
+            lights: Vec::new(),
         }
     }
 

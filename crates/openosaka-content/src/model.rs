@@ -5,6 +5,7 @@ mod asset;
 mod descriptor;
 /// Shared GLB and glTF binary readers.
 pub mod glb;
+mod light;
 mod materials;
 mod meshes;
 mod scene;
@@ -16,6 +17,7 @@ pub use asset::{
 };
 pub(crate) use asset::{ClothLayout, SOURCE_TYPE_SKINNED, cloth_layout};
 pub(crate) use glb::{AccessorRequest, AccessorType, ComponentType, parse_glb_chunks, read_accessor_elements};
+pub use light::{LightDef, MAX_LIGHT_RADIUS, MAX_MODEL_LIGHTS};
 pub(crate) use meshes::MAX_PALETTE_JOINTS;
 
 use crate::Result;
@@ -32,6 +34,7 @@ pub fn decode_glb_model(name: &str, bytes: &[u8]) -> Result<ModelAsset> {
     let skin_joint_names = scene::bind_skin(&label, &json, bin, &mut graph)?;
     let (meshes, geometries) = meshes::read(&label, &json, bin, &mut materials, &skin_joint_names)?;
     let physics = descriptor::physics_of(&label, &json, &materials, &meshes)?;
+    let lights = light::lights_of(&label, &json, graph.scene_nodes())?;
     let scene::SceneGraph { nodes, transforms, roots, .. } = graph;
     Ok(ModelAsset {
         name: name.to_owned(),
@@ -43,6 +46,7 @@ pub fn decode_glb_model(name: &str, bytes: &[u8]) -> Result<ModelAsset> {
         roots,
         textures: texture_records,
         physics,
+        lights,
     })
 }
 

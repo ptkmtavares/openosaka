@@ -831,6 +831,7 @@ mod tests {
             roots: vec![0, 3, 4],
             textures: Vec::new(),
             physics: Default::default(),
+            lights: Vec::new(),
         }
     }
 

@@ -583,6 +583,7 @@ mod tests {
             roots: vec![0, 1, 2],
             textures: Vec::new(),
             physics: None,
+            lights: Vec::new(),
         };
         let assets = SceneAssets {
             assets: vec![Asset {

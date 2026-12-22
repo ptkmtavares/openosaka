@@ -226,6 +226,9 @@ fn emit_nodes(name: &str, model: &Model, skinned_mesh: &[bool]) -> Result<Vec<Va
                 if let Some(physics) = &node.physics {
                     gl["extras"]["openosaka"]["physics"] = physics.clone();
                 }
+                if let Some(light) = &node.light {
+                    gl["extras"]["openosaka"]["light"] = light.clone();
+                }
             }
             Kind::Mesh(mesh) => {
                 gl["mesh"] = json!(mesh);
