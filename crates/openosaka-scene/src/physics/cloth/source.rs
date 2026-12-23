@@ -101,8 +101,7 @@ fn collide_point(mut point: Vec3, colliders: &[Collider; 6], spans: &[[Vec3; 2];
             let radius = collider.scalars[0];
             let broadphase = collider.scalars[2];
             let center_delta = math::sub(point, center);
-            if math::dot_zyx(center_delta, center_delta) >= broadphase
-                || math::dot_zyx(ab, math::sub(point, b)) <= 0.0
+            if math::dot_zyx(center_delta, center_delta) >= broadphase || math::dot_zyx(ab, math::sub(point, b)) <= 0.0
             {
                 continue;
             }
