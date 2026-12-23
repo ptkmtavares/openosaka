@@ -5,7 +5,7 @@
 -- The class is the receiver vtable: accessory `004e5440`, clothing `004e54c8`, room item `004e550c`, ending `004e5550`.
 -- Source: receiver `+04`, materialized by `00422f10` for the candidate picker.
 -- `helmetCap`, `nenekoCap` and `papaMakura` cost what the original's cards show (3500, 5280, 4200), not what its
--- registry charges (350, 0, 4800). Source: maintainer decision, over receiver `+04`.
+-- registry charges (350, 0, 4800). Source: the prices on the cards, over receiver `+04`.
 -- `start` marks the items the actor constructor gives her. Source: `0042f13e..00433e2a`.
 data:extend {
   { type = "item", name = "akazukinCap", class = "accessory", price = 1800 },
