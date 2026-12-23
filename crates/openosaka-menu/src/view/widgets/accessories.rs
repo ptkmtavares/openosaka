@@ -223,6 +223,8 @@ const STICKER_GAP: f32 = 4.0;
 const STICKERS_PAD: egui::Vec2 = vec2(6.0, 4.0);
 /// Bottom padding of the sticker row.
 const STICKERS_PAD_BOTTOM: f32 = 3.0;
+/// Margin below the sticker row, so that what follows does not touch its hover fill. Source: the menu design.
+const STICKERS_MARGIN: f32 = 10.0;
 
 /// How many stickers a row of `width` holds.
 fn stickers_per_row(width: f32) -> usize {
@@ -257,6 +259,7 @@ pub(crate) fn sticker_row_all(
     let link_height = link.as_ref().map_or(0.0, |g| STICKER_GAP + g.size().y);
     let height = (STICKERS_PAD.y + grid_height + link_height + STICKERS_PAD_BOTTOM).max(44.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    ui.add_space(STICKERS_MARGIN);
     if response.hovered() {
         ui.painter().rect_filled(rect, 12.0, p.hover);
     }

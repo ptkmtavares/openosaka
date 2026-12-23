@@ -474,7 +474,6 @@ fn detail(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
                     cards::sticker_hover(ctx.tweens, row_id, now_hot, true, ctx.style.reduced_motion, ctx.now);
                 }
                 ctx.on_click(&r, || Action::ShelfOpen(row.name.clone()));
-                ui.add_space(STAT_MARGIN);
             }
         }
         if let SaveCondition::Ready { balance, owned, items } = row.condition {
