@@ -488,7 +488,7 @@ fn brings(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &ModRow) {
     if items.is_empty() && summary.is_empty() {
         return;
     }
-    cards::section_heading(ui, ctx.style, "What it brings");
+    cards::section_heading(ui, ctx.style, "Includes");
     if !items.is_empty() {
         let row_id = Id::unique(("mod-stickers", row.id.as_str()));
         let hot = ui.ctx().data(|d| d.get_temp::<bool>(row_id)).unwrap_or(false);
@@ -573,6 +573,7 @@ fn details(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow], row: &ModRow) {
     if !open {
         return;
     }
+    ui.add_space(8.0);
     for warning in &row.warnings {
         accessories::note(ui, ctx.style, warning, Tone::Warn, None);
     }
