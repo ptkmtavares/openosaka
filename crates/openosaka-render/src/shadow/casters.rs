@@ -103,6 +103,9 @@ pub(crate) struct Span {
 /// meshes changes the layer, and the rules below still hold for them.
 const ACTOR_ASSET: &str = "OSAKA";
 
+/// The model of the room, told by name for the same reason.
+const ROOM_ASSET: &str = "ROOM";
+
 /// Whether `draw` is a part of the actor's own model or of an accessory model she wears.
 fn is_actor(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> bool {
     assets.is_worn_model(draw.asset_index)
@@ -151,7 +154,7 @@ fn lit_geometry(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> Result<boo
     }
     let asset = assets.assets.get(draw.asset_index).ok_or_else(|| error(draw, "missing asset"))?;
     // The sky is around the room, not a surface of it.
-    if asset.name == "ROOM"
+    if asset.name == ROOM_ASSET
         && matches!(draw.source_transform_name, "skyCilinderDay" | "skyCilinderEvening" | "skyCilinderNight")
     {
         return Ok(false);
@@ -173,6 +176,10 @@ pub(crate) enum Receiver {
     /// A layer that fades out over the opaque one under it, which the room's window does between times of the day: it
     /// receives as [`Receiver::Rigid`] does, or its shadows would fade with it, and casts nothing.
     Faded,
+    /// Rigid geometry away from the room, as the pan and the ladle are while Osaka is out with them: it receives as
+    /// [`Receiver::Rigid`] does and casts nothing. It shades nothing in the room, and the occlusion volume and the
+    /// depths of the light's views would stretch to reach it, which leaves few voxels for the room.
+    Outside,
     /// Rigid geometry that moved within [`SETTLE_FRAMES`].
     Moved,
 }
@@ -183,7 +190,7 @@ impl Receiver {
     pub(crate) const fn kind(self) -> u32 {
         match self {
             Self::None => 0,
-            Self::Rigid | Self::Faded | Self::Moved => 1,
+            Self::Rigid | Self::Faded | Self::Outside | Self::Moved => 1,
             Self::Deforming => 2,
         }
     }
@@ -197,8 +204,53 @@ fn holds_occlusion(world: &[f32; 16], rest: &[u32; 16]) -> bool {
     distance_squared < REACH * REACH
 }
 
+/// Where `world` puts the model-space point `p`.
+fn world_point(world: &[f32; 16], p: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|axis| p[0] * world[axis] + p[1] * world[4 + axis] + p[2] * world[8 + axis] + world[12 + axis])
+}
+
+/// The low and high corners of the box around the opaque surfaces of the room, or `None` when `scene` draws none.
+fn room_box(assets: &SceneAssets, scene: &PreparedScene<'_, '_>) -> Result<Option<[[f32; 3]; 2]>, RenderError> {
+    let mut room = None;
+    for draw in scene.draws.iter() {
+        if assets.assets.get(draw.asset_index).is_none_or(|asset| asset.name != ROOM_ASSET) || !eligible(assets, draw)?
+        {
+            continue;
+        }
+        let stride = draw.geometry.stride as usize;
+        let at =
+            vertex_layout(draw.geometry.mask, stride).ok_or_else(|| error(draw, "unsupported vertex layout"))?.position;
+        for vertex in draw.geometry.vertex_bytes.chunks_exact(stride) {
+            let p = world_point(&draw.world, [word(vertex, at), word(vertex, at + 4), word(vertex, at + 8)]);
+            let [low, high] = room.get_or_insert([p; 2]);
+            for axis in 0..3 {
+                low[axis] = low[axis].min(p[axis]);
+                high[axis] = high[axis].max(p[axis]);
+            }
+        }
+    }
+    Ok(room)
+}
+
+/// Whether `draw` is farther than [`REACH`] from the box `room`, by the sphere around its geometry.
+fn is_outside(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>, [low, high]: &[[f32; 3]; 2]) -> bool {
+    let bounds = assets.assets.get(draw.asset_index).and_then(|asset| asset.geometry_bounds.get(draw.geometry_index));
+    let Some(&[half_extent, x, y, z]) = bounds else { return false };
+    let centre = world_point(&draw.world, [x, y, z]);
+    let scale_squared = [0, 4, 8]
+        .map(|row| draw.world[row..row + 3].iter().map(|v| v * v).sum::<f32>())
+        .into_iter()
+        .fold(0.0, f32::max);
+    let radius = half_extent * (3.0 * scale_squared).sqrt();
+    let distance_squared: f32 =
+        (0..3).map(|axis| (centre[axis] - centre[axis].clamp(low[axis], high[axis])).powi(2)).sum();
+    distance_squared > (radius + REACH).powi(2)
+}
+
 pub(crate) struct TriangleCache {
     pub(crate) triangles: Triangles,
+    /// The box around the room, from the first scene that draws it.
+    room: Option<[[f32; 3]; 2]>,
     built_in_shadow: Option<BuiltInShadowQuad>,
     positions: Vec<[f32; 4]>,
     /// The positions of the moved draw being extracted at its rest transform.
@@ -237,6 +289,7 @@ impl TriangleCache {
                 moved: Vec::new(),
                 spans: Vec::new(),
             },
+            room: None,
             built_in_shadow: BuiltInShadowQuad::resolve(assets),
             positions: Vec::new(),
             rest_positions: Vec::new(),
@@ -285,6 +338,9 @@ impl TriangleCache {
         // frame, and the same set keeps its triangles and their depth map.
         let mut key = 0u64;
         let mut ambient_key = 0u64;
+        if self.room.is_none() {
+            self.room = room_box(assets, scene)?;
+        }
         self.seen.clear();
         self.receivers.clear();
         self.actors.clear();
@@ -316,7 +372,13 @@ impl TriangleCache {
                 rest = at_rest;
                 // In the fixed map her rigid parts would have its coarser texels, and every time she stopped or moved
                 // again the fixed map and the occlusion volume would be made again.
-                if moved || actor { Receiver::Moved } else { Receiver::Rigid }
+                if !actor && self.room.as_ref().is_some_and(|room| is_outside(assets, draw, room)) {
+                    Receiver::Outside
+                } else if moved || actor {
+                    Receiver::Moved
+                } else {
+                    Receiver::Rigid
+                }
             };
             self.receivers.push(receiver);
             self.actors.push(actor);
@@ -353,7 +415,9 @@ impl TriangleCache {
         for (((draw, &receiver), &actor), rest) in
             scene.draws.iter().zip(&self.receivers).zip(&self.actors).zip(&self.rests)
         {
-            if matches!(receiver, Receiver::None | Receiver::Faded) || (receiver == Receiver::Rigid && !rigid_changed) {
+            if matches!(receiver, Receiver::None | Receiver::Faded | Receiver::Outside)
+                || (receiver == Receiver::Rigid && !rigid_changed)
+            {
                 continue;
             }
             let asset = assets.assets.get(draw.asset_index).ok_or_else(|| error(draw, "missing asset"))?;
@@ -470,7 +534,7 @@ impl TriangleCache {
             // A piece that lies on the floor casts no shadow.
             let decal = receiver == Receiver::Rigid && positions.iter().all(|p| p[1] <= FLOOR_DECAL_TOP);
             let target = match receiver {
-                Receiver::None | Receiver::Faded => continue,
+                Receiver::None | Receiver::Faded | Receiver::Outside => continue,
                 Receiver::Deforming => &mut self.triangles.moving,
                 Receiver::Moved => &mut self.triangles.moved,
                 Receiver::Rigid if decal => &mut self.triangles.decals,
@@ -758,6 +822,39 @@ mod tests {
             fade(scene, 0.4);
             fresh.update(assets, scene).unwrap();
             assert_eq!(fresh.receivers[desk], Receiver::None);
+        });
+    }
+
+    /// The pan and the ladle rest far under the floor while Osaka is out of the room with them, and the occlusion of the
+    /// whole room went away: its volume had stretched to hold them.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_piece_that_rests_away_from_the_room_is_no_caster_until_it_is_back() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            let table = scene.draws.iter().position(|draw| draw.mesh.name == "kotatsuBodyShape").unwrap();
+            let mut cache = TriangleCache::new(assets);
+            let mut settle = |scene: &PreparedScene<'_, '_>| {
+                for _ in 0..=2 * SETTLE_FRAMES {
+                    cache.update(assets, scene).unwrap();
+                }
+                let triangles = &cache.triangles;
+                let lists = [&triangles.rigid, &triangles.decals, &triangles.resting, &triangles.moved];
+                let lowest = lists.into_iter().flatten().fold(f32::MAX, |low, vertex| low.min(vertex[1]));
+                (cache.receivers[table], cache.ambient_key(), lowest)
+            };
+            let (receiver, home, floor) = settle(scene);
+            assert_eq!(receiver, Receiver::Rigid);
+            // Where the clip of the two leaves them.
+            let world = scene.draws[table].world;
+            scene.draws.make_mut()[table].world[13] -= 1950.0;
+            scene.draws.make_mut()[table].world[14] -= 1700.0;
+            let (receiver, away, lowest) = settle(scene);
+            assert_eq!(receiver, Receiver::Outside);
+            assert_eq!(Receiver::Outside.kind(), Receiver::Rigid.kind(), "the shader treats it as a rigid receiver");
+            assert_ne!(away, home, "the volume no longer counts it in the room");
+            assert_eq!(lowest, floor, "nothing below the room is a caster");
+            scene.draws.make_mut()[table].world = world;
+            assert_eq!(settle(scene), (Receiver::Rigid, home, floor));
         });
     }
 
