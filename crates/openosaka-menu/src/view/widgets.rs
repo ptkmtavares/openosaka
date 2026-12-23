@@ -5,7 +5,10 @@ pub(crate) mod chrome;
 pub(crate) mod controls;
 use crate::{
     tokens::{self, fixed},
-    view::{icons, layout, shapes, style::Style},
+    view::{
+        icons, layout, shapes,
+        style::{Style, Tone},
+    },
 };
 use egui::{Align2, Color32, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
@@ -43,7 +46,18 @@ pub(crate) fn button_icon(
     enabled: bool,
     foot: bool,
 ) -> Response {
-    button_with(ui, style, label, Some(icon), kind, enabled, foot)
+    button_with(ui, style, label, Some(ButtonMark { lead: "", icon, ink: None }), kind, enabled, foot)
+}
+/// Draws a quiet button that reads `lead`, then the warning triangle in its colour, then `warning`.
+pub(crate) fn button_warning(ui: &mut Ui, style: &Style, lead: &str, warning: &str) -> Response {
+    let mark = ButtonMark { lead, icon: icons::WARN, ink: Some(style.tone(Tone::Warn).0) };
+    button_with(ui, style, warning, Some(mark), ButtonKind::Quiet, true, false)
+}
+/// The icon of a button, the words before it and its colour when it is not the label's.
+struct ButtonMark<'a> {
+    lead: &'a str,
+    icon: &'a [icons::Part],
+    ink: Option<Color32>,
 }
 /// Size of a button's icon. Source: the menu design.
 const BUTTON_ICON: f32 = 12.0;
@@ -59,7 +73,7 @@ fn button_with(
     ui: &mut Ui,
     style: &Style,
     label: &str,
-    icon: Option<&[icons::Part]>,
+    mark: Option<ButtonMark<'_>>,
     kind: ButtonKind,
     enabled: bool,
     foot: bool,
@@ -67,11 +81,15 @@ fn button_with(
     let p = style.palette;
     let galley = style.galley(ui, label, &tokens::BUTTON, p.ink, f32::INFINITY);
     let height = if foot { tokens::FOOT_BUTTON } else { tokens::BUTTON_H };
-    let icon_width = if icon.is_some() { BUTTON_ICON + BUTTON_GAP } else { 0.0 };
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(galley.size().x + icon_width + BUTTON_PAD, height),
-        if enabled { Sense::click() } else { Sense::hover() },
-    );
+    let lead = mark
+        .as_ref()
+        .filter(|mark| !mark.lead.is_empty())
+        .map(|mark| style.galley(ui, mark.lead, &tokens::BUTTON, p.ink, f32::INFINITY));
+    let lead_width = lead.as_ref().map_or(0.0, |lead| lead.size().x + BUTTON_GAP);
+    let icon_width = if mark.is_some() { BUTTON_ICON + BUTTON_GAP } else { 0.0 };
+    let content = lead_width + icon_width + galley.size().x;
+    let (rect, response) = ui
+        .allocate_exact_size(vec2(content + BUTTON_PAD, height), if enabled { Sense::click() } else { Sense::hover() });
     let response = super::cursor::unless(response, !enabled);
     let pressed = enabled && response.is_pointer_button_down_on();
     let lipped = enabled
@@ -95,15 +113,27 @@ fn button_with(
     let rect = rect.translate(vec2(0.0, if pressed { if lipped { 2.0 } else { 1.0 } } else { 0.0 }));
     shapes::fill(ui.painter(), rect, height / 2.0, fill);
     ui.painter().rect_stroke(rect, height / 2.0, Stroke::new(tokens::STROKE_CONTROL, rim), StrokeKind::Inside);
-    let mut x = rect.center().x - (galley.size().x + icon_width) / 2.0;
-    if let Some(icon) = icon {
+    let mut x = rect.center().x - content / 2.0;
+    let top = |galley: &egui::Galley| rect.center().y - galley.size().y / 2.0;
+    if let Some(lead) = lead {
+        let pos = pos2(x, top(&lead));
+        ui.painter().galley_with_override_text_color(pos, lead, ink);
+        x += lead_width;
+    }
+    if let Some(mark) = &mark {
         let target =
             egui::Rect::from_center_size(pos2(x + BUTTON_ICON / 2.0, rect.center().y), vec2(BUTTON_ICON, BUTTON_ICON));
-        icons::paint_icon(ui.painter(), target, icon, ink, 1.0);
+        icons::paint_icon(ui.painter(), target, mark.icon, mark.ink.unwrap_or(ink), 1.0);
         x += icon_width;
     }
-    ui.painter().galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley, ink);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let pos = pos2(x, top(&galley));
+    ui.painter().galley_with_override_text_color(pos, galley, ink);
+    response.widget_info(|| match &mark {
+        Some(mark) if !mark.lead.is_empty() => {
+            WidgetInfo::labeled(Role::Button, enabled, format!("{} {label}", mark.lead))
+        }
+        _ => WidgetInfo::labeled(Role::Button, enabled, label),
+    });
     response
 }
 /// Width of the star of a selected tab, its margin and its gap (12 - 2 + 6).

@@ -557,26 +557,19 @@ fn needs(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow], row: &ModRow) {
     }
 }
 
-/// The build warnings, files and rule changes, folded away until asked for. A mod whose last build warned says how many
-/// times in the warning's colour, and that note opens them.
+/// The build warnings, files and rule changes, folded away until asked for. The button of a mod whose last build warned
+/// counts the warnings beside their triangle.
 fn details(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow], row: &ModRow) {
     ui.add_space(8.0);
     let open = ctx.state.mod_details;
-    let toggle = if row.warnings.is_empty() {
-        let label = if open { "Hide details" } else { "Details" };
-        Some(widgets::button(ui, ctx.style, label, ButtonKind::Quiet, true, false))
-    } else {
-        let count = match row.warnings.len() {
-            1 => "1 warning".to_owned(),
-            count => format!("{count} warnings"),
-        };
-        let action = if open { "Hide" } else { "Details" };
-        accessories::note(ui, ctx.style, &count, Tone::Warn, Some(action)).1
+    let label = if open { "Hide details" } else { "Details" };
+    let toggle = match row.warnings.len() {
+        0 => widgets::button(ui, ctx.style, label, ButtonKind::Quiet, true, false),
+        1 => widgets::button_warning(ui, ctx.style, &format!("{label} ·"), "1 warning"),
+        count => widgets::button_warning(ui, ctx.style, &format!("{label} ·"), &format!("{count} warnings")),
     };
-    if let Some(toggle) = toggle {
-        ctx.anchor(&toggle);
-        ctx.on_click(&toggle, || Action::ToggleModDetails);
-    }
+    ctx.anchor(&toggle);
+    ctx.on_click(&toggle, || Action::ToggleModDetails);
     if !open {
         return;
     }
