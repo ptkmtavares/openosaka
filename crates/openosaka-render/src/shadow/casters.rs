@@ -186,7 +186,7 @@ pub(crate) enum Receiver {
 
 impl Receiver {
     /// The number the scene shader reads in `DrawBlock::indices.z`: 0 for a draw that takes no shadow, and one of its
-    /// own for the geometry that takes no room occlusion.
+    /// own for the geometry that takes no room occlusion and a softer shade.
     pub(crate) const fn kind(self) -> u32 {
         match self {
             Self::None => 0,
@@ -324,6 +324,16 @@ impl TriangleCache {
         let track = self.tracks.entry(key).or_insert_with(|| Track::new(world));
         let moved = track.observe(world);
         (moved, track.rest)
+    }
+
+    /// How draw `index` receives, as the number the scene shader reads. The rigid parts of the actor receive as her skin
+    /// does, so a hair clip and the hair around it have the same shade.
+    pub(crate) fn receiver_kind(&self, index: usize) -> u32 {
+        match (self.receivers.get(index), self.actors.get(index)) {
+            (Some(Receiver::Moved), Some(true)) => Receiver::Deforming.kind(),
+            (Some(receiver), _) => receiver.kind(),
+            (None, _) => Receiver::None.kind(),
+        }
     }
 
     /// Identifies the geometry the occlusion volume was baked from.
@@ -778,11 +788,14 @@ mod tests {
             }
             let mut rigid = 0;
             let mut still = 0;
-            for (&actor, receiver) in cache.actors.iter().zip(&cache.receivers) {
+            for (index, (&actor, receiver)) in cache.actors.iter().zip(&cache.receivers).enumerate() {
                 match receiver {
                     Receiver::Rigid if actor => rigid += 1,
-                    Receiver::Moved if actor => still += 1,
-                    _ => {}
+                    Receiver::Moved if actor => {
+                        assert_eq!(cache.receiver_kind(index), Receiver::Deforming.kind(), "shaded as her skin is");
+                        still += 1;
+                    }
+                    _ => assert_eq!(cache.receiver_kind(index), receiver.kind()),
                 }
             }
             assert_eq!(rigid, 0, "parts of her model in the rigid set");

@@ -25,12 +25,13 @@ pub struct Tunable {
 }
 
 /// Every tunable constant, in the order of the shader.
-pub const TUNABLES: [Tunable; 5] = [
+pub const TUNABLES: [Tunable; 6] = [
     Tunable { name: "BIAS_FLOOR", min: 0.0, max: 1.0 },
     Tunable { name: "BIAS_PER_DISTANCE", min: 0.0, max: 0.1 },
     Tunable { name: "FILTER_REACH", min: 0.0, max: 16.0 },
     Tunable { name: "TERMINATOR_FROM", min: -1.0, max: 1.0 },
     Tunable { name: "TERMINATOR_TO", min: -1.0, max: 1.0 },
+    Tunable { name: "BODY_LEAK", min: 0.0, max: 1.0 },
 ];
 
 /// Why a tuning was refused.

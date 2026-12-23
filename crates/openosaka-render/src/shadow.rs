@@ -228,11 +228,9 @@ impl ShadowPass {
         self.generation
     }
 
-    pub(crate) fn receiver(&self, index: usize) -> Receiver {
-        if self.light.is_none() {
-            return Receiver::None;
-        }
-        self.triangles.receivers.get(index).copied().unwrap_or(Receiver::None)
+    /// How draw `index` receives, as the number the scene shader reads.
+    pub(crate) fn receiver_kind(&self, index: usize) -> u32 {
+        if self.light.is_none() { Receiver::None.kind() } else { self.triangles.receiver_kind(index) }
     }
 
     /// The bytes of the frame's `ShadowFrame`.

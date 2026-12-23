@@ -7,7 +7,7 @@ use crate::{
     context::with_error_scopes,
     draws::{DrawBindings, RetainedDraws, takes_mod_lights},
     resources::SceneResources,
-    shadow::{casters::Receiver, frame::SHADOW_FRAME_BYTES, inverse_view, lit_to_world, maps::FrameCasters},
+    shadow::{frame::SHADOW_FRAME_BYTES, inverse_view, lit_to_world, maps::FrameCasters},
     uploads::Uploads,
 };
 use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
@@ -507,7 +507,7 @@ impl UniformSlots {
                 .draw_scratch
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
-            let receiver = pass.map_or(Receiver::None, |pass| pass.receiver(index)).kind();
+            let receiver = pass.map_or(0, |pass| pass.receiver_kind(index));
             let rows = inverse_view
                 .as_ref()
                 .filter(|_| receiver != 0 || (lit && takes_mod_lights(draw)) || effects.of_draw(draw).is_some())

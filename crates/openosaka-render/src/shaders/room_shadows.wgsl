@@ -7,7 +7,7 @@ __SHADOW_FRAME__
 @group(2) @binding(4) var ambient_volume: texture_3d<f32>;
 @group(2) @binding(5) var ambient_sampler: sampler;
 
-// Skinned and cloth receivers, which take no room occlusion.
+// Osaka, her clothes and other skinned or cloth receivers, which take no room occlusion and a softer shade.
 const DEFORMING_RECEIVER: u32 = __DEFORMING_RECEIVER__u;
 // The depth a receiver is moved towards the light before a comparison, at least and per unit of its distance: what is
 // left between a surface and its own depth in the map once `lifted` has cleared the slope. The share per unit is twice
@@ -102,6 +102,11 @@ fn visibility(map: texture_depth_2d, index: u32, p: vec3f, n: vec3f, sine: f32) 
 // built-in room, and the ambient share of the floor's lit colour, about 0.43, 0.40 and 0.49, measured in the same
 // frames.
 const SHADOW_LEAK: vec3f = vec3f(0.108, 0.245, 0.208);
+// The share of what a shadow takes from the room that it leaves on Osaka. The light hangs over the middle of the room,
+// so she is turned from it whenever she faces the camera from nearer than that, and the room's shade would darken her
+// face for much of the game. Source: tuned by eye on debug captures of her facing the camera, between 0.45, where her
+// face is still a little dark, and 0.65, where the shadow of her hair hardly shows.
+const BODY_LEAK: f32 = 0.55;
 
 // The share of the direct light a surface keeps by how it is turned from the light: all of it within about 70 degrees
 // of facing the light, none past about 100 degrees, in between smoothly. The original's light wraps around a body, so a
@@ -181,5 +186,6 @@ fn room_shadowed(input: PixelLitOutput) -> vec4f {
     // occlusion takes away part of the ambient light only.
     let ambient = texel.rgb * source_diffuse(vec4f(0.0), draw.ambient.xyz, input.color, global).rgb;
     let direct = max(full.rgb - ambient, vec3f(0.0));
-    return vec4f(ambient * (1.0 - occlusion) + direct * mix(SHADOW_LEAK, vec3f(1.0), visible), full.a);
+    let leak = mix(SHADOW_LEAK, vec3f(1.0), select(0.0, BODY_LEAK, kind == DEFORMING_RECEIVER));
+    return vec4f(ambient * (1.0 - occlusion) + direct * mix(leak, vec3f(1.0), visible), full.a);
 }

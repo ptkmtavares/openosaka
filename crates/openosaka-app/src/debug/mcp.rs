@@ -315,7 +315,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Changes shader constants of the offscreen renderer without a rebuild: the room shadow shader's biases, filter width and terminator (call with no values to list them with their defaults and ranges). `values` replaces every earlier tuning, `{}` restores the defaults. It applies from the next frame_capture, in this world and the next ones; only the debug tools see it, never the window."
+        description = "Changes shader constants of the offscreen renderer without a rebuild: the room shadow shader's biases, filter width, terminator and the softer shade on Osaka (call with no values to list them with their defaults and ranges). `values` replaces every earlier tuning, `{}` restores the defaults. It applies from the next frame_capture, in this world and the next ones; only the debug tools see it, never the window."
     )]
     async fn render_tune(&self, Parameters(p): Parameters<params::RenderTune>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await
