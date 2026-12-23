@@ -164,6 +164,7 @@ Something the shop sells and the actor can own: an accessory, a piece of clothin
 | `class` | `"accessory"`, `"clothing"`, `"room"`, `"ending"` | yes | What the item is. An accessory item needs an `accessory` of its name and a piece of clothing a `garment` of its name. Only the item `ending` is of the class `ending`. |
 | `price` | whole number | no | The balance the actor needs before the shop offers the item, which is also what it costs. Needed unless `offered` is false. |
 | `offered` | boolean | no | `false` keeps the item out of the shop, the completion percent and what the ending waits for: she owns it only when a script gives it with `a.give`. `true` when absent; the item `ending` cannot be. |
+| `start` | boolean | no | `true` makes the item hers when a game starts. A start item counts in neither the completion percent nor the menu's shelf. The item `ending` cannot be one. `false` when absent. |
 | `label` | string | no | The name the menus show, up to 64 characters of any script, such as a Japanese one; the menu draws Latin, kana and the common kanji. When absent the menus spell the key out. The save keeps the key, so a label can change. |
 
 ### `accessory`
@@ -324,11 +325,12 @@ A clip the shop holds at its first frame while it shows an item: `name` is the m
 
 ### `shop_card`
 
-The card image on the shop's plate: `name` is the item. An item with no card shows no card image.
+The card on the shop's plate: `name` is the item. It has `texture`, an image, or `lines`, which the game composes with the item's price. An item with no card shows the TV model's own.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `texture` | catalog name of an image | yes | The catalog name of the image, such as `TV_ITEM57_BLUECLOTH`. |
+| `texture` | catalog name of an image | no | The catalog name of the image, such as `TV_ITEM57_BLUECLOTH`. |
+| `lines` | list of strings | no | The name in 1 or 2 lines of 1 to 32 characters; the game draws Latin, kana and the common kanji. |
 
 ### `clothing_sprite`
 

@@ -1,7 +1,7 @@
 //! The scene's asset catalogs: model sets and roles, the model and element each item owns, and the shop's and the ending's textures.
 
 use super::TableDefs;
-use crate::read::{only_fields, required_strings, required_text, text};
+use crate::read::{only_fields, required_strings, required_text, table, text};
 use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
@@ -64,6 +64,29 @@ pub struct PairedName {
     pub value: String,
 }
 
+/// What the shop's name plate shows for an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShopCardFace {
+    /// An image, by its catalog name.
+    Image(String),
+    /// Lines of text, which the renderer composes with the item's price.
+    Lines(Vec<String>),
+}
+
+/// The card of an item on the shop's name plate.
+#[derive(Debug, Clone)]
+pub struct ShopCardDef {
+    /// The registry key.
+    pub name: String,
+    /// What the plate shows.
+    pub face: ShopCardFace,
+}
+
+/// The most lines a card's name has, as on the original's cards.
+const MAX_CARD_LINES: usize = 2;
+/// The most characters a line of a card holds.
+const MAX_CARD_LINE_CHARS: usize = 32;
+
 /// What the scene's asset catalogs declared.
 #[derive(Debug, Default, Clone)]
 pub struct CatalogDefs {
@@ -81,8 +104,8 @@ pub struct CatalogDefs {
     pub screen_effects: Vec<PairedName>,
     /// Item models whose handle pose is held at its first frame, with the clip group.
     pub item_handles: Vec<PairedName>,
-    /// Registry key to the card texture on the shop's name plate.
-    pub shop_cards: Vec<PairedName>,
+    /// The cards on the shop's name plate.
+    pub shop_cards: Vec<ShopCardDef>,
     /// Clothing receiver key to its `clothR_*` sprite.
     pub clothing_sprites: Vec<PairedName>,
     /// The end images, in load order.
@@ -206,7 +229,36 @@ pub(super) fn declare_shop_card(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    paired("shop_card", &mut defs.catalog.shop_cards, prototype, name, what, "texture")
+    only_fields(prototype, &registry::accepted("shop_card"), what)?;
+    let lines = match table(prototype, "lines", what)? {
+        Some(_) => Some(card_lines(prototype, what)?),
+        None => None,
+    };
+    let face = match (text(prototype, "texture", what)?, lines) {
+        (Some(texture), None) => ShopCardFace::Image(texture),
+        (None, Some(lines)) => ShopCardFace::Lines(lines),
+        _ => return Err(ScriptError::invalid(format!("{what}: a shop card has `texture` or `lines`, one of them"))),
+    };
+    if defs.catalog.shop_cards.iter().any(|card| card.name == name) {
+        return Err(declared_twice(what));
+    }
+    defs.catalog.shop_cards.push(ShopCardDef { name: name.to_owned(), face });
+    Ok(())
+}
+
+/// The `lines` of a shop card.
+fn card_lines(prototype: &Table, what: &str) -> Result<Vec<String>, ScriptError> {
+    let lines = required_strings(prototype, "lines", what)?;
+    let fits = |line: &String| {
+        (1..=MAX_CARD_LINE_CHARS).contains(&line.chars().count()) && !line.chars().any(char::is_control)
+    };
+    if !(1..=MAX_CARD_LINES).contains(&lines.len()) || !lines.iter().all(fits) {
+        return Err(ScriptError::invalid(format!(
+            "{what}: `lines` is 1 or {MAX_CARD_LINES} lines of 1 to {MAX_CARD_LINE_CHARS} characters, without control \
+             characters"
+        )));
+    }
+    Ok(lines)
 }
 
 pub(super) fn declare_speech(

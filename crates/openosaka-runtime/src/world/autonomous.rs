@@ -5,7 +5,7 @@ use openosaka_content::{native_save::encode_native_save, save::ProgressView};
 use openosaka_scene::Catalog;
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::overlay::ending::{EndingOverlay, SmokePuff};
-use openosaka_scene::overlay::shop::{ShopOverlay, candidate_display, tv_item_texture};
+use openosaka_scene::overlay::shop::{ShopOverlay, candidate_display, shop_card};
 use openosaka_scene::scene::{
     AuthoritativePose, AutonomousScene, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout,
 };
@@ -65,7 +65,8 @@ pub(super) fn shop_overlay<'r>(
         viewport,
         tv_root: roots.tv(shop.updates),
         balloon_root: roots.balloon(shop.updates),
-        card: tv_item_texture(catalog, candidate.key),
+        card: shop_card(catalog, candidate.key),
+        price: candidate.price,
         ending_offer: candidate.ending,
         display: candidate_display(catalog, candidate.key, clothing, accessory_node),
         dial_positions: shop.dial_positions,

@@ -2,6 +2,7 @@
 //! breaks the rules is named.
 use openosaka_content::{ModRules, RuleFile};
 use openosaka_rules::stage::Operation;
+use openosaka_rules::tables::ShopCardFace;
 use openosaka_rules::{Difference, ModRulesError, Ruleset, diff};
 
 fn mod_rules(id: &str, files: &[(&str, &str)]) -> ModRules {
@@ -558,6 +559,26 @@ fn a_mod_cannot_break_what_the_clock_the_lighting_and_the_sound_walker_need() {
 }
 
 #[test]
+fn a_mod_writes_the_lines_of_a_card() {
+    let ruleset = Ruleset::with_mods(&[mod_rules(
+        "cards",
+        &[(
+            "cards",
+            r#"
+            data:extend {
+              { type = "item", name = "toyBox", class = "room", price = 500 },
+              { type = "shop_card", name = "toyBox", lines = { "おもちゃ", "ばこ" } },
+            }
+            "#,
+        )],
+    )])
+    .expect("the rules load");
+    let card = ruleset.tables().catalog.shop_cards.last().expect("the shop card");
+    let lines = vec!["おもちゃ".to_owned(), "ばこ".to_owned()];
+    assert_eq!((card.name.as_str(), &card.face), ("toyBox", &ShopCardFace::Lines(lines)));
+}
+
+#[test]
 fn a_mod_adds_an_item_with_its_model_card_and_sprite_and_changes_the_overlay() {
     let ruleset = Ruleset::with_mods(&[mod_rules(
         "toys",
@@ -592,7 +613,8 @@ fn a_mod_adds_an_item_with_its_model_card_and_sprite_and_changes_the_overlay() {
     assert_eq!(models.last().map(String::as_str), Some("TOYBOX"), "the scene loads what its items show");
     assert_eq!(models.len(), autonomous(Ruleset::builtin().tables()).len() + 1);
     assert_eq!(catalog.item_handles.last().map(|pair| pair.value.as_str()), Some("toyBoxHandle"));
-    assert_eq!(catalog.shop_cards.last().map(|pair| pair.value.as_str()), Some("TV_ITEM_TOYBOX"));
+    let card = catalog.shop_cards.last().expect("the shop card");
+    assert_eq!((card.name.as_str(), &card.face), ("toyBox", &ShopCardFace::Image("TV_ITEM_TOYBOX".into())));
     assert_eq!(catalog.clothing_sprites.last().map(|pair| pair.value.as_str()), Some("CLOTHR_TOYDRESS"));
     assert_eq!(catalog.end_textures.last().map(String::as_str), Some("END_TOY"));
     assert!(catalog.end_materials.iter().any(|pair| pair.name == "STAFFC" && pair.value == "END_TOY"));
@@ -620,6 +642,7 @@ fn removing_an_item_takes_its_model_card_and_sprite_with_it() {
 
 #[test]
 fn a_mod_cannot_break_what_the_scene_needs_of_its_catalogs() {
+    let card = |fields: &str| format!(r#"data:extend {{ {{ type = "shop_card", name = "chair", {fields} }} }}"#);
     let toy = |model: &str, element: &str| {
         format!(
             r#"data:extend {{
@@ -651,6 +674,14 @@ fn a_mod_cannot_break_what_the_scene_needs_of_its_catalogs() {
             "not for a clothing receiver",
         ),
         (r#"data:extend { { type = "shop_card", name = "nothing", texture = "T" } }"#.to_owned(), "not for a receiver"),
+        (r#"data:modify { type = "item", name = "ending", start = true }"#.to_owned(), "not for the ending"),
+        (card(r#""#), "one of them"),
+        (card(r#"texture = "T", lines = { "a" }"#), "one of them"),
+        (card(r#"lines = {}"#), "1 or 2 lines"),
+        (card(r#"lines = { "a", "b", "c" }"#), "1 or 2 lines"),
+        (card(r#"lines = { "a", extra = "b" }"#), "not a position"),
+        (card(r#"lines = { "" }"#), "1 to 32 characters"),
+        (card(r#"lines = { "123456789012345678901234567890123" }"#), "1 to 32 characters"),
         (
             r#"data:extend { { type = "end_material", name = "x", texture = "END_NONE" } }"#.to_owned(),
             "not an end image",

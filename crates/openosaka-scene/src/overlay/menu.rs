@@ -795,6 +795,7 @@ impl<'source> MenuScene<'source> {
         let palette_rows = self.pools.palette_rows.checkout();
         let cloths = self.pools.cloths.checkout();
         Ok(PreparedScene {
+            card: None,
             phase: "menu",
             producer_id: self.producer_id,
             revision,

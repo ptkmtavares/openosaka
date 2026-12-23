@@ -807,12 +807,12 @@ impl<'a> Simulation<'a> {
     pub fn balance(&self) -> u32 {
         self.brain.balance.get()
     }
-    /// Menu completion ratio (`0044da30`): receivers with a nonzero price (`receiver+04`) whose virtual `+20`
-    /// is true over all priced receivers, both counted as integers and divided in f32. The caller scales by 100.
+    /// Menu completion ratio (`0044da30`): collectible receivers ([`Tables::is_collectible`]) whose virtual `+20` is true
+    /// over all of them, both counted as integers and divided in f32. The caller scales by 100.
     pub fn completion_ratio(&self) -> f32 {
         let (mut owned, mut priced) = (0_i32, 0_i32);
         for candidate in &self.items.candidates {
-            if candidate.price == 0 {
+            if !self.tables.is_collectible(candidate.key, candidate.price) {
                 continue;
             }
             owned += i32::from(if candidate.is_room_item() { candidate.present } else { candidate.owned });

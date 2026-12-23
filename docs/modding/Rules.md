@@ -335,6 +335,10 @@ data:modify { type = "shop", name = "shop", close_after_ms = 3000 }
 - `a.emit("changeCloth", key)` puts on the garment `key` when she owns it and the mode allows it: hirahira mode leaves
   `clothDefault` out, and ordinary play the `ordinary_excluded` garments. For any other key she draws one of those she
   may wear. The hirahira setting is the player's, and rules cannot read it.
+- `start = true` makes the item hers when a game starts, as the game's own rules do for `chair`, `door`, `tv`,
+  `clothDefault`, `clothPink` and `nenekoCap`. The completion percent and the menu's shelf do not count a start item, and
+  `ending` cannot be one. A save with no record of the item holds it as owned. After `data:modify` sets `start = false`,
+  the shop sells the item in a save that does not own it.
 - The items `chair`, `door`, `tv`, `kotatsu`, `clothDefault`, `clothPink`, `nenekoCap`, `chiyoMimi` and `ending` must
   stay, with their classes, because the game reads them by name. Only `ending` is of the class `ending`.
 - Removing an item takes away its model, its card and its picture in the shop. Remove its `accessory` or `garment` too.
@@ -351,7 +355,8 @@ which include the models a mod adds or replaces, for a wardrobe texture in the c
 model it replaces, and the models and textures among its own files.
 
 A save keeps what the game cannot place: a mod's item that is owned stays in the save while the mod is off, and comes back
-when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned. A save
+when the mod does. A save written before the mod was installed is valid with it, and holds the item as not owned, unless
+it is a start item. A save
 has 255 places. When the items of the mods that are on leave too few for those of the mods that are off, the game prints a
 warning and drops the ones that do not fit.
 
@@ -378,14 +383,14 @@ data:extend {
 
 ## Models, cards and images
 
-A room item can have a model that the room and the TV shop show, and an item can have a card on the shop's plate. The
+A room item can have a model that the room and the TV shop show, and any item can have a card on the shop's plate. The
 catalogs that hold them are open to mods:
 
 ```lua
 data:extend {
   { type = "item", name = "myCushion", class = "room", price = 500 },
   { type = "item_model", name = "myCushion", model = "MYCUSHION", element = "myCushion_root" },
-  { type = "shop_card", name = "myCushion", texture = "TV_ITEM_MYCUSHION" },
+  { type = "shop_card", name = "myCushion", lines = { "ざぶとん" } },
 }
 ```
 
@@ -400,9 +405,13 @@ data:extend {
 - `element` is the scene element the model's root hangs under. It cannot be the name of a node of the model. Each item
   has its own, and `room_root` and `renderPntLightTransRoom` are taken. A model belongs to one item and cannot be one
   the scene uses for the actor, the room, the shop, the ending or a garment. A file that breaks these is refused.
-- A `shop_card` is the image on the shop's plate. Its `texture` is the name of an image of the content, such as
-  `TV_ITEM57_BLUECLOTH`, or of the mod (`textures/TV_ITEM_MYCUSHION.png`, [Textures-and-UI](Textures-and-UI.md)). The
-  name is the item's, and it can belong to an item of any class.
+- A `shop_card` is what the shop's plate shows for the item of its `name`. It has `texture` or `lines`. An item with no
+  card shows the image of the TV model, which is the kotatsu's card.
+- With `lines`, one or two strings of 1 to 32 characters, the game composes the card: the lines in M PLUS Rounded 1c and
+  the item's price in the digits of the base game's cards. The font draws Latin letters, kana and the common kanji, and
+  leaves another character blank. A line stands left of the price and is squeezed when it is longer than that room.
+- With `texture`, the card is an image, price included: the name of an image of the content, such as
+  `TV_ITEM57_BLUECLOTH`, or of the mod (`textures/TV_ITEM_MYCUSHION.png`, [Textures-and-UI](Textures-and-UI.md)).
 - A `clothing_sprite` is the picture the shop shows for a clothing item, such as `CLOTHR_CLOTHBLUE`. A clothing item
   without one shows its card.
 - An `item_handle` holds a clip of an item's model at its first frame while the shop shows the item. Its name is the

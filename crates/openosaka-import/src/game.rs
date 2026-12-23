@@ -5,12 +5,14 @@ use crate::original::hga::parse_hga;
 use crate::original::hgm::{Hgm, parse_hgm_with_texture_imports};
 use crate::original::tga::decode_tga;
 use crate::source::catalog::PACKS;
+use crate::source::price_glyphs::price_atlas;
 use crate::source::sound_catalog::{SOUND00, SOUND01};
 use crate::source::{DecodedPack, SourcePacks};
 use crate::{
-    ContentManifest, ContentWriter, ImportError, Result, SourceFile, encode_opus, encode_texture, group_to_glb,
-    import_ui, model_to_glb,
+    ContentManifest, ContentWriter, ImportError, Result, SourceFile, encode_lossless_rgba_no_mips, encode_opus,
+    encode_texture, group_to_glb, import_ui, model_to_glb,
 };
+use openosaka_content::contract::{CARD_SIZE, CARD_TEXTURE, PRICE_GLYPHS_TEXTURE};
 use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_core::fs::replace_dir;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -237,6 +239,20 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
     for ((_, name), bytes) in textures.iter().zip(encoded) {
         writer.put(&format!("textures/{name}"), "ktx2", &bytes?)?;
     }
+    let [card_width, card_height] = CARD_SIZE;
+    let blank = [255, 255, 255, 0].repeat((card_width * card_height) as usize);
+    writer.put(
+        &format!("textures/{CARD_TEXTURE}"),
+        "ktx2",
+        &encode_lossless_rgba_no_mips(card_width, card_height, &blank)?,
+    )?;
+    let glyphs = price_atlas(|name| {
+        let file = textures.iter().find(|(_, member)| *member == name).map(|(file, _)| *file);
+        let file = file.ok_or_else(|| ImportError::Contract(format!("no texture pack holds {name}")))?;
+        decode_tga(packs.member(file, name).map_err(core_err)?)
+            .map_err(|e| ImportError::Format(format!("{file}/{name}: {e}")))
+    })?;
+    writer.put(&format!("textures/{PRICE_GLYPHS_TEXTURE}"), "ktx2", &glyphs)?;
 
     // Models.
     let logical = texture_logical(&known);

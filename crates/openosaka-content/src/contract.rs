@@ -39,6 +39,59 @@ pub const HAIR_NAMES: [&str; 16] = [
 /// The suffix of the node of an item model that the TV shop shows and turns.
 pub const HANDLING_SUFFIX: &str = "Handling";
 
+/// Width and height of the card on the TV shop's name plate. Source: the `TV_ITEM` images of the original.
+pub const CARD_SIZE: [u32; 2] = [256, 64];
+/// The texture of a card of written lines. The importer writes it blank and the renderer composes the offered card into
+/// it.
+pub const CARD_TEXTURE: &str = "TV_CARD";
+/// The texture that holds [`PRICE_GLYPHS`] side by side, in order.
+pub const PRICE_GLYPHS_TEXTURE: &str = "TV_PRICE_GLYPHS";
+/// The card rows a glyph of [`PRICE_GLYPHS_TEXTURE`] covers: its top and the first row below it.
+pub const PRICE_ROWS: [u32; 2] = [24, 64];
+/// The column of the card where the yen sign starts; the digits stand to its left. Source: the `TV_ITEM` images.
+pub const PRICE_YEN_LEFT: u32 = 220;
+
+/// One character of a card's price. Distances across the card are in tenths of a pixel where they are not whole
+/// columns of the atlas: the original's digits stand 20.3 pixels apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PriceGlyph {
+    /// The character.
+    pub ch: char,
+    /// Its columns in [`PRICE_GLYPHS_TEXTURE`], in pixels.
+    pub width: u32,
+    /// Where its ink starts within its cell, in tenths of a pixel.
+    pub bearing: u32,
+    /// The width of its cell, in tenths of a pixel; `0` for the yen sign, which stands at [`PRICE_YEN_LEFT`].
+    pub advance: u32,
+}
+
+/// The characters a price is written with, in the order of the atlas. Source: fitted to the 95 `TV_ITEM` images.
+pub const PRICE_GLYPHS: [PriceGlyph; 12] = [
+    PriceGlyph { ch: '0', width: 19, bearing: 0, advance: 203 },
+    PriceGlyph { ch: '1', width: 14, bearing: 35, advance: 203 },
+    PriceGlyph { ch: '2', width: 20, bearing: 1, advance: 203 },
+    PriceGlyph { ch: '3', width: 19, bearing: 0, advance: 203 },
+    PriceGlyph { ch: '4', width: 19, bearing: 10, advance: 203 },
+    PriceGlyph { ch: '5', width: 17, bearing: 19, advance: 203 },
+    PriceGlyph { ch: '6', width: 19, bearing: 10, advance: 203 },
+    PriceGlyph { ch: '7', width: 19, bearing: 10, advance: 203 },
+    PriceGlyph { ch: '8', width: 18, bearing: 7, advance: 203 },
+    PriceGlyph { ch: '9', width: 18, bearing: 11, advance: 203 },
+    PriceGlyph { ch: ',', width: 8, bearing: 5, advance: 95 },
+    PriceGlyph { ch: '円', width: 29, bearing: 0, advance: 0 },
+];
+
+/// The width of [`PRICE_GLYPHS_TEXTURE`]: the sum of the glyphs' columns.
+pub const fn price_atlas_width() -> u32 {
+    let mut width = 0;
+    let mut at = 0;
+    while at < PRICE_GLYPHS.len() {
+        width += PRICE_GLYPHS[at].width;
+        at += 1;
+    }
+    width
+}
+
 /// The material type the TV shop draws skinned parts of an item with. Source: HGM material type word.
 const SHOP_SKIN_SOURCE_TYPE: u32 = 3;
 

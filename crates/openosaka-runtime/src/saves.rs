@@ -81,7 +81,7 @@ impl OwnedItems {
             items: tables
                 .receivers()
                 .iter()
-                .filter(|&&(key, _, price)| price > 0 && items.active(key))
+                .filter(|&&(key, _, price)| tables.is_collectible(key, price) && items.active(key))
                 .map(|&(key, ..)| key.to_owned())
                 .collect(),
             gifts: tables
@@ -566,7 +566,7 @@ fn progress_of(tables: &Tables<'_>, image: &[u8]) -> Condition {
                 owned: save.items.iter().filter(|item| item.status == OWNED_STATUS).count(),
                 items: save.items.len(),
                 priced_owned: OwnedItems::of(tables, &items).items.len(),
-                priced: tables.receivers().iter().filter(|&&(_, _, price)| price > 0).count(),
+                priced: tables.receivers().iter().filter(|&&(key, _, price)| tables.is_collectible(key, price)).count(),
             })
         }
         Err(error) => Condition::Damaged(error.to_string()),

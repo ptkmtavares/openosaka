@@ -6,7 +6,7 @@ use crate::support::tv_overlay::{PROJECTION, is_overlay, load_source, overlay, s
 use crate::support::{scene_catalog, tables};
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::shop::{CandidateDisplay, ShopOverlay, candidate_display, tv_item_texture},
+    overlay::shop::{CandidateDisplay, ShopOverlay, candidate_display, shop_card},
     scene::{AutonomousScene, CameraProjection, SceneAssets, SceneSetup, ShaderFamily, UiLayout},
 };
 use openosaka_sim::shop::ShopRoots;
@@ -116,7 +116,8 @@ fn cap_orbit_reproduces_the_captured_world_rows() {
             viewport: (640, 480),
             tv_root: ShopRoots::new((640, 480)).tv(5),
             balloon_root: ShopRoots::new((640, 480)).balloon(5),
-            card: tv_item_texture(&scene_catalog(), "greenCap"),
+            card: shop_card(&scene_catalog(), "greenCap"),
+            price: 0,
             ending_offer: false,
             display: CandidateDisplay::Accessory("capGreenBeret"),
             dial_positions: [0.0; 8],
@@ -231,6 +232,7 @@ fn candidate_draws(display: CandidateDisplay) -> Vec<(String, [f32; 16])> {
         tv_root: ShopRoots::new((640, 480)).tv(4),
         balloon_root: ShopRoots::new((640, 480)).balloon(4),
         card: None,
+        price: 0,
         display,
         ending_offer: false,
         dial_positions: [0.0; 8],
@@ -319,7 +321,8 @@ fn ending_offer_keeps_the_ending_clip_after_update_one() {
         viewport: (640, 480),
         tv_root: ShopRoots::new((640, 480)).tv(1),
         balloon_root: ShopRoots::new((640, 480)).balloon(1),
-        card: tv_item_texture(&scene_catalog(), "ending"),
+        card: shop_card(&scene_catalog(), "ending"),
+        price: 0,
         display: candidate_display(&scene_catalog(), "ending", false, None),
         ending_offer: true,
         dial_positions: [0.0; 8],

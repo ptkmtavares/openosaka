@@ -1,13 +1,13 @@
 //! TV shop overlay. The overlay draws the `TSU_HANTV`,
 //! `TVANIMATETEXTURE` and `MONEYDIAL` pose under the TV root, plus the candidate display of
 //! `00426090`, with its own orthographic camera (100 HGM units per client pixel) after the room.
-use crate::Catalog;
 use crate::scene::{
     Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, Mat4,
     ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
     QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, VertexSource, math, primitive,
     shader_rows,
 };
+use crate::{Catalog, PreparedCard, ShopCardFace};
 use openosaka_rules::tables::OverlayLightDef;
 
 mod catalog;
@@ -16,7 +16,7 @@ mod present;
 mod stage;
 
 pub(crate) use catalog::load_shop_textures;
-pub use catalog::{candidate_display, tv_item_texture};
+pub use catalog::{candidate_display, shop_card};
 pub(crate) use draw::{push_mesh_draws, texture_index};
 pub(crate) use stage::{mesh_nodes, object_light, overlay_light, overlay_projection, overlay_view};
 
@@ -79,8 +79,10 @@ pub struct ShopOverlay<'r> {
     /// writer's value in the first call (before the clip setter changes the root), the live root afterwards
     /// (`openosaka_sim::shop::ShopRoots::balloon`).
     pub balloon_root: [f32; 2],
-    /// Candidate card texture (catalog `TV_ITEM…`) on `itemNamePlate`.
-    pub card: Option<&'r str>,
+    /// The candidate's card on `itemNamePlate`; `None` keeps the model's own texture.
+    pub card: Option<&'r ShopCardFace>,
+    /// What the candidate costs, which a composed card writes.
+    pub price: u32,
     /// Ending receiver (`v0c`): keep `tsu_hanTVEnding` active for this offer.
     pub ending_offer: bool,
     /// Candidate display for this pass.
@@ -213,6 +215,8 @@ pub(crate) struct ShopFrame<'source> {
     pub viewport: (u32, u32),
     /// The shop stage the draws were prepared for.
     pub ui: UiKind,
+    /// The card to compose for the name plate, when the plate shows one.
+    pub card: Option<PreparedCard<'source>>,
 }
 
 /// One scene node that references a mesh: scene index, scene name, mesh index.
@@ -297,6 +301,7 @@ mod tests {
             tv_root: [1600.0, -1550.0],
             balloon_root: [1600.0, -1550.0],
             card: None,
+            price: 0,
             display: CandidateDisplay::Card,
             ending_offer: false,
             dial_positions: [0.0; 8],

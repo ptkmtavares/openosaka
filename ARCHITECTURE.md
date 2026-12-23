@@ -25,7 +25,7 @@ graph TD
     app -. debug .-> scene
     wallpaper --> config & content & desktop & input & render & runtime & scene
     input --> config & render & runtime
-    menu --> config
+    menu --> config & content
     config --> core
     runtime --> config & content & core & rules & scene & sim
     runtime -. audio .-> audio

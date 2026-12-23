@@ -36,6 +36,8 @@ pub struct ItemDef {
     /// Whether the shop offers it. One it does not offer is not counted in the completion percent nor needed for the
     /// ending: a script gives it with `a.give`.
     pub offered: bool,
+    /// She owns it when a game starts.
+    pub start: bool,
     /// The name the menus show, of any script; `None` shows the key, spelled out. The save keeps the key.
     pub label: Option<String>,
 }
@@ -230,6 +232,10 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
     if !offered && class == ItemClass::Ending {
         return Err(ScriptError::invalid(format!("{what}: `offered` is not for the ending")));
     }
+    let start = flag(prototype, "start", what)?.unwrap_or(false);
+    if start && class == ItemClass::Ending {
+        return Err(ScriptError::invalid(format!("{what}: `start` is not for the ending")));
+    }
     // A mod that takes an item out of the shop through `data.raw` leaves its price in place, which nothing then reads.
     let price = if offered {
         required_whole(prototype, "price", u32::MAX, what)?
@@ -254,7 +260,7 @@ pub(super) fn declare_item(defs: &mut TableDefs, prototype: &Table, name: &str, 
     if defs.items.iter().any(|item| item.name == name) {
         return Err(declared_twice(what));
     }
-    defs.items.push(ItemDef { name: name.to_owned(), class, price, offered, label });
+    defs.items.push(ItemDef { name: name.to_owned(), class, price, offered, start, label });
     Ok(())
 }
 

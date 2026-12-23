@@ -145,12 +145,10 @@ impl Source {
 
 /// Balance of the constructor's fresh progression, actor `+60`. With `ClearMode = 1` the original never loads
 /// `tsu_han.dat` and starts with this balance, the constructor's committed camera words ([`CONSTRUCTOR_CAMERA_WORDS`])
-/// and only the receivers of [`FRESH_OWNED`] owned (status 1); every other status is 0. A game folder with no
+/// and only the start items ([`Tables::is_start`]) owned (status 1); every other status is 0. A game folder with no
 /// `tsu_han.dat` (a clean install) starts the same: `0045a1e0` returns success without reading when the file does not
 /// open. CONFIRMED by two real startups.
 const FRESH_BALANCE: u32 = 50_000;
-/// The receivers the fresh start owns (see [`FRESH_BALANCE`]).
-const FRESH_OWNED: [&str; 6] = ["chair", "door", "tv", "clothDefault", "clothPink", "nenekoCap"];
 
 /// The native image of the original fresh start that a pending Initialize applies at the next startup,
 /// validated like any native save.
@@ -158,10 +156,7 @@ pub(crate) fn fresh_image(tables: &Tables<'_>, setup: &SceneSetup) -> Result<Vec
     let items: Vec<SavedItem<'_>> = tables
         .receivers()
         .iter()
-        .map(|&(key, _, _)| SavedItem {
-            key: ItemKey::Ansi(key.as_bytes()),
-            status: u32::from(FRESH_OWNED.contains(&key)),
-        })
+        .map(|&(key, _, _)| SavedItem { key: ItemKey::Ansi(key.as_bytes()), status: u32::from(tables.is_start(key)) })
         .collect();
     let view =
         ProgressView { camera_words: CONSTRUCTOR_CAMERA_WORDS, balance: FRESH_BALANCE, items: &items, counters: &[] };

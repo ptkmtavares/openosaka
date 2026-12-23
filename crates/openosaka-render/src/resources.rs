@@ -6,6 +6,7 @@ use wgpu::util::DeviceExt;
 use crate::{
     RGBA_BYTES, RenderError, SceneQuality, SceneTextures, TextureCompression,
     baked_shadows::corrected_room_vertices,
+    card::CardTexture,
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
     effects::{EffectTarget, Effects},
@@ -22,7 +23,7 @@ use crate::{
 static NEXT_RESOURCES_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) struct GpuTexture {
-    _texture: wgpu::Texture,
+    texture: wgpu::Texture,
     pub(crate) view: wgpu::TextureView,
     /// Texel bytes of the levels uploaded.
     bytes: u64,
@@ -32,10 +33,9 @@ pub(crate) struct GpuTexture {
     pub(crate) edge_clamped: bool,
 }
 
-#[cfg(test)]
 impl GpuTexture {
     pub(crate) fn texture(&self) -> &wgpu::Texture {
-        &self._texture
+        &self.texture
     }
 }
 
@@ -78,6 +78,8 @@ pub(crate) struct SceneResources {
     /// Linear clamp sampler of the textures marked `edge_clamped`.
     pub(crate) clamp_sampler: wgpu::Sampler,
     pub(crate) textures: Vec<GpuTexture>,
+    /// The composed card of the TV's name plate, when the scene has one.
+    card: Option<CardTexture>,
     pub(crate) geometry_buffers: Vec<Vec<Option<GeometryBuffers>>>,
     /// GPU buffers of generated geometry (no HGM source): the balloon triangle.
     pub(crate) generated: Option<GeometryBuffers>,
@@ -285,6 +287,7 @@ impl SceneResources {
             sampler,
             clamp_sampler,
             textures,
+            card: CardTexture::new(assets)?,
             geometry_buffers,
             generated: None,
             speech: None,
@@ -331,6 +334,9 @@ impl SceneResources {
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
     ) -> Result<(), RenderError> {
+        if let (Some(card), Some(shown)) = (&mut self.card, &scene.card) {
+            card.show(queue, &self.textures, shown);
+        }
         let revision = (scene.producer_id, scene.revision);
         if self.validated_revision != Some(revision) {
             let room_shadows = self.shadow.is_some();
@@ -687,7 +693,7 @@ fn upload_levels(
         bytes += data.len() as u64;
     }
     let view = image.create_view(&wgpu::TextureViewDescriptor::default());
-    Ok(GpuTexture { _texture: image, view, bytes, compressed: format.block_side > 1, edge_clamped: false })
+    Ok(GpuTexture { texture: image, view, bytes, compressed: format.block_side > 1, edge_clamped: false })
 }
 
 /// One existing generated slot serves the balloon and ending mask. Equal counts do not imply equal

@@ -16,16 +16,8 @@ const ITEM_SPOT: [f32; 3] = [200.0, 0.0, -60.0];
 const FRUIT_RADIUS: [f32; 2] = [20.0, 16.0];
 /// Rings from pole to pole and sectors around the fruit.
 const FRUIT_DIVISIONS: [u16; 2] = [10, 20];
-/// The shop's plate image, the size of the game's own cards.
-const CARD_SIZE: [u32; 2] = [256, 64];
 /// The menu's sticker.
 const STICKER_SIZE: u32 = 128;
-/// Screen pixels per dot of the card's lettering.
-const DOT: u32 = 5;
-/// `5`, `0` and the yen sign, 7 dots wide and 7 high, one bit per dot: the starter price on the card.
-const FIVE: [u8; 7] = [0b011_1110, 0b010_0000, 0b011_1100, 0b000_0010, 0b000_0010, 0b010_0010, 0b001_1100];
-const ZERO: [u8; 7] = [0b001_1100, 0b010_0010, 0b010_0010, 0b010_0010, 0b010_0010, 0b010_0010, 0b001_1100];
-const YEN: [u8; 7] = [0b111_1111, 0b100_1001, 0b100_1001, 0b111_1111, 0b100_0001, 0b100_0001, 0b100_0011];
 
 /// The clip file of the starter behaviour: she dozes off on her feet, catches herself and looks around.
 const DOZE: &str = r#"{ "period": 240, "base": "osakaStand01@0",
@@ -56,11 +48,11 @@ pub fn init_item(id: &str, directory: &Path) -> Result<()> {
     let upper = id.to_ascii_uppercase().replace('-', "_");
     let rules = format!(
         r#"-- A thing for the room. The TV shop offers it in the evening, and the room shows it once she owns it.
--- The card textures/TV_ITEM_{upper}.png has the price painted on it: redraw it when you change the price.
+-- The TV shop writes the card itself: the lines of `shop_card` and the price.
 data:extend {{
   {{ type = "item", name = "{id}", class = "room", price = 500 }},
   {{ type = "item_model", name = "{id}", model = "{upper}", element = "{id}_root" }},
-  {{ type = "shop_card", name = "{id}", texture = "TV_ITEM_{upper}" }},
+  {{ type = "shop_card", name = "{id}", lines = {{ "ジャンボ", "みかん" }} }},
 }}
 "#
     );
@@ -82,8 +74,7 @@ See it, then buy it in a test save:
   turns it around; the room puts the model where its nodes place it. The starter stands at x {x}, y {y}, z {z} in
   room units (1 Blender unit, with +Z up, is 1 room unit). Keep the node names, `{id}Root` above `{id}Init` above
   `{id}Handling`, move `{id}Init` to move the item, and parent your meshes to `{id}Handling`.
-- `textures/TV_ITEM_{upper}.png`: {card_width} by {card_height} pixels, white name and price on a transparent
-  background.
+- `rules/item.luau`, `shop_card`: the one or two lines of the name on the TV shop's card. The shop adds the price.
 - `ui/sticker_{id}.png`: {sticker} by {sticker} pixels, the item on the menu's shelf.
 
 Export from Blender with the script (run it with `blender -b file.blend --python-exit-code 1 --python export.py`):
@@ -104,8 +95,6 @@ bpy.ops.export_scene.gltf(
 After an edit, `openosaka mod build {id}` converts the installed copy again; `openosaka mod update .` copies this
 folder over it first.
 "#,
-        card_width = CARD_SIZE[0],
-        card_height = CARD_SIZE[1],
         sticker = STICKER_SIZE,
     );
     write_project(
@@ -114,7 +103,6 @@ folder over it first.
             manifest,
             ("rules/item.luau".into(), rules.into_bytes()),
             (format!("models/{upper}.glb"), fruit_model(id)?),
-            (format!("textures/TV_ITEM_{upper}.png"), card()?),
             (format!("ui/sticker_{id}.png"), sticker()?),
             ("README.md".into(), readme.into_bytes()),
         ],
@@ -299,25 +287,6 @@ fn mikan(x: f32, y: f32, [cx, cy]: [f32; 2], r: f32) -> Option<[u8; 3]> {
     })
 }
 
-/// The shop's plate: the mikan and `500` yen in white.
-fn card() -> Result<Vec<u8>> {
-    let glyphs = [FIVE, ZERO, ZERO, YEN];
-    let (left, top) = (92, (CARD_SIZE[1] - 7 * DOT) / 2);
-    image(CARD_SIZE, |x, y| {
-        if let Some([r, g, b]) = mikan(x as f32, y as f32, [40.0, 36.0], 24.0) {
-            return [r, g, b, 255];
-        }
-        let lit = x >= left && y >= top && {
-            let (column, row) = ((x - left) / DOT, (y - top) / DOT);
-            let (glyph, dot) = (column / 8, column % 8);
-            row < 7
-                && dot < 7
-                && glyphs.get(glyph as usize).is_some_and(|glyph| glyph[row as usize] >> (6 - dot) & 1 == 1)
-        };
-        if lit { [255; 4] } else { [255, 255, 255, 0] }
-    })
-}
-
 /// The menu's sticker: the mikan with a white die-cut edge.
 fn sticker() -> Result<Vec<u8>> {
     let centre = [STICKER_SIZE as f32 / 2.0, STICKER_SIZE as f32 / 2.0 + 6.0];
@@ -351,7 +320,7 @@ mod tests {
         crate::ContentWriter::new(&root.join("base")).unwrap().finish(Vec::new(), Vec::new()).unwrap();
         init_item("nap-item", &source).unwrap();
         let report = check(root, &root.join("mods"), &source, None).expect("the starter item builds");
-        for resource in ["models/NAP_ITEM", "textures/TV_ITEM_NAP_ITEM", "ui/sticker_nap-item"] {
+        for resource in ["models/NAP_ITEM", "ui/sticker_nap-item"] {
             assert!(report.resources.iter().any(|built| built == resource), "{resource}: {:?}", report.resources);
         }
     }

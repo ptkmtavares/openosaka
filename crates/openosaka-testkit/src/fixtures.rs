@@ -69,7 +69,7 @@ mod tests {
         let error = imported_content(Some(scratch.as_os_str().to_owned())).unwrap_err();
         assert!(error.contains("OPENOSAKA_CONTENT") && error.contains("no imported base content"), "{error}");
         std::fs::create_dir_all(scratch.join("base")).unwrap();
-        std::fs::write(scratch.join("base/content.toml"), "format = 1\n").unwrap();
+        std::fs::write(scratch.join("base/content.toml"), "format = 2\n").unwrap();
         assert_eq!(imported_content(Some(scratch.as_os_str().to_owned())).unwrap(), scratch.to_path_buf());
     }
 }

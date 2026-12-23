@@ -480,6 +480,7 @@ mod tests {
                 fade: None,
                 cloth: None,
                 cloths: Vec::new().into(),
+                card: None,
                 overlay: None,
                 ui: None,
             }

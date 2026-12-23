@@ -5,6 +5,7 @@ use super::{
     depth_bucket, math, shader_rows, shop,
 };
 use super::{CameraMatrices, Mat4, PoseState};
+use crate::PreparedCard;
 use crate::overlay::ending::EndingFrame;
 use crate::overlay::shop::OverlayCamera;
 use crate::scene::BlendQueueId;
@@ -53,7 +54,8 @@ impl<'source> AutonomousScene<'source> {
         let lights = light_buffer.make_mut();
         lights.push(room_light);
         let ending_shown = ending.is_some();
-        let (mut ui, mut overlay) = self.append_overlays(&light, ending, draws, palette_rows, lights)?;
+        let mut card = None;
+        let (mut ui, mut overlay) = self.append_overlays(&light, ending, draws, palette_rows, lights, &mut card)?;
         if !ending_shown && let Some(mut speech) = self.speech_draw(&camera)? {
             speech.draw.queue_sequence = draws.len() as u64;
             overlay.get_or_insert(speech.camera);
@@ -89,6 +91,7 @@ impl<'source> AutonomousScene<'source> {
             screen: self.screen,
             shader_seconds: self.shader_seconds,
             fade: self.fade,
+            card,
             overlay,
             ui,
             cloth,
@@ -284,6 +287,7 @@ impl<'source> AutonomousScene<'source> {
         draws: &mut Vec<PreparedDraw<'source, 'source>>,
         palette_rows: &mut Vec<[[f32; 4]; 3]>,
         lights: &mut Vec<PreparedLight<'source>>,
+        card: &mut Option<PreparedCard<'source>>,
     ) -> Result<(Option<RetainedUi>, Option<OverlayCamera>), SceneError> {
         let mut ui = None;
         let overlay = match (self.shop_frame(light)?, ending) {
@@ -310,6 +314,7 @@ impl<'source> AutonomousScene<'source> {
                 });
                 palette_rows.append(&mut work.palette_rows);
                 draws.append(&mut work.draws);
+                *card = frame.card;
                 lights.push(frame.light);
                 if let Some(light) = frame.skin_light {
                     lights.push(light);

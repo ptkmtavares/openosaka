@@ -113,6 +113,7 @@ impl<'source> SceneState<'source> {
             screen: None,
             shader_seconds: 0.0,
             fade: None,
+            card: None,
             overlay: None,
             ui: None,
             cloth,

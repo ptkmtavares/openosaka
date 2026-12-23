@@ -1,6 +1,7 @@
 //! The fonts of the menu, embedded and handed to egui as static bytes.
 //!
-//! Five subsets of OFL fonts live in `fonts/` (see its README): M PLUS Rounded 1c in four weights for text, and M PLUS 1
+//! Five subsets of OFL fonts (see the READMEs of `fonts/` here and in `openosaka-content`, which holds the weight 500
+//! face): M PLUS Rounded 1c in four weights for text, and M PLUS 1
 //! Code for the code line, numbers and micro labels. egui's own default fonts are not enabled, so these are the only
 //! faces in the context.
 //!
@@ -24,7 +25,7 @@ pub(crate) const BLACK: &str = "rounded-900";
 /// Every face with the name its family uses; the Proportional family is weight 500, the Monospace one is the code
 /// face.
 const FACES: [(&str, &[u8]); 5] = [
-    (FALLBACK, include_bytes!("../fonts/rounded-500.ttf")),
+    (FALLBACK, openosaka_content::font::ROUNDED_500),
     (BOLD, include_bytes!("../fonts/rounded-700.ttf")),
     (EXTRA_BOLD, include_bytes!("../fonts/rounded-800.ttf")),
     (BLACK, include_bytes!("../fonts/rounded-900.ttf")),

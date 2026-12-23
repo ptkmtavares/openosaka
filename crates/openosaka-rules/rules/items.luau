@@ -4,6 +4,9 @@
 -- `(key, class, price)` in key-byte order. The price is the minimum balance for an offer and the amount charged.
 -- The class is the receiver vtable: accessory `004e5440`, clothing `004e54c8`, room item `004e550c`, ending `004e5550`.
 -- Source: receiver `+04`, materialized by `00422f10` for the candidate picker.
+-- `helmetCap`, `nenekoCap` and `papaMakura` cost what the original's cards show (3500, 5280, 4200), not what its
+-- registry charges (350, 0, 4800). Source: maintainer decision, over receiver `+04`.
+-- `start` marks the items the actor constructor gives her. Source: `0042f13e..00433e2a`.
 data:extend {
   { type = "item", name = "akazukinCap", class = "accessory", price = 1800 },
   { type = "item", name = "alianCap", class = "accessory", price = 6200 },
@@ -13,16 +16,16 @@ data:extend {
   { type = "item", name = "bodyBlade", class = "room", price = 9800 },
   { type = "item", name = "bodyVac", class = "room", price = 9800 },
   { type = "item", name = "bodyVibrator", class = "room", price = 26000 },
-  { type = "item", name = "chair", class = "room", price = 0 },
+  { type = "item", name = "chair", class = "room", price = 0, start = true },
   { type = "item", name = "chiyoCap", class = "accessory", price = 3400 },
   { type = "item", name = "chiyoMimi", class = "accessory", price = 2500 },
   { type = "item", name = "chuchu", class = "clothing", price = 9800 },
   { type = "item", name = "clothAzmanga", class = "clothing", price = 35000 },
   { type = "item", name = "clothBlue", class = "clothing", price = 12800 },
   { type = "item", name = "clothCheerLeader", class = "clothing", price = 8500 },
-  { type = "item", name = "clothDefault", class = "clothing", price = 0 },
+  { type = "item", name = "clothDefault", class = "clothing", price = 0, start = true },
   { type = "item", name = "clothHatan", class = "clothing", price = 45300 },
-  { type = "item", name = "clothPink", class = "clothing", price = 0 },
+  { type = "item", name = "clothPink", class = "clothing", price = 0, start = true },
   { type = "item", name = "clothPink2", class = "clothing", price = 12800 },
   { type = "item", name = "clothTrainingA", class = "clothing", price = 3780 },
   { type = "item", name = "clothTrainingB", class = "clothing", price = 3500 },
@@ -30,7 +33,7 @@ data:extend {
   { type = "item", name = "conga", class = "room", price = 26000 },
   { type = "item", name = "diabolos", class = "room", price = 5300 },
   { type = "item", name = "domohornWinkle", class = "room", price = 1980 },
-  { type = "item", name = "door", class = "room", price = 0 },
+  { type = "item", name = "door", class = "room", price = 0, start = true },
   { type = "item", name = "ending", class = "ending", price = 0 },
   { type = "item", name = "etona", class = "clothing", price = 98500 },
   { type = "item", name = "etonaBraceletL", class = "accessory", price = 2300 },
@@ -43,7 +46,7 @@ data:extend {
   { type = "item", name = "greenCap", class = "accessory", price = 5600 },
   { type = "item", name = "haibane", class = "accessory", price = 13500 },
   { type = "item", name = "haibaneRing", class = "accessory", price = 14000 },
-  { type = "item", name = "helmetCap", class = "accessory", price = 350 },
+  { type = "item", name = "helmetCap", class = "accessory", price = 3500 },
   { type = "item", name = "henshinBelt", class = "accessory", price = 32000 },
   { type = "item", name = "houchou", class = "room", price = 2850 },
   { type = "item", name = "iceCream", class = "room", price = 300 },
@@ -64,12 +67,12 @@ data:extend {
   { type = "item", name = "multiMimi", class = "accessory", price = 29800 },
   { type = "item", name = "nekoMimi", class = "accessory", price = 3500 },
   { type = "item", name = "nekoShippo", class = "accessory", price = 5000 },
-  { type = "item", name = "nenekoCap", class = "accessory", price = 0 },
+  { type = "item", name = "nenekoCap", class = "accessory", price = 5280, start = true },
   { type = "item", name = "nurseCap", class = "accessory", price = 4900 },
   { type = "item", name = "osageCap", class = "accessory", price = 2450 },
   { type = "item", name = "otama", class = "room", price = 1980 },
   { type = "item", name = "pajamaOrange", class = "clothing", price = 3200 },
-  { type = "item", name = "papaMakura", class = "room", price = 4800 },
+  { type = "item", name = "papaMakura", class = "room", price = 4200 },
   { type = "item", name = "punchingBag", class = "room", price = 19800 },
   { type = "item", name = "reiMimi", class = "accessory", price = 7000 },
   { type = "item", name = "reizouko", class = "room", price = 25000 },
@@ -87,7 +90,7 @@ data:extend {
   { type = "item", name = "swimSholder1", class = "clothing", price = 6980 },
   { type = "item", name = "swimSholder2", class = "clothing", price = 7500 },
   { type = "item", name = "teleporter", class = "room", price = 12500 },
-  { type = "item", name = "tv", class = "room", price = 0 },
+  { type = "item", name = "tv", class = "room", price = 0, start = true },
   { type = "item", name = "usaMimi", class = "accessory", price = 3500 },
   { type = "item", name = "witchCap", class = "accessory", price = 8300 },
 }

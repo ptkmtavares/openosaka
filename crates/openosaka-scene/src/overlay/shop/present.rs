@@ -12,7 +12,8 @@ use super::{
 };
 use crate::error::contract;
 use crate::scene::BlendQueueId;
-use openosaka_content::contract::HANDLING_SUFFIX;
+use crate::{PreparedCard, ShopCardFace};
+use openosaka_content::contract::{CARD_TEXTURE, HANDLING_SUFFIX};
 
 /// Asset indices of the shop's models.
 struct ShopAssets {
@@ -155,6 +156,16 @@ impl<'source> AutonomousScene<'source> {
             _ => None,
         };
 
+        // The plate shows the card's image, or the texture its lines are composed into; an item with no card keeps the
+        // model's own.
+        let (plate, card) = match overlay.card {
+            Some(ShopCardFace::Image(texture)) => (Some(texture.as_str()), None),
+            Some(ShopCardFace::Lines(lines)) => {
+                (Some(CARD_TEXTURE), Some(PreparedCard { lines, price: overlay.price }))
+            }
+            None => (None, None),
+        };
+
         // TV frame, mascot and clothing parts in node order (ZWrite-on, except the sale-board-like planes).
         for &(scene_index, name, mesh) in &work.tv_nodes {
             if name == MONEY_BOX_NODE || ALWAYS_HIDDEN_NODES.contains(&name) {
@@ -166,7 +177,7 @@ impl<'source> AutonomousScene<'source> {
                 continue;
             }
             let (texture, depth_write) = match name {
-                ITEM_PLATE_NODE => (overlay.card, false),
+                ITEM_PLATE_NODE => (plate, false),
                 CLOTH_SHADOW_NODE => (None, false),
                 CLOTH_SPRITE_NODE => (sprite, true),
                 _ => (None, true),
@@ -417,7 +428,8 @@ impl<'source> AutonomousScene<'source> {
             balloon_live: overlay.updates > 1,
             balloon_camera,
         };
-        Ok(ShopFrame { camera, light: overlay_light(catalog), skin_light, viewport: overlay.viewport, ui })
+        let light = overlay_light(catalog);
+        Ok(ShopFrame { camera, light, skin_light, viewport: overlay.viewport, ui, card })
     }
 }
 

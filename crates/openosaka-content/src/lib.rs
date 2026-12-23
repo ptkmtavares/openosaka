@@ -7,6 +7,7 @@ pub mod contract;
 pub mod cue;
 /// Error type shared by content loading.
 pub mod error;
+pub mod font;
 mod layers;
 pub mod model;
 pub mod mods;
@@ -28,6 +29,8 @@ pub mod vertex;
 
 pub use anim::{ClipGroup, CurveSegment, ScalarTrack, TargetKind};
 pub use contract::OSAKA_ROOT_SCALE;
+/// Version of a layer's `content.toml` and of what the game expects in it: 2 has the composed shop card.
+pub const CONTENT_FORMAT: u32 = 2;
 pub use cue::{CUES, MUSIC_MEMBER, cue_member};
 pub use error::{ContentError, Result};
 pub use layers::{

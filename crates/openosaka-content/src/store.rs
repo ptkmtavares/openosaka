@@ -87,17 +87,18 @@ struct LayerManifest {
     cursors: Vec<(String, (u16, u16))>,
 }
 
-/// Reads and validates `<root>/content.toml` (format 1); the base and every mod layer share it.
+/// Reads and validates `<root>/content.toml`; the base and every mod layer share it.
 fn read_layer_manifest(root: &Path) -> Result<LayerManifest> {
     let manifest_path = root.join(crate::CONTENT_MANIFEST_FILE);
     let text = std::fs::read_to_string(&manifest_path)?;
     let manifest: Manifest =
         toml::from_str(&text).map_err(|e| ContentError::Format(format!("{}: {e}", manifest_path.display())))?;
 
-    if manifest.format != 1 {
+    if manifest.format != crate::CONTENT_FORMAT {
         return Err(ContentError::Contract(format!(
-            "unsupported content.toml format {} (expected 1)",
-            manifest.format
+            "unsupported content.toml format {} (expected {}): import the game and build the mods again",
+            manifest.format,
+            crate::CONTENT_FORMAT
         )));
     }
 

@@ -80,7 +80,7 @@ pub(crate) fn catalogue(tables: &Tables<'_>) -> Vec<CatalogueItem> {
     tables
         .receivers()
         .iter()
-        .filter(|&&(_, kind, price)| price > 0 && kind != ItemKind::Ending)
+        .filter(|&&(key, kind, price)| tables.is_collectible(key, price) && kind != ItemKind::Ending)
         .map(|&(key, kind, price)| CatalogueItem {
             key: key.to_owned(),
             label: tables.label(key).map(str::to_owned),

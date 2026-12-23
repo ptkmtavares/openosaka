@@ -17,6 +17,7 @@
 //!   grading in the present pass, SMAA in passes of its own before it), and the present pass's uniform block;
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `uploads`: the buffer writes of a frame, through a staging belt;
+//! - `card`: the TV shop's name plate, composed from the offered item's lines and price;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents;
 //! - `validate`: draw validation against the source contract;
 //! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
@@ -31,6 +32,7 @@
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.
 
 mod baked_shadows;
+mod card;
 mod constants;
 mod context;
 /// Offscreen renderer experiments.
@@ -803,6 +805,7 @@ mod tests {
                     tv_root: [1600.0, -1550.0],
                     balloon_root: [1600.0, -1550.0],
                     card: None,
+                    price: 0,
                     display: CandidateDisplay::Card,
                     ending_offer: false,
                     dial_positions: [0.0; 8],

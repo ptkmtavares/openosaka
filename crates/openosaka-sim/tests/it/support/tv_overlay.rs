@@ -5,7 +5,7 @@ use openosaka_content::ContentStore;
 use openosaka_scene::Catalog;
 use openosaka_scene::{
     camera::CameraInput,
-    overlay::shop::{CandidateDisplay, ShopClips, ShopOverlay, tv_item_texture},
+    overlay::shop::{CandidateDisplay, ShopClips, ShopOverlay, shop_card},
     scene::{AutonomousScene, CameraProjection, PreparedDraw, SceneAssets, SceneSetup, ShaderFamily},
 };
 use openosaka_sim::shop::ShopRoots;
@@ -37,7 +37,8 @@ pub(crate) fn overlay<'r>(
         viewport,
         tv_root: ShopRoots::new(viewport).tv(updates),
         balloon_root: ShopRoots::new(viewport).balloon(updates),
-        card: tv_item_texture(&scene_catalog(), card),
+        card: shop_card(&scene_catalog(), card),
+        price: 0,
         ending_offer: false,
         display,
         dial_positions: [0.0; 8],

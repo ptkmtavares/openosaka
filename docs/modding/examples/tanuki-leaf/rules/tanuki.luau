@@ -4,7 +4,7 @@ data:extend {
   { type = "item", name = "tanukiLeaf", class = "accessory", price = 300 },
   { type = "accessory", name = "tanukiLeaf", bucket = 0, model = "TANUKILEAF", joint = "head",
     position = { 0, 2.05, 0.6 }, rotation = { 0.3, 0.6, 0 } },
-  { type = "shop_card", name = "tanukiLeaf", texture = "TV_ITEM_TANUKILEAF" },
+  { type = "shop_card", name = "tanukiLeaf", lines = { "たぬきの", "はっぱ" } },
 
   -- The two clips compiled from seal.clip.json and check.clip.json.
   { type = "action", name = "tanuki-leaf:seal", kind = "clip", group = "tanukiSeal", zero_root = false },

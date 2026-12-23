@@ -166,7 +166,7 @@ pub(crate) mod synthetic {
     pub(crate) fn store(groups: &BTreeSet<&str>) -> Store {
         let dir = Scratch::new("sim-synthetic");
         std::fs::create_dir_all(dir.join("base/anims")).unwrap();
-        let mut manifest = String::from("format = 1\nimporter = \"synthetic\"\nsource = []\ncursors = []\n");
+        let mut manifest = String::from("format = 2\nimporter = \"synthetic\"\nsource = []\ncursors = []\n");
         for group in groups {
             std::fs::write(dir.join(format!("base/anims/{group}.glb")), clip_glb(group)).unwrap();
             manifest.push_str(&format!(

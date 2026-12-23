@@ -57,7 +57,8 @@ fn psnr_rgb(a: &[u8], b: &[u8]) -> f64 {
 fn decodes_all_252_textures_with_valid_mip_chains() {
     let store = ContentStore::open(&base_content()).expect("open base content");
     let listed = store.list_prefix("textures/");
-    assert_eq!(listed.len(), 252);
+    // The packs' textures, and the two the importer makes for the written shop cards.
+    assert_eq!(listed.len(), 254);
 
     let sources = corpus();
     assert_eq!(sources.len(), 252);

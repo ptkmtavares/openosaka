@@ -90,7 +90,7 @@ impl Tree {
 
 /// A layer directory in the `content.toml` format 1 with files holding `bytes`.
 pub(crate) fn write_layer(dir: &Path, resources: &[(&str, &str, &[u8])], cursors: &[(&str, [u32; 2])]) {
-    let mut toml = String::from("format = 1\nimporter = \"0.1.0\"\nsource = []\n");
+    let mut toml = String::from("format = 2\nimporter = \"0.1.0\"\nsource = []\n");
     let inline: Vec<String> = cursors
         .iter()
         .map(|(logical, [x, y])| format!("{{ logical = \"{logical}\", hotspot = [{x}, {y}] }}"))

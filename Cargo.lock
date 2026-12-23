@@ -2690,6 +2690,7 @@ dependencies = [
  "egui",
  "egui-winit",
  "openosaka-config",
+ "openosaka-content",
  "toml",
  "winit",
 ]

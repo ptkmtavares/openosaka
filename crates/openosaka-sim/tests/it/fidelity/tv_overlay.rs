@@ -279,6 +279,7 @@ fn eased_wheel_three_matrix_matches_the_batched_capture() {
         tv_root: ShopRoots::new((640, 480)).tv(view.updates),
         balloon_root: ShopRoots::new((640, 480)).balloon(view.updates),
         card: None,
+        price: 0,
         display: CandidateDisplay::Card,
         ending_offer: false,
         dial_positions: view.dial_positions,

@@ -44,6 +44,8 @@ pub struct Tables<'r> {
     pub(crate) receivers: Vec<(&'r str, ItemKind, u32)>,
     /// The keys of the receivers the shop does not offer, which only mods declare.
     unoffered: Vec<&'r str>,
+    /// The keys of the receivers she owns when a game starts.
+    start: Vec<&'r str>,
     /// The accessories in constructor order.
     pub(crate) accessories: Vec<Accessory<'r>>,
     /// `(key, scene node)` of the accessories, in the same order.
@@ -156,6 +158,7 @@ impl<'r> Tables<'r> {
             ruleset,
             receivers,
             unoffered: defs.items.iter().filter(|item| !item.offered).map(|item| item.name.as_str()).collect(),
+            start: defs.items.iter().filter(|item| item.start).map(|item| item.name.as_str()).collect(),
             accessories,
             nodes,
             entries,
@@ -215,6 +218,18 @@ impl<'r> Tables<'r> {
     /// Whether the shop offers the item `key`: a mod's item with `offered = false` is only given.
     pub fn is_offered(&self, key: &str) -> bool {
         !self.unoffered.contains(&key)
+    }
+
+    /// Whether she owns the item `key` when a game starts (`start` in its declaration). Source: the actor constructor,
+    /// `0042f13e..00433e2a`, which gives `door`, `chair`, `tv`, `clothDefault`, `clothPink` and `nenekoCap`.
+    pub fn is_start(&self, key: &str) -> bool {
+        self.start.contains(&key)
+    }
+
+    /// Whether the item `key` of `price` is one she collects: it is bought for something and is not hers from the start.
+    /// The completion percent and the menu's shelf count these.
+    pub fn is_collectible(&self, key: &str, price: u32) -> bool {
+        price > 0 && !self.is_start(key)
     }
 
     /// The receivers as `(key, class, price)` in key-byte order (`rules/items.luau`). The price is the minimum balance for

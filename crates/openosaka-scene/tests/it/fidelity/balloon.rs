@@ -22,6 +22,7 @@ fn balloon_projection_matches_captured_callback_tips() {
         tv_root: [1600.0, -1550.0],
         balloon_root: [1600.0, -1550.0],
         card: None,
+        price: 0,
         display: CandidateDisplay::Card,
         ending_offer: false,
         dial_positions: [0.0; 8],

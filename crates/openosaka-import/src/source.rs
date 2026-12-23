@@ -3,6 +3,7 @@
 //! original game; nothing here is reachable from the runtime crates.
 pub mod catalog;
 mod packs;
+pub(crate) mod price_glyphs;
 pub mod sound_catalog;
 mod sound_pack;
 mod wav;

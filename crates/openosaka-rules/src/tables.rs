@@ -20,7 +20,9 @@ mod world;
 
 pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
 pub use camera::CameraShotDef;
-pub use catalog::{CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName, PropDef};
+pub use catalog::{
+    CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName, PropDef, ShopCardDef, ShopCardFace,
+};
 pub use counters::{CounterDef, CounterReset};
 pub use faces::FaceDef;
 pub use items::{
@@ -188,7 +190,7 @@ impl TableDefs {
 }
 
 /// The items the simulation names, with the class each has. The actor's constructor owns `chair`, `door`, `tv`,
-/// `clothDefault`, `clothPink` and `nenekoCap`; the room reads `kotatsu`, the dream `chiyoMimi` and the ending scene
+/// `clothDefault`, `clothPink` and `nenekoCap`, which the rules mark `start`; the room reads `kotatsu`, the dream `chiyoMimi` and the ending scene
 /// `ending`, so the rules cannot do without them. Source: `0042f13e..00433e2a`, `00422390`.
 const REQUIRED_ITEMS: [(&str, ItemClass); 9] = [
     ("chair", ItemClass::RoomItem),

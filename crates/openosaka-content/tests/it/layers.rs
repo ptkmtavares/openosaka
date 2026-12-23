@@ -339,13 +339,13 @@ fn broken_layer_manifest_ignores_only_that_mod() {
     let entry = |logical: &str, file: &str| {
         format!("\n[[resources]]\nlogical = \"{logical}\"\nfile = \"{file}\"\nblake3 = \"{ZERO}\"\n")
     };
-    let head = "format = 1\nimporter = \"0.1.0\"\nsource = []\ncursors = []\n";
+    let head = "format = 2\nimporter = \"0.1.0\"\nsource = []\ncursors = []\n";
     write("unsafe", format!("{head}{}", entry("../evil", "../evil.glb")));
     write(
         "dupe",
         format!("{head}{}{}", entry("textures/A", "textures/A.ktx2"), entry("textures/a", "textures/a.ktx2")),
     );
-    write("format2", head.replace("format = 1", "format = 2"));
+    write("format2", head.replace("format = 2", "format = 1"));
     t.order("garbage\nunsafe\ndupe\nformat2\ngood\n");
     let store = t.open();
 

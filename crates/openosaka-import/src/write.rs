@@ -3,9 +3,6 @@ use crate::{ImportError, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Version of the `content.toml` layout written here.
-const CONTENT_FORMAT: u32 = 1;
-
 /// Writes resources under one directory and emits a deterministic `content.toml`.
 pub struct ContentWriter {
     dir: PathBuf,
@@ -52,7 +49,7 @@ impl ContentWriter {
         let mut resources: Vec<Resource> = self.resources.into_values().collect();
         resources.sort_by(|a, b| a.logical.cmp(&b.logical));
         let manifest = ContentManifest {
-            format: CONTENT_FORMAT,
+            format: openosaka_content::CONTENT_FORMAT,
             importer: env!("CARGO_PKG_VERSION").to_owned(),
             source,
             resources,

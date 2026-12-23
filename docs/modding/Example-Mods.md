@@ -98,10 +98,10 @@ window with `openosaka play --scenario leaf.jsonl`:
 
 | File | What it shows |
 |---|---|
-| `rules/tanuki.luau` | A shop item, an accessory with its own model on a joint, `a.wear` and `a.unwear`, two actions, a marker that plays a sound of the game, a choice of the mod's own and a condition on what she owns and did last |
+| `rules/tanuki.luau` | A shop item with a card of two written lines, an accessory with its own model on a joint, `a.wear` and `a.unwear`, two actions, a marker that plays a sound of the game, a choice of the mod's own and a condition on what she owns and did last |
 | `models/TANUKILEAF.gltf` | The leaf, a text glTF in rig units |
 | `seal.clip.json`, `check.clip.json` | Two clips written as [keys over a base pose](Animations.md#editing-a-clip-as-json) |
-| `textures/TV_ITEM_TANUKILEAF.png`, `ui/sticker_tanukiLeaf.png` | The card of the shop and the sticker of the menu |
+| `ui/sticker_tanukiLeaf.png` | The sticker of the menu |
 
 The rules:
 

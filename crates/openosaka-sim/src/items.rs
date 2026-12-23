@@ -22,8 +22,8 @@ pub enum ItemKind {
 
 /// Constructs receiver state first, then applies present save records as `00422bd0` does:
 /// `vt+14(status == 1)` and `vt+1c(status != 0)`. Missing keys do not call either setter.
-/// The actor constructor owns door, chair, tv, clothDefault, clothPink and nenekoCap; every
-/// `004e550c` element starts with its scene gate at 1.0.
+/// The actor constructor owns the start items ([`Tables::is_start`]); every `004e550c` element starts with its scene
+/// gate at 1.0.
 ///
 /// Records of keys no receiver has (items of mods that are off) are preserved as far as a save of
 /// [`MAX_ITEMS`] records has room beside the receivers, so writing one never fails on them: owned or bought records come
@@ -34,7 +34,7 @@ pub fn from_save<'r>(tables: &Tables<'r>, items: &[SavedItem<'_>]) -> Items<'r> 
     let mut candidates = receivers
         .iter()
         .map(|&(key, class, price)| {
-            let constructor_owned = matches!(key, "door" | "chair" | "tv" | "clothDefault" | "clothPink" | "nenekoCap");
+            let constructor_owned = tables.is_start(key);
             RegistryCandidate {
                 key,
                 price,

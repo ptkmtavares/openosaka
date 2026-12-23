@@ -5,7 +5,9 @@
 
 use crate::overlay::menu::Layout;
 use openosaka_rules::Ruleset;
-use openosaka_rules::tables::{AccessoryLook, LightOwnerDef, ModelRoleDef, OverlayLightDef, PairedName, TableDefs};
+use openosaka_rules::tables::{
+    AccessoryLook, LightOwnerDef, ModelRoleDef, OverlayLightDef, PairedName, ShopCardFace, TableDefs,
+};
 
 /// A mod's accessory with a model of its own, which the scene hangs from a joint of the actor.
 #[derive(Debug, Clone, Copy)]
@@ -33,7 +35,7 @@ pub struct Catalog<'r> {
     speech_textures: Vec<&'r str>,
     screen_shaders: Vec<&'r str>,
     item_handles: Vec<(&'r str, &'r str)>,
-    shop_cards: Vec<(&'r str, &'r str)>,
+    shop_cards: Vec<(&'r str, &'r ShopCardFace)>,
     clothing_sprites: Vec<(&'r str, &'r str)>,
     end_textures: Vec<&'r str>,
     end_materials: Vec<(&'r str, &'r str)>,
@@ -118,7 +120,7 @@ impl<'r> Catalog<'r> {
             speech_textures: defs.speeches.iter().map(|speech| speech.value.as_str()).collect(),
             screen_shaders: defs.screen_effects.iter().map(|effect| effect.value.as_str()).collect(),
             item_handles: pairs(&defs.item_handles),
-            shop_cards: pairs(&defs.shop_cards),
+            shop_cards: defs.shop_cards.iter().map(|card| (card.name.as_str(), &card.face)).collect(),
             clothing_sprites: pairs(&defs.clothing_sprites),
             end_textures: defs.end_textures.iter().map(String::as_str).collect(),
             end_materials: pairs(&defs.end_materials),
@@ -182,8 +184,8 @@ impl<'r> Catalog<'r> {
         &self.item_handles
     }
 
-    /// Registry key to the `TV_ITEM` card texture the constructor pairs with it.
-    pub(crate) fn shop_cards(&self) -> &[(&'r str, &'r str)] {
+    /// Registry key to the card on the shop's name plate.
+    pub(crate) fn shop_cards(&self) -> &[(&'r str, &'r ShopCardFace)] {
         &self.shop_cards
     }
 

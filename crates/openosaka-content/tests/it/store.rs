@@ -14,7 +14,7 @@ fn rejects_unknown_format_version_and_path_traversal() {
     std::fs::write(
         bad_ver.join("base/content.toml"),
         r#"
-format = 2
+format = 1
 importer = "0.1.0"
 source = []
 resources = []
@@ -22,7 +22,7 @@ cursors = []
 "#,
     )
     .expect("write content.toml");
-    let err = ContentStore::open(&bad_ver).err().expect("format = 2 must fail");
+    let err = ContentStore::open(&bad_ver).err().expect("format = 1 must fail");
     assert!(matches!(err, ContentError::Contract(_)), "{err}");
     drop(bad_ver);
 
@@ -39,7 +39,7 @@ cursors = []
         let dir = scratch(tag);
         let toml = format!(
             r#"
-format = 1
+format = 2
 importer = "0.1.0"
 source = []
 cursors = []

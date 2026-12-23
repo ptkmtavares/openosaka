@@ -323,6 +323,15 @@ impl PreparedDraw<'_, '_> {
     }
 }
 
+/// A card of written lines on the TV shop's name plate in a pass: the renderer composes it into the plate's texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreparedCard<'source> {
+    /// The lines of the item's name.
+    pub lines: &'source [String],
+    /// The price written with them.
+    pub price: u32,
+}
+
 /// Everything the renderer needs to draw one pass: camera, draws, palettes, lights, cloth and overlay.
 #[derive(Clone)]
 pub struct PreparedScene<'scene, 'source> {
@@ -362,6 +371,8 @@ pub struct PreparedScene<'scene, 'source> {
     pub cloth: Option<PreparedCloth>,
     /// Deformed vertex output of every dynamic garment; draws select one by `cloth_index`.
     pub cloths: FrameVec<PreparedCloth>,
+    /// The card to compose for the TV shop's name plate; `None` when the plate shows no composed card.
+    pub card: Option<PreparedCard<'source>>,
     /// Orthographic camera of the 2D overlay draws; `None` when no overlay is drawn.
     pub overlay: Option<OverlayCamera>,
     /// Layout metadata of the 2D overlay (shop, ending or speech balloon) draws, for [`PreparedScene::reproject`].

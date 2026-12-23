@@ -1,11 +1,12 @@
 //! What the shop shows for a candidate: the card texture and the clothing sprite the constructor pairs with each registry key, the
 //! item handle clips and the display kind of a key.
 use super::{CandidateDisplay, SceneError, TextureLoader};
-use crate::Catalog;
+use crate::{Catalog, ShopCardFace};
+use openosaka_content::contract::{CARD_TEXTURE, PRICE_GLYPHS_TEXTURE};
 
-/// Card texture for a candidate registry key, if the constructor pairs one.
-pub fn tv_item_texture<'r>(catalog: &Catalog<'r>, key: &str) -> Option<&'r str> {
-    catalog.shop_cards().iter().find(|(candidate, _)| *candidate == key).map(|(_, texture)| *texture)
+/// The card of a candidate registry key, if it has one.
+pub fn shop_card<'r>(catalog: &Catalog<'r>, key: &str) -> Option<&'r ShopCardFace> {
+    catalog.shop_cards().iter().find(|(candidate, _)| *candidate == key).map(|(_, face)| *face)
 }
 
 /// Clothing sprite for a clothing receiver key, if its constructor passes one.
@@ -36,13 +37,18 @@ pub fn candidate_display<'r>(
     }
 }
 
-/// Loads every shop texture: the candidate cards and the clothing sprites that exist in the content.
+/// Loads every shop texture: the cards that are images, the plate and price glyphs of the written cards and the clothing
+/// sprites that exist in the content.
 pub(crate) fn load_shop_textures(
     catalog: &Catalog<'_>,
     textures: &mut TextureLoader<'_, '_>,
 ) -> Result<(), SceneError> {
-    for &(_, card) in catalog.shop_cards() {
-        textures.load(card)?;
+    textures.load(CARD_TEXTURE)?;
+    textures.load(PRICE_GLYPHS_TEXTURE)?;
+    for &(_, face) in catalog.shop_cards() {
+        if let ShopCardFace::Image(texture) = face {
+            textures.load(texture)?;
+        }
     }
     for &(_, sprite) in catalog.clothing_sprites() {
         textures.load_present(sprite)?;

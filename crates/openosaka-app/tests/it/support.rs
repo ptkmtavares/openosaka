@@ -54,7 +54,7 @@ impl Scratch {
         std::fs::create_dir_all(content.join("base"))?;
         std::fs::write(
             content.join("base/content.toml"),
-            "format = 1\nimporter = \"test\"\nsource = []\ncursors = []\n",
+            "format = 2\nimporter = \"test\"\nsource = []\ncursors = []\n",
         )?;
         Ok(content)
     }

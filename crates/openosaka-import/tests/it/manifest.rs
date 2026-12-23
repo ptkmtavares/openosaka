@@ -31,7 +31,7 @@ fn manifest_lists_resources_sorted_by_logical_name() {
     let m = w.finish(vec![SourceFile { path: "x.pak".into(), blake3: "00".into() }], vec![]).unwrap();
     let names: Vec<_> = m.resources.iter().map(|r| r.logical.as_str()).collect();
     assert_eq!(names, ["audio/Z", "models/A", "models/B"]);
-    assert_eq!(m.format, 1);
+    assert_eq!(m.format, openosaka_content::CONTENT_FORMAT);
     assert_eq!(m.resources[1].file, "models/A.glb");
     assert_eq!(m.resources[1].blake3, blake3::hash(b"aa").to_hex().to_string());
     assert_eq!(std::fs::read(t.join("models/A.glb")).unwrap(), b"aa");

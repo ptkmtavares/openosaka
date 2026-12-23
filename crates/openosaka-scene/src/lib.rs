@@ -26,3 +26,5 @@ pub mod physics;
 pub mod scene;
 pub use catalog::Catalog;
 pub use error::SceneError;
+pub use openosaka_rules::tables::ShopCardFace;
+pub use scene::PreparedCard;

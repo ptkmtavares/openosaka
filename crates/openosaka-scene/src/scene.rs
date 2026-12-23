@@ -44,8 +44,8 @@ pub(crate) use prepared::{
     SpeechAnchor, UV_BYTES, UiKind, shader_family, shader_rows,
 };
 pub use prepared::{
-    BlendQueueId, MAX_MOD_LIGHTS, ModLights, PreparedDraw, PreparedLight, PreparedModLight, PreparedScene,
-    PreparedScreen, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
+    BlendQueueId, MAX_MOD_LIGHTS, ModLights, PreparedCard, PreparedDraw, PreparedLight, PreparedModLight,
+    PreparedScene, PreparedScreen, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
 };
 pub(crate) use queue::{
     QueuedSceneEntry, ResolvedSceneQueue, append_actor_scene_queues, append_asset_scene_queues, argb_rgba,

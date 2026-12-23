@@ -1,5 +1,6 @@
 //! Importing the original game into a content directory.
 use crate::support::base_content;
+use openosaka_content::contract::{CARD_TEXTURE, PRICE_GLYPHS_TEXTURE};
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::source::sound_catalog::{SOUND00, SOUND01};
 use openosaka_import::{ContentManifest, GameSource, import_game, model_names};
@@ -55,6 +56,8 @@ fn import_lists_every_catalog_resource() {
     for p in PACKS.iter().filter(|p| p.file.starts_with("model/texture")) {
         expected.extend(p.entries.iter().map(|e| format!("textures/{}", e.name)));
     }
+    // The two textures of the written shop cards are made by the importer, not listed in a pack.
+    expected.extend([CARD_TEXTURE, PRICE_GLYPHS_TEXTURE].map(|name| format!("textures/{name}")));
     // Animation groups are named inside the members; every one must be listed, and nothing else under anims/.
     let anims = manifest.resources.iter().filter(|r| r.logical.starts_with("anims/")).count();
     assert!(anims > 0);

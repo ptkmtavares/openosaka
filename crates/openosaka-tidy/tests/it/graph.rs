@@ -33,7 +33,7 @@ const INTERNAL: &[(&str, &[&str])] = &[
     ("openosaka-desktop", &[]),
     ("openosaka-import", &["openosaka-content", "openosaka-core", "openosaka-rules", "openosaka-sim"]),
     ("openosaka-input", &["openosaka-config", "openosaka-render", "openosaka-runtime"]),
-    ("openosaka-menu", &["openosaka-config"]),
+    ("openosaka-menu", &["openosaka-config", "openosaka-content"]),
     ("openosaka-render", &["openosaka-config", "openosaka-content", "openosaka-scene"]),
     (
         "openosaka-runtime",
