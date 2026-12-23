@@ -52,6 +52,8 @@ fn lists(menu: &mut Menu) {
             id: name.into(),
             name: Some(name.into()),
             version: Some("1.0".into()),
+            description: None,
+            warnings: Vec::new(),
             position: Some(index + 1),
             state: ModStatus::Ok,
             provides: Vec::new(),

@@ -110,6 +110,8 @@ Use it after you edit the files inside `mods/<id>/`. A source folder or zip must
   error and the exit status is 1.
 - `mod build` does not read the folder you originally passed to `add`. It reads the copy in the mods directory.
 
+The warnings of the last build are also kept with the mod: its page in the menu counts them, and **Details** lists them.
+
 ## `mod list`
 
 `openosaka mod list` prints the mods in load order, for each one its name, version, state and the resources it

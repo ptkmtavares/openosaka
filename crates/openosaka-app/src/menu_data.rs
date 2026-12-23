@@ -139,6 +139,8 @@ pub(crate) fn mods_replies(content: &Path, mods: &Path, chosen: &BTreeMap<String
         id: listed.id,
         name: listed.name,
         version: listed.version,
+        description: listed.description,
+        warnings: listed.warnings,
         position: listed.position,
         state: match listed.state {
             ModState::Ok => ModStatus::Ok,

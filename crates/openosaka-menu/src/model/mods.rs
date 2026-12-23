@@ -1,6 +1,8 @@
 //! Mod dependency and conflict rules.
-use super::{Action, Event, State};
-use crate::host::{ExitOp, FilePurpose, ModRow, ModStatus, ModsRequest, Relative, Request, Requirement};
+use super::{Action, Event, Shelf, ShelfClass, ShelfSource, State};
+use crate::host::{
+    ExitOp, FilePurpose, ItemClass, ModRow, ModStatus, ModsRequest, Relative, Request, Requirement, RuleOperation,
+};
 /// A dependency's status and its explanation.
 #[derive(Debug, Clone)]
 pub(crate) struct RequirementStatus {
@@ -73,6 +75,77 @@ pub(crate) fn overlaps(mods: &[ModRow], row: &ModRow, ops: &[ExitOp]) -> Vec<(St
         })
         .collect()
 }
+/// The names of the rules of `kind` that `row` adds.
+fn added<'a>(row: &'a ModRow, kind: &str) -> impl Iterator<Item = &'a str> {
+    row.rule_changes
+        .iter()
+        .filter(move |change| change.operation == RuleOperation::Add && change.kind == kind)
+        .map(|change| change.name.as_str())
+}
+
+/// The items `row` adds, in the order its rules add them, each with the kind the shelf groups it by: an item with an
+/// accessory of its name is worn on top, one with a garment is an outfit, and the rest go in the room.
+pub(crate) fn mod_items(row: &ModRow) -> Vec<(&str, ItemClass)> {
+    added(row, "item")
+        .map(|key| {
+            let class = if added(row, "accessory").any(|name| name == key) {
+                ItemClass::Accessory
+            } else if added(row, "garment").any(|name| name == key) {
+                ItemClass::Clothes
+            } else {
+                ItemClass::Room
+            };
+            (key, class)
+        })
+        .collect()
+}
+
+/// Whether `row` brings shader files, which `graphics.mod_shaders` turns on and off.
+pub(crate) fn has_shaders(row: &ModRow) -> bool {
+    row.provides.iter().any(|resource| resource.path.starts_with("shaders/"))
+}
+
+/// What `row` brings besides items, in a player's words, the most noticeable first. A mod that fits none of them says
+/// how many files it has.
+pub(crate) fn mod_summary(row: &ModRow) -> Vec<String> {
+    let files = |prefix: &str| row.provides.iter().filter(|resource| resource.path.starts_with(prefix)).count();
+    let counted = |count: usize, one: &str, many: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {many}")),
+    };
+    let scripts = added(row, "script").count();
+    let behaviors = if scripts > 0 { scripts } else { added(row, "action").count() };
+    let replaced = row.provides.iter().filter(|resource| resource.replaces_base);
+    let room = replaced.clone().any(|resource| {
+        let path = resource.path.to_ascii_lowercase();
+        path.starts_with("models/room") || path.starts_with("textures/room")
+    });
+    let lighting = row
+        .rule_changes
+        .iter()
+        .any(|change| matches!(change.kind.as_str(), "palette" | "light_owner" | "overlay_light"));
+    let mut summary: Vec<String> = [
+        counted(behaviors, "new thing she does", "new things she does"),
+        counted(added(row, "face").count(), "new face", "new faces"),
+        counted(files("decor/"), "room decoration", "room decorations"),
+        room.then(|| "Changes how the room looks".to_owned()),
+        lighting.then(|| "Changes the lighting".to_owned()),
+        counted(files("sounds/"), "sound", "sounds"),
+        has_shaders(row).then(|| "Shader effects".to_owned()),
+        // The stickers of its items already show the pictures a mod brings for them.
+        counted(files("ui/sticker_"), "item picture", "item pictures").filter(|_| mod_items(row).is_empty()),
+        counted(replaced.count(), "game file replaced", "game files replaced"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if summary.is_empty() && mod_items(row).is_empty() {
+        summary.extend(counted(row.provides.len(), "file", "files"));
+    }
+    summary
+}
+
 pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>) -> bool {
     match action {
         Action::AddModConfirm(path) => state.queue(ExitOp::ModAdd(path.clone()), out),
@@ -152,9 +225,89 @@ pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>)
                 state.queue(ExitOp::ModRemove(id.clone()), out);
             }
         }
+        Action::ShelfOpenMod(id) => {
+            state.shelf = Some(Shelf { source: ShelfSource::Mod(id.clone()), class: ShelfClass::All });
+        }
+        Action::ToggleModDetails => state.mod_details = !state.mod_details,
         Action::UpdateMod(id) => out.push(Request::PickFile(FilePurpose::UpdateMod(id.clone()))),
         Action::AddMod => out.push(Request::PickFile(FilePurpose::AddMod)),
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{Provided, RuleChange};
+
+    fn row(provides: &[(&str, bool)], adds: &[(&str, &str)]) -> ModRow {
+        ModRow {
+            id: "kit".into(),
+            name: None,
+            version: None,
+            description: None,
+            warnings: Vec::new(),
+            position: Some(1),
+            state: ModStatus::Ok,
+            provides: provides
+                .iter()
+                .map(|&(path, replaces_base)| Provided { path: path.into(), replaces_base })
+                .collect(),
+            rule_changes: adds
+                .iter()
+                .map(|&(kind, name)| RuleChange {
+                    operation: RuleOperation::Add,
+                    kind: kind.into(),
+                    name: name.into(),
+                    file: "rules/10.luau".into(),
+                })
+                .collect(),
+            requires: Vec::new(),
+            options: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn items_are_grouped_by_what_she_does_with_them() {
+        let row = row(
+            &[],
+            &[
+                ("item", "mask"),
+                ("accessory", "mask"),
+                ("item", "robe"),
+                ("garment", "robe"),
+                ("item", "lamp"),
+                ("item_model", "lamp"),
+            ],
+        );
+        assert_eq!(
+            mod_items(&row),
+            [("mask", ItemClass::Accessory), ("robe", ItemClass::Clothes), ("lamp", ItemClass::Room)]
+        );
+        assert!(mod_summary(&row).is_empty(), "the stickers say it all");
+    }
+
+    #[test]
+    fn the_summary_says_what_a_player_notices() {
+        let row = row(
+            &[("models/ROOM.materials", true), ("sounds/openosaka-mod/kit/a", false), ("shaders/kit--glow", false)],
+            &[("script", "kit:wave"), ("script", "kit:sing")],
+        );
+        assert_eq!(
+            mod_summary(&row),
+            [
+                "2 new things she does",
+                "Changes how the room looks",
+                "1 sound",
+                "Shader effects",
+                "1 game file replaced"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mod_of_plain_files_says_how_many() {
+        assert_eq!(mod_summary(&row(&[("textures/NEW", false)], &[])), ["1 file"]);
+    }
 }

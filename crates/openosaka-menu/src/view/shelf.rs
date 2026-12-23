@@ -1,8 +1,8 @@
-//! The selected save's item shelf.
+//! The item shelf: what a save owns, or what a mod adds.
 use crate::{
     catalog,
-    host::ItemClass,
-    model::{Action, ShelfClass},
+    host::{CatalogueItem, ItemClass},
+    model::{Action, ShelfClass, ShelfSource, State, mod_applied, mod_items},
     tokens,
     view::{
         Ctx, layout, saves,
@@ -15,6 +15,7 @@ use crate::{
     },
 };
 use egui::{Id, Rect, Ui, UiBuilder, emath::TSTransform, pos2, vec2};
+use openosaka_config::SaveName;
 
 /// Padding above the header's row. Source: the menu design.
 const HEADER_PAD_TOP: f32 = 8.0;
@@ -32,7 +33,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect) {
     let Some(shelf) = &ctx.state.shelf else {
         return;
     };
-    let id = Id::unique(("shelf-enter", shelf.save.as_str()));
+    let id = Id::unique(("shelf-enter", source_id(&shelf.source)));
     let frame = ui.ctx().cumulative_frame_nr();
     let previous = ui.ctx().data_mut(|d| d.get_temp::<u64>(id));
     ui.ctx().data_mut(|d| d.insert_temp(id, frame));
@@ -55,39 +56,15 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
         layer.multiply_opacity(fade);
     }
     layer.painter().rect_filled(spread, tokens::RADIUS_CARD, ctx.style.palette.card2);
-    let playing = ctx.state.snapshot.as_ref().is_some_and(|s| s.save == shelf.save);
-    let owned = ctx
-        .state
-        .owned
-        .get(&shelf.save)
-        .or_else(|| playing.then(|| ctx.state.playing.as_ref().map(|p| &p.owned)).flatten());
     let catalogue = ctx.state.snapshot.as_ref().map(|s| s.catalogue.as_slice()).unwrap_or_default();
-    let count = owned.map_or(0, |o| o.items.len());
-    let spent: u32 =
-        catalogue.iter().filter(|item| owned.is_some_and(|o| o.items.contains(&item.key))).map(|item| item.price).sum();
+    let listed = Listed::of(ctx.state, &shelf.source, catalogue);
+    let count = listed.items.len() + listed.kept.len();
+    let in_class = |class| listed.items.iter().filter(|item| item.class == class).count();
     let classes = [
         ("All", ShelfClass::All, count),
-        (
-            "Clothes",
-            ShelfClass::Clothes,
-            owned.map_or(0, |o| {
-                catalogue.iter().filter(|i| i.class == ItemClass::Clothes && o.items.contains(&i.key)).count()
-            }),
-        ),
-        (
-            "Accessories",
-            ShelfClass::Accessories,
-            owned.map_or(0, |o| {
-                catalogue.iter().filter(|i| i.class == ItemClass::Accessory && o.items.contains(&i.key)).count()
-            }),
-        ),
-        (
-            "Room",
-            ShelfClass::Room,
-            owned.map_or(0, |o| {
-                catalogue.iter().filter(|i| i.class == ItemClass::Room && o.items.contains(&i.key)).count()
-            }),
-        ),
+        ("Clothes", ShelfClass::Clothes, in_class(ItemClass::Clothes)),
+        ("Accessories", ShelfClass::Accessories, in_class(ItemClass::Accessory)),
+        ("Room", ShelfClass::Room, in_class(ItemClass::Room)),
     ];
     let available: Vec<_> = classes.into_iter().filter(|(_, class, n)| *class == ShelfClass::All || *n > 0).collect();
     // Inside the outline, as the other pages stop, so the scroll bar is not half under it.
@@ -116,12 +93,7 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
     }
     header.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_min_width(SHELF_TITLE_MIN_WIDTH);
-        cards::shelf_title(
-            ui,
-            ctx.style,
-            &format!("{}'s items", shelf.save),
-            &format!("{count} of {} · {} at catalogue prices", catalogue.len(), saves::yen(spent)),
-        );
+        cards::shelf_title(ui, ctx.style, &listed.title, &listed.caption);
     });
     layer.painter().rect_filled(
         Rect::from_min_max(
@@ -136,16 +108,16 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
     // A scroll area only clips along its own axis, so the sticky heading would otherwise spread over the whole window.
     body.set_clip_rect(body_rect.intersect(layer.clip_rect()));
     egui::ScrollArea::vertical()
-        .id_salt(("shelf", shelf.save.as_str(), shelf_class_id(shelf.class)))
+        .id_salt(("shelf", source_id(&shelf.source), shelf_class_id(shelf.class)))
         .auto_shrink([false, false])
         .scroll_bar_rect(layout::scroll_bar_rect(body_rect))
         .show(&mut body, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut headings: Vec<saves::SectionAnchor<'_>> = Vec::new();
-            let Some(owned) = owned else {
+            if !listed.loaded {
                 accessories::note(ui, ctx.style, "Loading items...", Tone::Info, None);
                 return;
-            };
+            }
             for (label, class, filter) in [
                 ("Clothes", ItemClass::Clothes, ShelfClass::Clothes),
                 ("Accessories", ItemClass::Accessory, ShelfClass::Accessories),
@@ -154,8 +126,7 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
                 if shelf.class != ShelfClass::All && shelf.class != filter {
                     continue;
                 }
-                let items: Vec<_> =
-                    catalogue.iter().filter(|item| item.class == class && owned.items.contains(&item.key)).collect();
+                let items: Vec<_> = listed.items.iter().filter(|item| item.class == class).collect();
                 if items.is_empty() {
                     continue;
                 }
@@ -164,19 +135,19 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
                 tiles(
                     ui,
                     ctx,
-                    items.iter().map(|item| {
-                        (item.key.as_str(), item.label.as_deref(), saves::class(item.class), Some(item.price), false)
-                    }),
+                    items
+                        .iter()
+                        .map(|item| (item.key, item.label, saves::class(item.class), item.price, listed.dormant)),
                 );
             }
-            if shelf.class == ShelfClass::All && !owned.kept.is_empty() {
-                let title = format!("From mods · {}", owned.kept.len());
+            if shelf.class == ShelfClass::All && !listed.kept.is_empty() {
+                let title = format!("From mods · {}", listed.kept.len());
                 let note = Some("kept in the save");
                 headings.push((saves::section(ui, ctx.style, &title, note, Some(spread)), title, note));
-                tiles(ui, ctx, owned.kept.iter().map(|key| (key.as_str(), None, StickerClass::Room, None, true)));
+                tiles(ui, ctx, listed.kept.iter().map(|key| (key.as_str(), None, StickerClass::Room, None, true)));
             }
             saves::sticky_section(ui, ctx.style, &headings, Some(spread));
-            if owned.items.is_empty() && owned.kept.is_empty() {
+            if count == 0 {
                 ui.add_space(26.0);
                 ui.vertical_centered(|ui| {
                     ui.label(ctx.style.rich("No items in this save yet.", &tokens::LABEL, ctx.style.palette.ink2));
@@ -185,12 +156,105 @@ fn draw(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect, opacity: Option<f32>) {
         });
 }
 
+/// The save or mod the shelf shows, for the ids of its animation and scroll position.
+fn source_id(source: &ShelfSource) -> &str {
+    match source {
+        ShelfSource::Save(name) => name.as_str(),
+        ShelfSource::Mod(id) => id,
+    }
+}
+
 fn shelf_class_id(class: ShelfClass) -> &'static str {
     match class {
         ShelfClass::All => "all",
         ShelfClass::Clothes => "clothes",
         ShelfClass::Accessories => "accessories",
         ShelfClass::Room => "room",
+    }
+}
+
+/// One item of the shelf.
+struct Item<'a> {
+    key: &'a str,
+    label: Option<&'a str>,
+    class: ItemClass,
+    price: Option<u32>,
+}
+
+/// What the open shelf holds.
+struct Listed<'a> {
+    title: String,
+    caption: String,
+    items: Vec<Item<'a>>,
+    /// Items a save keeps from mods that are not applied, by key only.
+    kept: &'a [String],
+    /// Whether the items are those of a mod the running game does not have, drawn as waiting for it.
+    dormant: bool,
+    /// Whether the items are known yet.
+    loaded: bool,
+}
+
+impl<'a> Listed<'a> {
+    fn of(state: &'a State, source: &'a ShelfSource, catalogue: &'a [CatalogueItem]) -> Self {
+        match source {
+            ShelfSource::Save(save) => Self::of_save(state, save, catalogue),
+            ShelfSource::Mod(id) => Self::of_mod(state, id, catalogue),
+        }
+    }
+
+    fn of_save(state: &'a State, save: &'a SaveName, catalogue: &'a [CatalogueItem]) -> Self {
+        let playing = state.snapshot.as_ref().is_some_and(|s| s.save == *save);
+        let owned =
+            state.owned.get(save).or_else(|| playing.then(|| state.playing.as_ref().map(|p| &p.owned)).flatten());
+        let items: Vec<_> = catalogue
+            .iter()
+            .filter(|item| owned.is_some_and(|o| o.items.contains(&item.key)))
+            .map(|item| Item {
+                key: &item.key,
+                label: item.label.as_deref(),
+                class: item.class,
+                price: Some(item.price),
+            })
+            .collect();
+        let spent: u32 = items.iter().filter_map(|item| item.price).sum();
+        let count = owned.map_or(0, |o| o.items.len());
+        Self {
+            title: format!("{save}'s items"),
+            caption: format!("{count} of {} · {} at catalogue prices", catalogue.len(), saves::yen(spent)),
+            items,
+            kept: owned.map_or(&[], |o| &o.kept),
+            dormant: false,
+            loaded: owned.is_some(),
+        }
+    }
+
+    fn of_mod(state: &'a State, id: &str, catalogue: &'a [CatalogueItem]) -> Self {
+        let row = state.mods.as_ref().and_then(|view| view.mods.iter().find(|row| row.id == id));
+        let found: Vec<_> = row.map(mod_items).unwrap_or_default();
+        let items: Vec<_> = found
+            .into_iter()
+            .map(|(key, class)| {
+                let sold = catalogue.iter().find(|item| item.key == key);
+                Item {
+                    key,
+                    label: sold.and_then(|item| item.label.as_deref()),
+                    class,
+                    price: sold.map(|item| item.price),
+                }
+            })
+            .collect();
+        let dormant = !state.mods_running.as_ref().is_some_and(|view| {
+            view.mods.iter().find(|row| row.id == id).is_some_and(|row| mod_applied(&view.mods, row, &[]))
+        });
+        let name = row.and_then(|row| row.name.as_deref()).unwrap_or(id);
+        Self {
+            title: format!("{name}'s items"),
+            caption: format!("{} items this mod adds", items.len()),
+            items,
+            kept: &[],
+            dormant,
+            loaded: true,
+        }
     }
 }
 
@@ -216,7 +280,11 @@ fn tiles<'a>(ui: &mut Ui, ctx: &mut Ctx<'_>, items: impl Iterator<Item = TileIte
     for (index, (key, label, class, price, dormant)) in items.enumerate() {
         count = index + 1;
         let name = label.map_or_else(|| catalog::item_name(key), str::to_owned);
-        let price = price.map_or_else(|| "waits for its mod".to_owned(), saves::yen);
+        let price = match price {
+            Some(price) => saves::yen(price),
+            None if dormant => "waits for its mod".to_owned(),
+            None => "not in the shop".to_owned(),
+        };
         let id = Id::unique(("shelf-hover", key));
         let active = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let hover = cards::sticker_hover(ctx.tweens, id, active, false, ctx.style.reduced_motion, ctx.now);

@@ -758,7 +758,7 @@ mod tests {
     use super::*;
     use crate::{
         host::{Build, CatalogueItem, ItemClass, Owned, Platform, Playing, Snapshot},
-        model::{Shelf, ShelfClass, State},
+        model::{Shelf, ShelfClass, ShelfSource, State},
         motion::Tweens,
         view::{self, style::Style},
     };
@@ -916,7 +916,8 @@ mod tests {
                             let mut state = fixture();
                             state.selected_save = Some(name(selected));
                             if shelf {
-                                state.shelf = Some(Shelf { save: name("other"), class: ShelfClass::All });
+                                state.shelf =
+                                    Some(Shelf { source: ShelfSource::Save(name("other")), class: ShelfClass::All });
                             }
                             let egui = egui::Context::default();
                             egui.set_fonts(crate::fonts::definitions());
@@ -999,7 +1000,7 @@ mod tests {
     #[test]
     fn done_closes_the_shelf() {
         let mut state = fixture();
-        state.shelf = Some(Shelf { save: name("other"), class: ShelfClass::All });
+        state.shelf = Some(Shelf { source: ShelfSource::Save(name("other")), class: ShelfClass::All });
         let actions =
             click(&state, true, |anchors| anchors.values().max_by(|a, b| a.right().total_cmp(&b.right())).copied());
         assert!(actions.iter().any(|a| matches!(a, Action::ShelfClose)), "{actions:?}");

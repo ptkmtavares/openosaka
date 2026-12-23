@@ -3,13 +3,15 @@ use egui::{Id, Key, Rect, Sense, Ui, pos2, vec2};
 
 use crate::{
     host::{ExitOp, ModRow, ModStatus, RuleOperation},
-    model::{Action, ModFilter, Tab, mod_applied, mod_problem, overlaps, req_status},
+    model::{
+        Action, ModFilter, Tab, has_shaders, mod_applied, mod_items, mod_problem, mod_summary, overlaps, req_status,
+    },
     tokens,
     view::{
-        Ctx, events, icons, layout,
+        Ctx, events, icons, layout, saves,
         style::Tone,
         widgets::{
-            self, ButtonKind,
+            self, ButtonKind, FactKind, accessories,
             cards::{self, DropSide, Pill, PillKind},
             controls,
         },
@@ -322,20 +324,6 @@ fn keyboard(ui: &Ui, ctx: &mut Ctx<'_>, row: &ModRow, selected: Option<&egui::Re
     }
 }
 
-/// Height of a line of the files list: 10.5 pixels at 1.6. Source: the menu design.
-const RESLIST_LINE: f32 = 16.8;
-/// A line of the files list: its parts side by side, 6 apart and centred.
-fn reslist_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(
-        vec2(ui.available_width(), RESLIST_LINE),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            add(ui);
-        },
-    );
-}
-
 fn show_detail(ui: &mut Ui, ctx: &mut Ctx<'_>, page: Rect, rows: &[ModRow], row: &ModRow) {
     let subject = Id::unique("mods-detail-subject");
     let changed = ui.ctx().data_mut(|d| {
@@ -363,6 +351,11 @@ fn show_detail(ui: &mut Ui, ctx: &mut Ctx<'_>, page: Rect, rows: &[ModRow], row:
                 None => format!("{} · 改造", row.id),
             },
         );
+        if let Some(description) = &row.description {
+            let width = ui.available_width();
+            ui.label(ctx.style.galley(ui, description, &tokens::BODY, ctx.style.palette.ink, width));
+            ui.add_space(8.0);
+        }
         let enabled = row.state != ModStatus::Disabled;
         let removed = ctx.state.ops.iter().any(|op| matches!(op, ExitOp::ModRemove(id) if id == &row.id));
         let rebuilt = ctx.state.ops.iter().any(|op| matches!(op, ExitOp::ModBuild(id) if id == &row.id));
@@ -441,107 +434,247 @@ fn show_detail(ui: &mut Ui, ctx: &mut Ctx<'_>, page: Rect, rows: &[ModRow], row:
                 });
             });
         });
-        if !row.options.is_empty() {
-            cards::section_heading(ui, ctx.style, "Options");
-            for option in &row.options {
-                ui.label(ctx.style.rich(&option.label, &tokens::BODY, ctx.style.palette.ink));
-                let items: Vec<(&str, Option<u32>)> = option.words.iter().map(|word| (word.as_str(), None)).collect();
-                if let Some(index) = controls::segmented(ui, ctx.style, &items, option.chosen)
-                    && index != option.chosen
-                {
-                    ctx.push(Action::SetModOption(option.name.clone(), option.words[index].clone()));
-                }
-                ui.add_space(6.0);
-            }
+        shader_note(ui, ctx, row);
+        overridden_note(ui, ctx, rows, row);
+        brings(ui, ctx, row);
+        options(ui, ctx, row);
+        needs(ui, ctx, rows, row);
+        details(ui, ctx, rows, row);
+    });
+}
+
+/// Says a mod's shaders are off, where that is why it looks as it does, and offers to turn them on.
+fn shader_note(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &ModRow) {
+    const KEY: &str = "graphics.mod_shaders";
+    if !has_shaders(row) || row.state == ModStatus::Disabled {
+        return;
+    }
+    let off = |value: Option<&Option<toml::Value>>| matches!(value, Some(Some(toml::Value::Boolean(false))));
+    if off(ctx.state.values.get(KEY)) {
+        let (_, on) = accessories::note_button(
+            ui,
+            ctx.style,
+            "Its shader effects are off: Mod shaders, under Graphics.",
+            Tone::Warn,
+            "Turn on",
+        );
+        if let Some(on) = on {
+            ctx.on_click(&on, || Action::Set(KEY, "true".into()));
         }
-        cards::section_heading(ui, ctx.style, &format!("Files · {}", row.provides.len()));
-        let conflicts = overlaps(rows, row, &ctx.state.ops);
-        for resource in &row.provides {
-            reslist_row(ui, |ui| {
-                let kind = if resource.replaces_base { PillKind::Muted } else { PillKind::Ok };
-                cards::pill(ui, ctx.style, if resource.replaces_base { "replaces" } else { "adds" }, kind, None);
-                let winner = conflicts
-                    .iter()
-                    .find(|(path, _)| path == &resource.path)
-                    .and_then(|(_, ids)| ids.last().map(|winner| (ids, winner)));
-                let win_text = winner.map(|(ids, winner)| {
-                    let name_of = |id: &str| {
-                        rows.iter().find(|m| m.id == id).and_then(|m| m.name.as_deref()).unwrap_or(id).to_owned()
-                    };
-                    if winner == &row.id {
-                        let other = ids.iter().find(|id| *id != &row.id).map_or_else(String::new, |id| name_of(id));
-                        format!("wins over {other}")
-                    } else {
-                        format!("{} wins", name_of(winner))
-                    }
-                });
-                // The pill gives way first, but the path keeps at least half of the room so it stays readable.
-                let gap = ui.spacing().item_spacing.x;
-                let room = (ui.available_width() - if win_text.is_some() { gap } else { 0.0 }).max(0.0);
-                let kind = winner.map(|(_, winner)| if winner == &row.id { PillKind::Ok } else { PillKind::Warn });
-                let path_natural =
-                    ctx.style.galley(ui, &resource.path, &tokens::CODE, ctx.style.palette.ink, f32::INFINITY).size().x;
-                let pill_natural = match (&win_text, kind) {
-                    (Some(text), Some(kind)) => cards::pill_natural_width(ui, ctx.style, text, kind),
-                    _ => 0.0,
-                };
-                let path_room = path_natural.min((room - pill_natural).max(room / 2.0));
-                let path = ctx.style.ellipsis(ui, &resource.path, &tokens::CODE, ctx.style.palette.ink, path_room);
-                let cut = path.elided;
-                widgets::full_on_hover(ui.label(path), cut, || resource.path.clone());
-                if let (Some(text), Some(kind)) = (win_text, kind) {
-                    cards::pill_clipped(ui, ctx.style, &text, kind, (room - path_room).min(pill_natural));
-                }
-            });
+    } else if off(ctx.state.running.get(KEY)) {
+        accessories::note(ui, ctx.style, "Its shader effects turn on at the next start.", Tone::Info, None);
+    }
+}
+
+/// Says which of its files a later mod takes over, which a player would otherwise read as the mod not working.
+fn overridden_note(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow], row: &ModRow) {
+    let lost: Vec<_> = overlaps(rows, row, &ctx.state.ops)
+        .into_iter()
+        .filter_map(|(_, ids)| ids.last().filter(|winner| **winner != row.id).cloned())
+        .collect();
+    let Some(winner) = lost.first() else { return };
+    let name = rows.iter().find(|m| m.id == *winner).and_then(|m| m.name.as_deref()).unwrap_or(winner);
+    let text = match lost.len() {
+        1 => format!("One of its files is replaced by {name}, which loads later."),
+        count => format!("{count} of its files are replaced by later mods, such as {name}."),
+    };
+    accessories::note(ui, ctx.style, &text, Tone::Info, None);
+}
+
+/// What the mod brings, as a player sees it: the stickers of its items, then the rest in a few words.
+fn brings(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &ModRow) {
+    let items = mod_items(row);
+    let summary = mod_summary(row);
+    if items.is_empty() && summary.is_empty() {
+        return;
+    }
+    cards::section_heading(ui, ctx.style, "What it brings");
+    if !items.is_empty() {
+        let row_id = Id::unique(("mod-stickers", row.id.as_str()));
+        let hot = ui.ctx().data(|d| d.get_temp::<bool>(row_id)).unwrap_or(false);
+        let hover = cards::sticker_hover(ctx.tweens, row_id, hot, false, ctx.style.reduced_motion, ctx.now);
+        let shown = accessories::visible_stickers(items.len(), ui.available_width());
+        let stickers: Vec<_> =
+            items.iter().take(shown).map(|&(key, class)| (ctx.art(key, saves::class(class)), hover)).collect();
+        let label = if items.len() == 1 { "See the item".to_owned() } else { format!("See all {} items", items.len()) };
+        let more = items.len() - stickers.len();
+        let response = accessories::sticker_row_all(ui, ctx.style, &stickers, more, &label, Some(&label));
+        ctx.anchor(&response);
+        let now_hot = response.hovered() || response.has_focus();
+        if now_hot != hot {
+            ui.ctx().data_mut(|d| d.insert_temp(row_id, now_hot));
+            cards::sticker_hover(ctx.tweens, row_id, now_hot, true, ctx.style.reduced_motion, ctx.now);
         }
-        if !row.rule_changes.is_empty() {
-            let mut files: Vec<&str> = Vec::new();
-            for change in &row.rule_changes {
-                if !files.contains(&change.file.as_str()) {
-                    files.push(&change.file);
-                }
-            }
-            cards::section_heading(ui, ctx.style, &format!("Rules · {}", files.len()));
-            for file in files {
-                ui.label(ctx.style.rich(file, &tokens::CODE, ctx.style.palette.ink));
-                for change in row.rule_changes.iter().filter(|change| change.file == file) {
-                    reslist_row(ui, |ui| {
-                        ui.add_space(14.0);
-                        let (symbol, kind) = match change.operation {
-                            RuleOperation::Add => ("adds", PillKind::Ok),
-                            RuleOperation::Modify => ("changes", PillKind::Muted),
-                            RuleOperation::Remove => ("removes", PillKind::Danger),
-                        };
-                        cards::pill(ui, ctx.style, symbol, kind, None);
-                        let text = format!("{} `{}`", change.kind, change.name);
-                        let line =
-                            ctx.style.ellipsis(ui, &text, &tokens::CODE, ctx.style.palette.ink2, ui.available_width());
-                        let cut = line.elided;
-                        widgets::full_on_hover(ui.label(line), cut, || text);
-                    });
-                }
-            }
-        }
-        if !row.requires.is_empty() {
-            cards::section_heading(ui, ctx.style, "Needs");
-        }
-        for requirement in &row.requires {
-            let status = req_status(rows, row, requirement);
-            let name =
-                rows.iter().find(|m| m.id == requirement.id).and_then(|m| m.name.as_deref()).unwrap_or(&requirement.id);
-            let version = requirement.version.as_deref().map_or(String::new(), |v| format!(" {v}"));
-            ui.horizontal_top(|ui| {
-                if status.ok {
-                    cards::pill(ui, ctx.style, "ok", PillKind::Ok, Some(icons::CHECK));
-                } else {
-                    cards::pill(ui, ctx.style, "missing", PillKind::Danger, None);
-                }
-                // The status is the point of the line, so it wraps instead of being cut.
-                let text = format!("{name}{version}: {}", status.text);
-                ui.label(ctx.style.galley(ui, &text, &tokens::BODY, ctx.style.palette.ink, ui.available_width()));
-            });
+        ctx.on_click(&response, || Action::ShelfOpenMod(row.id.clone()));
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for line in &summary {
+            widgets::fact(ui, ctx.style, line, FactKind::Plain);
         }
     });
+}
+
+/// The choices the mod offers the player.
+fn options(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &ModRow) {
+    if row.options.is_empty() {
+        return;
+    }
+    cards::section_heading(ui, ctx.style, "Options");
+    for option in &row.options {
+        ui.label(ctx.style.rich(&option.label, &tokens::BODY, ctx.style.palette.ink));
+        let items: Vec<(&str, Option<u32>)> = option.words.iter().map(|word| (word.as_str(), None)).collect();
+        if let Some(index) = controls::segmented(ui, ctx.style, &items, option.chosen)
+            && index != option.chosen
+        {
+            ctx.push(Action::SetModOption(option.name.clone(), option.words[index].clone()));
+        }
+        ui.add_space(6.0);
+    }
+    widgets::fact(ui, ctx.style, "Applies at the next start", FactKind::Next);
+}
+
+/// The mods it needs, and whether each is there.
+fn needs(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow], row: &ModRow) {
+    if !row.requires.is_empty() {
+        cards::section_heading(ui, ctx.style, "Needs");
+    }
+    for requirement in &row.requires {
+        let status = req_status(rows, row, requirement);
+        let name =
+            rows.iter().find(|m| m.id == requirement.id).and_then(|m| m.name.as_deref()).unwrap_or(&requirement.id);
+        let version = requirement.version.as_deref().map_or(String::new(), |v| format!(" {v}"));
+        ui.horizontal_top(|ui| {
+            if status.ok {
+                cards::pill(ui, ctx.style, "ok", PillKind::Ok, Some(icons::CHECK));
+            } else {
+                cards::pill(ui, ctx.style, "missing", PillKind::Danger, None);
+            }
+            // The status is the point of the line, so it wraps instead of being cut.
+            let text = format!("{name}{version}: {}", status.text);
+            ui.label(ctx.style.galley(ui, &text, &tokens::BODY, ctx.style.palette.ink, ui.available_width()));
+        });
+    }
+}
+
+/// The build warnings, files and rule changes, folded away until asked for. A mod whose last build warned says how many
+/// times in the warning's colour, and that note opens them.
+fn details(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow], row: &ModRow) {
+    ui.add_space(8.0);
+    let open = ctx.state.mod_details;
+    let toggle = if row.warnings.is_empty() {
+        let label = if open { "Hide details" } else { "Details" };
+        Some(widgets::button(ui, ctx.style, label, ButtonKind::Quiet, true, false))
+    } else {
+        let count = match row.warnings.len() {
+            1 => "1 warning".to_owned(),
+            count => format!("{count} warnings"),
+        };
+        let action = if open { "Hide" } else { "Details" };
+        accessories::note(ui, ctx.style, &count, Tone::Warn, Some(action)).1
+    };
+    if let Some(toggle) = toggle {
+        ctx.anchor(&toggle);
+        ctx.on_click(&toggle, || Action::ToggleModDetails);
+    }
+    if !open {
+        return;
+    }
+    for warning in &row.warnings {
+        accessories::note(ui, ctx.style, warning, Tone::Warn, None);
+    }
+    files(ui, ctx, rows, row);
+    rules(ui, ctx, row);
+}
+
+/// Height of a line of the files list: 10.5 pixels at 1.6. Source: the menu design.
+const RESLIST_LINE: f32 = 16.8;
+/// A line of the files list: its parts side by side, 6 apart and centred.
+fn reslist_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), RESLIST_LINE),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            add(ui);
+        },
+    );
+}
+
+/// The files the mod provides, and which of them another mod's take over.
+fn files(ui: &mut Ui, ctx: &mut Ctx<'_>, rows: &[ModRow], row: &ModRow) {
+    cards::section_heading(ui, ctx.style, &format!("Files · {}", row.provides.len()));
+    let conflicts = overlaps(rows, row, &ctx.state.ops);
+    for resource in &row.provides {
+        reslist_row(ui, |ui| {
+            let kind = if resource.replaces_base { PillKind::Muted } else { PillKind::Ok };
+            cards::pill(ui, ctx.style, if resource.replaces_base { "replaces" } else { "adds" }, kind, None);
+            let winner = conflicts
+                .iter()
+                .find(|(path, _)| path == &resource.path)
+                .and_then(|(_, ids)| ids.last().map(|winner| (ids, winner)));
+            let win_text = winner.map(|(ids, winner)| {
+                let name_of = |id: &str| {
+                    rows.iter().find(|m| m.id == id).and_then(|m| m.name.as_deref()).unwrap_or(id).to_owned()
+                };
+                if winner == &row.id {
+                    let other = ids.iter().find(|id| *id != &row.id).map_or_else(String::new, |id| name_of(id));
+                    format!("wins over {other}")
+                } else {
+                    format!("{} wins", name_of(winner))
+                }
+            });
+            // The pill gives way first, but the path keeps at least half of the room so it stays readable.
+            let gap = ui.spacing().item_spacing.x;
+            let room = (ui.available_width() - if win_text.is_some() { gap } else { 0.0 }).max(0.0);
+            let kind = winner.map(|(_, winner)| if winner == &row.id { PillKind::Ok } else { PillKind::Warn });
+            let path_natural =
+                ctx.style.galley(ui, &resource.path, &tokens::CODE, ctx.style.palette.ink, f32::INFINITY).size().x;
+            let pill_natural = match (&win_text, kind) {
+                (Some(text), Some(kind)) => cards::pill_natural_width(ui, ctx.style, text, kind),
+                _ => 0.0,
+            };
+            let path_room = path_natural.min((room - pill_natural).max(room / 2.0));
+            let path = ctx.style.ellipsis(ui, &resource.path, &tokens::CODE, ctx.style.palette.ink, path_room);
+            let cut = path.elided;
+            widgets::full_on_hover(ui.label(path), cut, || resource.path.clone());
+            if let (Some(text), Some(kind)) = (win_text, kind) {
+                cards::pill_clipped(ui, ctx.style, &text, kind, (room - path_room).min(pill_natural));
+            }
+        });
+    }
+}
+
+/// What its rule files add, change and remove.
+fn rules(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &ModRow) {
+    if row.rule_changes.is_empty() {
+        return;
+    }
+    let mut files: Vec<&str> = Vec::new();
+    for change in &row.rule_changes {
+        if !files.contains(&change.file.as_str()) {
+            files.push(&change.file);
+        }
+    }
+    cards::section_heading(ui, ctx.style, &format!("Rules · {}", files.len()));
+    for file in files {
+        ui.label(ctx.style.rich(file, &tokens::CODE, ctx.style.palette.ink));
+        for change in row.rule_changes.iter().filter(|change| change.file == file) {
+            reslist_row(ui, |ui| {
+                ui.add_space(14.0);
+                let (symbol, kind) = match change.operation {
+                    RuleOperation::Add => ("adds", PillKind::Ok),
+                    RuleOperation::Modify => ("changes", PillKind::Muted),
+                    RuleOperation::Remove => ("removes", PillKind::Danger),
+                };
+                cards::pill(ui, ctx.style, symbol, kind, None);
+                let text = format!("{} `{}`", change.kind, change.name);
+                let line = ctx.style.ellipsis(ui, &text, &tokens::CODE, ctx.style.palette.ink2, ui.available_width());
+                let cut = line.elided;
+                widgets::full_on_hover(ui.label(line), cut, || text);
+            });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -561,6 +694,8 @@ mod tests {
                     id: "first".into(),
                     name: Some("First".into()),
                     version: Some("1".into()),
+                    description: None,
+                    warnings: Vec::new(),
                     position: Some(1),
                     state: ModStatus::Ok,
                     provides: vec![],
@@ -572,6 +707,8 @@ mod tests {
                     id: "second".into(),
                     name: Some("Second".into()),
                     version: None,
+                    description: None,
+                    warnings: Vec::new(),
                     position: None,
                     state: ModStatus::Disabled,
                     provides: vec![],

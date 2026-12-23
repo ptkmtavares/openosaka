@@ -10,7 +10,7 @@ mod settings;
 mod sound;
 
 pub(crate) use dialog::{BubbleSide, Button, ButtonKind, Dialog, DialogInput, InputRule, Tone};
-pub(crate) use mods::{mod_applied, mod_problem, overlaps, req_status};
+pub(crate) use mods::{has_shaders, mod_applied, mod_items, mod_problem, mod_summary, overlaps, req_status};
 pub(crate) use pending::{Pending, pending_items};
 pub(crate) use position::Position;
 pub(crate) use saves::input_error;
@@ -85,11 +85,19 @@ pub(crate) enum ShelfClass {
     /// Room items.
     Room,
 }
+/// What the shelf shows the items of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ShelfSource {
+    /// What a save owns.
+    Save(SaveName),
+    /// What the mod of this id adds.
+    Mod(String),
+}
 /// The open shelf and its filter.
 #[derive(Debug, Clone)]
 pub(crate) struct Shelf {
-    /// Save whose items are shown.
-    pub(crate) save: SaveName,
+    /// Whose items are shown.
+    pub(crate) source: ShelfSource,
     /// Selected item class.
     pub(crate) class: ShelfClass,
 }
@@ -164,6 +172,10 @@ pub(crate) enum Action {
     ChoosePicture(&'static str),
     /// Show the item shelf for a save.
     ShelfOpen(SaveName),
+    /// Show the item shelf of what a mod adds.
+    ShelfOpenMod(String),
+    /// Show or hide the warnings, files and rules of a mod page.
+    ToggleModDetails,
     /// Filter the open shelf.
     ShelfClass(ShelfClass),
     /// Close the item shelf.
@@ -418,6 +430,8 @@ pub(crate) struct State {
     pub(crate) sheet: bool,
     /// Open item shelf.
     pub(crate) shelf: Option<Shelf>,
+    /// Whether the mod pages show their warnings, files and rules.
+    pub(crate) mod_details: bool,
     /// Progress screen, if one is active.
     pub(crate) busy: Option<Busy>,
     /// Whether the player is peeking at the room.
@@ -481,6 +495,7 @@ impl State {
             dialog: None,
             sheet: false,
             shelf: None,
+            mod_details: false,
             busy: None,
             peek: false,
             capture: None,
@@ -626,13 +641,16 @@ impl State {
                 // A save chosen before the list arrived waits for it to say whether the file reads. The list also
                 // reads every other save: the icons of the list are chosen among all of them.
                 let rows = self.saves.iter().flatten().map(|row| row.name.clone());
-                let wanted: Vec<SaveName> =
-                    [self.selected_save.clone(), self.shelf.as_ref().map(|shelf| shelf.save.clone())]
-                        .into_iter()
-                        .flatten()
-                        .chain(rows)
-                        .filter(|name| self.owned_wanted(name))
-                        .collect();
+                let shelved = self.shelf.as_ref().and_then(|shelf| match &shelf.source {
+                    ShelfSource::Save(name) => Some(name.clone()),
+                    ShelfSource::Mod(_) => None,
+                });
+                let wanted: Vec<SaveName> = [self.selected_save.clone(), shelved]
+                    .into_iter()
+                    .flatten()
+                    .chain(rows)
+                    .filter(|name| self.owned_wanted(name))
+                    .collect();
                 for name in wanted {
                     if !out.iter().any(|request| *request == Request::Saves(SavesRequest::Owned(name.clone()))) {
                         out.push(Request::Saves(SavesRequest::Owned(name)));
@@ -1162,6 +1180,8 @@ mod tests {
             id: "child".into(),
             name: None,
             version: None,
+            description: None,
+            warnings: Vec::new(),
             position: Some(1),
             state: ModStatus::Ok,
             provides: Vec::new(),
@@ -1389,6 +1409,8 @@ mod tests {
             id: "base".into(),
             name: None,
             version: Some("1".into()),
+            description: None,
+            warnings: Vec::new(),
             position: Some(0),
             state: ModStatus::Ok,
             provides: vec![crate::host::Provided { path: "room".into(), replaces_base: false }],
@@ -1400,6 +1422,8 @@ mod tests {
             id: "child".into(),
             name: None,
             version: Some("1".into()),
+            description: None,
+            warnings: Vec::new(),
             position: Some(1),
             state: ModStatus::Ok,
             provides: base.provides.clone(),
@@ -1458,6 +1482,8 @@ mod tests {
             id: id.into(),
             name: name.map(Into::into),
             version: None,
+            description: None,
+            warnings: Vec::new(),
             position: None,
             state: status,
             provides: Vec::new(),

@@ -1,5 +1,5 @@
 //! Save naming and operations.
-use super::{Action, Button, Dialog, DialogInput, InputRule, Shelf, ShelfClass, State, Tone};
+use super::{Action, Button, Dialog, DialogInput, InputRule, Shelf, ShelfClass, ShelfSource, State, Tone};
 use crate::host::{ExitOp, FilePurpose, Request, SavesRequest};
 use openosaka_config::SaveName;
 use std::path::PathBuf;
@@ -100,7 +100,7 @@ pub(super) fn import_dialog(state: &mut State, path: PathBuf) {
 pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>) -> bool {
     match action {
         Action::ShelfOpen(name) => {
-            state.shelf = Some(Shelf { save: name.clone(), class: ShelfClass::All });
+            state.shelf = Some(Shelf { source: ShelfSource::Save(name.clone()), class: ShelfClass::All });
             if state.owned_wanted(name) {
                 out.push(Request::Saves(SavesRequest::Owned(name.clone())));
             }

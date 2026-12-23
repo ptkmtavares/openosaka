@@ -447,6 +447,10 @@ pub struct ModRow {
     pub name: Option<String>,
     /// Its version, when it can be read.
     pub version: Option<String>,
+    /// What it says it does.
+    pub description: Option<String>,
+    /// What its last build warned about.
+    pub warnings: Vec<String>,
     /// 1-based place in the load order; `None` when it is not listed.
     pub position: Option<usize>,
     /// Whether the game applies it.
