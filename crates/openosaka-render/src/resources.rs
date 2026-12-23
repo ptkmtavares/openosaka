@@ -843,12 +843,12 @@ fn prepare_geometry(
         }
     } else {
         // Room shadows draw the furniture's shadows themselves, so the copies painted into the room's colours go.
-        let corrected =
-            if room_shadows && asset.is_base() && asset.name == "ROOM" && draw.shader_family == ShaderFamily::Room {
-                corrected_room_vertices(draw.geometry_index, vertex_bytes, geometry.mask, expected_stride)
-            } else {
-                None
-            };
+        // The correction checks the colours it replaces, so a room a mod reshaped is left as it is.
+        let corrected = if room_shadows && asset.name == "ROOM" && draw.shader_family == ShaderFamily::Room {
+            corrected_room_vertices(draw.geometry_index, vertex_bytes, geometry.mask, expected_stride)
+        } else {
+            None
+        };
         let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("model vertex stream"),
             contents: corrected.as_deref().unwrap_or(vertex_bytes),

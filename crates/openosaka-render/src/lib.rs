@@ -780,9 +780,19 @@ mod tests {
         shop: bool,
         run: impl FnOnce(&SceneAssets, &mut openosaka_scene::scene::PreparedScene<'_, '_>) -> R,
     ) -> R {
+        with_prepared_scene_of(shop, |_| {}, run)
+    }
+
+    /// [`with_prepared_scene`] over assets that `adjust` changed after they were read.
+    pub(crate) fn with_prepared_scene_of<R>(
+        shop: bool,
+        adjust: impl FnOnce(&mut SceneAssets),
+        run: impl FnOnce(&SceneAssets, &mut openosaka_scene::scene::PreparedScene<'_, '_>) -> R,
+    ) -> R {
         let catalog = catalog();
         let names: Vec<_> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
-        let assets = SceneAssets::resolve(content(), catalog, &names).unwrap();
+        let mut assets = SceneAssets::resolve(content(), catalog, &names).unwrap();
+        adjust(&mut assets);
         let clips = ShopClips::load(content(), catalog).unwrap();
         let setup = SceneSetup::source();
         let mut scene = AutonomousScene::new_with_shop(catalog, &assets, &setup, &clips).unwrap();

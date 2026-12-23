@@ -95,13 +95,16 @@ pub(crate) struct Span {
     pub(crate) end: u32,
 }
 
-/// The base model of the actor, whose parts do not shadow each other; nor does a mod's accessory she wears.
+/// The model of the actor, whose parts do not shadow each other; nor does a mod's accessory she wears.
+///
+/// The actor and the room are told by name, not by the layer of their model: a mod that patches their materials or
+/// meshes changes the layer, and the rules below still hold for them.
 const ACTOR_ASSET: &str = "OSAKA";
 
 /// Whether `draw` is a part of the actor's own model or of an accessory model she wears.
 fn is_actor(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> bool {
     assets.is_worn_model(draw.asset_index)
-        || assets.assets.get(draw.asset_index).is_some_and(|asset| asset.is_base() && asset.name == ACTOR_ASSET)
+        || assets.assets.get(draw.asset_index).is_some_and(|asset| asset.name == ACTOR_ASSET)
 }
 
 /// The built-in shadow quad that the room-shadow pass replaces.
@@ -112,8 +115,7 @@ struct BuiltInShadowQuad {
 
 impl BuiltInShadowQuad {
     fn resolve(assets: &SceneAssets) -> Option<Self> {
-        let (asset, osaka) =
-            assets.assets.iter().enumerate().find(|(_, asset)| asset.is_base() && asset.name == ACTOR_ASSET)?;
+        let (asset, osaka) = assets.assets.iter().enumerate().find(|(_, asset)| asset.name == ACTOR_ASSET)?;
         let mesh = osaka.model.meshes.iter().find(|mesh| mesh.name == "maruKageShape")?;
         let [quad] = mesh.submeshes.as_slice() else { return None };
         Some(Self { asset, geometry: quad.geometry_index })
@@ -146,8 +148,8 @@ fn lit_geometry(assets: &SceneAssets, draw: &PreparedDraw<'_, '_>) -> Result<boo
         return Ok(false);
     }
     let asset = assets.assets.get(draw.asset_index).ok_or_else(|| error(draw, "missing asset"))?;
-    if asset.is_base()
-        && asset.name == "ROOM"
+    // The sky is around the room, not a surface of it.
+    if asset.name == "ROOM"
         && matches!(draw.source_transform_name, "skyCilinderDay" | "skyCilinderEvening" | "skyCilinderNight")
     {
         return Ok(false);
@@ -688,6 +690,26 @@ mod tests {
         world[12] = 0.0;
         world[14] = REACH + 1.0;
         assert!(!holds_occlusion(&world, &rest), "the distance counts every axis");
+    }
+
+    /// A materials patch of the room gave its sky the shadows of the furniture and of the window frames.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_patched_room_keeps_its_sky_out_of_the_shadows() {
+        let patched = |assets: &mut SceneAssets| {
+            for asset in &mut assets.assets {
+                asset.layer = openosaka_content::Origin::Mod("patch".into());
+            }
+        };
+        crate::tests::with_prepared_scene_of(false, patched, |assets, scene| {
+            let mut sky = 0;
+            for draw in scene.draws.iter().filter(|draw| draw.source_transform_name.starts_with("skyCilinder")) {
+                assert!(!lit_geometry(assets, draw).unwrap(), "{} receives shadows", draw.source_transform_name);
+                sky += 1;
+            }
+            assert!(sky > 0, "the scene draws a sky");
+            assert!(BuiltInShadowQuad::resolve(assets).is_some(), "her painted shadow is still found");
+        });
     }
 
     #[test]
