@@ -9,7 +9,8 @@ use super::{BodyEvent, ClothFrame, ClothUpdate, DynamicCloth, SourceVertex, Stag
 use crate::SceneError;
 use crate::physics::DEFAULT_FORCE;
 use crate::physics::colliders::{
-    BASE_GARMENT_REFERENCE, ColliderWorld, Contact, Garment, GarmentCost, Penetration, Points, Shape, nanos,
+    BASE_GARMENT_REFERENCE, ColliderWorld, Contact, Garment, GarmentCost, Penetration, Points, Shape, Silhouettes,
+    nanos,
 };
 use crate::physics::helper_colliders::{Collider, ColliderParents};
 use crate::physics::links::{ClothPair, SEAM_REST_LENGTH};
@@ -179,7 +180,8 @@ impl DynamicCloth {
         );
         self.modern.garment.fit_skin_padding(&self.modern.rigid, &self.modern.radius);
         self.modern.garment.drag(self.modern.profile.drag * self.pin_speed());
-        let silhouette = self.modern.profile.silhouette;
+        // The tether's shapes stand still during the stages; only the points move.
+        let silhouette = self.modern.profile.silhouette.map(|silhouette| (silhouette, world.silhouettes(&helpers_now)));
         for step in 0..steps {
             // The last projection must use the pose that will be drawn, including the pins and thigh capsules.
             let alpha = (step + 1) as f32 / steps as f32;
@@ -200,8 +202,8 @@ impl DynamicCloth {
                     }
                 },
                 |points, previous| {
-                    if let Some(silhouette) = silhouette {
-                        tether(points, rigid, loose, radius, world, &helpers_now, silhouette);
+                    if let Some((silhouette, shapes)) = &silhouette {
+                        tether(points, rigid, loose, radius, world, shapes, *silhouette);
                     }
                     garment.project(world, Points { points, previous, radius }, alpha);
                 },
@@ -546,7 +548,7 @@ fn tether(
     loose: &[bool],
     radius: &[f32],
     world: &ColliderWorld,
-    helpers: &[Shape],
+    shapes: &Silhouettes,
     silhouette: Silhouette,
 ) {
     for index in (0..points.len()).filter(|&index| loose[index]) {
@@ -555,7 +557,7 @@ fn tether(
         if math::dot(off, off) <= silhouette.rigid_near * silhouette.rigid_near {
             continue;
         }
-        if let Some(target) = world.silhouette_shell(points[index], radius[index], helpers, silhouette.distance) {
+        if let Some(target) = world.silhouette_shell(points[index], radius[index], shapes, silhouette.distance) {
             points[index] = target;
         }
     }

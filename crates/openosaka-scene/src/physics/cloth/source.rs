@@ -50,8 +50,12 @@ impl DynamicCloth {
             let alpha = step as f32 / steps as f32;
             self.mix_baseline(alpha);
             let stage_colliders = interpolate_colliders(previous_colliders, colliders, alpha);
+            let spans = stage_colliders.map(|collider| {
+                let [a, b, ..] = collider.vectors;
+                [math::sub(a, b), math::sub(b, a)]
+            });
             for point in &mut self.points {
-                *point = collide_point(*point, &stage_colliders);
+                *point = collide_point(*point, &stage_colliders, &spans);
             }
             if !pairs_first {
                 apply_pair_constraints(&mut self.points, &self.pairs);
@@ -90,19 +94,19 @@ fn interpolate_colliders(previous: &[Collider; 6], current: &[Collider; 6], alph
     })
 }
 
-fn collide_point(mut point: Vec3, colliders: &[Collider; 6]) -> Vec3 {
-    for collider in colliders {
+fn collide_point(mut point: Vec3, colliders: &[Collider; 6], spans: &[[Vec3; 2]; 6]) -> Vec3 {
+    for (collider, &[ab, ba]) in colliders.iter().zip(spans) {
         if collider.kind == 0 {
             let [a, b, axis, center] = collider.vectors;
             let radius = collider.scalars[0];
             let broadphase = collider.scalars[2];
             let center_delta = math::sub(point, center);
             if math::dot_zyx(center_delta, center_delta) >= broadphase
-                || math::dot_zyx(math::sub(a, b), math::sub(point, b)) <= 0.0
+                || math::dot_zyx(ab, math::sub(point, b)) <= 0.0
             {
                 continue;
             }
-            let projection = math::dot_zyx(math::sub(b, a), math::sub(point, a));
+            let projection = math::dot_zyx(ba, math::sub(point, a));
             if projection <= 0.0 {
                 continue;
             }

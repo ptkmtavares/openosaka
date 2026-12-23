@@ -3,6 +3,7 @@
 use openosaka_content::physics::{self, Meets};
 use openosaka_core::math::{self, Mat4, Vec3};
 
+use super::shapes::Capsule;
 use super::volumes::{blocks_sweep, bounds_of, depth, volume};
 use super::{
     BASE_ACTOR_REFERENCE, BodyShape, ColliderWorld, Garment, Lengths, MAX_CAPSULES, MAX_SHAPES, MAX_VOLUMES, NO_SHAPE,
@@ -34,6 +35,15 @@ fn missing(owner: &Asset, what: String, reason: String, skipped: &mut Vec<Skippe
 /// How far a push of the `body` shapes can carry a point: see [`ColliderWorld::push_reach`].
 pub(super) fn push_reach_of(body: &[BodyShape], lengths: &Lengths) -> f32 {
     (body.iter().fold(0.0_f32, |largest, shape| largest.max(shape.radius)) + lengths.skin).max(lengths.skin_push)
+}
+
+/// Room for the body shapes and the six helpers of a garment.
+const SILHOUETTES: usize = MAX_SHAPES + 6;
+
+/// The shapes a silhouette is measured against; made by [`ColliderWorld::silhouettes`].
+pub(crate) struct Silhouettes {
+    capsules: [Capsule; SILHOUETTES],
+    count: usize,
 }
 
 impl ColliderWorld {
@@ -269,12 +279,24 @@ impl ColliderWorld {
         Ok(())
     }
 
-    /// Where a point of clearance `radius` that is more than `reach` from the surface of the nearest shape (the body shapes
-    /// and `extra`) is brought to: the shell at `reach` around that shape, moved out of the room if it falls into it. `None`
-    /// for a point that is near enough.
-    pub(crate) fn silhouette_shell(&self, point: Vec3, radius: f32, extra: &[Shape], reach: f32) -> Option<Vec3> {
+    /// The body shapes and the garment's own `extra` ones, prepared for [`silhouette_shell`](Self::silhouette_shell): they
+    /// do not move during the stages of a garment's update, so one preparation serves all its points and stages.
+    pub(crate) fn silhouettes(&self, extra: &[Shape]) -> Silhouettes {
+        let mut silhouettes = Silhouettes { capsules: [Capsule::of(&NO_SHAPE); SILHOUETTES], count: 0 };
+        let shapes = self.current.iter().take(self.body.len()).chain(extra);
+        for (capsule, shape) in silhouettes.capsules.iter_mut().zip(shapes) {
+            *capsule = Capsule::of(shape);
+            silhouettes.count += 1;
+        }
+        silhouettes
+    }
+
+    /// Where a point of clearance `radius` that is more than `reach` from the surface of the nearest of `shapes` is brought
+    /// to: the shell at `reach` around that shape, moved out of the room if it falls into it. `None` for a point that is
+    /// near enough.
+    pub(crate) fn silhouette_shell(&self, point: Vec3, radius: f32, shapes: &Silhouettes, reach: f32) -> Option<Vec3> {
         let (mut near, mut found) = (f32::INFINITY, None);
-        for shape in self.current.iter().take(self.body.len()).chain(extra) {
+        for shape in &shapes.capsules[..shapes.count] {
             let q = shape.nearest(point);
             let away = math::sub(point, q);
             let distance = math::dot(away, away).sqrt();
