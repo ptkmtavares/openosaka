@@ -382,6 +382,7 @@ fn zip_source_freshness_hashes_the_zip() {
         api: openosaka_content::BUILD_API,
         importer: "0.1.0".to_owned(),
         sources: vec![SourceHash { path: "z.zip".to_owned(), blake3: hash_file(&zip).expect("hash zip") }],
+        warnings: Vec::new(),
     };
     record.write(&t.built("z")).expect("write build.toml");
     t.order("z");

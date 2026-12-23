@@ -42,6 +42,8 @@ pub struct ListedMod {
     pub name: Option<String>,
     /// Version from `mod.toml`, when the mod is readable.
     pub version: Option<String>,
+    /// What the mod says it does, from `mod.toml`.
+    pub description: Option<String>,
     /// 1-based place in `order.txt`; `None` when the mod is not listed.
     pub position: Option<usize>,
     /// Whether the mod is applied, ignored or broken.
@@ -55,6 +57,8 @@ pub struct ListedMod {
     pub requires: Vec<ModRequirement>,
     /// The options its rules offer the player: empty for a mod that is not applied or declares none.
     pub options: Vec<OptionDef>,
+    /// What the last build said about the mod, without its `mod <id>:` prefix; empty when it was never built.
+    pub warnings: Vec<String>,
 }
 
 /// One resource provided by several applied mods: the last of `mods` (load order) wins.
@@ -105,6 +109,20 @@ fn read_content_manifest(path: &Path, warnings: &mut Vec<String>) -> Option<Cont
             None
         }
     }
+}
+
+/// The build warnings of mod `id` as its own page shows them: without the `mod <id>:` they open with in a terminal
+/// and the backticks a terminal keeps around names.
+fn own_warnings(id: &str, warnings: Vec<String>) -> Vec<String> {
+    let prefix = format!("mod `{id}`");
+    warnings
+        .into_iter()
+        .map(|warning| {
+            let rest =
+                warning.strip_prefix(&prefix).map_or(warning.as_str(), |rest| rest.trim_start_matches([':', ' ']));
+            rest.replace('`', "")
+        })
+        .collect()
 }
 
 /// Whether an installed source has no usable build record or no longer matches it.
@@ -245,6 +263,8 @@ pub fn list(content_dir: &Path, mods_dir: &Path) -> Result<ListReport> {
         mods.push(ListedMod {
             name: applied.map(|info| info.name.clone()).or_else(|| info.as_ref().map(|i| i.name.clone())),
             version: applied.map(|info| info.version.clone()).or_else(|| info.as_ref().map(|i| i.version.clone())),
+            description: info.as_ref().and_then(|info| info.description.clone()),
+            warnings: BuildRecord::read(&built).map(|record| own_warnings(&id, record.warnings)).unwrap_or_default(),
             id,
             position,
             state,

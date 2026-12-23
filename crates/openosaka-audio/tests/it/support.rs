@@ -34,8 +34,13 @@ pub(crate) fn write_mod_layer(root: &Path, id: &str, sources: &[(&str, Vec<u8>)]
         ));
     }
     std::fs::write(built.join("content.toml"), manifest).expect("content.toml");
-    BuildRecord { api: openosaka_content::BUILD_API, importer: "audio-test-fixture".to_owned(), sources: recorded }
-        .write(&built)
-        .expect("build.toml");
+    BuildRecord {
+        api: openosaka_content::BUILD_API,
+        importer: "audio-test-fixture".to_owned(),
+        sources: recorded,
+        warnings: Vec::new(),
+    }
+    .write(&built)
+    .expect("build.toml");
     std::fs::write(root.join("mods/order.txt"), format!("{id}\n")).expect("order.txt");
 }

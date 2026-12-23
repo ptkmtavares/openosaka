@@ -8,6 +8,7 @@ api = 5
 id = "blue-dress"
 name = "Blue dress"
 version = "1.0.0"
+description = "A blue dress from the TV shop, which she wears on Sundays."
 ```
 
 | Key | Type | Rule |
@@ -16,8 +17,9 @@ version = "1.0.0"
 | `id` | string | The identifier of the mod: `[a-z0-9][a-z0-9_-]{0,63}` (1 to 64 characters; lowercase letters and digits, and `_` or `-` after the first character). |
 | `name` | string | Display name shown by `openosaka mod list`. 1 to 128 characters, no control characters, not blank. |
 | `version` | string | Free-form version text, shown by `mod list`. Same rules as `name`. |
+| `description` | string | Optional. What the mod does, shown on its page in the menu. 1 to 240 characters, no control characters, not blank. |
 
-All four keys are required. The file must be UTF-8 and at most 64 KiB.
+The other four keys are required. The file must be UTF-8 and at most 64 KiB.
 
 ## Rules
 

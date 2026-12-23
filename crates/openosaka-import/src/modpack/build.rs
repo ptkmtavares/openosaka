@@ -762,13 +762,8 @@ fn write_layer(
     std::fs::write(staging.join(MANIFEST_FILE), manifest)?;
     let listed = sources.iter().map(|s| SourceFile { path: s.path.clone(), blake3: s.blake3.clone() }).collect();
     writer.finish(listed, Vec::new())?;
-    BuildRecord { api: BUILD_API, importer: env!("CARGO_PKG_VERSION").to_owned(), sources }
-        .write(staging)
-        .map_err(|e| reject(format!("build.toml: {e}")))?;
-
-    let mut warnings = store.warnings().to_vec();
-    warnings.extend(converter_warnings.into_iter().map(|warning| format!("mod `{id}`: {warning}")));
-    warnings.extend(lint::warnings(&lint::Layer {
+    let mut own: Vec<String> = converter_warnings.into_iter().map(|warning| format!("mod `{id}`: {warning}")).collect();
+    own.extend(lint::warnings(&lint::Layer {
         id,
         store,
         ruleset: ruleset.as_ref().unwrap_or_else(|| Ruleset::builtin()),
@@ -778,8 +773,15 @@ fn write_layer(
         decorations: &decorations,
     }));
     if outputs.is_empty() {
-        warnings.push(format!("mod `{id}` contains only {MANIFEST_FILE}: no resources to convert"));
+        own.push(format!("mod `{id}` contains only {MANIFEST_FILE}: no resources to convert"));
     }
+    // The record keeps what concerns this mod; the store's warnings are about the whole set installed.
+    let importer = env!("CARGO_PKG_VERSION").to_owned();
+    BuildRecord { api: BUILD_API, importer, sources, warnings: own.clone() }
+        .write(staging)
+        .map_err(|e| reject(format!("build.toml: {e}")))?;
+    let mut warnings = store.warnings().to_vec();
+    warnings.append(&mut own);
     let mut resources: Vec<String> = outputs.into_iter().map(|(logical, _)| logical).collect();
     resources.sort();
     Ok(BuildReport { id: id.to_owned(), resources, warnings })

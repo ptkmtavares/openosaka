@@ -69,6 +69,9 @@ pub struct BuildRecord {
     pub importer: String,
     /// Source files the layer was built from, with their digests.
     pub sources: Vec<SourceHash>,
+    /// What the build said about the mod without refusing it, for the menu's mod page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl BuildRecord {

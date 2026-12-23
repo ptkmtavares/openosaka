@@ -19,7 +19,10 @@ pub(super) fn manifest(id: &str) -> Result<(String, Vec<u8>)> {
     if !openosaka_content::is_valid_slug(id) {
         return Err(reject(format!("invalid mod ID: {id:?} (use `[a-z0-9][a-z0-9_-]{{0,63}}`)")));
     }
-    let text = format!("api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n");
+    let text = format!(
+        "api = {MOD_API}\nid = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n\
+         # description = \"What it does, shown on its page in the menu.\"\n"
+    );
     Ok((MANIFEST_FILE.to_owned(), text.into_bytes()))
 }
 
@@ -383,7 +386,8 @@ mod tests {
                 SourceHash { path: path.clone(), blake3: blake3::hash(&bytes).to_hex().to_string() }
             })
             .collect();
-        let record = BuildRecord { api: openosaka_content::BUILD_API, importer: String::new(), sources };
+        let record =
+            BuildRecord { api: openosaka_content::BUILD_API, importer: String::new(), sources, warnings: Vec::new() };
         let first = root.join("first.zip");
         let second = root.join("second.zip");
         pack_folder(&source, &mods, &first, &record).expect("pack");
@@ -419,6 +423,7 @@ mod tests {
                         blake3: blake3::hash(&collision_source.read(path).unwrap()).to_hex().to_string(),
                     })
                     .collect(),
+                warnings: Vec::new(),
             };
             let collision = root.join("collision.zip");
             assert!(pack_folder(&source, &mods, &collision, &collision_record).is_err());

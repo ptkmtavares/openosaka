@@ -14,6 +14,8 @@ pub const MAX_DECORATION_BYTES: usize = 16 * 1024;
 pub const MAX_DECORATIONS: usize = 32;
 /// Bounds display text in mod lists.
 const MAX_NAME_CHARS: usize = 128;
+/// A sentence or two under a mod's name in the menu.
+const MAX_DESCRIPTION_CHARS: usize = 240;
 /// Bounds prerequisite processing for one manifest.
 const MAX_REQUIREMENTS: usize = 32;
 /// Bounds decoration coordinates in room units.
@@ -39,6 +41,9 @@ pub struct ModManifest {
     pub name: String,
     /// Display version, not a version predicate.
     pub version: String,
+    /// What the mod does, in a sentence or two, for the player.
+    #[serde(default)]
+    pub description: Option<String>,
     /// Earlier layers required by this mod.
     #[serde(default)]
     pub requires: Vec<ModRequirement>,
@@ -101,6 +106,15 @@ impl ModManifest {
                     "mod.toml: `{key}` must contain 1 to {MAX_NAME_CHARS} characters and no control characters"
                 )));
             }
+        }
+        if let Some(description) = &raw.description
+            && (description.trim().is_empty()
+                || description.chars().count() > MAX_DESCRIPTION_CHARS
+                || description.chars().any(char::is_control))
+        {
+            return Err(ContentError::Contract(format!(
+                "mod.toml: `description` must contain 1 to {MAX_DESCRIPTION_CHARS} characters and no control characters"
+            )));
         }
         if raw.requires.len() > MAX_REQUIREMENTS {
             return Err(ContentError::Contract(format!("mod.toml: at most {MAX_REQUIREMENTS} requirements")));

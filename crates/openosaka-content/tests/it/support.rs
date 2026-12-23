@@ -78,7 +78,7 @@ impl Tree {
         let built = self.mods().join(".built").join(id);
         write_layer(&built, resources, cursors);
         std::fs::write(built.join("mod.toml"), mod_toml).expect("write built mod.toml");
-        BuildRecord { api: openosaka_content::BUILD_API, importer: "0.1.0".to_owned(), sources }
+        BuildRecord { api: openosaka_content::BUILD_API, importer: "0.1.0".to_owned(), sources, warnings: Vec::new() }
             .write(&built)
             .expect("write build.toml");
     }
