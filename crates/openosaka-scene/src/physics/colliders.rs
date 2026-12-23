@@ -33,6 +33,7 @@ mod world;
 
 pub(crate) use garment::Garment;
 pub use witness::{BodyWitness, CapsuleView};
+pub(crate) use world::Silhouettes;
 
 /// The sum of the base actor's body capsule segment lengths in its bind pose, in world units.
 /// Source: imported `OSAKA`, tier 2 test `the_references_of_the_base_content_are_the_constants`.
@@ -932,13 +933,18 @@ mod tests {
     fn a_far_point_is_tethered_to_a_shell_around_the_body_and_a_near_one_is_left() {
         let shape = Shape { a: [0.0, 5.0, 0.0], b: [0.0, 5.0, 0.0], radius: 1.0 };
         let world = world(&[shape], &[FLOOR]);
-        assert_eq!(world.silhouette_shell([5.0, 5.0, 0.0], 0.05, &[], 10.0), None, "within reach of the surface");
-        let shell = world.silhouette_shell([30.0, 5.0, 0.0], 0.05, &[], 10.0).expect("far from the body");
+        assert_eq!(
+            world.silhouette_shell([5.0, 5.0, 0.0], 0.05, &world.silhouettes(&[]), 10.0),
+            None,
+            "within reach of the surface"
+        );
+        let shell =
+            world.silhouette_shell([30.0, 5.0, 0.0], 0.05, &world.silhouettes(&[]), 10.0).expect("far from the body");
         assert!((shell[0] - 11.05).abs() < 1e-4 && shell[1] == 5.0, "{shell:?}");
         // A shell point that falls into the floor is lifted out of it, by the top.
         let low = Shape { a: [0.0, 0.5, 0.0], b: [0.0, 0.5, 0.0], radius: 1.0 };
         let world = self::world(&[low], &[FLOOR]);
-        let shell = world.silhouette_shell([0.0, 20.0, 40.0], 0.05, &[], 10.0).expect("far");
+        let shell = world.silhouette_shell([0.0, 20.0, 40.0], 0.05, &world.silhouettes(&[]), 10.0).expect("far");
         assert!(shell[1] > 0.0, "above the floor: {shell:?}");
         // Under the floor a point is brought to its underside, where it already was; from above, to the top.
         assert_eq!(world.feasible([0.0, -5.0, 0.0], [0.0, -20.0, 0.0], 0.05), [0.0, -10.15, 0.0]);

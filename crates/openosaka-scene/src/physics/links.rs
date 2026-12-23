@@ -38,7 +38,8 @@ pub(super) fn integrate_points(points: &mut [Vec3], previous: &mut [Vec3], dampi
 /// Applies the distance constraints in order, each moving both ends by its half of the length error.
 pub(super) fn apply_pair_constraints(points: &mut [Vec3], pairs: &[ClothPair]) {
     for pair in pairs {
-        let delta = math::sub(points[pair.a], points[pair.b]);
+        let (a, b) = (points[pair.a], points[pair.b]);
+        let delta = math::sub(a, b);
         let length = math::length(delta);
         if length == 0.0 {
             continue;
@@ -47,8 +48,8 @@ pub(super) fn apply_pair_constraints(points: &mut [Vec3], pairs: &[ClothPair]) {
         let fraction = difference / length;
         let amount = fraction * pair.weight;
         let correction = math::scale(delta, amount);
-        points[pair.a] = math::add(points[pair.a], correction);
-        points[pair.b] = math::sub(points[pair.b], correction);
+        points[pair.a] = math::add(a, correction);
+        points[pair.b] = math::sub(b, correction);
     }
 }
 
