@@ -16,9 +16,8 @@ struct DrawBlock {
     object_light: vec4<f32>,
     // c91, c92: texture-coordinate rows.
     uv: array<vec4<f32>, 2>,
-    // x: first row in the bound bone palette window; y: light index; z: how the draw receives room shadows (0 in the low
-    // bits: it does not; the kind of receiver in them otherwise, and the bit above them set for a part of the actor's
-    // own model; see `Receiver::word`); w: 0.
+    // x: first row in the bound bone palette window; y: light index; z: how the draw receives room shadows (0: it does
+    // not; see `Receiver::kind`); w: 0.
     indices: vec4<u32>,
     // xy: clip-space scale (1.0 on each axis that is not expanded, and for full-surface ending fills).
     raster: vec4<f32>,

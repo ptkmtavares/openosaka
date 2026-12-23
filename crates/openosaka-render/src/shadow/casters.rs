@@ -95,7 +95,7 @@ pub(crate) struct Span {
     pub(crate) end: u32,
 }
 
-/// The model of the actor, whose parts do not shadow each other; nor does a mod's accessory she wears.
+/// The model of the actor, whose parts share the view of the light with the finest texels.
 ///
 /// The actor and the room are told by name, not by the layer of their model: a mod that patches their materials or
 /// meshes changes the layer, and the rules below still hold for them.
@@ -176,23 +176,14 @@ pub(crate) enum Receiver {
 }
 
 impl Receiver {
-    /// Bits of the draw word that hold the receiver kind; the actor flag is the bit above them.
-    pub(crate) const KIND_BITS: u32 = 4;
-
-    /// The number the scene shader knows the kind by.
+    /// The number the scene shader reads in `DrawBlock::indices.z`: 0 for a draw that takes no shadow, and one of its
+    /// own for the geometry that takes no room occlusion.
     pub(crate) const fn kind(self) -> u32 {
         match self {
             Self::None => 0,
-            Self::Rigid | Self::Faded => 1,
+            Self::Rigid | Self::Faded | Self::Moved => 1,
             Self::Deforming => 2,
-            Self::Moved => 3,
         }
-    }
-
-    /// The word the scene shader reads in `DrawBlock::indices.z`: the kind in its low [`Self::KIND_BITS`] bits, then
-    /// whether the draw is a part of the actor's own model.
-    pub(crate) fn word(self, actor: bool) -> u32 {
-        self.kind() | (u32::from(actor) << Self::KIND_BITS)
     }
 }
 
@@ -229,7 +220,7 @@ pub(crate) struct TriangleCache {
     /// Per draw of the scene last extracted.
     pub(crate) receivers: Vec<Receiver>,
     /// Per draw of the scene last extracted: whether it is a part of the actor's own model.
-    pub(crate) actors: Vec<bool>,
+    actors: Vec<bool>,
 }
 
 impl TriangleCache {
@@ -320,8 +311,8 @@ impl TriangleCache {
             } else {
                 let (moved, at_rest) = self.moved(draw);
                 rest = at_rest;
-                // Her rigid parts, once she stands still, would shadow her body from the fixed map, and every time
-                // she stopped or moved again the fixed map and the occlusion volume would be made again.
+                // In the fixed map her rigid parts would have its coarser texels, and every time she stopped or moved
+                // again the fixed map and the occlusion volume would be made again.
                 if moved || actor { Receiver::Moved } else { Receiver::Rigid }
             };
             self.receivers.push(receiver);
@@ -532,32 +523,23 @@ fn append_triangles(
     }
     let mut strip = [0usize; 2];
     let mut n = 0usize;
-    let mut triangle = [0usize; 3];
     for &pair in indices.as_chunks::<2>().0 {
         let index = u16::from_le_bytes(pair) as usize;
-        if draw.primitive_type == 5 && index == u16::MAX as usize {
+        if index == u16::MAX as usize {
             n = 0;
             continue;
         }
         if index >= positions.len() {
             return Err(error(draw, "index outside vertex span"));
         }
-        if draw.primitive_type == 4 {
-            triangle[n % 3] = index;
+        if n < 2 {
+            strip[n] = index;
             n += 1;
-            if !n.is_multiple_of(3) {
-                continue;
-            }
-        } else {
-            if n < 2 {
-                strip[n] = index;
-                n += 1;
-                continue;
-            }
-            triangle = if n.is_multiple_of(2) { [strip[0], strip[1], index] } else { [strip[1], strip[0], index] };
-            strip = [strip[1], index];
-            n += 1;
+            continue;
         }
+        let triangle = if n.is_multiple_of(2) { [strip[0], strip[1], index] } else { [strip[1], strip[0], index] };
+        strip = [strip[1], index];
+        n += 1;
         if triangle[0] != triangle[1] && triangle[1] != triangle[2] && triangle[0] != triangle[2] {
             target.extend(triangle.map(|index| positions[index]));
         }
@@ -712,19 +694,8 @@ mod tests {
         });
     }
 
-    #[test]
-    fn the_receiver_word_carries_the_kind_and_the_actor_flag_apart() {
-        for receiver in [Receiver::None, Receiver::Rigid, Receiver::Faded, Receiver::Deforming, Receiver::Moved] {
-            for actor in [false, true] {
-                let word = receiver.word(actor);
-                assert_eq!(word & ((1 << Receiver::KIND_BITS) - 1), receiver.kind());
-                assert_eq!(word >> Receiver::KIND_BITS, u32::from(actor));
-            }
-        }
-    }
-
-    /// Her rigid parts that keep still would join the baked rigid set and shadow her body from it, and each time she
-    /// stopped or moved the set would be baked again.
+    /// Her rigid parts that keep still would join the baked rigid set, and each time she stopped or moved it would be
+    /// baked again.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn osakas_parts_stay_out_of_the_rigid_set_when_she_stands_still() {

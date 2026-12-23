@@ -228,7 +228,7 @@ pub(super) struct ItemKey {
 pub(super) struct RenderTune {
     /// Shader constant name to value, replacing every earlier tuning: `{}` restores every default. Left out, nothing
     /// changes and the answer lists the tunables with their defaults, ranges and values. The constants are those of the
-    /// room shadow shader (`BIAS_FLOOR`, `FILTER_TEXELS`, `RIGID_SPREAD`, ...); a refused name lists them.
+    /// room shadow shader (`BIAS_FLOOR`, `FILTER_REACH`, `RIGID_SPREAD`, ...); a refused name lists them.
     pub values: Option<BTreeMap<String, f32>>,
 }
 

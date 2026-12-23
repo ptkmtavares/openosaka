@@ -507,10 +507,7 @@ impl UniformSlots {
                 .draw_scratch
                 .get_mut(offset..offset + stride)
                 .ok_or_else(|| RenderError("uniform slot out of bounds".into()))?;
-            let receiver = pass.map_or(0, |pass| match pass.receiver(index) {
-                Receiver::None => 0,
-                receiver => receiver.word(pass.actor(index)),
-            });
+            let receiver = pass.map_or(Receiver::None, |pass| pass.receiver(index)).kind();
             let rows = inverse_view
                 .as_ref()
                 .filter(|_| receiver != 0 || (lit && takes_mod_lights(draw)) || effects.of_draw(draw).is_some())
@@ -682,7 +679,7 @@ pub(crate) fn write_frame_constants(
 
 /// The block of `draw` into `dest` (the `DrawBlock`, `DRAW_BLOCK_BYTES` long; the rest of the slot is left alone).
 /// `palette_origin` is the first row of the palette window the draw is drawn with (see [`palette_windows`]);
-/// `receiver` is how the draw receives room shadows (`Receiver::word`, 0 for not at all) and `lit_to_world` its rows to
+/// `receiver` is how the draw receives room shadows (`Receiver::kind`, 0 for not at all) and `lit_to_world` its rows to
 /// the world, zero for a draw that neither receives shadows nor takes the lights of mods.
 pub(crate) fn write_draw_block(
     dest: &mut [u8],

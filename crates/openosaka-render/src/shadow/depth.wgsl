@@ -3,11 +3,11 @@
 
 // Near distance of the depth-only atlas: nearer fragments are clipped.
 const ATLAS_NEAR: f32 = 0.01;
-// Distance at which the scene's 16-bit shadow depth reaches zero, which is the cleared value: a caster farther than
+// Distance at which the 16-bit depth of the rigid atlas reaches zero, which is the cleared value: a caster farther than
 // this casts no shadow. 2048 units steps the depth by 0.03 of a unit, under the smallest bias the scene shader takes.
 const ATLAS_FAR: f32 = 2048.0;
 
-// The reversed linear depth the scene's shadow maps store for a distance `z` along a face or view: one at the light, so
+// The reversed linear depth the rigid shadow atlas stores for a distance `z` along a face: one at the light, so
 // a nearer caster compares greater. A 16-bit depth is too coarse for the reciprocal a perspective projection gives.
 fn atlas_depth(z: f32) -> f32 {
     return clamp(1.0 - z / ATLAS_FAR, 0.0, 1.0);

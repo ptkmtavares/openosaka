@@ -35,8 +35,8 @@ pub(crate) fn view_tile(index: u32) -> (u32, u32, u32) {
 /// almost inside its casters reaches the limit.
 const MAX_VIEW_TAN: f32 = 4.0;
 /// Casters whose spheres come within this distance of each other, in room units, share a view. Source: tuned by eye on
-/// debug captures of the base room, so the pieces of one action (Osaka and what she holds) share a view; with no
-/// original counterpart. `casters_far_apart_get_views_of_their_own_and_close_ones_share_one` pins the two sides.
+/// debug captures of the base room, so the parts of one item, or of Osaka, share a view; with no original
+/// counterpart. `casters_far_apart_get_views_of_their_own_and_close_ones_share_one` pins the two sides.
 const MERGE_GAP: f32 = 24.0;
 /// A view frames a sphere whose radius is the next power of this step above its casters' sphere, so a view is at most a
 /// quarter wider than its casters need and holds still until they grow by that much. Source: tuned, pinned by
@@ -49,17 +49,23 @@ const CENTRE_CELLS: f32 = 32.0;
 /// half a cell of [`CENTRE_CELLS`] is 1.6% of the radius, and the 5% left over is three times that.
 const FILL: f32 = 0.95;
 
+/// The rectangle of a view that its casters fill has its edges on a grid of this many cells from the view's centre to
+/// its edge, so it holds still while they animate in place. Source: tuned on debug captures of Osaka, whose body fills
+/// less than half the side of the square around her sphere; a cell is 32 texels of a large tile before the crop.
+const CROP_CELLS: f32 = 8.0;
+
+/// The low and high corners of a box around casters, in the world.
+type Bounds = [[f32; 3]; 2];
+
 /// One view of the frame.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct View {
-    /// The sphere the view frames.
+    /// A sphere around the view's casters.
     pub(crate) bounds: [f32; 4],
-    /// Rows from a world position to the view (see [`caster_view`]).
+    /// Rows from a world position to the view (see [`caster_view`] and [`crop_view`]).
     pub(crate) rows: [[f32; 4]; 3],
-    /// Whether it holds skinned or cloth casters, which skinned and cloth receivers do not sample.
-    pub(crate) deforming: bool,
-    /// Whether it holds parts of the actor's own model, which the actor's parts do not sample.
-    pub(crate) actor: bool,
+    /// How the view stores depth and how large its texels are (see [`fit_view`]).
+    pub(crate) fit: [f32; 4],
 }
 
 /// A run of moving caster vertices, as the frame uploads them, and the view it is drawn into.
@@ -73,16 +79,8 @@ pub(crate) struct ViewDraw {
 #[derive(Clone, Copy)]
 struct Group {
     sphere: [f32; 4],
-    deforming: bool,
+    /// Whether it holds the actor's parts. They only merge with each other, so her large tile is spent on her alone.
     actor: bool,
-}
-
-impl Group {
-    /// Groups merge when they have this kind: all the actor's groups are one kind, whether they hold skinned or rigid
-    /// parts, so she has one view and the large tile is hers alone. The others merge when they deform alike.
-    fn kind(&self) -> (bool, bool) {
-        (self.deforming && !self.actor, self.actor)
-    }
 }
 
 /// The frame's views and the draws into them, with their scratch reused from frame to frame.
@@ -90,6 +88,8 @@ pub(crate) struct CasterViews {
     groups: Vec<Group>,
     /// Per span of the frame's triangles, the group it belongs to.
     group_of: Vec<usize>,
+    /// Per span of the frame's triangles, the box around it.
+    boxes: Vec<Bounds>,
     views: [View; MAX_VIEWS],
     count: usize,
     draws: Vec<ViewDraw>,
@@ -115,6 +115,7 @@ impl CasterViews {
         Self {
             groups: Vec::new(),
             group_of: Vec::new(),
+            boxes: Vec::new(),
             views: [View::default(); MAX_VIEWS],
             count: 0,
             draws: Vec::new(),
@@ -125,12 +126,14 @@ impl CasterViews {
     pub(crate) fn update(&mut self, light: [f32; 3], triangles: &Triangles) {
         self.groups.clear();
         self.group_of.clear();
+        self.boxes.clear();
         self.draws.clear();
         for span in &triangles.spans {
             let vertices = if span.moved { &triangles.moved } else { &triangles.moving };
-            let sphere = caster_bounds(vertices.get(span.start as usize..span.end as usize).unwrap_or_default());
+            let bounds = caster_bounds(vertices.get(span.start as usize..span.end as usize).unwrap_or_default());
             self.group_of.push(self.groups.len());
-            self.groups.push(Group { sphere, deforming: !span.moved, actor: span.actor });
+            self.groups.push(Group { sphere: around(&bounds), actor: span.actor });
+            self.boxes.push(bounds);
         }
         while let Some((a, b)) = self.touching() {
             self.merge(a, b);
@@ -144,12 +147,9 @@ impl CasterViews {
         for (index, (view, group)) in self.views.iter_mut().zip(&self.groups).enumerate() {
             let bounds = settle(group.sphere);
             let texels = view_tile(index as u32).2 as f32;
-            *view = View {
-                bounds,
-                rows: caster_view(light, bounds, texels),
-                deforming: group.deforming,
-                actor: group.actor,
-            };
+            let boxes = self.boxes.iter().zip(&self.group_of).filter(|(_, group)| **group == index);
+            let rows = crop_view(caster_view(light, bounds, texels), boxes.map(|(bounds, _)| bounds), texels);
+            *view = View { bounds, rows, fit: fit_view(&rows, bounds, texels) };
         }
         let moved_base = triangles.moving.len() as u32;
         for (span, &group) in triangles.spans.iter().zip(&self.group_of) {
@@ -188,11 +188,11 @@ impl CasterViews {
         }
     }
 
-    /// Two groups of one kind whose spheres come within [`MERGE_GAP`], the first index lower.
+    /// Two groups, both the actor's or neither, whose spheres come within [`MERGE_GAP`], the first index lower.
     fn touching(&self) -> Option<(usize, usize)> {
         for (a, first) in self.groups.iter().enumerate() {
             for (b, second) in self.groups.iter().enumerate().skip(a + 1) {
-                if first.kind() == second.kind()
+                if first.actor == second.actor
                     && distance(first.sphere, second.sphere) <= first.sphere[3] + second.sphere[3] + MERGE_GAP
                 {
                     return Some((a, b));
@@ -202,31 +202,26 @@ impl CasterViews {
         None
     }
 
-    /// The two groups that are not the actor's whose merged sphere is smallest, groups of one kind before groups of
-    /// both: an item merged into the actor's view would not shadow her, and she keeps her view of her own. Needs two
-    /// groups that are not hers, which more groups than [`MAX_VIEWS`] always leave.
+    /// The two groups that are not the actor's whose merged sphere is smallest: an item merged into her view would widen
+    /// it and coarsen the shadows on her. Needs two groups that are not hers, which more groups than [`MAX_VIEWS`]
+    /// always leave.
     fn tightest(&self) -> (usize, usize) {
-        let mut best = (true, f32::INFINITY, 0, 1);
+        let mut best = (f32::INFINITY, 0, 1);
         for (a, first) in self.groups.iter().enumerate().filter(|(_, group)| !group.actor) {
             for (b, second) in self.groups.iter().enumerate().skip(a + 1).filter(|(_, group)| !group.actor) {
-                let mixed = first.kind() != second.kind();
                 let radius = enclose(first.sphere, second.sphere)[3];
-                if (mixed, radius) < (best.0, best.1) {
-                    best = (mixed, radius, a, b);
+                if radius < best.0 {
+                    best = (radius, a, b);
                 }
             }
         }
-        (best.2, best.3)
+        (best.1, best.2)
     }
 
     /// Merges group `b` into group `a`, with `a < b`.
     fn merge(&mut self, a: usize, b: usize) {
         let (first, second) = (self.groups[a], self.groups[b]);
-        self.groups[a] = Group {
-            sphere: enclose(first.sphere, second.sphere),
-            deforming: first.deforming || second.deforming,
-            actor: first.actor || second.actor,
-        };
+        self.groups[a] = Group { sphere: enclose(first.sphere, second.sphere), actor: first.actor || second.actor };
         let last = self.groups.len() - 1;
         self.groups.swap_remove(b);
         for group in &mut self.group_of {
@@ -239,16 +234,21 @@ impl CasterViews {
     }
 }
 
-/// A conservative sphere around all caster vertices; the scene can skip a view when the light ray misses it.
-fn caster_bounds(vertices: &[[f32; 4]]) -> [f32; 4] {
-    let Some(first) = vertices.first() else { return [0.0; 4] };
-    let (mut lo, mut hi) = (*first, *first);
+/// The box around `vertices`.
+fn caster_bounds(vertices: &[[f32; 4]]) -> Bounds {
+    let Some(&[x, y, z, _]) = vertices.first() else { return Bounds::default() };
+    let [mut lo, mut hi] = [[x, y, z]; 2];
     for p in vertices {
         for axis in 0..3 {
             lo[axis] = lo[axis].min(p[axis]);
             hi[axis] = hi[axis].max(p[axis]);
         }
     }
+    [lo, hi]
+}
+
+/// The sphere around a box; the scene can skip a view when the light ray misses it.
+fn around([lo, hi]: &Bounds) -> [f32; 4] {
     let half: [f32; 3] = std::array::from_fn(|axis| (hi[axis] - lo[axis]) * 0.5);
     let radius = half.iter().map(|n| n * n).sum::<f32>().sqrt();
     [lo[0] + half[0], lo[1] + half[1], lo[2] + half[2], radius]
@@ -305,6 +305,56 @@ pub(crate) fn caster_view(light: [f32; 3], sphere: [f32; 4], texels: f32) -> [[f
     [row(right, scale), row(up, scale), row(forward, 1.0)]
 }
 
+/// `rows` of a view cropped to the rectangle that `boxes` fill in it, so a tall or flat caster does not spend the tile's
+/// `texels` on the empty rest of its sphere. The edges lie on the grid of [`CROP_CELLS`], with the margin of
+/// [`caster_view`]. A box that reaches the light keeps the whole view.
+fn crop_view<'a>(rows: [[f32; 4]; 3], boxes: impl Iterator<Item = &'a Bounds>, texels: f32) -> [[f32; 4]; 3] {
+    let [mut low, mut high] = [[f32::MAX; 2], [f32::MIN; 2]];
+    for bounds in boxes {
+        for corner in 0..8 {
+            let p: [f32; 3] = std::array::from_fn(|axis| bounds[(corner >> axis) & 1][axis]);
+            let [x, y, depth] = rows.map(|row| row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3]);
+            if depth <= 1.0 {
+                return rows;
+            }
+            for (axis, at) in [x / depth, y / depth].into_iter().enumerate() {
+                low[axis] = low[axis].min(at);
+                high[axis] = high[axis].max(at);
+            }
+        }
+    }
+    let [x, y, along] = rows;
+    let crop = |row: [f32; 4], axis: usize| {
+        let from = ((low[axis] * CROP_CELLS).floor() / CROP_CELLS).clamp(-1.0, 1.0);
+        let to = ((high[axis] * CROP_CELLS).ceil() / CROP_CELLS).clamp(-1.0, 1.0);
+        if from >= to {
+            return row;
+        }
+        let (centre, scale) = (0.5 * (from + to), 2.0 / ((to - from) * (1.0 + 4.0 / texels)));
+        std::array::from_fn(|lane| (row[lane] - centre * along[lane]) * scale)
+    };
+    [crop(x, 0), crop(y, 1), along]
+}
+
+/// The nearest depth a view stores when the light is inside its casters' sphere, in room units.
+const MIN_NEAR: f32 = 1.0;
+
+/// `[a, b, texel, 0]` for a view of `sphere` with these `rows`. The map stores `a + b / depth`, one at the near side of
+/// the sphere and zero at the far side, which the rasterizer interpolates without a fragment shader and which sixteen
+/// bits resolve finely over so short a range. `texel` is the size in room units of one of the tile's `texels` per unit
+/// of depth, on the axis with the larger ones.
+fn fit_view(rows: &[[f32; 4]; 3], sphere: [f32; 4], texels: f32) -> [f32; 4] {
+    let [x, y, along] = rows;
+    let dot = |a: &[f32; 4], b: &[f32; 4]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let centre = dot(along, &sphere) + along[3];
+    let near = (centre - sphere[3]).max(MIN_NEAR);
+    let far = centre + sphere[3];
+    let slope = far / (far - near);
+    // What a row turns by per unit across the view: a cropped row also leans along the view's axis.
+    let across = |row: &[f32; 4]| (dot(row, row) - dot(row, along).powi(2)).sqrt();
+    [1.0 - slope, near * slope, 2.0 / (texels * across(x).min(across(y))), 0.0]
+}
+
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
@@ -349,6 +399,63 @@ mod tests {
         check([0.0, 300.0, 0.0], [0.0, 40.0, 0.0, 50.0]);
         check([0.0, 300.0, 0.0], [120.0, 60.0, -80.0, 60.0]);
         check([10.0, 20.0, 30.0], [10.0, 20.0, 130.0, 30.0]);
+    }
+
+    #[test]
+    fn a_cropped_view_holds_its_casters_with_finer_texels_than_their_sphere() {
+        let light = [0.0, 300.0, 0.0];
+        let check = |name: &str, boxes: &[Bounds], finer: [f32; 2]| {
+            let sphere = boxes.iter().map(around).reduce(enclose).map(settle).unwrap();
+            let whole = caster_view(light, sphere, LARGE_TILE as f32);
+            let cropped = crop_view(whole, boxes.iter(), LARGE_TILE as f32);
+            for bounds in boxes {
+                for corner in 0..8 {
+                    let p = std::array::from_fn(|axis| bounds[(corner >> axis) & 1][axis]);
+                    let [x, y, _] = project(&cropped, p);
+                    assert!(x.abs() < 1.0 && y.abs() < 1.0, "{name}: {p:?} at {x} {y}");
+                }
+            }
+            // How much farther apart two points at one depth land than in the whole view.
+            for (axis, finer) in finer.into_iter().enumerate() {
+                let step = |rows: &[[f32; 4]; 3]| {
+                    let centre = [sphere[0], sphere[1], sphere[2]];
+                    let across = std::array::from_fn(|lane| centre[lane] + whole[axis][lane]);
+                    project(rows, across)[axis] - project(rows, centre)[axis]
+                };
+                let gain = step(&cropped) / step(&whole);
+                assert!(gain >= finer, "{name}: axis {axis} is {gain} times as fine");
+            }
+        };
+        check("standing under the light", &[[[-20.0, 0.0, -10.0], [20.0, 110.0, 10.0]]], [1.5, 2.0]);
+        check("lying to one side", &[[[100.0, 0.0, 40.0], [210.0, 20.0, 70.0]]], [1.0, 1.2]);
+        check("two parts", &[[[0.0; 3], [10.0, 90.0, 10.0]], [[10.0, 40.0, 0.0], [40.0, 50.0, 10.0]]], [1.0, 1.4]);
+    }
+
+    #[test]
+    fn a_view_stores_depths_from_one_at_the_near_side_of_its_casters_to_zero_behind_them() {
+        let check = |light: [f32; 3], sphere: [f32; 4], near: f32, far: f32| {
+            let rows = caster_view(light, sphere, SMALL_TILE as f32);
+            let [a, b, texel, _] = fit_view(&rows, sphere, SMALL_TILE as f32);
+            let stored = |depth: f32| a + b / depth;
+            assert!((stored(near) - 1.0).abs() < 1e-4 && stored(far).abs() < 1e-4, "{light:?} {sphere:?}: {a} {b}");
+            // Two points a texel apart land a texel apart.
+            let step = texel * sphere[2].hypot(light[1] - sphere[1]);
+            let centre = [sphere[0], sphere[1], sphere[2]];
+            let right = normalize([rows[0][0], rows[0][1], rows[0][2]]);
+            let beside = std::array::from_fn(|axis| centre[axis] + right[axis] * step);
+            let moved = project(&rows, beside)[0] - project(&rows, centre)[0];
+            assert!((moved * SMALL_TILE as f32 * 0.5 - 1.0).abs() < 1e-2, "{light:?} {sphere:?}: {moved}");
+        };
+        check([0.0, 300.0, 0.0], [0.0, 50.0, 0.0, 60.0], 190.0, 310.0);
+        check([0.0, 300.0, 0.0], [0.0, 0.0, 400.0, 50.0], 450.0, 550.0);
+        check([0.0, 300.0, 0.0], [0.0, 290.0, 0.0, 50.0], 1.0, 60.0);
+    }
+
+    #[test]
+    fn a_box_beside_the_light_keeps_the_whole_view() {
+        let bounds = [[-40.0, 250.0, -40.0], [40.0, 320.0, 40.0]];
+        let whole = caster_view([0.0, 300.0, 0.0], settle(around(&bounds)), LARGE_TILE as f32);
+        assert_eq!(crop_view(whole, [bounds].iter(), LARGE_TILE as f32), whole);
     }
 
     #[test]
@@ -431,8 +538,7 @@ mod tests {
         let mut views = CasterViews::new();
         views.update([0.0, 300.0, 0.0], &triangles);
         assert_eq!(views.count, 2);
-        assert_eq!((views.views[0].actor, views.views[1].actor), (true, false));
-        assert_eq!(views.draws.iter().filter(|draw| draw.view == 0).map(|draw| draw.count).sum::<u32>(), 6);
+        assert_eq!(views.group_of, [0, 1, 0], "her two parts, and the item between them apart");
     }
 
     #[test]
@@ -467,7 +573,6 @@ mod tests {
         let mut views = CasterViews::new();
         views.update([0.0, 300.0, 0.0], &triangles);
         assert_eq!(views.count, 2);
-        assert!(views.views[0].actor && !views.views[1].actor);
         assert!(views.views[0].bounds[3] < views.views[1].bounds[3]);
         // The actor's triangles, uploaded second, are drawn into view 0.
         assert_eq!(views.draws, [ViewDraw { view: 1, first: 0, count: 3 }, ViewDraw { view: 0, first: 3, count: 3 }]);
@@ -493,8 +598,7 @@ mod tests {
         let mut views = CasterViews::new();
         views.update([0.0, 300.0, 0.0], &triangles);
         assert_eq!(views.count, 2);
-        assert!(views.views[0].actor && !views.views[1].actor);
-        assert!(views.views[0].deforming, "her view holds skinned casters");
+        assert_eq!(views.group_of, [0, 0, 1]);
     }
 
     #[test]
@@ -517,16 +621,12 @@ mod tests {
         let mut views = CasterViews::new();
         views.update([0.0, 300.0, 0.0], &triangles);
         assert_eq!(views.count, MAX_VIEWS);
-        assert_eq!(views.views[..views.count].iter().filter(|view| view.actor).count(), 1);
         let actor_triangles: u32 = views.draws.iter().filter(|draw| draw.view == 0).map(|draw| draw.count).sum();
         assert_eq!(actor_triangles, 3, "only her own span is drawn into her view");
     }
 
     #[test]
-    fn deforming_and_moved_casters_keep_apart_until_the_views_run_out() {
-        let touching = views(&[([0.0; 3], false), ([5.0, 0.0, 0.0], true)]);
-        assert_eq!(touching.count, 2);
-        assert_eq!((touching.views[0].deforming, touching.views[1].deforming), (true, false));
+    fn every_caster_is_drawn_once_when_there_are_more_groups_than_views() {
         let crowd: Vec<_> = (0..MAX_VIEWS + 2).map(|i| ([i as f32 * 100.0, 0.0, 0.0], i % 2 == 0)).collect();
         let crowd = views(&crowd);
         assert_eq!(crowd.count, MAX_VIEWS);

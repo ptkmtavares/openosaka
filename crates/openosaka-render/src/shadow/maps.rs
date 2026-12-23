@@ -108,7 +108,7 @@ impl Radial {
 }
 
 /// Shadow maps for the scene: a radial atlas of the rigid geometry, kept until the geometry or the light changes, and
-/// one view per group of moving casters, drawn in one pass so the Osaka mesh need not sample its own shadow.
+/// one view per group of moving casters, drawn in one pass.
 pub(crate) struct SceneMaps {
     radial: Radial,
     rigid: wgpu::TextureView,
@@ -160,7 +160,7 @@ impl SceneMaps {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("room shadow caster view shader"),
-            source: wgpu::ShaderSource::Wgsl(inject(&format!("{DEPTH_SHADER}\n{}", include_str!("views.wgsl"))).into()),
+            source: wgpu::ShaderSource::Wgsl(inject(include_str!("views.wgsl")).into()),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("room shadow caster view layout"),
@@ -193,12 +193,7 @@ impl SceneMaps {
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_view"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[],
-            }),
+            fragment: None,
             multiview_mask: None,
             cache: None,
         });

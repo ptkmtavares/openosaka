@@ -30,8 +30,9 @@ pub(crate) const ATLAS_SHADER: &str = include_str!("shadow/atlas.wgsl");
 /// Scene shader code with room shadows, before [`frame::inject`] fills in the numbers it takes from Rust.
 pub(crate) const SCENE_SHADOWS_SHADER: &str =
     concat!(include_str!("shadow/depth.wgsl"), "\n", include_str!("shaders/room_shadows.wgsl"));
-/// The depth format of the scene's shadow maps. Sixteen bits halve their memory next to `Depth32Float`; the shaders
-/// write a reversed linear depth (`atlas_depth`) because the perspective one is too coarse in 16 bits.
+/// The depth format of the scene's shadow maps. Sixteen bits halve their memory next to `Depth32Float`. A perspective
+/// depth over the whole room is too coarse in them, so the rigid atlas stores a reversed linear one (`atlas_depth`) and
+/// each view of moving casters a perspective one over the depth of its own casters.
 pub(crate) const DEPTH_MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 /// The format of the ambient occlusion volume: occlusion rather than openness, so a texture nothing was written to
 /// occludes nothing.
@@ -194,7 +195,7 @@ impl ShadowPass {
         let placement = self.ambient.placement();
         self.frame.set_light([x, y, z], LIGHT_RADIUS);
         self.frame.set_eye([eye(0), eye(4), eye(8)]);
-        self.frame.set_counts(!triangles.rigid.is_empty(), self.views.active());
+        self.frame.set_counts(!triangles.rigid.is_empty(), self.views.active().len());
         self.frame.set_crops(&self.crops);
         self.frame.set_ambient(placement.origin, placement.scale);
         self.frame.set_views(self.views.slots());
@@ -238,11 +239,6 @@ impl ShadowPass {
             return Receiver::None;
         }
         self.triangles.receivers.get(index).copied().unwrap_or(Receiver::None)
-    }
-
-    /// Whether draw `index` is a part of the actor's own model.
-    pub(crate) fn actor(&self, index: usize) -> bool {
-        self.triangles.actors.get(index).copied().unwrap_or(false)
     }
 
     /// The bytes of the frame's `ShadowFrame`.
@@ -289,4 +285,118 @@ pub(crate) fn lit_to_world(draw: &PreparedDraw<'_, '_>, inverse_view: &[f32; 16]
 pub(crate) fn inverse_view(scene: &PreparedScene<'_, '_>) -> [f32; 16] {
     invert_affine(&scene.camera.view)
         .unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frame of `scene` with room shadows, as RGBA rows, under a light that leaves the colours below white: the
+    /// ambient light the scene starts with is white already, and would hide what a shadow takes away.
+    fn capture(assets: &SceneAssets, scene: &mut PreparedScene<'_, '_>) -> Vec<u8> {
+        let (mut context, mut presenter) = crate::GpuContext::headless(
+            (640, 480),
+            openosaka_config::Backend::Vulkan,
+            crate::GpuProfile::Interactive,
+            &openosaka_config::Gpu::Auto,
+            crate::SceneQuality { room_shadows: true, ..crate::SceneQuality::LEVEL_ZERO },
+        )
+        .unwrap();
+        assert_eq!(context.shadows_warning(), None);
+        scene.revision += 1;
+        scene.lights.make_mut()[0].rgba = [0.6, 0.6, 0.6, 1.0];
+        for draw in scene.draws.make_mut() {
+            draw.ambient = [0.3, 0.3, 0.3, 0.0];
+            draw.material_extra = None;
+        }
+        context.draw(&mut presenter, assets, scene, None).unwrap();
+        context.readback_rgba(&mut presenter).unwrap()
+    }
+
+    /// Adds `caster` to the scene, casting from `world` and unseen by the camera.
+    fn add_unseen_caster<'a, 'b>(
+        scene: &mut PreparedScene<'a, 'b>,
+        mut caster: PreparedDraw<'a, 'b>,
+        world: [f32; 16],
+    ) {
+        caster.world = world;
+        caster.matrix_rows = [[0.0; 4]; 4];
+        scene.draws.make_mut().push(caster);
+    }
+
+    fn brightness(pixel: &[u8]) -> i32 {
+        pixel[..3].iter().map(|&channel| i32::from(channel)).sum()
+    }
+
+    /// The triangles of the kotatsu's quilt are nearly in line with the light, and each took the shadow of the table
+    /// top above it or lost it by its own slope.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn a_steep_surface_is_as_dark_under_a_close_cover_as_under_a_far_one() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            scene.draws.make_mut().retain(|draw| draw.mesh.name == "kotatsuBodyShape");
+            // The quilt and the table top flattened to a sheet, four times as wide as the kotatsu.
+            let covered = |scene: &mut PreparedScene<'_, '_>, height: f32| {
+                let own = scene.draws.len();
+                for index in 0..own {
+                    let caster = scene.draws[index].clone();
+                    let mut world = caster.world;
+                    for (axis, scale) in [(0, 4.0), (1, 0.01), (2, 4.0)] {
+                        world[4 * axis..4 * axis + 3].iter_mut().for_each(|value| *value *= scale);
+                    }
+                    world[13] = height;
+                    add_unseen_caster(scene, caster, world);
+                }
+                let image = capture(assets, scene);
+                scene.draws.make_mut().truncate(own);
+                image
+            };
+            let open = capture(assets, scene);
+            // The table top ends 36.9 units above the floor, and the light is 300 above it.
+            let (close, far) = (covered(scene, 40.0), covered(scene, 90.0));
+            let brighter = |a: &[u8], b: &[u8]| {
+                let pixels = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
+                pixels.filter(|(a, b)| brightness(*a) > brightness(*b) + 12).count()
+            };
+            assert!(brighter(&open, &far) > 1000, "the cover shadows the quilt");
+            // The close cover also takes some ambient light from the quilt, so it may only be darker.
+            assert_eq!(brighter(&close, &far), 0, "pixels the close cover leaves lit");
+        });
+    }
+
+    /// The straw hat, a part of hers like the hair over her face, is held between the light and her body.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn osaka_takes_the_shadow_of_her_own_parts() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            let hat = scene.draws.iter().find(|draw| draw.mesh.name == "cap_MugiwaraShape").unwrap().clone();
+            scene.draws.make_mut().retain(|draw| draw.mesh.name == "osaka2003EShape");
+            // The light at the camera, so the side of her in the picture is lit.
+            let view = scene.camera.view;
+            let eye: [f32; 3] =
+                std::array::from_fn(|axis| -(0..3).map(|row| view[4 * axis + row] * view[12 + row]).sum::<f32>());
+            let light = &mut scene.lights.make_mut()[0];
+            light.world_position = [eye[0], eye[1], eye[2], 1.0];
+            light.view_position = [0.0, 0.0, 0.0, 1.0];
+            let open = capture(assets, scene);
+            // The hat is about 160 units above the origin of its mesh, where her head is, and her body is below it.
+            let mut world = hat.world;
+            for axis in 0..3 {
+                world[4 * axis..4 * axis + 3].iter_mut().for_each(|value| *value *= 3.0);
+                world[12 + axis] = [0.0, 80.0 - 3.0 * 160.0, 0.0][axis] + 0.4 * (eye[axis] - [0.0, 80.0, 0.0][axis]);
+            }
+            add_unseen_caster(scene, hat, world);
+            let covered = capture(assets, scene);
+            let background = &open[..4];
+            let (mut hers, mut darker) = (0, 0);
+            for (before, after) in open.as_chunks::<4>().0.iter().zip(covered.as_chunks::<4>().0) {
+                if before[..] != *background {
+                    hers += 1;
+                    darker += usize::from(brightness(after) < brightness(before) * 9 / 10);
+                }
+            }
+            assert!(hers > 1000, "she is in the frame: {hers} pixels");
+            assert!(darker * 4 > hers, "her hat darkens {darker} of her {hers} pixels");
+        });
+    }
 }

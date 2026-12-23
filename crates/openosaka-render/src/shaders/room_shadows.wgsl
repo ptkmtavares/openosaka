@@ -7,39 +7,26 @@ __SHADOW_FRAME__
 @group(2) @binding(4) var ambient_volume: texture_3d<f32>;
 @group(2) @binding(5) var ambient_sampler: sampler;
 
-// Skinned and cloth receivers do not sample the views of skinned and cloth casters, and the parts of Osaka's model
-// do not sample the views of its other parts: she does not shadow herself, as in the original.
+// Skinned and cloth receivers, which take no room occlusion.
 const DEFORMING_RECEIVER: u32 = __DEFORMING_RECEIVER__u;
-const MOVED_RECEIVER: u32 = __MOVED_RECEIVER__u;
-// The draw word packs the receiver kind in its low bits and whether the draw is a part of the actor's own model above.
-const KIND_MASK: u32 = __KIND_MASK__u;
-const ACTOR_SHIFT: u32 = __ACTOR_SHIFT__u;
 // The tiles of the moving casters' views in their atlas: the corner and the side, in texels.
 __VIEW_TILES__
 // The tile of each face in the rigid atlas: its corner and its size, in texels.
 __ATLAS_TILES__
 
-// The smallest bias, in room units, that lifts a receiver off its own shadow map texel, and the share of its distance
-// from the light that the bias grows by. Sixteen bits steps the depth by 0.031 units (`ATLAS_FAR / 65535`), which the
-// floor stays above. Source: tuned on debug captures of the base room with the segway, the kotatsu and the bed, by
-// the smallest values that left no acne on them.
+// The depth a receiver is moved towards the light before a comparison, at least and per unit of its distance: what is
+// left between a surface and its own depth in the map once `lifted` has cleared the slope. Sixteen bits step the depth
+// by 0.031 units (`ATLAS_FAR / 65535`), which the floor stays above. Source: tuned on debug captures of the base room
+// with the segway, the kotatsu and the bed, by the smallest values that left no acne on them.
 const BIAS_FLOOR: f32 = 0.04;
 const BIAS_PER_DISTANCE: f32 = 0.002;
-// How much more a receiver is lifted where the light grazes it: up to this many times the bias, scaled by how far the
-// surface is turned from facing the light. Source: tuned with the biases above.
-const GRAZING_BIAS: f32 = 1.5;
-// The most a sloped receiver's bias may reach, as a share of its distance from the light, so a surface the light barely
-// touches is not lifted far off its shadow (peter-panning): at 0.12 a receiver is lifted by at most 12% of its
-// distance. Source: tuned on the same captures.
-const MAX_SLOPE_BIAS: f32 = 0.12;
-// The texels the slope bias covers: the smooth filter reaches two texels each side of a receiver, so three leave one
-// over for the receiver's own texel.
-const FILTER_TEXELS: f32 = 3.0;
+// The texels the smooth filter reads to each side of a receiver.
+const FILTER_REACH: f32 = 2.0;
 // How far apart, in texels, the four smooth comparisons of a rigid shadow sit along each axis: their average widens the
 // kernel from a four by four texel footprint to seven by seven, which hides the steps of a long silhouette that runs
-// close to a texel row, as on the rail of a table, at the cost of a softer shadow edge. The slope bias grows by the
-// same texels. Source: tuned by eye on the debug capture of a report that showed the steps (update 365), where 1 and 2
-// left them visible and 3 removed them.
+// close to a texel row, as on the rail of a table, at the cost of a softer shadow edge. A receiver is lifted by the
+// texels this adds to the reach. Source: tuned by eye on the debug capture of a report that showed the steps (update
+// 365), where 1 and 2 left them visible and 3 removed them.
 const RIGID_SPREAD: f32 = 3.0;
 // Where the surface's turn from the light fades the direct light, as the cosine of the angle it faces the light at:
 // none lost above the second number, all lost below the first, the original's wrap-around of about 70 to 100 degrees
@@ -73,19 +60,36 @@ fn smooth_depth(map: texture_depth_2d, origin: vec2f, pixel: vec2f, size: vec2f,
     return (a * w0.x * w0.y + b * w1.x * w0.y + c * w0.x * w1.y + d * w1.x * w1.y) * (1.0 / 16.0);
 }
 
-// A comparison reads texels around the receiver. Bias by the receiving plane's depth change across the `texels` the
-// filter reaches, one texel spanning `2 * tan_half / size` of the depth, so a sloped surface does not shadow itself in
-// regular stripes. `transverse` is the normal's part across the view. Returns the distance of the receiver at `depth`,
-// moved that much towards the light.
-fn sloped(transverse: f32, depth: f32, normal_span: f32, size: f32, tan_half: f32, texels: f32) -> f32 {
-    let slope = min(MAX_SLOPE_BIAS, texels * transverse * tan_half * depth / max(size * abs(normal_span), 1e-4));
-    return depth / (1.0 + slope);
+// The point to compare for a receiver at `p`: moved off its surface along the shading normal `n`, by the `reach` of the
+// filter in texels of `texel` room units and less where the surface faces the light (`sine` of the angle between them).
+// The comparisons around it then read the surface's own depth behind it, at any slope. A depth bias that does the same
+// grows with the tangent of the slope, past the gap between a steep surface and what covers it, and it changes from
+// one triangle to the next, so each triangle of a quilt under a table top would lose the shadow at a height of its own.
+fn lifted(p: vec3f, n: vec3f, sine: f32, texel: f32, reach: f32) -> vec3f {
+    return p + n * (texel * reach * sine);
+}
+
+// The distance along a face or view to compare for a receiver at `depth`.
+fn biased(depth: f32) -> f32 {
+    return depth - max(BIAS_FLOOR, depth * BIAS_PER_DISTANCE);
+}
+
+// The size in room units of a texel of rigid face `index` at `depth` along it, on the axis with the larger texels. The
+// face must hold casters.
+fn rigid_texel(index: u32, depth: f32) -> f32 {
+    let scale = shadow_frame.crops[index].zw * ATLAS_TILES[index].zw;
+    return 2.0 * depth / min(scale.x, scale.y);
 }
 
 // The smooth depth comparison for the shadows of fixed geometry. A receiver outside the rectangle of its face that
 // holds casters has none between it and the light.
-fn rigid_visibility(ray: vec3f, near: f32, n: vec3f, normal_span: f32) -> f32 {
-    let face = cube_projection(ray);
+fn rigid_visibility(p: vec3f, n: vec3f, sine: f32) -> f32 {
+    let light = shadow_frame.light.xyz;
+    let surface = cube_projection(p - light);
+    if shadow_frame.crops[u32(surface.w)].z == 0.0 { return 1.0; }
+    let texel = rigid_texel(u32(surface.w), surface.z);
+    // The lifted point may lie in the next face of the cube.
+    let face = cube_projection(lifted(p, n, sine, texel, FILTER_REACH + 0.5 * RIGID_SPREAD) - light);
     let face_index = u32(face.w);
     let crop = shadow_frame.crops[face_index];
     let tile = ATLAS_TILES[face_index];
@@ -93,32 +97,28 @@ fn rigid_visibility(ray: vec3f, near: f32, n: vec3f, normal_span: f32) -> f32 {
     let across = vec2f(face.x * 2.0 - 1.0, 1.0 - face.y * 2.0);
     let edge = (across - crop.xy) * crop.zw;
     if crop.z == 0.0 || any(abs(edge) > vec2f(1.0)) { return 1.0; }
-    // The texel with the most of the face's angle, which sets the bias.
-    let size = min(crop.z * tile.z, crop.w * tile.w);
-    let a = abs(n);
-    let transverse = a.x + a.y + a.z - a[face_index >> 1u];
-    let biased = atlas_depth(sloped(transverse, face.z * near, normal_span, size, 1.0, FILTER_TEXELS + RIGID_SPREAD));
+    let depth = atlas_depth(biased(face.z));
     let at = (vec2f(edge.x, -edge.y) * 0.5 + vec2f(0.5)) * tile.zw;
     let s = 0.5 * RIGID_SPREAD;
-    return 0.25 * (smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, -s), tile.zw, biased)
-        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, -s), tile.zw, biased)
-        + smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, s), tile.zw, biased)
-        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, s), tile.zw, biased));
+    return 0.25 * (smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, -s), tile.zw, depth)
+        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, -s), tile.zw, depth)
+        + smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, s), tile.zw, depth)
+        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, s), tile.zw, depth));
 }
 
 // The same smooth comparison in the view of the moving casters. A receiver outside the view is beyond its casters.
-fn moving_visibility(index: u32, p: vec4f, near: f32, n: vec3f, normal_span: f32) -> f32 {
+fn moving_visibility(index: u32, p: vec3f, n: vec3f, sine: f32) -> f32 {
     let caster = shadow_frame.views[index];
-    let depth = dot(caster.depth, p);
-    if depth <= ATLAS_NEAR { return 1.0; }
-    let view = vec2f(dot(caster.x, p), -dot(caster.y, p)) / depth;
-    if any(abs(view) > vec2f(1.0)) { return 1.0; }
     let tile = VIEW_TILES[index];
     let size = tile.z;
-    let tan_half = inverseSqrt(dot(caster.x.xyz, caster.x.xyz));
-    let transverse = (abs(dot(n, caster.x.xyz)) + abs(dot(n, caster.y.xyz))) * tan_half;
-    let biased = atlas_depth(sloped(transverse, depth * near, normal_span, size, tan_half, FILTER_TEXELS));
-    return smooth_depth(moving_depth, tile.xy, (view * 0.5 + 0.5) * size, vec2f(size), biased);
+    let texel = caster.fit.z * dot(caster.depth, vec4f(p, 1.0));
+    let q = vec4f(lifted(p, n, sine, texel, FILTER_REACH), 1.0);
+    let depth = dot(caster.depth, q);
+    if depth <= ATLAS_NEAR { return 1.0; }
+    let view = vec2f(dot(caster.x, q), -dot(caster.y, q)) / depth;
+    if any(abs(view) > vec2f(1.0)) { return 1.0; }
+    let stored = clamp(caster.fit.x + caster.fit.y / biased(depth), 0.0, 1.0);
+    return smooth_depth(moving_depth, tile.xy, (view * 0.5 + 0.5) * size, vec2f(size), stored);
 }
 
 // No map reads when the lamp-to-receiver segment clears the caster sphere, including the filter footprint.
@@ -139,9 +139,9 @@ fn in_shadow_cone(bounds: vec4f, ray: vec3f) -> bool {
 const SHADOW_LEAK: vec3f = vec3f(0.108, 0.245, 0.208);
 
 // The share of the direct light a surface keeps by how it is turned from the light: all of it within about 70 degrees
-// of facing the light, none past about 100 degrees, in between smoothly. The
-// original's light wraps around a body, so a surface turned from the light is still lit and this ramp darkens it as a
-// shadow does; it is the same shade, so the terminator shows no seam.
+// of facing the light, none past about 100 degrees, in between smoothly. The original's light wraps around a body, so a
+// surface turned from the light is still lit and this ramp darkens it as a shadow does; it is the same shade, so the
+// terminator shows no seam.
 fn turned_from_light(facing_light: f32) -> f32 {
     return smoothstep(TERMINATOR_FROM, TERMINATOR_TO, facing_light);
 }
@@ -171,8 +171,7 @@ fn room_shadowed(input: PixelLitOutput) -> vec4f {
     let light = direct_light(input.lit_position, normal, input.light_position, frame.lights[draw.indices.y].rgba);
     let global = input.global_multiplier != 0u;
     let full = texel * source_diffuse(light, draw.ambient.xyz, input.color, global);
-    let kind = draw.indices.z & KIND_MASK;
-    let actor = (draw.indices.z >> ACTOR_SHIFT) != 0u;
+    let kind = draw.indices.z;
     if kind == 0u { return full; }
     let lit = vec4f(input.lit_position, 1.0);
     let p = vec3f(dot(draw.lit_to_world[0], lit), dot(draw.lit_to_world[1], lit), dot(draw.lit_to_world[2], lit));
@@ -194,39 +193,18 @@ fn room_shadowed(input: PixelLitOutput) -> vec4f {
         n = select(n, -n, dot(n, facing) < 0.0);
     }
     let ray = p - shadow_frame.light.xyz;
-    let span = length(ray);
-    var visible = 1.0;
-    let normal_span = dot(n, ray);
-    // A surface that stands in a depth map is compared with its own triangles there, which slope as the triangles do
-    // and not as the smooth normal says: the smooth normal of a bumpy body understates the slope between bumps, and
-    // the body shadows itself in streaks. The steeper of the two slopes biases it. A skinned or cloth receiver is in no
-    // map it samples, so its normal stays smooth.
-    let slope_normal = select(facing, n, kind == DEFORMING_RECEIVER);
-    let slope_span = select(min(abs(dot(facing, ray)), abs(normal_span)), normal_span, kind == DEFORMING_RECEIVER);
-    if span > 0.02 {
-        // Compare a point moved towards the light, by more where the light grazes the surface.
-        let bias = max(BIAS_FLOOR, span * BIAS_PER_DISTANCE) * (1.0 + GRAZING_BIAS * (1.0 - abs(slope_span / span)));
-        let near = 1.0 - bias / span;
-        // The original's light wraps around a body: a surface turned from the light still gets about half of it at
-        // the terminator. So a shadow must not stop at the terminator either, or it ends in a straight line down
-        // the body. A fixed receiver stands in the rigid map, which would shadow its far side with itself, so the
-        // rigid map is read on the side facing the light only; a moved receiver is in its own view too, so it takes
-        // the views on that side only, and every other receiver takes them on both.
-        let lit_side = normal_span < 0.0;
-        if shadow_frame.counts.x != 0u && lit_side {
-            visible = rigid_visibility(ray, near, slope_normal, slope_span);
-        }
-        let skipped = select(0u, shadow_frame.counts.z, kind == DEFORMING_RECEIVER)
-            | select(0u, shadow_frame.counts.w, actor);
+    let facing_light = -dot(n, ray) / max(length(ray), 1e-3);
+    // A receiver is a caster too, and its map shadows its far side with itself. The ramp has already taken the direct
+    // light there, so the maps are read only where some of it is left, and the two shades meet without a seam.
+    var visible = turned_from_light(facing_light);
+    if visible > 0.0 {
+        let sine = sqrt(max(1.0 - facing_light * facing_light, 0.0));
+        if shadow_frame.counts.x != 0u { visible *= rigid_visibility(p, n, sine); }
         for (var index = 0u; index < shadow_frame.counts.y; index++) {
-            let shadowing = ((skipped >> index) & 1u) == 0u && (lit_side || kind != MOVED_RECEIVER);
-            if shadowing && in_shadow_cone(shadow_frame.views[index].bounds, ray) {
-                visible *= moving_visibility(index, vec4f(p, 1.0), near, slope_normal, slope_span);
+            if in_shadow_cone(shadow_frame.views[index].bounds, ray) {
+                visible *= moving_visibility(index, p, n, sine);
             }
         }
-    }
-    if kind != DEFORMING_RECEIVER && span > 0.02 {
-        visible *= turned_from_light(-normal_span / span);
     }
     // Skinned and cloth surfaces fold and bend, so the direction a lookup offset along their normal takes changes from
     // one fold to the next, and so would the occlusion.

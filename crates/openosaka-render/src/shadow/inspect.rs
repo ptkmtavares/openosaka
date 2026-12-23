@@ -72,8 +72,9 @@ pub struct MapImage {
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
-    /// `width * height` grey values. A depth map stores the reversed linear depth (`atlas_depth`): white is a caster at
-    /// the light, black the far plane and whatever nothing drew. The occlusion map: white is fully occluded.
+    /// `width * height` grey values. The rigid map stores the reversed linear depth (`atlas_depth`): white is a caster at
+    /// the light, black the far plane and whatever nothing drew. Each view of the moving map goes from white at the near
+    /// side of its casters to black at the far side. The occlusion map: white is fully occluded.
     pub grey: Vec<u8>,
 }
 

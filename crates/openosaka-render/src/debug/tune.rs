@@ -25,12 +25,10 @@ pub struct Tunable {
 }
 
 /// Every tunable constant, in the order of the shader.
-pub const TUNABLES: [Tunable; 8] = [
+pub const TUNABLES: [Tunable; 6] = [
     Tunable { name: "BIAS_FLOOR", min: 0.0, max: 1.0 },
     Tunable { name: "BIAS_PER_DISTANCE", min: 0.0, max: 0.1 },
-    Tunable { name: "GRAZING_BIAS", min: 0.0, max: 10.0 },
-    Tunable { name: "MAX_SLOPE_BIAS", min: 0.0, max: 1.0 },
-    Tunable { name: "FILTER_TEXELS", min: 0.0, max: 16.0 },
+    Tunable { name: "FILTER_REACH", min: 0.0, max: 16.0 },
     Tunable { name: "RIGID_SPREAD", min: 0.0, max: 16.0 },
     Tunable { name: "TERMINATOR_FROM", min: -1.0, max: 1.0 },
     Tunable { name: "TERMINATOR_TO", min: -1.0, max: 1.0 },
@@ -165,8 +163,8 @@ mod tests {
 
     #[test]
     fn a_whole_number_override_is_still_a_float_literal() {
-        let tuned = apply_values(SCENE_SHADOWS_SHADER, &[("FILTER_TEXELS", 4.0)]);
-        assert!(tuned.contains("const FILTER_TEXELS: f32 = 4.0;"), "WGSL would read `4` as an integer");
+        let tuned = apply_values(SCENE_SHADOWS_SHADER, &[("FILTER_REACH", 4.0)]);
+        assert!(tuned.contains("const FILTER_REACH: f32 = 4.0;"), "WGSL would read `4` as an integer");
     }
 
     #[test]

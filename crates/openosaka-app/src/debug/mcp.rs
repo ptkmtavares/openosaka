@@ -329,7 +329,7 @@ impl Server {
     }
 
     #[tool(
-        description = "One room shadow map as a grey PNG, after drawing the current frame: `rigid` (the depth atlas of the fixed geometry, white at the light, black far or undrawn), `moving` (the atlas of the moving casters' views) or `occlusion` (the ambient occlusion volume from above, white fully occluded). Needs graphics.room_shadows on."
+        description = "One room shadow map as a grey PNG, after drawing the current frame: `rigid` (the depth atlas of the fixed geometry, white at the light, black far or undrawn), `moving` (the atlas of the moving casters' views, each white at the near side of its casters and black at the far side) or `occlusion` (the ambient occlusion volume from above, white fully occluded). Needs graphics.room_shadows on."
     )]
     async fn shadow_map(
         &self,
