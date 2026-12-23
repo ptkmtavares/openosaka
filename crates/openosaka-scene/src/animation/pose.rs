@@ -685,7 +685,7 @@ impl<'a> PoseState<'a> {
     }
 
     fn fresh_inner(&self, index: usize, actor: bool) -> Result<math::Mat4, SceneError> {
-        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
+        let node = self.record(index)?;
         let parent = if actor { node.actor_parent } else { node.source_parent };
         let local = self.local_matrix(index)?;
         if let Some(parent) = parent {
@@ -700,7 +700,7 @@ impl<'a> PoseState<'a> {
         if let Some(&(_, matrix)) = memo.iter().find(|(node, _)| *node == index) {
             return Ok(matrix);
         }
-        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
+        let node = self.record(index)?;
         let local = self.local_matrix(index)?;
         let matrix = match node.actor_parent {
             Some(parent) => math::multiply(&local, &self.fresh_memo_inner(parent, memo)?),
@@ -711,7 +711,7 @@ impl<'a> PoseState<'a> {
     }
 
     fn global_inner(&mut self, index: usize, epoch: u64) -> Result<math::Mat4, SceneError> {
-        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
+        let node = self.record(index)?;
         if let Some((stamp, matrix)) = self.global_cache[index] {
             if stamp == epoch {
                 return Ok(matrix);
@@ -730,7 +730,7 @@ impl<'a> PoseState<'a> {
     }
 
     fn local_matrix(&self, index: usize) -> Result<math::Mat4, SceneError> {
-        let node = self.nodes.get(index).ok_or(SceneError::OutOfRange { what: "pose node", index })?;
+        let node = self.record(index)?;
         if let Some(matrix) = node.local_override {
             return Ok(matrix);
         }
@@ -751,11 +751,23 @@ impl<'a> PoseState<'a> {
     }
 
     fn node(&self, id: PoseNodeId) -> Result<&PoseNode<'a>, SceneError> {
-        self.nodes.get(id.0).ok_or(SceneError::OutOfRange { what: "pose node", index: id.0 })
+        self.record(id.0)
+    }
+
+    // Both lookups build their error only on the way out: these run for every node of every pass, and an error built
+    // ahead (`ok_or`) is dropped, a call, on each success.
+    fn record(&self, index: usize) -> Result<&PoseNode<'a>, SceneError> {
+        let Some(node) = self.nodes.get(index) else {
+            return Err(SceneError::OutOfRange { what: "pose node", index });
+        };
+        Ok(node)
     }
 
     fn node_mut(&mut self, id: PoseNodeId) -> Result<&mut PoseNode<'a>, SceneError> {
-        self.nodes.get_mut(id.0).ok_or(SceneError::OutOfRange { what: "pose node", index: id.0 })
+        let Some(node) = self.nodes.get_mut(id.0) else {
+            return Err(SceneError::OutOfRange { what: "pose node", index: id.0 });
+        };
+        Ok(node)
     }
 
     pub(super) fn imported_record_tag(&self, node: PoseNodeId) -> Option<u32> {
