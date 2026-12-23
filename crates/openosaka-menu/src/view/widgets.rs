@@ -115,14 +115,16 @@ fn button_with(
     ui.painter().rect_stroke(rect, height / 2.0, Stroke::new(tokens::STROKE_CONTROL, rim), StrokeKind::Inside);
     let mut x = rect.center().x - content / 2.0;
     let top = |galley: &egui::Galley| rect.center().y - galley.size().y / 2.0;
+    // A mark between words is centred on their ink, which sits above the middle of the line box.
+    let mut icon_y = rect.center().y;
     if let Some(lead) = lead {
+        icon_y = top(&lead) + lead.mesh_bounds.center().y;
         let pos = pos2(x, top(&lead));
         ui.painter().galley_with_override_text_color(pos, lead, ink);
         x += lead_width;
     }
     if let Some(mark) = &mark {
-        let target =
-            egui::Rect::from_center_size(pos2(x + BUTTON_ICON / 2.0, rect.center().y), vec2(BUTTON_ICON, BUTTON_ICON));
+        let target = egui::Rect::from_center_size(pos2(x + BUTTON_ICON / 2.0, icon_y), vec2(BUTTON_ICON, BUTTON_ICON));
         icons::paint_icon(ui.painter(), target, mark.icon, mark.ink.unwrap_or(ink), 1.0);
         x += icon_width;
     }

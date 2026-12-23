@@ -134,20 +134,21 @@ pub(crate) const INFO: &[Part] = &[
         true,
     ),
 ];
-/// Warning symbol.
+/// Warning symbol. It sits 1.2 units above the box's middle: rounding trims its sharp apex and not its flat base, so
+/// this is where the painted triangle is centred.
 pub(crate) const WARN: &[Part] = &[
-    Part::Round(&[M(12.0, 2.0), L(23.0, 22.0), L(1.0, 22.0), Z], TRIANGLE_ROUND, false),
+    Part::Round(&[M(12.0, 0.8), L(23.0, 20.8), L(1.0, 20.8), Z], TRIANGLE_ROUND, false),
     Part::Round(
         &[
-            M(11.0, 9.0),
-            L(13.0, 9.0),
-            L(13.0, 15.0),
-            L(11.0, 15.0),
+            M(11.0, 7.8),
+            L(13.0, 7.8),
+            L(13.0, 13.8),
+            L(11.0, 13.8),
             Z,
-            M(11.0, 17.0),
-            L(13.0, 17.0),
-            L(13.0, 19.0),
-            L(11.0, 19.0),
+            M(11.0, 15.8),
+            L(13.0, 15.8),
+            L(13.0, 17.8),
+            L(11.0, 17.8),
             Z,
         ],
         BAR_ROUND,
