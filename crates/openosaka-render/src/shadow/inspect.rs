@@ -1,5 +1,5 @@
-//! What the debug tools can see of the room shadows: their sizes, the crops of the rigid atlas and how many texels
-//! each face spends on the room, and the maps themselves as grey images.
+//! What the debug tools can see of the room shadows: their sizes, the views of each atlas and how many texels each spends
+//! on the room, and the maps themselves as grey images.
 //!
 //! The statistics are computed from the pass's own state. The maps are read back from textures that carry `COPY_SRC`
 //! only when the scene was built with `SceneQuality::inspect_shadows`, so a window never pays for it.
@@ -8,25 +8,46 @@ use std::sync::mpsc;
 use super::{
     ShadowPass,
     ambient::{VOLUME, volume_bytes},
-    crop::{ATLAS_SIZE, ATLAS_TILES, FACES},
     maps::DEPTH_BYTES,
-    views::VIEW_ATLAS,
+    shell::RIGID_ATLAS,
+    views::{CasterViews, MOVING_ATLAS},
 };
 use crate::{RenderError, context::GpuContext};
 
-/// How one face of the rigid atlas is laid out.
+/// One view of the light in an atlas.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FaceStats {
-    /// The face's tile in the atlas: left, top, width and height in texels.
+pub struct ViewStats {
+    /// The view's tile in the atlas: left, top, width and height in texels.
     pub tile: [u32; 4],
-    /// Whether the face holds no caster, so it is not drawn and its receivers read as lit.
-    pub empty: bool,
-    /// The centre of the rectangle of the face the tile holds, in `x / z` and `y / z` of the face.
-    pub crop_centre: [f32; 2],
-    /// The rectangle's scale: 2 over its width and height in the same units.
-    pub crop_scale: [f32; 2],
-    /// Texels across one unit of `x / z` and of `y / z`, near the face's centre: how finely the face samples the room.
+    /// Texels across one unit of `x / depth` and of `y / depth` in the view: how finely it samples the room.
     pub texels_per_tangent: [f32; 2],
+}
+
+/// One atlas of the room shadows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AtlasStats {
+    /// Vertices of the casters it holds.
+    pub vertices: usize,
+    /// Its width and height in texels.
+    pub size: [u32; 2],
+    /// Its bytes on the GPU.
+    pub bytes: u64,
+    /// The views in use.
+    pub views: Vec<ViewStats>,
+}
+
+impl AtlasStats {
+    fn new(vertices: usize, size: [u32; 2], views: &CasterViews) -> Self {
+        let views = views.views().iter();
+        Self {
+            vertices,
+            size,
+            bytes: u64::from(size[0]) * u64::from(size[1]) * DEPTH_BYTES,
+            views: views
+                .map(|view| ViewStats { tile: view.tile, texels_per_tangent: view.texels_per_tangent() })
+                .collect(),
+        }
+    }
 }
 
 /// The room shadows' sizes and layout, as the last frame left them.
@@ -34,30 +55,23 @@ pub struct FaceStats {
 pub struct ShadowStats {
     /// The light the maps were drawn for; `None` before a frame with a light.
     pub light: Option<[f32; 3]>,
-    /// Vertices of the rigid casters the atlas draws.
-    pub rigid_vertices: usize,
-    /// Vertices of the moving casters drawn into the views every frame.
-    pub moving_vertices: usize,
-    /// The views of moving casters in use this frame.
-    pub views_active: usize,
+    /// The atlas of the casters that stand still: the views of the furniture, then the cube faces for
+    /// the rest of the room.
+    pub rigid: AtlasStats,
     /// How many times the rigid atlas was drawn: it is drawn again only when the rigid set or the light changes.
     pub rigid_draws: u64,
-    /// The rigid atlas's width and height in texels.
-    pub rigid_atlas: [u32; 2],
-    /// The six faces of the rigid atlas, in the order of the cube projection.
-    pub faces: [FaceStats; FACES],
-    /// The side of the square atlas the moving casters' views share, in texels.
-    pub moving_atlas: u32,
+    /// The atlas of the moving casters, drawn every frame.
+    pub moving: AtlasStats,
     /// The occlusion volume's width, height and depth in voxels.
     pub volume: [u32; 3],
-    /// Bytes on the GPU of the rigid atlas, the moving atlas and the occlusion volume.
-    pub bytes: [u64; 3],
+    /// Bytes on the GPU of the occlusion volume.
+    pub volume_bytes: u64,
 }
 
 /// A map of the room shadows that [`GpuContext::read_shadow_map`] can read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowMap {
-    /// The rigid atlas: the depth of the rigid casters seen from the light, six faces in their tiles.
+    /// The atlas of the views of the casters that stand still.
     Rigid,
     /// The atlas of the moving casters' views.
     Moving,
@@ -72,42 +86,23 @@ pub struct MapImage {
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
-    /// `width * height` grey values. The rigid map stores the reversed linear depth (`atlas_depth`): white is a caster at
-    /// the light, black the far plane and whatever nothing drew. Each view of the moving map goes from white at the near
-    /// side of its casters to black at the far side. The occlusion map: white is fully occluded.
+    /// `width * height` grey values. Each view of a depth map goes from white at the near side of its
+    /// casters to black at the far side, which is also what nothing drew. The occlusion map: white is fully occluded.
     pub grey: Vec<u8>,
 }
 
 impl ShadowPass {
     /// The layout and sizes of the maps.
     pub(crate) fn stats(&self) -> ShadowStats {
-        let faces = std::array::from_fn(|face| {
-            let tile = ATLAS_TILES[face];
-            let crop = self.crops[face];
-            FaceStats {
-                tile,
-                empty: crop.is_empty(),
-                crop_centre: crop.centre,
-                crop_scale: crop.scale,
-                texels_per_tangent: [tile[2] as f32 * crop.scale[0] * 0.5, tile[3] as f32 * crop.scale[1] * 0.5],
-            }
-        });
         let triangles = &self.triangles.triangles;
+        let moving = triangles.moving.len() + triangles.moved.len();
         ShadowStats {
             light: self.light,
-            rigid_vertices: triangles.rigid.len(),
-            moving_vertices: triangles.moving.len() + triangles.moved.len(),
-            views_active: self.views.active().len(),
+            rigid: AtlasStats::new(triangles.rigid.len(), RIGID_ATLAS, &self.rigid_views),
             rigid_draws: self.maps.rigid_draws(),
-            rigid_atlas: ATLAS_SIZE,
-            faces,
-            moving_atlas: VIEW_ATLAS,
+            moving: AtlasStats::new(moving, [MOVING_ATLAS; 2], &self.moving_views),
             volume: VOLUME.map(|side| side as u32),
-            bytes: [
-                u64::from(ATLAS_SIZE[0]) * u64::from(ATLAS_SIZE[1]) * DEPTH_BYTES,
-                u64::from(VIEW_ATLAS) * u64::from(VIEW_ATLAS) * DEPTH_BYTES,
-                volume_bytes(),
-            ],
+            volume_bytes: volume_bytes(),
         }
     }
 
@@ -252,24 +247,20 @@ mod tests {
             context.draw(&mut presenter, assets, scene, None).unwrap();
             let stats = context.shadow_stats().expect("the frame built the room shadows");
             assert_eq!(stats.rigid_draws, 1);
-            assert!(stats.rigid_vertices > 0 && stats.light.is_some());
-            let atlas = stats.rigid_atlas.map(u64::from);
-            assert_eq!(stats.bytes[0], atlas[0] * atlas[1] * 2, "a 16-bit texel is two bytes");
+            assert!(stats.rigid.vertices > 0 && stats.light.is_some());
+            let size = stats.rigid.size.map(u64::from);
+            assert_eq!(stats.rigid.bytes, size[0] * size[1] * 2, "a 16-bit texel is two bytes");
             let rigid = context.read_shadow_map(ShadowMap::Rigid).unwrap();
-            assert_eq!([rigid.width, rigid.height], stats.rigid_atlas);
-            assert!(rigid.grey.iter().any(|depth| *depth > 0), "the casters wrote depth");
-            let drawn: Vec<_> = stats.faces.iter().filter(|face| !face.empty).collect();
-            assert!(!drawn.is_empty(), "the room has casters below the light");
-            for face in &drawn {
-                assert!(face.texels_per_tangent.iter().all(|texels| *texels > 0.0), "{face:?}");
-            }
-            for face in stats.faces.iter().filter(|face| face.empty) {
-                let [x, y, width, height] = face.tile;
-                let untouched = (y..y + height).all(|row| {
+            assert_eq!([rigid.width, rigid.height], stats.rigid.size);
+            assert!(!stats.rigid.views.is_empty(), "the room has casters");
+            for view in &stats.rigid.views {
+                assert!(view.texels_per_tangent.iter().all(|texels| *texels > 0.0), "{view:?}");
+                let [x, y, width, height] = view.tile;
+                let drawn = (y..y + height).any(|row| {
                     let start = (row * rigid.width + x) as usize;
-                    rigid.grey[start..start + width as usize].iter().all(|depth| *depth == 0)
+                    rigid.grey[start..start + width as usize].iter().any(|depth| *depth > 0)
                 });
-                assert!(untouched, "an empty face is not drawn: {face:?}");
+                assert!(drawn, "the casters wrote depth into {view:?}");
             }
             let occlusion = context.read_shadow_map(ShadowMap::Occlusion).unwrap();
             assert_eq!(occlusion.grey.len(), (occlusion.width * occlusion.height) as usize);

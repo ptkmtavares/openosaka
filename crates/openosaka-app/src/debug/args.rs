@@ -199,7 +199,7 @@ pub(crate) struct WorldOptions {
 /// `--tune`, for the commands that draw frames.
 #[derive(Args, Clone, Debug, Default)]
 pub(crate) struct TuneArgs {
-    /// Change a shader constant of the offscreen renderer for this run, e.g. `--tune RIGID_SPREAD=2`; repeatable.
+    /// Change a shader constant of the offscreen renderer for this run, e.g. `--tune FILTER_REACH=2`; repeatable.
     /// `debug capture` also takes it in a variant as `tune.NAME=VALUE`. The `render_tune` tool lists the constants with
     /// their defaults and ranges; the window never sees a tuning
     #[arg(long = "tune", value_name = "NAME=VALUE", value_parser = parse_key_value)]

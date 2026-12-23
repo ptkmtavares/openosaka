@@ -1,5 +1,25 @@
-// The lighting comparison's radial depth: the distance from the light to each fragment, drawn into a face of the
-// shadow atlas's projection (`shadow/atlas.wgsl`).
+// The lighting comparison's radial depth: the distance from the light to each fragment, drawn into a face of the cube
+// around it.
+
+// The light's position and the face's number.
+struct Face {
+    light: vec4f,
+    index: vec4f,
+}
+@group(0) @binding(0) var<uniform> face: Face;
+
+fn face_space(d: vec3f) -> vec3f {
+    var p: vec3f;
+    switch u32(face.index.x) {
+        case 0u: { p = vec3f(-d.z, d.y, d.x); }
+        case 1u: { p = vec3f(d.z, d.y, -d.x); }
+        case 2u: { p = vec3f(d.x, -d.z, d.y); }
+        case 3u: { p = vec3f(d.x, d.z, -d.y); }
+        case 4u: { p = vec3f(d.x, d.y, d.z); }
+        default: { p = vec3f(-d.x, d.y, -d.z); }
+    }
+    return p;
+}
 
 struct VertexOut {
     @builtin(position) clip: vec4f,

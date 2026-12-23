@@ -25,11 +25,10 @@ pub struct Tunable {
 }
 
 /// Every tunable constant, in the order of the shader.
-pub const TUNABLES: [Tunable; 6] = [
+pub const TUNABLES: [Tunable; 5] = [
     Tunable { name: "BIAS_FLOOR", min: 0.0, max: 1.0 },
     Tunable { name: "BIAS_PER_DISTANCE", min: 0.0, max: 0.1 },
     Tunable { name: "FILTER_REACH", min: 0.0, max: 16.0 },
-    Tunable { name: "RIGID_SPREAD", min: 0.0, max: 16.0 },
     Tunable { name: "TERMINATOR_FROM", min: -1.0, max: 1.0 },
     Tunable { name: "TERMINATOR_TO", min: -1.0, max: 1.0 },
 ];
@@ -148,14 +147,14 @@ mod tests {
 
     #[test]
     fn an_override_rewrites_its_own_constant_and_nothing_else() {
-        let tuned = apply_values(SCENE_SHADOWS_SHADER, &[("RIGID_SPREAD", 5.5), ("BIAS_FLOOR", 0.0001)]);
+        let tuned = apply_values(SCENE_SHADOWS_SHADER, &[("FILTER_REACH", 5.5), ("BIAS_FLOOR", 0.0001)]);
         let changed: Vec<(&str, &str)> =
             SCENE_SHADOWS_SHADER.lines().zip(tuned.lines()).filter(|(before, after)| before != after).collect();
         assert_eq!(
             changed,
             [
                 ("const BIAS_FLOOR: f32 = 0.04;", "const BIAS_FLOOR: f32 = 0.0001;"),
-                ("const RIGID_SPREAD: f32 = 3.0;", "const RIGID_SPREAD: f32 = 5.5;"),
+                ("const FILTER_REACH: f32 = 2.0;", "const FILTER_REACH: f32 = 5.5;"),
             ]
         );
         assert_eq!(SCENE_SHADOWS_SHADER.lines().count(), tuned.lines().count());
@@ -170,9 +169,9 @@ mod tests {
     #[test]
     fn values_are_checked_before_any_is_kept() {
         let refusals: [(&[(&str, f32)], &str); 4] = [
-            (&[("RIGID_SPREAD", 3.0), ("NOPE", 1.0)], "no tunable `NOPE`"),
-            (&[("RIGID_SPREAD", 99.0)], "RIGID_SPREAD = 99 is outside 0 to 16"),
-            (&[("RIGID_SPREAD", f32::NAN)], "RIGID_SPREAD = NaN"),
+            (&[("FILTER_REACH", 3.0), ("NOPE", 1.0)], "no tunable `NOPE`"),
+            (&[("FILTER_REACH", 99.0)], "FILTER_REACH = 99 is outside 0 to 16"),
+            (&[("FILTER_REACH", f32::NAN)], "FILTER_REACH = NaN"),
             (&[("TERMINATOR_FROM", -1.5)], "TERMINATOR_FROM = -1.5"),
         ];
         for (values, expected) in refusals {
@@ -180,7 +179,7 @@ mod tests {
             let error = checked(&values).unwrap_err().to_string();
             assert!(error.contains(expected), "{error}");
         }
-        let accepted = checked(&[("RIGID_SPREAD".into(), 1.0), ("RIGID_SPREAD".into(), 2.0)]).unwrap();
-        assert_eq!(accepted, [("RIGID_SPREAD", 2.0)], "the later value replaces the earlier");
+        let accepted = checked(&[("FILTER_REACH".into(), 1.0), ("FILTER_REACH".into(), 2.0)]).unwrap();
+        assert_eq!(accepted, [("FILTER_REACH", 2.0)], "the later value replaces the earlier");
     }
 }

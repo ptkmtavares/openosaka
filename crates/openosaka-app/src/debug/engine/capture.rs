@@ -6,7 +6,7 @@ use openosaka_menu::host::{ModsRequest, PresetsRequest, Request, SavesRequest};
 use openosaka_menu::{Area, Menu, Page, PointerEvent, TextRun, WidgetInfo};
 use openosaka_render::{
     GpuContext, GpuProfile, Presenter, RenderOptions, SceneQuality, UiPaint,
-    debug::{HYBRID_COLUMNS, LightingComparison, ShadowMap},
+    debug::{AtlasStats, HYBRID_COLUMNS, LightingComparison, ShadowMap},
 };
 use openosaka_runtime::Frame;
 use openosaka_runtime::saves::Saves;
@@ -80,9 +80,6 @@ fn widget_json(widget: &WidgetInfo) -> serde_json::Value {
 const NO_SHADOWS: &str =
     "the frame has no room shadows: set graphics.room_shadows=true (--set) before the world starts";
 
-/// The cube faces in the order of the rigid atlas's tiles.
-const FACE_NAMES: [&str; 6] = ["+x", "-x", "+y (up)", "-y (down)", "+z", "-z"];
-
 /// The presenter is declared first so it drops before its context.
 struct Gpu {
     presenter: Presenter,
@@ -149,29 +146,21 @@ impl<'s> Capture<'s> {
         let (_, size) = self.draw(session, None)?;
         let gpu = self.gpu(size)?;
         let stats = gpu.context.shadow_stats().ok_or(NO_SHADOWS)?;
-        let faces: Vec<serde_json::Value> = stats
-            .faces
-            .iter()
-            .enumerate()
-            .map(|(index, face)| {
-                serde_json::json!({
-                    "face": FACE_NAMES[index], "tile": face.tile, "empty": face.empty,
-                    "crop_centre": face.crop_centre, "crop_scale": face.crop_scale,
-                    "texels_per_tangent": face.texels_per_tangent,
-                })
+        let atlas = |atlas: &AtlasStats| {
+            let views = atlas.views.iter();
+            let views = views
+                .map(|view| serde_json::json!({ "tile": view.tile, "texels_per_tangent": view.texels_per_tangent }));
+            serde_json::json!({
+                "vertices": atlas.vertices, "atlas": atlas.size, "bytes": atlas.bytes,
+                "views": views.collect::<Vec<_>>(),
             })
-            .collect();
+        };
         Ok(serde_json::json!({
             "light": stats.light,
-            "rigid": {
-                "vertices": stats.rigid_vertices, "draws": stats.rigid_draws, "atlas": stats.rigid_atlas,
-                "faces": faces,
-            },
-            "moving": {
-                "vertices": stats.moving_vertices, "views_active": stats.views_active, "atlas": stats.moving_atlas,
-            },
-            "occlusion_volume": stats.volume,
-            "bytes": { "rigid": stats.bytes[0], "moving": stats.bytes[1], "occlusion": stats.bytes[2] },
+            "rigid": atlas(&stats.rigid),
+            "rigid_draws": stats.rigid_draws,
+            "moving": atlas(&stats.moving),
+            "occlusion": { "volume": stats.volume, "bytes": stats.volume_bytes },
             "updates": session.state().updates,
         }))
     }
@@ -197,7 +186,7 @@ impl<'s> Capture<'s> {
         crate::png::encode(&mut png, (image.width, image.height), &rgba).map_err(|error| error.to_string())?;
         let meaning = match map {
             ShadowMapName::Occlusion => "top-down largest occlusion; white is fully occluded",
-            _ => "reversed linear depth; white is at the light, black is the far plane or undrawn",
+            _ => "depth in each view; white is the near side of its casters, black the far side or undrawn",
         };
         Ok((
             png,

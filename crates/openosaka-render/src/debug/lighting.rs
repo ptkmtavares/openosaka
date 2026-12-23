@@ -23,7 +23,6 @@ use self::{
     world::World,
 };
 use super::lighting_colour;
-use crate::shadow::LIGHT_RADIUS;
 use crate::{
     GpuContext, GpuProfile, RenderError, SceneQuality,
     context::{block_on, with_error_scopes},
@@ -39,6 +38,9 @@ const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Uint;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The number of raster/world timings on the same prepared pose, including the first draw.
 const REPEATS: usize = 7;
+/// Radius of the light in room units, for the soft shadows. Source: tuned by eye on debug captures of the base room, with
+/// no original counterpart.
+const LIGHT_RADIUS: f32 = 16.0;
 /// Shared hemisphere range: spans the supports of the chair without filling the room with ambient shadow.
 const CONTACT_RANGE: f32 = 28.0;
 const READ_DEADLINE: Duration = Duration::from_secs(30);

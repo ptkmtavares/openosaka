@@ -9,25 +9,17 @@ __SHADOW_FRAME__
 
 // Skinned and cloth receivers, which take no room occlusion.
 const DEFORMING_RECEIVER: u32 = __DEFORMING_RECEIVER__u;
-// The tiles of the moving casters' views in their atlas: the corner and the side, in texels.
-__VIEW_TILES__
-// The tile of each face in the rigid atlas: its corner and its size, in texels.
-__ATLAS_TILES__
-
 // The depth a receiver is moved towards the light before a comparison, at least and per unit of its distance: what is
-// left between a surface and its own depth in the map once `lifted` has cleared the slope. Sixteen bits step the depth
-// by 0.031 units (`ATLAS_FAR / 65535`), which the floor stays above. Source: tuned on debug captures of the base room
-// with the segway, the kotatsu and the bed, by the smallest values that left no acne on them.
+// left between a surface and its own depth in the map once `lifted` has cleared the slope. The share per unit is twice
+// the largest step of the stored depth (`DEPTH_RANGE` in `shadow/views.rs`). Source: tuned on debug captures of the
+// base room with the segway, the kotatsu and the bed, by the smallest values that left no acne on them.
 const BIAS_FLOOR: f32 = 0.04;
 const BIAS_PER_DISTANCE: f32 = 0.002;
 // The texels the smooth filter reads to each side of a receiver.
 const FILTER_REACH: f32 = 2.0;
-// How far apart, in texels, the four smooth comparisons of a rigid shadow sit along each axis: their average widens the
-// kernel from a four by four texel footprint to seven by seven, which hides the steps of a long silhouette that runs
-// close to a texel row, as on the rail of a table, at the cost of a softer shadow edge. A receiver is lifted by the
-// texels this adds to the reach. Source: tuned by eye on the debug capture of a report that showed the steps (update
-// 365), where 1 and 2 left them visible and 3 removed them.
-const RIGID_SPREAD: f32 = 3.0;
+// The texels to each side of a receiver that its comparison can read: `FILTER_REACH` for the move off its surface and as
+// many for the filter. `shadow/views.rs` leaves them around what a view frames.
+const LOOKUP_REACH: f32 = 2.0 * FILTER_REACH;
 // Where the surface's turn from the light fades the direct light, as the cosine of the angle it faces the light at:
 // none lost above the second number, all lost below the first, the original's wrap-around of about 70 to 100 degrees
 // either side. Source: the original's light wraps around a body; the numbers are tuned on captures of Osaka's shadow
@@ -60,75 +52,48 @@ fn smooth_depth(map: texture_depth_2d, origin: vec2f, pixel: vec2f, size: vec2f,
     return (a * w0.x * w0.y + b * w1.x * w0.y + c * w0.x * w1.y + d * w1.x * w1.y) * (1.0 / 16.0);
 }
 
-// The point to compare for a receiver at `p`: moved off its surface along the shading normal `n`, by the `reach` of the
-// filter in texels of `texel` room units and less where the surface faces the light (`sine` of the angle between them).
+// The point to compare for a receiver at `p`: moved off its surface along the shading normal `n`, by the texels of
+// `texel` room units the filter reaches, and less where the surface faces the light (`sine` of the angle between them).
 // The comparisons around it then read the surface's own depth behind it, at any slope. A depth bias that does the same
 // grows with the tangent of the slope, past the gap between a steep surface and what covers it, and it changes from
 // one triangle to the next, so each triangle of a quilt under a table top would lose the shadow at a height of its own.
-fn lifted(p: vec3f, n: vec3f, sine: f32, texel: f32, reach: f32) -> vec3f {
-    return p + n * (texel * reach * sine);
+fn lifted(p: vec3f, n: vec3f, sine: f32, texel: f32) -> vec3f {
+    return p + n * (texel * FILTER_REACH * sine);
 }
 
-// The distance along a face or view to compare for a receiver at `depth`.
+// The distance along a view to compare for a receiver at `depth`.
 fn biased(depth: f32) -> f32 {
     return depth - max(BIAS_FLOOR, depth * BIAS_PER_DISTANCE);
 }
 
-// The size in room units of a texel of rigid face `index` at `depth` along it, on the axis with the larger texels. The
-// face must hold casters.
-fn rigid_texel(index: u32, depth: f32) -> f32 {
-    let scale = shadow_frame.crops[index].zw * ATLAS_TILES[index].zw;
-    return 2.0 * depth / min(scale.x, scale.y);
+// Whether the ray `ray.xyz` from the light, minus its length in `ray.w`, passes through view `index`, or close to it.
+fn reaches(index: u32, ray: vec4f) -> bool {
+    return dot(shadow_frame.cones[index], ray) >= 0.0;
 }
 
-// The smooth depth comparison for the shadows of fixed geometry. A receiver outside the rectangle of its face that
-// holds casters has none between it and the light.
-fn rigid_visibility(p: vec3f, n: vec3f, sine: f32) -> f32 {
-    let light = shadow_frame.light.xyz;
-    let surface = cube_projection(p - light);
-    if shadow_frame.crops[u32(surface.w)].z == 0.0 { return 1.0; }
-    let texel = rigid_texel(u32(surface.w), surface.z);
-    // The lifted point may lie in the next face of the cube.
-    let face = cube_projection(lifted(p, n, sine, texel, FILTER_REACH + 0.5 * RIGID_SPREAD) - light);
-    let face_index = u32(face.w);
-    let crop = shadow_frame.crops[face_index];
-    let tile = ATLAS_TILES[face_index];
-    // The face's `x / z` and `y / z`, then the position in the tile from -1 to 1.
-    let across = vec2f(face.x * 2.0 - 1.0, 1.0 - face.y * 2.0);
-    let edge = (across - crop.xy) * crop.zw;
-    if crop.z == 0.0 || any(abs(edge) > vec2f(1.0)) { return 1.0; }
-    let depth = atlas_depth(biased(face.z));
-    let at = (vec2f(edge.x, -edge.y) * 0.5 + vec2f(0.5)) * tile.zw;
-    let s = 0.5 * RIGID_SPREAD;
-    return 0.25 * (smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, -s), tile.zw, depth)
-        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, -s), tile.zw, depth)
-        + smooth_depth(rigid_depth, tile.xy, at + vec2f(-s, s), tile.zw, depth)
-        + smooth_depth(rigid_depth, tile.xy, at + vec2f(s, s), tile.zw, depth));
+// The first view of the casters that stand still that holds the receiver at `p` with its whole comparison, or their count
+// when none does. Every view shows all of them, and the finer ones come first.
+fn rigid_view(p: vec4f, beam: vec4f) -> u32 {
+    var index = 0u;
+    for (; index < shadow_frame.counts.x; index++) {
+        if !reaches(index, beam) { continue; }
+        let depth = dot(shadow_frame.views[index].depth, p);
+        let at = vec2f(dot(shadow_frame.views[index].x, p), dot(shadow_frame.views[index].y, p));
+        if all((vec2f(depth) - abs(at)) * shadow_frame.views[index].tile.zw >= vec2f(2.0 * LOOKUP_REACH * depth)) { break; }
+    }
+    return index;
 }
 
-// The same smooth comparison in the view of the moving casters. A receiver outside the view is beyond its casters.
-fn moving_visibility(index: u32, p: vec3f, n: vec3f, sine: f32) -> f32 {
+// The share of the direct light that the casters of view `index`, drawn into `map`, let through to a receiver at `p`. A
+// receiver outside the view has none of them between it and the light.
+fn visibility(map: texture_depth_2d, index: u32, p: vec3f, n: vec3f, sine: f32) -> f32 {
     let caster = shadow_frame.views[index];
-    let tile = VIEW_TILES[index];
-    let size = tile.z;
-    let texel = caster.fit.z * dot(caster.depth, vec4f(p, 1.0));
-    let q = vec4f(lifted(p, n, sine, texel, FILTER_REACH), 1.0);
+    let q = vec4f(lifted(p, n, sine, caster.fit.z * dot(caster.depth, vec4f(p, 1.0))), 1.0);
     let depth = dot(caster.depth, q);
-    if depth <= ATLAS_NEAR { return 1.0; }
     let view = vec2f(dot(caster.x, q), -dot(caster.y, q)) / depth;
     if any(abs(view) > vec2f(1.0)) { return 1.0; }
     let stored = clamp(caster.fit.x + caster.fit.y / biased(depth), 0.0, 1.0);
-    return smooth_depth(moving_depth, tile.xy, (view * 0.5 + 0.5) * size, vec2f(size), stored);
-}
-
-// No map reads when the lamp-to-receiver segment clears the caster sphere, including the filter footprint.
-fn in_shadow_cone(bounds: vec4f, ray: vec3f) -> bool {
-    if bounds.w == 0.0 { return false; }
-    let center = bounds.xyz - shadow_frame.light.xyz;
-    let along = clamp(dot(center, ray) / max(dot(ray, ray), 1e-6), 0.0, 1.0);
-    let delta = center - along * ray;
-    let reach = bounds.w + shadow_frame.light.w;
-    return dot(delta, delta) <= reach * reach;
+    return smooth_depth(map, caster.tile.xy, (view * 0.5 + 0.5) * caster.tile.zw, caster.tile.zw, stored);
 }
 
 // The share of the direct light a shadow lets through, per channel. It makes the floor in the umbra of a shadow the
@@ -193,17 +158,18 @@ fn room_shadowed(input: PixelLitOutput) -> vec4f {
         n = select(n, -n, dot(n, facing) < 0.0);
     }
     let ray = p - shadow_frame.light.xyz;
-    let facing_light = -dot(n, ray) / max(length(ray), 1e-3);
+    let span = max(length(ray), 1e-3);
+    let facing_light = -dot(n, ray) / span;
     // A receiver is a caster too, and its map shadows its far side with itself. The ramp has already taken the direct
     // light there, so the maps are read only where some of it is left, and the two shades meet without a seam.
     var visible = turned_from_light(facing_light);
     if visible > 0.0 {
         let sine = sqrt(max(1.0 - facing_light * facing_light, 0.0));
-        if shadow_frame.counts.x != 0u { visible *= rigid_visibility(p, n, sine); }
-        for (var index = 0u; index < shadow_frame.counts.y; index++) {
-            if in_shadow_cone(shadow_frame.views[index].bounds, ray) {
-                visible *= moving_visibility(index, p, n, sine);
-            }
+        let beam = vec4f(ray, -span);
+        let fixed = rigid_view(vec4f(p, 1.0), beam);
+        if fixed < shadow_frame.counts.x { visible *= visibility(rigid_depth, fixed, p, n, sine); }
+        for (var index = shadow_frame.counts.x; index < shadow_frame.counts.y; index++) {
+            if reaches(index, beam) { visible *= visibility(moving_depth, index, p, n, sine); }
         }
     }
     // Skinned and cloth surfaces fold and bend, so the direction a lookup offset along their normal takes changes from

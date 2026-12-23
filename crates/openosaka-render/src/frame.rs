@@ -379,7 +379,9 @@ impl GpuContext {
             }
             if let Some(shadow) = &mut primary.shadow {
                 let counts = shadow.moving_vertices().map(|vertices| vertices.len() as u32);
-                shadow.encode(&self.queue, &mut encoder, primary_uniforms.moving_casters(counts));
+                if let Some(casters) = primary_uniforms.frame_casters(counts) {
+                    shadow.encode(&mut encoder, casters);
+                }
             }
             if let Some(timer) = &self.pass_timer {
                 timer.mark(&mut encoder, Mark::Shadows);

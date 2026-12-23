@@ -2,11 +2,11 @@
 
 mod ambient;
 pub(crate) mod casters;
-mod crop;
 pub(crate) mod frame;
 pub(crate) mod inspect;
 pub(crate) mod maps;
 pub(crate) mod mesh;
+mod shell;
 mod source;
 mod views;
 
@@ -14,33 +14,23 @@ use openosaka_scene::scene::{PreparedDraw, PreparedScene, SceneAssets, ShaderFam
 
 use self::{
     ambient::AmbientVolume,
-    casters::{Receiver, TriangleCache, invert_affine},
-    crop::{Crop, FACES, face_crops},
+    casters::{Receiver, Span, TriangleCache, invert_affine},
     frame::{FrameBytes, SHADOW_FRAME_BYTES},
-    maps::{MovingCasters, SceneMaps},
+    maps::{FrameCasters, SceneMaps},
     mesh::RigidMesh,
-    views::CasterViews,
+    shell::FURNITURE,
+    views::{Caster, CasterViews, MOVING},
 };
 use crate::RenderError;
 
-/// The pure functions of the shadow depth maps: the depth the maps store and the cube projection of the rigid atlas.
-pub(crate) const DEPTH_SHADER: &str = include_str!("shadow/depth.wgsl");
-/// The projection of a cube face of the rigid atlas, and the shader that writes its depth.
-pub(crate) const ATLAS_SHADER: &str = include_str!("shadow/atlas.wgsl");
 /// Scene shader code with room shadows, before [`frame::inject`] fills in the numbers it takes from Rust.
-pub(crate) const SCENE_SHADOWS_SHADER: &str =
-    concat!(include_str!("shadow/depth.wgsl"), "\n", include_str!("shaders/room_shadows.wgsl"));
-/// The depth format of the scene's shadow maps. Sixteen bits halve their memory next to `Depth32Float`. A perspective
-/// depth over the whole room is too coarse in them, so the rigid atlas stores a reversed linear one (`atlas_depth`) and
-/// each view of moving casters a perspective one over the depth of its own casters.
+pub(crate) const SCENE_SHADOWS_SHADER: &str = include_str!("shaders/room_shadows.wgsl");
+/// The depth format of the scene's shadow maps. Sixteen bits halve their memory next to `Depth32Float`. They are
+/// fine enough because each view stores the depth over the range of its own casters.
 pub(crate) const DEPTH_MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 /// The format of the ambient occlusion volume: occlusion rather than openness, so a texture nothing was written to
 /// occludes nothing.
 pub(crate) const OCCLUSION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
-/// Emitter radius in room units: how far beyond a view's sphere a receiver may stand and still read it (it widens the
-/// view's cone), which keeps the filter's taps at a silhouette. Source: tuned by eye on debug captures of the base
-/// room, with no original counterpart; the lighting comparison uses the same radius for its soft shadows.
-pub(crate) const LIGHT_RADIUS: f32 = 16.0;
 
 pub(crate) fn shadow_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let texture = |binding| wgpu::BindGroupLayoutEntry {
@@ -108,14 +98,14 @@ pub(crate) struct ShadowPass {
     ambient: AmbientVolume,
     /// Whether the maps can be read back (`SceneQuality::inspect_shadows`).
     inspectable: bool,
-    views: CasterViews,
+    /// The views of the casters that stand still, and the rigid set and light they were made for.
+    rigid_views: CasterViews,
+    rigid_views_for: Option<(u64, [u32; 3])>,
+    moving_views: CasterViews,
     frame: FrameBytes,
     generation: u64,
     pending: bool,
     light: Option<[f32; 3]>,
-    /// Where the rigid casters fall in each face of the light's cube, for the rigid set and light they were made for.
-    crops: [Crop; FACES],
-    crops_for: Option<(u64, [u32; 3])>,
     /// Only shared draws promise that a revision identifies the geometry and light.
     shared_frame: Option<(u64, u64)>,
     moving_dirty: bool,
@@ -129,13 +119,13 @@ impl ShadowPass {
             maps: SceneMaps::new(device, inspectable),
             ambient: AmbientVolume::new(device, inspectable),
             inspectable,
-            views: CasterViews::new(),
+            rigid_views: CasterViews::new(FURNITURE),
+            rigid_views_for: None,
+            moving_views: CasterViews::new(MOVING),
             frame: FrameBytes::new(),
             generation: 0,
             pending: false,
             light: None,
-            crops: [Crop::EMPTY; FACES],
-            crops_for: None,
             shared_frame: None,
             moving_dirty: false,
         }
@@ -177,12 +167,24 @@ impl ShadowPass {
         let rigid_key = self.triangles.update(assets, scene)?;
         let triangles = &self.triangles.triangles;
         let [x, y, z, _] = light.world_position;
+        let light = [x, y, z];
         self.mesh.update(device, queue, &triangles.rigid, rigid_key)?;
-        let crops_for = (rigid_key, [x, y, z].map(f32::to_bits));
-        if self.crops_for != Some(crops_for) {
-            self.crops = face_crops([x, y, z], &triangles.rigid);
-            self.crops_for = Some(crops_for);
+        let views_for = (rigid_key, light.map(f32::to_bits));
+        if self.rigid_views_for != Some(views_for) {
+            let casters = triangles.rigid_spans.iter().map(|span| caster(&triangles.rigid, 0, span));
+            self.rigid_views.update(light, casters);
+            self.rigid_views.see_all(light, &triangles.rigid);
+            self.rigid_views_for = Some(views_for);
         }
+        // The frame uploads the moved casters after the deforming ones.
+        let moved_base = triangles.moving.len() as u32;
+        self.moving_views.update(
+            light,
+            triangles.spans.iter().map(|span| {
+                let (vertices, base) = if span.moved { (&triangles.moved, moved_base) } else { (&triangles.moving, 0) };
+                caster(vertices, base, span)
+            }),
+        );
         self.ambient.update(
             queue,
             &[&triangles.rigid, &triangles.decals, &triangles.resting],
@@ -191,30 +193,22 @@ impl ShadowPass {
         );
         let view = scene.camera.view;
         let eye = |row: usize| -view[row] * view[12] - view[row + 1] * view[13] - view[row + 2] * view[14];
-        self.views.update([x, y, z], triangles);
         let placement = self.ambient.placement();
-        self.frame.set_light([x, y, z], LIGHT_RADIUS);
+        self.frame.set_light(light);
         self.frame.set_eye([eye(0), eye(4), eye(8)]);
-        self.frame.set_counts(!triangles.rigid.is_empty(), self.views.active().len());
-        self.frame.set_crops(&self.crops);
         self.frame.set_ambient(placement.origin, placement.scale);
-        self.frame.set_views(self.views.slots());
-        self.light = Some([x, y, z]);
+        self.frame.set_views(self.rigid_views.views(), self.moving_views.views());
+        self.light = Some(light);
         self.shared_frame = key;
         self.moving_dirty = true;
         self.generation += 1;
         Ok(())
     }
 
-    pub(crate) fn encode(
-        &mut self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        moving: Option<MovingCasters<'_>>,
-    ) {
+    pub(crate) fn encode(&mut self, encoder: &mut wgpu::CommandEncoder, frame: FrameCasters<'_>) {
         if let Some(light) = self.light {
-            let moving = moving.filter(|_| self.moving_dirty).map(|moving| (moving, self.views.draws()));
-            self.maps.encode(queue, encoder, &self.mesh, light, &self.crops, moving);
+            let moving = frame.moving.filter(|_| self.moving_dirty).map(|vertices| (vertices, &self.moving_views));
+            self.maps.encode(encoder, frame.views, (&self.mesh, &self.rigid_views, light), moving);
             self.moving_dirty = false;
         }
     }
@@ -266,10 +260,16 @@ impl ShadowPass {
         self.ambient.bindings()
     }
 
-    /// The layout of the group that binds a frame buffer's caster views to the moving casters' depth pass.
+    /// The layout of the group that binds a frame buffer's caster views to the depth passes.
     pub(crate) fn views_layout(&self) -> &wgpu::BindGroupLayout {
         self.maps.views_layout()
     }
+}
+
+/// The casters of `span` in `vertices`, which start at vertex `base` of their map's buffer.
+fn caster<'a>(vertices: &'a [[f32; 4]], base: u32, span: &Span) -> Caster<'a> {
+    let vertices = vertices.get(span.start as usize..span.end as usize).unwrap_or_default();
+    Caster { vertices, first: base + span.start, actor: span.actor }
 }
 
 /// Rows from the space a fragment lights in to world space. Skins light in view space and cloth in world space.
@@ -324,8 +324,33 @@ mod tests {
         scene.draws.make_mut().push(caster);
     }
 
+    /// The frame of `scene` with a sheet at `height`, unseen by the camera, over its draws: the draws themselves
+    /// flattened and made `width` times as wide.
+    fn covered(assets: &SceneAssets, scene: &mut PreparedScene<'_, '_>, height: f32, width: f32) -> Vec<u8> {
+        let own = scene.draws.len();
+        for index in 0..own {
+            let caster = scene.draws[index].clone();
+            let mut world = caster.world;
+            for (axis, scale) in [(0, width), (1, 0.01), (2, width)] {
+                world[4 * axis..4 * axis + 3].iter_mut().for_each(|value| *value *= scale);
+            }
+            world[13] = height;
+            add_unseen_caster(scene, caster, world);
+        }
+        let image = capture(assets, scene);
+        scene.draws.make_mut().truncate(own);
+        image
+    }
+
     fn brightness(pixel: &[u8]) -> i32 {
         pixel[..3].iter().map(|&channel| i32::from(channel)).sum()
+    }
+
+    /// The pixels clearly brighter in `a` than in `b`: a lost shadow adds a hundred or more to the three channels, and
+    /// the ambient occlusion of another cover up to 15.
+    fn brighter(a: &[u8], b: &[u8]) -> usize {
+        let pixels = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
+        pixels.filter(|(a, b)| brightness(*a) > brightness(*b) + 24).count()
     }
 
     /// The triangles of the kotatsu's quilt are nearly in line with the light, and each took the shadow of the table
@@ -335,32 +360,29 @@ mod tests {
     fn a_steep_surface_is_as_dark_under_a_close_cover_as_under_a_far_one() {
         crate::tests::with_prepared_scene(false, |assets, scene| {
             scene.draws.make_mut().retain(|draw| draw.mesh.name == "kotatsuBodyShape");
-            // The quilt and the table top flattened to a sheet, four times as wide as the kotatsu.
-            let covered = |scene: &mut PreparedScene<'_, '_>, height: f32| {
-                let own = scene.draws.len();
-                for index in 0..own {
-                    let caster = scene.draws[index].clone();
-                    let mut world = caster.world;
-                    for (axis, scale) in [(0, 4.0), (1, 0.01), (2, 4.0)] {
-                        world[4 * axis..4 * axis + 3].iter_mut().for_each(|value| *value *= scale);
-                    }
-                    world[13] = height;
-                    add_unseen_caster(scene, caster, world);
-                }
-                let image = capture(assets, scene);
-                scene.draws.make_mut().truncate(own);
-                image
-            };
             let open = capture(assets, scene);
             // The table top ends 36.9 units above the floor, and the light is 300 above it.
-            let (close, far) = (covered(scene, 40.0), covered(scene, 90.0));
-            let brighter = |a: &[u8], b: &[u8]| {
-                let pixels = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
-                pixels.filter(|(a, b)| brightness(*a) > brightness(*b) + 12).count()
-            };
+            let (close, far) = (covered(assets, scene, 40.0, 4.0), covered(assets, scene, 90.0, 4.0));
             assert!(brighter(&open, &far) > 1000, "the cover shadows the quilt");
             // The close cover also takes some ambient light from the quilt, so it may only be darker.
             assert_eq!(brighter(&close, &far), 0, "pixels the close cover leaves lit");
+        });
+    }
+
+    /// Every view of the casters that stand still draws all of them, also the triangles that reach behind the light.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn a_cover_that_reaches_behind_the_light_shades_as_one_that_does_not() {
+        crate::tests::with_prepared_scene(false, |assets, scene| {
+            scene.draws.make_mut().retain(|draw| draw.mesh.name == "kotatsuBodyShape");
+            // To one side, so that the views look across the room and the wide cover ends behind them.
+            scene.lights.make_mut()[0].world_position = [250.0, 300.0, 0.0, 1.0];
+            let open = capture(assets, scene);
+            let narrow = covered(assets, scene, 90.0, 8.0);
+            let wide = covered(assets, scene, 90.0, 60.0);
+            assert!(brighter(&open, &narrow) > 1000, "the cover shadows the quilt");
+            // The wide cover also takes some ambient light from the quilt, so it may only be darker.
+            assert_eq!(brighter(&wide, &narrow), 0, "pixels the wide cover leaves lit");
         });
     }
 

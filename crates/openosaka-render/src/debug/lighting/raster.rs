@@ -2,7 +2,6 @@ use super::{
     buffers::MeshBuffers,
     shaders::{MASK_FORMAT, common_shader},
 };
-use crate::shadow::{ATLAS_SHADER, DEPTH_SHADER};
 
 /// Texels along a face of the comparison's radial depth maps.
 const SHADOW_SIZE: u32 = 384;
@@ -59,9 +58,7 @@ impl Radial {
         });
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("raster radial depth shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                format!("{DEPTH_SHADER}\n{ATLAS_SHADER}\n{}", include_str!("raster_depth.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(include_str!("raster_depth.wgsl").into()),
         });
         let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("raster depth layout"),

@@ -228,7 +228,7 @@ pub(super) struct ItemKey {
 pub(super) struct RenderTune {
     /// Shader constant name to value, replacing every earlier tuning: `{}` restores every default. Left out, nothing
     /// changes and the answer lists the tunables with their defaults, ranges and values. The constants are those of the
-    /// room shadow shader (`BIAS_FLOOR`, `FILTER_REACH`, `RIGID_SPREAD`, ...); a refused name lists them.
+    /// room shadow shader (`BIAS_FLOOR`, `FILTER_REACH`, `TERMINATOR_TO`, ...); a refused name lists them.
     pub values: Option<BTreeMap<String, f32>>,
 }
 
@@ -325,7 +325,7 @@ impl MenuOpen {
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum ShadowMapName {
-    /// The rigid atlas: the depth of the fixed geometry seen from the light, one tile per cube face.
+    /// The atlas of the views of the casters that stand still.
     Rigid,
     /// The atlas of the moving casters' views.
     Moving,

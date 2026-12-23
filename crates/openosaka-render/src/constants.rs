@@ -7,7 +7,7 @@ use crate::{
     context::with_error_scopes,
     draws::{DrawBindings, RetainedDraws, takes_mod_lights},
     resources::SceneResources,
-    shadow::{casters::Receiver, frame::SHADOW_FRAME_BYTES, inverse_view, lit_to_world, maps::MovingCasters},
+    shadow::{casters::Receiver, frame::SHADOW_FRAME_BYTES, inverse_view, lit_to_world, maps::FrameCasters},
     uploads::Uploads,
 };
 use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
@@ -35,8 +35,8 @@ const DRAW_AMBIENT: usize = DRAW_MATERIAL + ROW_BYTES;
 const DRAW_OBJECT_LIGHT: usize = DRAW_AMBIENT + ROW_BYTES;
 /// Offset of the two texture-coordinate rows (`c91`, `c92`).
 const DRAW_UV: usize = DRAW_OBJECT_LIGHT + ROW_BYTES;
-/// Offset of the index words: the first palette row of the draw, the index of its light, how it receives room shadows
-/// and its first baked rigid triangle.
+/// Offset of the index words: the first palette row of the draw, the index of its light, how it receives room shadows,
+/// and one unused word.
 const DRAW_INDICES: usize = DRAW_UV + 2 * ROW_BYTES;
 /// Offset of the raster row: clip-space XY scale to fit the surface (`[1.0; 2]` for unscaled draws).
 const DRAW_RASTER: usize = DRAW_INDICES + ROW_BYTES;
@@ -434,13 +434,13 @@ impl UniformSlots {
         Ok(())
     }
 
-    /// The contiguous moving caster streams in their already uploaded frame buffer.
-    pub(crate) fn moving_casters(&self, counts: [u32; 2]) -> Option<MovingCasters<'_>> {
+    /// The views of the frame and its contiguous moving caster streams, in their already uploaded frame buffer.
+    pub(crate) fn frame_casters(&self, counts: [u32; 2]) -> Option<FrameCasters<'_>> {
         let shadow = self.shadow.as_ref()?;
         let start = shadow.region.vertices_offset as u64;
         let bytes = counts.into_iter().map(u64::from).sum::<u64>() * ROW_BYTES as u64;
-        (bytes != 0)
-            .then(|| MovingCasters { vertices: self.frame_buffer.slice(start..start + bytes), views: &shadow.views })
+        let moving = (bytes != 0).then(|| self.frame_buffer.slice(start..start + bytes));
+        Some(FrameCasters { views: &shadow.views, moving })
     }
 
     /// The bind groups and palette windows the draws of the scene last prepared are encoded against, with the room

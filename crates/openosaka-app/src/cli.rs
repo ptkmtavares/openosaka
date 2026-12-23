@@ -849,14 +849,14 @@ mod tests {
             "--render",
             "--gpu-passes",
             "--tune",
-            "RIGID_SPREAD=2",
+            "FILTER_REACH=2",
         ]) else {
             panic!("bench")
         };
         assert_eq!(bench.compare, Some(vec![PathBuf::from("old"), PathBuf::from("new")]));
         assert_eq!(
             (bench.rounds, bench.gpu_passes, bench.tune.tune),
-            (3, true, vec![("RIGID_SPREAD".into(), "2".into())])
+            (3, true, vec![("FILTER_REACH".into(), "2".into())])
         );
         assert!(debug(&["bench", "--compare", "only-one"]).is_err(), "two builds are needed");
         assert!(debug(&["bench", "--compare", "a", "b", "--power"]).is_err(), "--power measures one process");

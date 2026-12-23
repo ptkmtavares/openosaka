@@ -322,14 +322,14 @@ impl Server {
     }
 
     #[tool(
-        description = "How the room shadows are laid out in the frame as it is now (it draws one): the light, the vertices each map draws, how many times the rigid atlas was drawn, each cube face's tile, its crop and the texels it spends per unit of angle, and the bytes of every map. Needs graphics.room_shadows on."
+        description = "How the room shadows are laid out in the frame as it is now (it draws one): the light, the vertices each map draws, how many times the rigid atlas was drawn, each view's tile in the rigid and the moving atlas and the texels it spends per unit of tangent, and the bytes of every map. Needs graphics.room_shadows on."
     )]
     async fn shadow_stats(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::ShadowStats).await
     }
 
     #[tool(
-        description = "One room shadow map as a grey PNG, after drawing the current frame: `rigid` (the depth atlas of the fixed geometry, white at the light, black far or undrawn), `moving` (the atlas of the moving casters' views, each white at the near side of its casters and black at the far side) or `occlusion` (the ambient occlusion volume from above, white fully occluded). Needs graphics.room_shadows on."
+        description = "One room shadow map as a grey PNG, after drawing the current frame: `rigid` (the atlas of the views of the casters that stand still), `moving` (the atlas of the views of the moving ones; each view is white at the near side of its casters and black at the far side or undrawn) or `occlusion` (the ambient occlusion volume from above, white fully occluded). Needs graphics.room_shadows on."
     )]
     async fn shadow_map(
         &self,

@@ -1,4 +1,27 @@
-// Pure functions of the lighting comparison's ray tests, after the shadow depth maps' own (`shadow/depth.wgsl`).
+// Pure functions of the lighting comparison's ray tests.
+
+// Face UV, major distance and face index of a direction in the light-space cube.
+fn cube_projection(direction: vec3f) -> vec4f {
+    let a = abs(direction);
+    var face: i32;
+    var uv: vec2f;
+    var major: f32;
+    if a.x >= a.y && a.x >= a.z {
+        major = a.x;
+        if direction.x >= 0.0 { face = 0; uv = vec2f(-direction.z, direction.y); }
+        else { face = 1; uv = vec2f(direction.z, direction.y); }
+    } else if a.y >= a.z {
+        major = a.y;
+        if direction.y >= 0.0 { face = 2; uv = vec2f(direction.x, -direction.z); }
+        else { face = 3; uv = vec2f(direction.x, direction.z); }
+    } else {
+        major = a.z;
+        if direction.z >= 0.0 { face = 4; uv = vec2f(direction.x, direction.y); }
+        else { face = 5; uv = vec2f(-direction.x, direction.y); }
+    }
+    let xy = vec2f(uv.x / major, -uv.y / major) * 0.5 + vec2f(0.5);
+    return vec4f(xy, major, f32(face));
+}
 
 fn cube_texel(direction: vec3f, size: vec2i) -> vec3i {
     let projection = cube_projection(direction);

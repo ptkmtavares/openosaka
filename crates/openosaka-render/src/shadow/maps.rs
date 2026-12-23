@@ -1,9 +1,8 @@
 use super::{
-    ATLAS_SHADER, DEPTH_SHADER,
-    crop::{ATLAS_SIZE, ATLAS_TILES, Crop, FACES},
     frame::{SHADOW_FRAME_BYTES, inject},
     mesh::RigidMesh,
-    views::{VIEW_ATLAS, ViewDraw, view_tile},
+    shell::RIGID_ATLAS,
+    views::{CasterViews, MOVING_ATLAS, View},
 };
 
 const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = super::DEPTH_MAP_FORMAT;
@@ -11,106 +10,9 @@ const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = super::DEPTH_MAP_FORMAT;
 /// Bytes a texel of the depth maps takes: [`super::DEPTH_MAP_FORMAT`] is 16 bits.
 pub(crate) const DEPTH_BYTES: u64 = 2;
 
-/// The projection and depth pipeline of the cube faces of the rigid atlas.
-struct Radial {
-    pipeline: wgpu::RenderPipeline,
-    face_buffers: [wgpu::Buffer; FACES],
-    face_groups: [wgpu::BindGroup; FACES],
-}
-
-/// Bytes of a face's constants: the light's position, the face's number, and its crop (centre then scale).
-const FACE_BYTES: u64 = 48;
-
-impl Radial {
-    fn new(device: &wgpu::Device) -> Self {
-        let face_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("raster light face"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let face_buffers = std::array::from_fn(|_| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("raster face constants"),
-                size: FACE_BYTES,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        });
-        let face_groups = std::array::from_fn(|i| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("raster face bindings"),
-                layout: &face_layout,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: face_buffers[i].as_entire_binding() }],
-            })
-        });
-        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("raster radial depth shader"),
-            source: wgpu::ShaderSource::Wgsl(format!("{DEPTH_SHADER}\n{ATLAS_SHADER}").into()),
-        });
-        let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("raster depth layout"),
-            bind_group_layouts: &[Some(&face_layout)],
-            immediate_size: 0,
-        });
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("raster radial depth"),
-            layout: Some(&shadow_layout),
-            vertex: wgpu::VertexState {
-                module: &shadow_shader,
-                entry_point: Some("vs_atlas"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 16,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x4,
-                        offset: 0,
-                        shader_location: 0,
-                    }],
-                })],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: SCENE_DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shadow_shader,
-                entry_point: Some("fs_atlas"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self { pipeline: shadow_pipeline, face_buffers, face_groups }
-    }
-
-    fn set_faces(&self, queue: &wgpu::Queue, light: [f32; 3], crops: &[Crop; FACES]) {
-        for (face, (buffer, crop)) in self.face_buffers.iter().zip(crops).enumerate() {
-            let words = [[light[0], light[1], light[2], 0.0], [face as f32, 0.0, 0.0, 0.0], crop.row()]
-                .map(|row| row.map(f32::to_ne_bytes));
-            queue.write_buffer(buffer, 0, words.as_flattened().as_flattened());
-        }
-    }
-}
-
-/// Shadow maps for the scene: a radial atlas of the rigid geometry, kept until the geometry or the light changes, and
-/// one view per group of moving casters, drawn in one pass.
+/// Shadow maps for the scene: the atlas of the casters that stand still, kept until they or the light change, and the
+/// atlas of the moving ones, drawn every frame. Both hold views of the light and are drawn alike.
 pub(crate) struct SceneMaps {
-    radial: Radial,
     rigid: wgpu::TextureView,
     moving: wgpu::TextureView,
     views_pipeline: wgpu::RenderPipeline,
@@ -198,9 +100,8 @@ impl SceneMaps {
             cache: None,
         });
         Self {
-            radial: Radial::new(device),
-            rigid: depth_map("room shadow atlas", ATLAS_SIZE[0], ATLAS_SIZE[1]),
-            moving: depth_map("room shadow caster views", VIEW_ATLAS, VIEW_ATLAS),
+            rigid: depth_map("room shadow atlas", RIGID_ATLAS[0], RIGID_ATLAS[1]),
+            moving: depth_map("moving room shadow atlas", MOVING_ATLAS, MOVING_ATLAS),
             views_pipeline,
             views_layout,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -244,66 +145,59 @@ impl SceneMaps {
         self.cached_rigid = None;
     }
 
+    /// Draws the rigid atlas when `mesh` or the light changed since it was drawn, and the moving one when `moving` is
+    /// given. `frame` binds the views, `rigid`'s before those of the moving casters.
     pub(crate) fn encode(
         &mut self,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        mesh: &RigidMesh,
-        light: [f32; 3],
-        crops: &[Crop; FACES],
-        moving: Option<(MovingCasters<'_>, &[ViewDraw])>,
+        frame: &wgpu::BindGroup,
+        (mesh, rigid, light): (&RigidMesh, &CasterViews, [f32; 3]),
+        moving: Option<(wgpu::BufferSlice<'_>, &CasterViews)>,
     ) {
         let key = (mesh.key, light.map(f32::to_bits));
         if self.cached_rigid != Some(key) {
-            self.radial.set_faces(queue, light, crops);
-            self.draw_rigid(encoder, mesh, crops);
+            self.draw(encoder, &self.rigid, frame, (mesh.buffer.slice(..), rigid), 0);
             self.cached_rigid = Some(key);
             self.rigid_draws += 1;
             tracing::debug!(target: "openosaka::graphics", event = "graphics.room_shadow_map",
                 rigid_vertices = mesh.vertices, light = ?light, "Room shadow map refreshed");
         }
-        if let Some((moving, draws)) = moving {
-            self.draw_moving(encoder, moving, draws);
+        if let Some(moving) = moving {
+            self.draw(encoder, &self.moving, frame, moving, rigid.views().len() as u32);
         }
     }
 
-    fn draw_rigid(&self, encoder: &mut wgpu::CommandEncoder, mesh: &RigidMesh, crops: &[Crop; FACES]) {
-        let mut pass = depth_pass(encoder, &self.rigid);
-        if mesh.vertices == 0 {
-            return;
-        }
-        pass.set_pipeline(&self.radial.pipeline);
-        pass.set_vertex_buffer(0, mesh.buffer.slice(..));
-        for (face, ([x, y, width, height], crop)) in ATLAS_TILES.into_iter().zip(crops).enumerate() {
-            if crop.is_empty() {
+    /// Draws each run of casters into its view in `atlas`; the instance tells the shader which view of the frame, the
+    /// first of `views` being `first_view`.
+    fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        atlas: &wgpu::TextureView,
+        frame: &wgpu::BindGroup,
+        (vertices, views): (wgpu::BufferSlice<'_>, &CasterViews),
+        first_view: u32,
+    ) {
+        let mut pass = depth_pass(encoder, atlas);
+        pass.set_pipeline(&self.views_pipeline);
+        pass.set_bind_group(0, frame, &[]);
+        pass.set_vertex_buffer(0, vertices);
+        for draw in views.draws() {
+            let Some(&View { tile: [x, y, width, height], .. }) = views.views().get(draw.view as usize) else {
                 continue;
-            }
+            };
             pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, width, height);
-            pass.set_bind_group(0, &self.radial.face_groups[face], &[]);
-            pass.draw(0..mesh.vertices, 0..1);
-        }
-    }
-
-    /// Draws each run of moving casters into its view; the instance tells the shader which view.
-    fn draw_moving(&self, encoder: &mut wgpu::CommandEncoder, moving: MovingCasters<'_>, draws: &[ViewDraw]) {
-        let mut pass = depth_pass(encoder, &self.moving);
-        pass.set_pipeline(&self.views_pipeline);
-        pass.set_bind_group(0, moving.views, &[]);
-        pass.set_vertex_buffer(0, moving.vertices);
-        for draw in draws {
-            let (x, y, size) = view_tile(draw.view);
-            pass.set_viewport(x as f32, y as f32, size as f32, size as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, size, size);
-            pass.draw(draw.first..draw.first + draw.count, draw.view..draw.view + 1);
+            let view = first_view + draw.view;
+            pass.draw(draw.first..draw.first + draw.count, view..view + 1);
         }
     }
 }
 
-/// The frame's moving caster vertices, as uploaded, and the group binding the frame's views.
-pub(crate) struct MovingCasters<'a> {
-    pub(crate) vertices: wgpu::BufferSlice<'a>,
+/// What the depth passes read of a frame's buffer: the group binding its views, and the vertices of the moving casters
+/// when there are some.
+pub(crate) struct FrameCasters<'a> {
     pub(crate) views: &'a wgpu::BindGroup,
+    pub(crate) moving: Option<wgpu::BufferSlice<'a>>,
 }
 
 /// A pass that clears `depth` to the reversed far plane.

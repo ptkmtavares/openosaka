@@ -293,17 +293,17 @@ mod tests {
     #[test]
     fn a_variant_option_named_tune_goes_to_the_renderer_and_the_rest_to_the_world() {
         let options =
-            pairs(&[("hirahira", "true"), ("tune.RIGID_SPREAD", "2"), ("canvas", "big"), ("tune.BIAS_FLOOR", "0.1")]);
+            pairs(&[("hirahira", "true"), ("tune.FILTER_REACH", "2"), ("canvas", "big"), ("tune.BIAS_FLOOR", "0.1")]);
         let (tuned, rest) = split_tuning(&options);
-        assert_eq!(tuned, pairs(&[("RIGID_SPREAD", "2"), ("BIAS_FLOOR", "0.1")]));
+        assert_eq!(tuned, pairs(&[("FILTER_REACH", "2"), ("BIAS_FLOOR", "0.1")]));
         assert_eq!(rest, pairs(&[("hirahira", "true"), ("canvas", "big")]));
     }
 
     #[test]
     fn a_tuning_that_is_not_a_number_is_refused_naming_its_constant() {
-        assert_eq!(tune_values(&pairs(&[("RIGID_SPREAD", "2.5")])).unwrap(), [("RIGID_SPREAD".to_owned(), 2.5)]);
-        let error = tune_values(&pairs(&[("RIGID_SPREAD", "wide")])).unwrap_err();
-        assert!(error.contains("RIGID_SPREAD") && error.contains("`wide`"), "{error}");
+        assert_eq!(tune_values(&pairs(&[("FILTER_REACH", "2.5")])).unwrap(), [("FILTER_REACH".to_owned(), 2.5)]);
+        let error = tune_values(&pairs(&[("FILTER_REACH", "wide")])).unwrap_err();
+        assert!(error.contains("FILTER_REACH") && error.contains("`wide`"), "{error}");
     }
 
     #[test]
