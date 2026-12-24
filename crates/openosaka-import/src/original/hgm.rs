@@ -22,8 +22,6 @@ pub struct Hgm<'a> {
     pub nodes: Vec<SceneNode<'a>>,
     /// Indices of the root nodes.
     pub roots: Vec<usize>,
-    /// Every record in source order.
-    pub record_order: Vec<RecordIndex>,
     consumed: usize,
 }
 impl Hgm<'_> {
@@ -33,37 +31,11 @@ impl Hgm<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Position of one record inside its kind's table.
-pub enum RecordIndex {
-    /// Index into `Hgm::geometries`.
-    Geometry(usize),
-    /// Index into `Hgm::materials`.
-    Material(usize),
-    /// Index into `Hgm::meshes`.
-    Mesh(usize),
-    /// Index into `Hgm::textures`.
-    Texture(usize),
-    /// Index into `Hgm::transforms`.
-    Transform(usize),
-    /// Scene record: its root index plus where it sits in the file.
-    Scene {
-        /// Root index the scene record belongs to.
-        root: usize,
-        /// Byte offset of the scene record.
-        offset: usize,
-        /// Byte size of the scene record.
-        total_size: usize,
-    },
-}
-
 #[derive(Debug)]
 /// One geometry record: a vertex stream with its index streams.
 pub struct Geometry<'a> {
     /// Byte offset of the record in the source.
     pub offset: usize,
-    /// Byte size of the whole record.
-    pub total_size: usize,
     /// Geometry name, borrowed from the source.
     pub name: &'a str,
     /// Four floats stored before the vertex data; meaning UNKNOWN.
@@ -106,8 +78,6 @@ impl<'a> Geometry<'a> {
 #[derive(Debug)]
 /// Index stream of a geometry record.
 pub struct IndexStream<'a> {
-    /// Byte offset of the stream in the source.
-    pub offset: usize,
     /// Stream marker word; meaning UNKNOWN.
     pub marker: u32,
     /// Number of indices in the stream.
@@ -127,8 +97,6 @@ impl IndexStream<'_> {
 pub struct Material<'a> {
     /// Byte offset of the record in the source.
     pub offset: usize,
-    /// Byte size of the whole record.
-    pub total_size: usize,
     /// Material name.
     pub name: &'a str,
     /// Material type code, as stored.
@@ -143,14 +111,10 @@ pub struct Material<'a> {
     pub extra: Option<[f32; 4]>,
     /// Bone names this material is weighted to.
     pub bone_names: Vec<&'a str>,
-    /// Source offsets of each bone name.
-    pub bone_offsets: Vec<usize>,
     /// Missing local bones must be resolved by the importing scene's loader.
     pub bone_indices: Vec<Option<usize>>,
     /// Dynamic descriptor bytes, if present.
     pub dynamic_descriptor: Option<&'a [u8]>,
-    /// Offset of the dynamic descriptor, if present.
-    pub descriptor_offset: Option<usize>,
     /// `__NOTEX__` is the source's explicit no-texture sentinel.
     pub texture_index: Option<usize>,
 }
@@ -159,8 +123,6 @@ pub struct Material<'a> {
 pub struct Mesh<'a> {
     /// Byte offset of the record in the source.
     pub offset: usize,
-    /// Byte size of the whole record.
-    pub total_size: usize,
     /// Mesh name.
     pub name: &'a str,
     /// Submeshes in source order.
@@ -187,8 +149,6 @@ pub struct Submesh<'a> {
 pub struct Texture<'a> {
     /// Byte offset of the record in the source.
     pub offset: usize,
-    /// Byte size of the whole record.
-    pub total_size: usize,
     /// Texture name.
     pub name: &'a str,
     /// Source image file name.
@@ -201,8 +161,6 @@ pub struct Texture<'a> {
 pub struct Transform<'a> {
     /// Byte offset of the record in the source.
     pub offset: usize,
-    /// Byte size of the whole record.
-    pub total_size: usize,
     /// Transform name.
     pub name: &'a str,
     /// Attribute word; meaning UNKNOWN.
@@ -258,7 +216,6 @@ pub fn parse_hgm_with_texture_imports<'a>(bytes: &'a [u8], imported_textures: &[
         transforms: Vec::new(),
         nodes: Vec::new(),
         roots: Vec::new(),
-        record_order: Vec::new(),
         consumed: 0,
     };
     while source.remaining() != 0 {
@@ -272,17 +229,9 @@ pub fn parse_hgm_with_texture_imports<'a>(bytes: &'a [u8], imported_textures: &[
             .ok_or_else(|| at(offset + 4, tag, ErrorKind::InvalidLength, "chunk total size"))?;
         let payload = source.take(payload_size, "chunk payload")?;
         let mut r = Reader::new(payload, offset + 8, Some(tag));
-        let record = match tag {
-            0 => {
-                let index = hgm.geometries.len();
-                hgm.geometries.push(parse_geometry(&mut r, offset, total_size)?);
-                RecordIndex::Geometry(index)
-            }
-            1 => {
-                let index = hgm.materials.len();
-                hgm.materials.push(parse_material(&mut r, offset, total_size)?);
-                RecordIndex::Material(index)
-            }
+        match tag {
+            0 => hgm.geometries.push(parse_geometry(&mut r, offset)?),
+            1 => hgm.materials.push(parse_material(&mut r, offset)?),
             2 => {
                 let name = r.string("mesh name")?;
                 let count = r.count(8, "submesh count")?;
@@ -301,9 +250,7 @@ pub fn parse_hgm_with_texture_imports<'a>(bytes: &'a [u8], imported_textures: &[
                         geometry_index: 0,
                     });
                 }
-                let index = hgm.meshes.len();
-                hgm.meshes.push(Mesh { offset, total_size, name, submeshes });
-                RecordIndex::Mesh(index)
+                hgm.meshes.push(Mesh { offset, name, submeshes });
             }
             3 => {
                 let name = r.string("texture resource name")?;
@@ -312,35 +259,29 @@ pub fn parse_hgm_with_texture_imports<'a>(bytes: &'a [u8], imported_textures: &[
                 for field in &mut fields {
                     *field = r.u32("texture scalar")?;
                 }
-                let index = hgm.textures.len();
-                hgm.textures.push(Texture { offset, total_size, name, filename, fields });
-                RecordIndex::Texture(index)
+                hgm.textures.push(Texture { offset, name, filename, fields });
             }
             4 | 11 => {
                 let name = r.string("transform name")?;
                 let attribute = r.u32("transform attribute")?;
                 let scalars = r.floats("transform nine scalars")?;
                 let bind_tail = if tag == 11 { Some(r.floats("bone bind tail")?) } else { None };
-                let index = hgm.transforms.len();
-                hgm.transforms.push(Transform { offset, total_size, name, attribute, scalars, bind_tail });
-                RecordIndex::Transform(index)
+                hgm.transforms.push(Transform { offset, name, attribute, scalars, bind_tail });
             }
             10 => {
                 let root = parse_node(&mut r, &mut hgm.nodes, None, 0)?;
                 hgm.roots.push(root);
-                RecordIndex::Scene { root, offset, total_size }
             }
             _ => return Err(at(offset, tag, ErrorKind::Unsupported, "chunk tag")),
-        };
+        }
         r.finish()?;
-        hgm.record_order.push(record);
     }
     resolve(&mut hgm, imported_textures)?;
     hgm.consumed = source.position();
     Ok(hgm)
 }
 
-fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> Result<Geometry<'a>, FormatError> {
+fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize) -> Result<Geometry<'a>, FormatError> {
     let name = r.string("geometry name")?;
     let prefix = r.floats("geometry prefix")?;
     let unknown = r.u32("geometry unknown")?;
@@ -373,7 +314,6 @@ fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
         let stream_count = r.count(8, "index stream count")?;
         let mut streams = Vec::new();
         for _ in 0..stream_count {
-            let stream_offset = r.base + r.position();
             let marker = r.u32("index stream marker")?;
             let index_count = r.count(2, "index count")?;
             let index_offset = r.base + r.position();
@@ -383,14 +323,14 @@ fn parse_geometry<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
                     return Err(at(index_offset + index * 2, 0, ErrorKind::InvalidReference, "geometry index"));
                 }
             }
-            streams.push(IndexStream { offset: stream_offset, marker, index_count: index_count as u32, index_bytes });
+            streams.push(IndexStream { marker, index_count: index_count as u32, index_bytes });
         }
         GeometryData::Vertices { vertex_count, vertex_bytes, streams }
     };
-    Ok(Geometry { offset, total_size, name, prefix, unknown, mask, skip, stride, data })
+    Ok(Geometry { offset, name, prefix, unknown, mask, skip, stride, data })
 }
 
-fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> Result<Material<'a>, FormatError> {
+fn parse_material<'a>(r: &mut Reader<'a>, offset: usize) -> Result<Material<'a>, FormatError> {
     let name = r.string("material name")?;
     let type_offset = r.base + r.position();
     let material_type = r.u32("material type")?;
@@ -403,7 +343,6 @@ fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
     // Type 5 is observed in ROOM and six props with this tuple; the record layout carries it for all nonzero types.
     let extra = if material_type == 0 { None } else { Some(r.floats("material extra scalars")?) };
     let mut bone_names = Vec::new();
-    let mut bone_offsets = Vec::new();
     if matches!(material_type, 2 | 3 | 4 | 6 | 7) {
         let count = r.count(4, "material bone count")?;
         for _ in 0..count {
@@ -413,23 +352,20 @@ fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
                 return Err(at(bone_offset, 1, ErrorKind::InvalidReference, "duplicate bone name"));
             }
             bone_names.push(bone);
-            bone_offsets.push(bone_offset);
         }
     }
-    let (dynamic_descriptor, descriptor_offset) = if matches!(material_type, 6 | 7) {
+    let dynamic_descriptor = if matches!(material_type, 6 | 7) {
         let count_offset = r.base + r.position();
         let count = r.u32("dynamic descriptor byte count")? as usize;
         if !count.is_multiple_of(4) || count > r.remaining() {
             return Err(at(count_offset, 1, ErrorKind::InvalidLength, "dynamic descriptor byte count"));
         }
-        let descriptor_offset = r.base + r.position();
-        (Some(r.take(count, "dynamic descriptor")?), Some(descriptor_offset))
+        Some(r.take(count, "dynamic descriptor")?)
     } else {
-        (None, None)
+        None
     };
     Ok(Material {
         offset,
-        total_size,
         name,
         material_type,
         resource,
@@ -437,10 +373,8 @@ fn parse_material<'a>(r: &mut Reader<'a>, offset: usize, total_size: usize) -> R
         rgba,
         extra,
         bone_names,
-        bone_offsets,
         bone_indices: Vec::new(),
         dynamic_descriptor,
-        descriptor_offset,
         texture_index: None,
     })
 }
