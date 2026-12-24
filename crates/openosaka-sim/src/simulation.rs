@@ -795,10 +795,6 @@ impl<'a> Simulation<'a> {
     pub fn counters(&self) -> &Counters {
         &self.brain.counters
     }
-    /// Sets the counter `name` to `value`, at most its `max`, as of today; `false` when no rule declares it.
-    pub fn set_counter(&mut self, name: &str, value: u32) -> bool {
-        self.brain.counters.set(name, value, self.date)
-    }
     /// Current item records (known receivers plus preserved unknown mod items) in canonical key order.
     pub fn saved_items(&self) -> Vec<SavedItem<'_>> {
         self.items.saved_items()

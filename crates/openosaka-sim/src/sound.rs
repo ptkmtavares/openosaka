@@ -81,16 +81,6 @@ impl<'r> SoundGraph<'r> {
         Self { cues, visits: visits.into_iter().map(|(_, visit)| visit).collect() }
     }
 
-    /// Resolves the 18 Sound targets of `model` (OSAKA) plus the scene prop models.
-    pub fn from_model(
-        tables: &Tables<'r>,
-        model: &openosaka_content::ModelAsset,
-        props: &[&openosaka_content::ModelAsset],
-    ) -> Option<Self> {
-        let pose = ChainPose::rest(model)?.with_props(props);
-        Some(Self::new(tables, &pose))
-    }
-
     /// Number of resolved Sound nodes.
     pub fn len(&self) -> usize {
         self.cues.iter().flatten().count()
