@@ -49,7 +49,8 @@ rubato = "5.1"
 # Sound members are decoded by `openosaka-content`; rodio only plays `SamplesBuffer`s, so no rodio decoder is enabled.
 rodio = { version = "=0.23.0", default-features = false, features = ["playback"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `raw_value`: the clip decoder of openosaka-content reads each animation track on its own.
+serde_json = { version = "1", features = ["raw_value"] }
 # Structured diagnostics; app and wallpaper install the runtime's shared subscriber.
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }

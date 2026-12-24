@@ -5,6 +5,7 @@ use crate::model::{
 };
 use crate::{ContentError, Result};
 use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
 
 /// Name of the glTF extension containing scalar-track documents.
 const EXTENSION: &str = "OPENOSAKA_scalar_tracks";
@@ -20,7 +21,8 @@ struct Document<'a> {
     accessors: Option<Vec<Accessor<'a>>>,
     #[serde(rename = "bufferViews")]
     buffer_views: Option<Vec<BufferView>>,
-    extensions: Option<Extensions>,
+    #[serde(borrow)]
+    extensions: Option<Extensions<'a>>,
 }
 
 #[derive(Deserialize)]
@@ -52,16 +54,18 @@ fn stated<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Opt
 }
 
 #[derive(Deserialize)]
-struct Extensions {
-    #[serde(rename = "OPENOSAKA_scalar_tracks")]
-    scalar_tracks: Option<Group>,
+struct Extensions<'a> {
+    #[serde(rename = "OPENOSAKA_scalar_tracks", borrow)]
+    scalar_tracks: Option<Group<'a>>,
 }
 
 #[derive(Deserialize)]
-struct Group {
+struct Group<'a> {
     group: Option<String>,
     period: Option<f64>,
-    tracks: Option<Vec<Track>>,
+    /// Each track is read on its own, so that its errors can name it.
+    #[serde(borrow)]
+    tracks: Option<Vec<&'a RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -180,9 +184,15 @@ pub fn decode_glb_anim(group: &str, bytes: &[u8]) -> Result<ClipGroup> {
     }
 
     let mut tracks = Vec::with_capacity(raw_tracks.len());
-    for (idx, track) in raw_tracks.into_iter().enumerate() {
+    for (idx, raw) in raw_tracks.into_iter().enumerate() {
         let here = TrackLabel { clip: &label, index: idx };
         let missing = |what: &str| ContentError::Format(format!("{here}: missing {what}"));
+        // The derived reader would also take an array, field by field.
+        if !raw.get().starts_with('{') {
+            return Err(ContentError::Format(format!("{here}: not an object")));
+        }
+        let track: Track =
+            serde_json::from_str(raw.get()).map_err(|error| ContentError::Format(format!("{here}: {error}")))?;
         let (target_kind, target) = match track.target.ok_or_else(|| missing("target"))? {
             Target::Node(name) => (TargetKind::Node, name),
             Target::Texture(name) => (TargetKind::Texture, name),
