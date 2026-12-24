@@ -1,16 +1,42 @@
-//! What every frontend decides about when the wallpaper may draw: the pause (`pause::Policy` over the conditions the
-//! frontend observes) and the frame cap (`frame.max_fps`, lowered while power is saved). The decisions are made here and
-//! reported as changes, which print as the log line of the change; applying them (telling the pass thread, setting the
-//! pacers, dropping the GPU) is the frontend's: `presentation` does it for the winit frontends, `linux::wall` for
-//! Wayland, which has its own loop.
+//! When the wallpaper may draw: the pause (`pause::Policy` over the observed conditions) and the frame cap
+//! (`frame.max_fps`, lowered while power is saved). Decisions are reported as changes, which print as their log line;
+//! `Presentation` applies them.
 use std::{fmt, time::Duration};
 
 use openosaka_config::Settings;
+use openosaka_runtime::{
+    pacer::interval,
+    power::{Power, frame_cap},
+};
 
-use crate::pause::{Conditions, PauseReason, Policy};
-use crate::run::FrameCap;
+use super::pause::{Conditions, PauseReason, Policy};
 
-/// A change of the pause that the frontend applies.
+/// The wallpaper's frame cap: `frame.max_fps` (unset = the display rate), lowered to `frame.battery_fps` while power is
+/// being saved (on battery or in the power-saving mode). A wallpaper whose pause for that condition is on does not
+/// draw then, so the lowered rate is only ever seen with the pause turned off.
+#[derive(Clone, Copy, Debug)]
+struct FrameCap {
+    user: Option<u32>,
+    battery: u32,
+}
+
+impl FrameCap {
+    fn from_settings(settings: &Settings) -> Self {
+        Self { user: settings.frame.max_fps, battery: settings.frame.battery_fps }
+    }
+
+    /// Whether the cap ever differs from `frame.max_fps`, which is when the power state has to be read.
+    fn adapts(self) -> bool {
+        self.battery != 0
+    }
+
+    /// The time between two presents while `saving` power or not; `None` presents at the display rate.
+    fn interval(self, saving: bool) -> Option<Duration> {
+        interval(frame_cap(self.user, self.battery, saving).unwrap_or(0))
+    }
+}
+
+/// A change of the pause to apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PauseChange {
     /// Presentation stops for `reason`; `release_gpu` says the presenters and the GPU context go too.
@@ -28,13 +54,11 @@ impl fmt::Display for PauseChange {
     }
 }
 
-/// A change of the frame cap that the frontend applies.
+/// A change of the frame cap to apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CapChange {
     /// The new time between two presents; `None` presents at the display rate.
     pub interval: Option<Duration>,
-    /// The cap was lifted while presentation runs: the pass thread must be asked for a frame at every pass again.
-    pub lifted: bool,
 }
 
 impl fmt::Display for CapChange {
@@ -48,7 +72,7 @@ impl fmt::Display for CapChange {
 
 /// The pause and the frame cap of one running wallpaper.
 pub(crate) struct Throttle {
-    /// What the frontend observes. It writes the fields it can detect; `update_pause` and `update_cap` read them.
+    /// What is observed. A window system writes the fields it can detect; `update_pause` and `update_cap` read them.
     pub(crate) conditions: Conditions,
     policy: Policy,
     cap: FrameCap,
@@ -86,7 +110,6 @@ impl Throttle {
     }
 
     /// The reason presentation is paused for, as last applied.
-    #[cfg(target_os = "linux")]
     pub(crate) fn paused(&self) -> Option<PauseReason> {
         self.paused
     }
@@ -96,16 +119,11 @@ impl Throttle {
         self.interval
     }
 
-    /// The reason the conditions ask presentation to pause for right now. Nothing pauses before `warm`: a wallpaper that
-    /// starts on battery draws its first frame and then pauses on it, instead of pausing before it showed anything.
-    pub(crate) fn reason(&self, warm: bool) -> Option<PauseReason> {
-        self.policy.reason(&self.conditions).filter(|_| warm)
-    }
-
     /// Records what the conditions ask for and reports the change from what was applied. `software` says the GPU is a
     /// software adapter, which a pause never releases.
     pub(crate) fn update_pause(&mut self, warm: bool, software: bool) -> Option<PauseChange> {
-        let reason = self.reason(warm);
+        // Nothing pauses before `warm`: a wallpaper that starts on battery draws its first frame and pauses on it.
+        let reason = self.policy.reason(&self.conditions).filter(|_| warm);
         if reason == self.paused {
             return None;
         }
@@ -116,26 +134,23 @@ impl Throttle {
         })
     }
 
-    /// Records the frame cap the power conditions ask for and reports the change from what was applied. Run it after
-    /// `update_pause`: lifting the cap asks the pass thread for a frame only while presentation is not paused.
+    /// Records the frame cap the power conditions ask for and reports the change from what was applied.
     pub(crate) fn update_cap(&mut self) -> Option<CapChange> {
         let interval = self.cap.interval(self.conditions.saving_power());
         if interval == self.interval {
             return None;
         }
         self.interval = interval;
-        Some(CapChange { interval, lifted: interval.is_none() && self.paused.is_none() })
+        Some(CapChange { interval })
     }
 
     /// Whether the power state is read at all: when the policy or the frame cap depends on it.
-    #[cfg(target_os = "linux")]
     pub(crate) fn polls_power(&self) -> bool {
         self.policy.on_battery || self.policy.power_saver || self.cap.adapts()
     }
 
     /// Reads the power conditions the policy and the frame cap care about.
-    #[cfg(target_os = "linux")]
-    pub(crate) fn poll_power(&mut self, power: &openosaka_runtime::power::Power) {
+    pub(crate) fn poll_power(&mut self, power: &Power) {
         if self.policy.on_battery || self.cap.adapts() {
             self.conditions.on_battery = power.on_battery();
         }
@@ -203,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_follows_the_power_state_and_reports_when_it_is_lifted_while_running() {
+    fn the_cap_follows_the_power_state() {
         let capped = settings(|s| {
             s.frame.max_fps = Some(60);
             s.frame.battery_fps = 30;
@@ -213,43 +228,36 @@ mod tests {
         assert_eq!(throttle.update_cap(), None, "a new throttle starts at frame.max_fps");
         throttle.conditions.on_battery = true;
         let lowered = throttle.update_cap().expect("battery lowers the cap");
-        assert_eq!((lowered.interval.is_some(), lowered.lifted), (true, false));
         assert!(lowered.interval > throttle.cap.interval(false), "the battery cap is slower");
         throttle.conditions.on_battery = false;
         assert_eq!(throttle.update_cap().map(|change| change.interval), Some(throttle.cap.interval(false)));
-
-        let uncapped = settings(|s| {
-            s.frame.max_fps = None;
-            s.frame.battery_fps = 30;
-            s.wallpaper.pause_on_battery = false;
-        });
-        let mut throttle = Throttle::new(&uncapped);
-        throttle.conditions.on_battery = true;
-        assert_eq!(throttle.update_cap().map(|change| change.lifted), Some(false));
-        throttle.conditions.on_battery = false;
-        assert_eq!(throttle.update_cap().map(|change| change.lifted), Some(true), "lifted while running");
     }
 
     #[test]
-    fn the_cap_is_not_reported_lifted_while_presentation_is_paused() {
-        let mut throttle = Throttle::new(&settings(|s| {
-            s.frame.max_fps = None;
-            s.frame.battery_fps = 30;
-            s.wallpaper.pause_on_battery = false;
-        }));
-        throttle.conditions.on_battery = true;
-        throttle.update_cap();
-        throttle.conditions.on_battery = false;
-        throttle.conditions.idle = true;
-        throttle.update_pause(true, false);
-        assert_eq!(throttle.update_cap().map(|change| change.lifted), Some(false), "paused, so nothing to ask for");
+    fn the_wallpaper_cap_is_frame_max_fps_lowered_to_the_battery_cap_only_while_saving() {
+        let cap = |fps: u32, battery: u32| {
+            FrameCap::from_settings(&settings(|s| {
+                s.frame.max_fps = Some(fps).filter(|fps| *fps > 0);
+                s.frame.battery_fps = battery;
+            }))
+        };
+        let fps = |interval: Option<Duration>| interval.map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
+        let shipped = cap(60, 30);
+        assert!(shipped.adapts());
+        assert_eq!((fps(shipped.interval(false)), fps(shipped.interval(true))), (Some(60), Some(30)));
+        assert_eq!(fps(cap(0, 30).interval(false)), None, "the display rate on mains");
+        assert_eq!(fps(cap(0, 30).interval(true)), Some(30), "capped on battery");
+        assert_eq!(fps(cap(24, 30).interval(true)), Some(24), "a lower frame.max_fps stays");
+        let off = cap(60, 0);
+        assert!(!off.adapts());
+        assert_eq!(fps(off.interval(true)), Some(60), "battery_fps 0 never lowers it");
     }
 
     #[test]
     fn a_new_throttle_starts_at_the_cap_the_pass_thread_starts_with() {
         for fps in [0, 24, 60] {
             let settings = settings(|s| s.frame.max_fps = Some(fps).filter(|fps| *fps > 0));
-            assert_eq!(Throttle::new(&settings).interval(), openosaka_runtime::pacer::interval(fps), "{fps}");
+            assert_eq!(Throttle::new(&settings).interval(), interval(fps), "{fps}");
         }
     }
 }

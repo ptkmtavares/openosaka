@@ -1,11 +1,8 @@
-//! The Wayland pointer: `wl_seat` events on layer surfaces feed `openosaka_input::Mouse` when the control bindings use it.
-//! In that case the surfaces keep their default input region. The compositor gives a background surface pointer events
+//! The Wayland pointer: the events of one seat on the layer surfaces, for `openosaka_input::Mouse` when the control
+//! bindings use it. In that case the surfaces keep their default input region. The compositor gives a background surface pointer events
 //! only where nothing is above it, which is the visible desktop. The first seat with a pointer is followed.
 
-use std::sync::Arc;
-
-use openosaka_config::{ControlSettings, Fit, MouseButton};
-use openosaka_runtime::CameraPointer;
+use openosaka_config::MouseButton;
 use smithay_client_toolkit::{
     compositor::SurfaceData,
     delegate_pointer, delegate_seat,
@@ -18,11 +15,9 @@ use smithay_client_toolkit::{
         Capability, SeatHandler, SeatState,
         pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer},
     },
-    shell::WaylandSurface,
 };
 
-use super::wall::{SCALE_UNITS, Wall, physical_size};
-use openosaka_input::{Mouse, Spot};
+use super::handlers::{Seen, State};
 
 /// `wl_pointer.button` carries Linux evdev codes; these are `BTN_LEFT`, `BTN_RIGHT` and `BTN_MIDDLE` of
 /// `linux/input-event-codes.h`.
@@ -33,7 +28,7 @@ const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
 
 /// The button an evdev code is; other buttons are no binding's.
-fn button_of(code: u32) -> Option<MouseButton> {
+pub(super) fn button_of(code: u32) -> Option<MouseButton> {
     match code {
         BTN_LEFT => Some(MouseButton::Left),
         BTN_RIGHT => Some(MouseButton::Right),
@@ -42,7 +37,7 @@ fn button_of(code: u32) -> Option<MouseButton> {
     }
 }
 
-/// What following the pointer needs besides the seat state `Wall` always holds.
+/// What following the pointer needs besides the seat state.
 pub(super) struct Pointing {
     /// Reads the cursor theme when the compositor has no cursor-shape protocol.
     shm: wl_shm::WlShm,
@@ -50,29 +45,21 @@ pub(super) struct Pointing {
     pointer: Option<(wl_seat::WlSeat, ThemedPointer)>,
     /// The cursor image could not be set: said once.
     cursor_warned: bool,
-    pub(super) mouse: Mouse,
 }
 
 impl Pointing {
     /// `None`, with a warning, when the compositor lacks what the pointer needs.
-    pub(super) fn bind(
-        globals: &GlobalList,
-        qh: &QueueHandle<Wall>,
-        pointer: Arc<CameraPointer>,
-        fit: Fit,
-        controls: ControlSettings,
-    ) -> Option<Self> {
-        let shm = match globals.bind::<wl_shm::WlShm, _, _>(qh, 1..=1, ()) {
-            Ok(shm) => shm,
+    pub(super) fn bind(globals: &GlobalList, qh: &QueueHandle<State>) -> Option<Self> {
+        match globals.bind::<wl_shm::WlShm, _, _>(qh, 1..=1, ()) {
+            Ok(shm) => Some(Self { shm, pointer: None, cursor_warned: false }),
             Err(error) => {
                 openosaka_runtime::warning!(
                     "startup",
                     "wallpaper mouse: the compositor offers no wl_shm ({error}); the mouse stays off"
                 );
-                return None;
+                None
             }
-        };
-        Some(Self { shm, pointer: None, cursor_warned: false, mouse: Mouse::new(pointer, fit, controls) })
+        }
     }
 
     /// Whether a seat's pointer is being followed.
@@ -91,11 +78,11 @@ fn remove_owner<S: PartialEq, P>(pointer: &mut Option<(S, P)>, seat: &S) -> bool
     }
 }
 
-impl Wall {
+impl State {
     fn follow_pointer(&mut self, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         let Some(pointing) = self.pointing.as_mut().filter(|pointing| pointing.pointer.is_none()) else { return };
         let cursor = self.compositor.create_surface(qh);
-        match self.seat.get_pointer_with_theme::<Wall, SurfaceData>(
+        match self.seat.get_pointer_with_theme::<State, SurfaceData>(
             qh,
             &seat,
             &pointing.shm,
@@ -115,7 +102,7 @@ impl Wall {
         if !remove_owner(&mut pointing.pointer, seat) {
             return;
         }
-        pointing.mouse.lost();
+        self.seen.push(Seen::PointerLost);
         // SCTK removes a seat from its list only after remove_seat returns.
         for candidate in self.seat.seats().filter(|candidate| candidate != seat) {
             if self.seat.info(&candidate).is_some_and(|info| info.has_pointer) {
@@ -128,11 +115,11 @@ impl Wall {
     }
 }
 
-delegate_noop!(Wall: ignore wl_shm::WlShm);
-delegate_seat!(Wall);
-delegate_pointer!(Wall);
+delegate_noop!(State: ignore wl_shm::WlShm);
+delegate_seat!(State);
+delegate_pointer!(State);
 
-impl SeatHandler for Wall {
+impl SeatHandler for State {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat
     }
@@ -140,7 +127,7 @@ impl SeatHandler for Wall {
     fn new_seat(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         if let Some(idle) = &mut self.idle {
             idle.add_seat(qh, seat);
-            self.update_idle();
+            self.seen.push(Seen::Idle(idle.all_idle()));
         }
     }
 
@@ -172,12 +159,12 @@ impl SeatHandler for Wall {
         self.lose_pointer(qh, &seat);
         if let Some(idle) = &mut self.idle {
             idle.remove_seat(&seat);
-            self.update_idle();
+            self.seen.push(Seen::Idle(idle.all_idle()));
         }
     }
 }
 
-impl PointerHandler for Wall {
+impl PointerHandler for State {
     fn pointer_frame(
         &mut self,
         conn: &Connection,
@@ -193,49 +180,15 @@ impl PointerHandler for Wall {
             return;
         };
         for event in events {
-            let Some((index, out)) =
-                self.outs.iter().enumerate().find(|(_, out)| out.layer.wl_surface() == &event.surface)
-            else {
-                continue;
-            };
-            // Surface-local coordinates are logical; the canvas region is laid out in the presenter's physical pixels.
-            let scale = f64::from(out.scale120()) / f64::from(SCALE_UNITS);
-            let spot = Spot {
-                output: index,
-                surface: physical_size(out.logical, out.scale120()),
-                position: (event.position.0 * scale, event.position.1 * scale),
-            };
-            match event.kind {
-                PointerEventKind::Enter { .. } => {
-                    // The cursor image is the client's to set on every enter, or the compositor may show none.
-                    if let Some((_, pointer)) = &pointing.pointer
-                        && let Err(error) = pointer.set_cursor(conn, CursorIcon::Default)
-                        && !std::mem::replace(&mut pointing.cursor_warned, true)
-                    {
-                        openosaka_runtime::warning!("startup", "wallpaper mouse: cannot set the cursor image: {error}");
-                    }
-                    pointing.mouse.at(spot);
-                }
-                PointerEventKind::Leave { .. } => pointing.mouse.lost(),
-                PointerEventKind::Motion { .. } => pointing.mouse.at(spot),
-                PointerEventKind::Press { button, .. } => {
-                    if let Some(button) = button_of(button) {
-                        pointing.mouse.press(button, spot);
-                    }
-                }
-                PointerEventKind::Release { button, .. } => {
-                    if let Some(button) = button_of(button) {
-                        pointing.mouse.release(button);
-                    }
-                }
-                PointerEventKind::Axis { vertical, .. } => {
-                    if vertical.discrete != 0 {
-                        pointing.mouse.wheel(-f64::from(vertical.discrete));
-                    } else {
-                        pointing.mouse.scroll_pixels(-vertical.absolute);
-                    }
-                }
+            // The cursor image is the client's to set on every enter, or the compositor may show none.
+            if matches!(event.kind, PointerEventKind::Enter { .. })
+                && let Some((_, pointer)) = &pointing.pointer
+                && let Err(error) = pointer.set_cursor(conn, CursorIcon::Default)
+                && !std::mem::replace(&mut pointing.cursor_warned, true)
+            {
+                openosaka_runtime::warning!("startup", "wallpaper mouse: cannot set the cursor image: {error}");
             }
+            self.seen.push(Seen::Pointer(event.clone()));
         }
     }
 }

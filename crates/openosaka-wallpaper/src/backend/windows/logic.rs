@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use openosaka_config::MouseButton;
 
-use crate::pause::Conditions;
+use crate::presentation::pause::Conditions;
 
 /// A native window handle value.
 pub(super) type Hwnd = isize;
@@ -71,23 +71,6 @@ pub(super) struct Monitor {
 
 pub(super) fn names_match(wanted: &str, name: &str) -> bool {
     wanted.trim_start_matches(r"\\.\").eq_ignore_ascii_case(name.trim_start_matches(r"\\.\"))
-}
-
-/// `wallpaper.output`: `None` selects every monitor; names, one or several separated by commas, select those
-/// (`DISPLAY1` and `\\.\DISPLAY1` are the same, case-insensitive).
-pub(super) fn select_monitors(mut all: Vec<Monitor>, wanted: Option<&str>) -> Result<Vec<Monitor>, String> {
-    let Some(wanted) = wanted else {
-        return if all.is_empty() { Err("no monitors found".to_owned()) } else { Ok(all) };
-    };
-    let named =
-        |monitor: &Monitor| openosaka_config::output_names(wanted).iter().any(|name| names_match(name, &monitor.name));
-    if all.iter().any(named) {
-        all.retain(named);
-        Ok(all)
-    } else {
-        let names: Vec<&str> = all.iter().map(|monitor| monitor.name.as_str()).collect();
-        Err(format!("wallpaper.output {wanted:?} matches no monitor (available: {})", names.join(", ")))
-    }
 }
 
 /// Undocumented Progman spawn requests tried in order, with the legacy form last.
@@ -202,23 +185,12 @@ pub(super) fn fullscreen_hides(foreground: Option<Rect>, monitor: Rect) -> bool 
     foreground.is_some_and(|window| window.covers(monitor))
 }
 
-/// Whether a full-screen application hides every one of the wallpaper's monitors, which is when the whole wallpaper
-/// pauses (an output that is hidden while another shows is only left undrawn). As on Linux, where the pause holds
-/// when every output is covered.
-pub(super) fn fullscreen_hides_all(foreground: Option<Rect>, monitors: impl IntoIterator<Item = Rect>) -> bool {
-    let mut monitors = monitors.into_iter().peekable();
-    monitors.peek().is_some() && monitors.all(|monitor| fullscreen_hides(foreground, monitor))
-}
-
-/// What the shell and the power notices report. `conditions` maps them onto what the pause policy (`crate::pause`)
+/// What the shell and the power notices report. `conditions` maps them onto what the pause policy (`crate::presentation::pause`)
 /// decides over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct PauseInputs {
     /// `SHQueryUserNotificationState`: 1 not present, 2 busy (full-screen app), 3 D3D full screen, 4 presentation mode.
     pub shell: Option<i32>,
-    /// A full-screen application hides every wallpaper monitor (`fullscreen_hides_all`); the shell state alone does
-    /// not say on which monitor the application runs.
-    pub fullscreen: bool,
     pub locked: bool,
     pub display_off: bool,
     pub idle: bool,
@@ -233,7 +205,8 @@ impl PauseInputs {
             locked: self.locked || self.shell == Some(SHELL_NOT_PRESENT),
             display_off: self.display_off,
             idle: self.idle,
-            fullscreen: self.fullscreen,
+            // Derived from the monitors each application hides, not from the shell state.
+            fullscreen: false,
             on_battery: self.on_battery,
             power_saver: self.battery_saver || self.energy_saver,
         }
@@ -306,11 +279,7 @@ pub(super) fn locate(rects: impl IntoIterator<Item = Rect>, point: (i32, i32)) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pause::{PauseReason, Policy};
-
-    fn monitor(name: &str, x: i32, y: i32, w: u32, h: u32) -> Monitor {
-        Monitor { name: name.to_owned(), rect: Rect::at(x, y, w, h) }
-    }
+    use crate::presentation::pause::{PauseReason, Policy};
 
     #[test]
     fn rect_math_handles_negative_virtual_desktop_origins() {
@@ -330,16 +299,9 @@ mod tests {
     }
 
     #[test]
-    fn monitor_selection_all_named_and_missing() {
-        let all = vec![monitor(r"\\.\DISPLAY1", 0, 0, 1920, 1080), monitor(r"\\.\DISPLAY2", 1920, 0, 2560, 1440)];
-        assert_eq!(select_monitors(all.clone(), None).unwrap().len(), 2);
-        assert_eq!(select_monitors(all.clone(), Some("display2")).unwrap()[0].rect.width(), 2560);
-        assert_eq!(select_monitors(all.clone(), Some(r"\\.\DISPLAY1")).unwrap()[0].name, r"\\.\DISPLAY1");
-        let both = select_monitors(all.clone(), Some(r"display1, \\.\DISPLAY2")).unwrap();
-        assert_eq!(both.len(), 2, "names separated by commas select each of them");
-        let error = select_monitors(all, Some("DP-1")).unwrap_err();
-        assert!(error.contains("DISPLAY1") && error.contains("DP-1"), "{error}");
-        assert!(select_monitors(Vec::new(), None).is_err());
+    fn monitor_names_match_without_the_device_prefix_and_in_any_case() {
+        assert!(names_match("display2", r"\\.\DISPLAY2") && names_match(r"\\.\DISPLAY1", r"\\.\DISPLAY1"));
+        assert!(!names_match("DP-1", r"\\.\DISPLAY1"));
     }
 
     #[test]
@@ -369,30 +331,12 @@ mod tests {
         assert!(!choose_layout(&classic_only, 26100).unwrap().layered());
     }
 
-    /// A monitor is hidden when the window in front covers it; the wallpaper pauses only when every monitor is hidden.
     #[test]
-    fn a_full_screen_window_pauses_the_wallpaper_only_when_it_hides_every_monitor() {
+    fn a_full_screen_window_hides_the_monitors_it_covers() {
         let (left, right) = (Rect::at(0, 0, 1920, 1080), Rect::at(1920, 0, 1920, 1080));
         let both = Rect::at(0, 0, 3840, 1080);
-        for (foreground, monitors, hides) in [
-            (Some(left), vec![left, right], false),
-            (Some(right), vec![left, right], false),
-            (Some(left), vec![left], true),
-            (Some(left), vec![right], false),
-            (Some(both), vec![left, right], true),
-            (Some(both), vec![right], true),
-            (None, vec![left, right], false),
-            (Some(both), vec![], false),
-        ] {
-            assert_eq!(
-                fullscreen_hides_all(foreground, monitors.iter().copied()),
-                hides,
-                "{foreground:?} {monitors:?}"
-            );
-        }
         assert!(is_fullscreen_state(Some(2)) && is_fullscreen_state(Some(4)));
         assert!(!is_fullscreen_state(Some(1)) && !is_fullscreen_state(Some(5)) && !is_fullscreen_state(None));
-        // Each monitor is judged alone: the one under the application is left undrawn, the other keeps drawing.
         assert!(fullscreen_hides(Some(left), left) && !fullscreen_hides(Some(left), right));
         assert!(fullscreen_hides(Some(both), left) && fullscreen_hides(Some(both), right));
         assert!(!fullscreen_hides(None, left));
@@ -416,10 +360,6 @@ mod tests {
             inputs.shell = Some(state);
             assert_eq!(all.reason(&inputs.conditions()), None, "state {state}: the shell does not say which monitor");
         }
-        inputs.fullscreen = true;
-        assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::Fullscreen));
-        assert_eq!(none.reason(&inputs.conditions()), None);
-        inputs.fullscreen = false;
         inputs.shell = None;
         for (on, off, reason) in [
             (Notice::OnBattery(true), Notice::OnBattery(false), PauseReason::OnBattery),

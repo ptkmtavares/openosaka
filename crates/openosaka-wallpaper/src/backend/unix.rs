@@ -1,6 +1,6 @@
-//! The only unsafe libc calls of the Linux frontend (std has no `poll` or signal handlers): wait
-//! on the Wayland socket and a wake socket with a timeout, and turn SIGINT/SIGTERM into a flag
-//! plus a wake byte. Declared by hand; libc is already linked by std.
+//! The only unsafe libc calls of the Linux backends (std has no `poll` or signal handlers): wait on a window system's
+//! socket and a wake socket with a timeout, and turn SIGINT/SIGTERM into a flag plus a wake byte. Declared by hand;
+//! libc is already linked by std.
 use std::{
     ffi::{c_int, c_ulong, c_void},
     io::{Read, Write},
@@ -10,7 +10,7 @@ use std::{
     },
     sync::{
         OnceLock,
-        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
     },
     time::Duration,
 };
@@ -48,21 +48,10 @@ pub(super) fn wait(fds: [RawFd; 2], timeout: Option<Duration>) -> [bool; 2] {
     [set[0].revents != 0, set[1].revents != 0]
 }
 
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub(super) enum Exit {
-    Running,
-    Quit,
-    Switch,
-}
-
 /// A nonblocking self-pipe that lets other threads and signal handlers interrupt [`wait`].
 pub(super) struct Wake {
     tx: UnixStream,
     rx: UnixStream,
-    exit: AtomicU8,
-    /// The speed the tray asked for, in thousandths of the original's; `0` when none is waiting.
-    speed: AtomicU32,
 }
 
 impl Wake {
@@ -70,37 +59,12 @@ impl Wake {
         let (tx, rx) = UnixStream::pair()?;
         tx.set_nonblocking(true)?;
         rx.set_nonblocking(true)?;
-        Ok(Self { tx, rx, exit: AtomicU8::new(Exit::Running as u8), speed: AtomicU32::new(0) })
+        Ok(Self { tx, rx })
     }
 
     pub(super) fn notify(&self) {
         // A full socket means a wake is already pending.
         let _ = (&self.tx).write(&[1]);
-    }
-
-    /// Requests the wallpaper's normal shutdown, even if it is waiting with no visible outputs.
-    pub(super) fn request_stop(&self, exit: Exit) {
-        let _ = self.exit.compare_exchange(Exit::Running as u8, exit as u8, Ordering::Release, Ordering::Relaxed);
-        self.notify();
-    }
-
-    /// Asks the loop to run the game at `milli` (not `0`), even if it is waiting with no visible outputs.
-    pub(super) fn request_speed(&self, milli: u32) {
-        self.speed.store(milli, Ordering::Release);
-        self.notify();
-    }
-
-    /// The speed the tray asked for since the last call.
-    pub(super) fn take_speed(&self) -> Option<u32> {
-        Some(self.speed.swap(0, Ordering::Acquire)).filter(|&milli| milli != 0)
-    }
-
-    pub(super) fn requested_exit(&self) -> Exit {
-        match self.exit.load(Ordering::Acquire) {
-            exit if exit == Exit::Quit as u8 => Exit::Quit,
-            exit if exit == Exit::Switch as u8 => Exit::Switch,
-            _ => Exit::Running,
-        }
     }
 
     pub(super) fn fd(&self) -> RawFd {
@@ -169,25 +133,12 @@ mod tests {
     }
 
     #[test]
-    fn a_requested_speed_wakes_the_loop_and_the_last_request_wins() {
-        let wake = Wake::new().unwrap();
-        let other = Wake::new().unwrap();
-        assert_eq!(wake.take_speed(), None);
-        wake.request_speed(2000);
-        wake.request_speed(500);
-        assert_eq!(wait([other.fd(), wake.fd()], Some(Duration::ZERO)), [false, true], "the request woke the loop");
-        wake.drain();
-        assert_eq!(wake.take_speed(), Some(500));
-        assert_eq!(wake.take_speed(), None, "taken once");
-    }
-
-    #[test]
     fn termination_signal_wakes_and_preserves_errno_after_shutdown() {
         const CHILD: &str = "OPENOSAKA_SIGNAL_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let _scratch = openosaka_testkit::Scratch::exclusive("wallpaper-signal-child");
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "linux::sys::tests::termination_signal_wakes_and_preserves_errno_after_shutdown"])
+                .args(["--exact", "backend::unix::tests::termination_signal_wakes_and_preserves_errno_after_shutdown"])
                 .env(CHILD, "1")
                 .output()
                 .unwrap();

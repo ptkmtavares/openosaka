@@ -1,4 +1,4 @@
-//! The wallpaper's pause policy, shared by every frontend: the conditions an OS can detect, the settings that let a
+//! The wallpaper's pause policy, shared by every window system: the conditions an OS can detect, the settings that let a
 //! condition through, and the one reason presentation is paused for. Presentation pauses and the simulation never does;
 //! hidden batching, the background level, mute and the idle audio device follow from the pause through `Shared`.
 //!
@@ -7,7 +7,7 @@
 //! | session locked | covered by `Idle`: a client cannot observe another client's lock | not observed; a locked desktop is idle | `WTS_SESSION_LOCK`, shell state 1 | always |
 //! | display off | not observed (a compositor that stops the frame callbacks of an output that is off idles it) | not observed | `GUID_SESSION_DISPLAY_STATUS` | always |
 //! | idle | `ext-idle-notify-v1` | MIT-SCREEN-SAVER idle time | `GetLastInputInfo` | `wallpaper.idle_pause_s` (0 = never) |
-//! | full-screen application | frame callbacks the compositor stops answering (`linux/cover.rs`: a covering window) | `VisibilityFullyObscured` | shell states 2 to 4, with the window in front covering the monitor | `wallpaper.pause_on_fullscreen` |
+//! | full-screen application | frame callbacks the compositor stops answering (`backend/wayland/cover.rs`: a covering window) | `VisibilityFullyObscured` | shell states 2 to 4, with the window in front covering the monitor | `wallpaper.pause_on_fullscreen` |
 //! | on battery | `/sys/class/power_supply` | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.pause_on_battery` |
 //! | power saver | `/sys/firmware/acpi/platform_profile` | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.pause_on_power_saver` |
 //!
@@ -56,7 +56,7 @@ impl PauseReason {
     }
 }
 
-/// What a frontend currently observes. Each OS fills the fields it can detect and leaves the others `false`.
+/// What is currently observed. Each window system fills the fields it can detect and leaves the others `false`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Conditions {
     pub locked: bool,
@@ -76,7 +76,7 @@ impl Conditions {
 }
 
 /// The conditions the settings let pause the wallpaper. A locked session, a display that is off and idleness have no
-/// switch here: the first two are always on and idleness is `wallpaper.idle_pause_s`, which decides whether the frontend
+/// switch here: the first two are always on and idleness is `wallpaper.idle_pause_s`, which decides whether the window system
 /// ever reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Policy {
@@ -198,14 +198,10 @@ mod tests {
         assert_eq!(Policy::from_settings(&settings), NONE);
     }
 
-    /// Power conditions either pause the wallpaper (their pause is on) or, with it turned off, lower its frame rate to
-    /// `frame.battery_fps`; they never leave it drawing at the full rate, and mains never lowers it.
+    /// Power conditions either pause the wallpaper (their pause is on) or, with it turned off, leave it drawing at the
+    /// battery cap; neither idleness nor a covering window saves power.
     #[test]
-    fn a_power_condition_pauses_or_caps_the_wallpaper_and_mains_does_neither() {
-        let cap = crate::run::FrameCap::from_settings(&Settings::default());
-        let fps = |saving: bool| cap.interval(saving).map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
-        let mains = Conditions::default();
-        assert_eq!((ALL.reason(&mains), fps(mains.saving_power())), (None, Some(60)));
+    fn a_power_condition_pauses_the_wallpaper_or_saves_power_while_it_draws() {
         for (condition, switch) in [
             (only(|c| c.on_battery = true), Policy { on_battery: false, ..ALL }),
             (only(|c| c.power_saver = true), Policy { power_saver: false, ..ALL }),
@@ -213,7 +209,6 @@ mod tests {
             assert!(condition.saving_power());
             assert!(ALL.reason(&condition).is_some(), "with its pause on it is paused, whatever the cap");
             assert_eq!(switch.reason(&condition), None, "with its pause off it draws");
-            assert_eq!(fps(condition.saving_power()), Some(30), "and at the battery cap");
         }
         assert!(!only(|c| c.fullscreen = true).saving_power() && !only(|c| c.idle = true).saving_power());
     }

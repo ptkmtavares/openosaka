@@ -15,11 +15,19 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::outputs::Monitor;
-use crate::presentation::{Event, Proxy};
+use crate::backend::winit_loop::Proxy;
 
 /// RandR version asked for: 1.2 is the first with the CRTC and output requests and events.
 const RANDR_VERSION: (u32, u32) = (1, 2);
+
+/// A monitor and its rectangle in X11 screen pixels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Monitor {
+    /// The RandR output name, e.g. `DP-1`.
+    pub name: String,
+    pub position: PhysicalPosition<i32>,
+    pub size: PhysicalSize<u32>,
+}
 
 /// What the thread tells the event loop: a monitor was plugged, unplugged, moved or resized. One change makes several
 /// events, so the loop waits for them to settle before it reads the layout.
@@ -66,12 +74,7 @@ impl Randr {
         let randr = Arc::clone(self);
         thread::Builder::new()
             .name("openosaka-randr".to_owned())
-            .spawn(move || {
-                while randr.connection.wait_for_event().is_ok()
-                    && proxy.lock().is_ok_and(|proxy| proxy.send_event(Event::Notice(Notice::Monitors)).is_ok())
-                {
-                }
-            })
+            .spawn(move || while randr.connection.wait_for_event().is_ok() && proxy.notice(Notice::Monitors) {})
             .map(drop)
             .map_err(|error| format!("starting the monitor thread: {error}"))
     }

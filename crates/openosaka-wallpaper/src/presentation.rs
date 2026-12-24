@@ -1,267 +1,126 @@
-//! What the winit wallpaper frontends (X11 and Windows) share: the pass thread and its mailbox, the frame the outputs
-//! show, the frame cap and the pause (`throttle`), the GPU pool, drawing one frame on every output, the tray and the
-//! event-loop events. A frontend keeps what depends on its window system: creating and placing the windows, finding
-//! the monitors, and observing the conditions that pause it (it writes them into `Presentation::throttle`).
+//! The wallpaper itself, independent of the window system: what pauses it, how often it draws, what its outputs show
+//! and how the world, the tray and the settings file reach it.
 //!
-//! `Presentation` and the frontend's output list are separate fields of the frontend's `App`, declared output list
-//! first: every presenter drops before the GPU pool whose device it uses.
+//! A window system (`crate::backend`) adds one [`Screen`] per output, writes what it observes into
+//! [`Presentation::conditions`], feeds [`Presentation::mouse`] and, at the end of every turn of its event loop, calls
+//! [`Presentation::turn`], which draws what is due and says how long to sleep. Everything that draws happens there:
+//! handling an [`Event`] only records it, so a slow present never keeps a loop from its other events.
+//!
+//! Modules: `host` (the pass thread and the events from other threads), `screen` (one output and [`Native`], the
+//! trait a window system implements for it), `pause` and `throttle` (the pause and the frame cap), `selection`
+//! (`wallpaper.output`), `settings` (a changed settings file), `stats`.
+mod host;
+pub(crate) mod pause;
+mod screen;
+pub(crate) mod selection;
+mod settings;
+mod stats;
+pub(crate) mod throttle;
+
 use std::{
-    error::Error,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
-use openosaka_config::reload::{Change, Group, Reload};
-use openosaka_desktop::tray::{Action, Frontend, Options as TrayOptions, Tray};
-use openosaka_desktop::watch::FileWatch;
-use openosaka_render::{
-    GpuPool, OutputSettings, PresentModeRequest, Presenter, RenderOptions, SceneQuality, canvas_region, scene_layout,
-};
-use openosaka_runtime::background::Level;
-use openosaka_runtime::{FinishOnUnwind, Frame, Shared, Wake, WorldInput, end_passes, pacer::Pacer, spawn_passes};
+pub(crate) use host::{Event, Sender, host};
+pub(crate) use screen::{Native, Screen};
+
+use openosaka_config::{ControlSettings, VisualOptions, reload::Reload};
+use openosaka_input::Mouse;
+use openosaka_render::{GpuPool, OutputSettings, PresentModeRequest, RenderOptions, SceneQuality};
+use openosaka_runtime::{CameraPointer, Frame, Shared, power::Power};
 use openosaka_scene::scene::SceneAssets;
-use winit::{
-    dpi::PhysicalSize,
-    error::EventLoopError,
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle},
-    window::Window,
-};
 
-use crate::pause::PauseReason;
-use crate::presenters::{apply_canvas, apply_input, apply_picture, draw};
-use crate::run::{Run, Stats};
-use crate::throttle::{PauseChange, Throttle};
+use crate::cli::Run;
+use pause::{Conditions, PauseReason};
+use screen::{Next, Renderer};
+use stats::Stats;
+use throttle::{PauseChange, Throttle};
 
-/// How long past its due time the presenter may be before the pass thread is told to build a frame at every pass again.
-/// The pass thread stops building frames for a presenter silent for 250 ms (`STALE_PRESENT_US`) and only the presenter's
-/// due time wakes it; this is below that and above the jitter of a timer wake (Windows rounds waits to about 16 ms).
-const STALL_GRACE: Duration = Duration::from_millis(100);
-
-/// Whether a presenter whose next present was due at `due` has stalled at `now`.
-fn stalled(due: Option<Instant>, now: Instant) -> bool {
-    due.is_some_and(|due| now.saturating_duration_since(due) >= STALL_GRACE)
+/// How a turn of the event loop ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turn {
+    /// The wallpaper is over; `switch` asks for the game window.
+    Exit { switch: bool },
+    /// Sleep until this time, or until an event if `None`.
+    Sleep(Option<Instant>),
 }
 
-/// Updates the pass-thread hint when outputs disappear or return.
-fn output_hint(drawable: bool, unavailable: &mut bool) -> Option<u64> {
-    if !drawable {
-        *unavailable = true;
-        Some(u64::MAX)
-    } else if std::mem::take(unavailable) {
-        Some(0)
-    } else {
-        None
-    }
-}
-
-/// Everything that wakes the event loop. `N` is what a frontend adds: the Windows shell notices, the X server's RandR ones.
-pub(crate) enum Event<N> {
-    /// The pass thread published a frame.
-    Pass,
-    /// The pass thread failed.
-    Failed(String),
-    /// The user quit, or asked to switch to the game window.
-    Stop {
-        switch: bool,
-    },
-    /// The user chose a speed in the tray menu, in thousandths of the original's.
-    Speed(u32),
-    SettingsChanged,
-    SettingsApplied(openosaka_runtime::Applied),
-    /// A notice of the frontend's own window system.
-    #[cfg_attr(
-        not(any(windows, target_os = "linux")),
-        expect(dead_code, reason = "only the Windows and X11 frontends send notices")
-    )]
-    Notice(N),
-}
-
-/// The event loop's proxy, shared by the pass thread's notifier, the tray and the frontend. The proxy is `Send` only; the
-/// mutex makes the closures that hold it `Sync`.
-pub(crate) type Proxy<N> = Arc<Mutex<EventLoopProxy<Event<N>>>>;
-
-/// The proxy of `event_loop`, in the form the notifier, the tray and the frontend share.
-pub(crate) fn proxy<N: 'static>(event_loop: &EventLoop<Event<N>>) -> Proxy<N> {
-    Arc::new(Mutex::new(event_loop.create_proxy()))
-}
-
-/// How the event loop ended, besides an error of the loop itself.
-pub(crate) struct Outcome {
-    failure: Option<String>,
-    switch: bool,
-}
-
-/// One output: the window a wallpaper frame is drawn in. The presenter drops before the window.
-pub(crate) struct Surface {
-    pub(crate) presenter: Option<Presenter>,
-    /// Index into `Presentation::pool` of the context `presenter` belongs to.
-    context: usize,
-    pub(crate) window: Option<Arc<Window>>,
-    /// The window's size in physical pixels, from its creation and its `Resized` events: asking an X11 window for it is
-    /// a round trip to the server, too much for every frame.
-    size: PhysicalSize<u32>,
-    /// The monitor name, for the log lines.
-    name: String,
-    /// Another window hides the whole output. The output is not drawn while `wallpaper.pause_on_fullscreen` is on.
-    pub(crate) covered: bool,
-}
-
-impl Surface {
-    pub(crate) fn new(name: String) -> Self {
-        Self { presenter: None, context: 0, window: None, size: PhysicalSize::new(0, 0), name, covered: false }
-    }
-
-    /// Gives the output its window.
-    pub(crate) fn open(&mut self, window: Window) {
-        self.size = window.inner_size();
-        self.window = Some(Arc::new(window));
-    }
-
-    /// The presenter with the name its warnings carry.
-    fn presented_by(&mut self) -> (&str, Option<&mut Presenter>) {
-        (&self.name, self.presenter.as_mut())
-    }
-}
-
-/// What the tray needs to start once the event loop runs.
-struct TrayConfig<N: 'static> {
-    proxy: Proxy<N>,
-    options: TrayOptions,
-}
-
-/// What the frontend shares with the pass thread.
-#[derive(Clone, Copy)]
-struct PassLink<'a, 's> {
-    shared: &'a Shared<'s>,
-    /// Origin of the pass clock (`present_due_us` is relative to it).
-    start: Instant,
-    /// Set while presentation is paused: the passes that run on then have nothing to tell the event loop.
-    paused: &'a AtomicBool,
-}
-
-/// The shared state and decisions of a winit wallpaper frontend.
-pub(crate) struct Presentation<'a, 's, N: 'static> {
-    /// Started once the event loop runs.
-    tray: Option<Tray>,
-    tray_config: Option<TrayConfig<N>>,
-    reload: Option<Reload>,
-    _watch: Option<FileWatch>,
-    /// Every presenter of the frontend's outputs drops before this.
+/// The state of a running wallpaper over the outputs of one window system.
+pub(crate) struct Presentation<'a, 's, N: Native> {
+    /// Declared before `pool`: every presenter drops before the context whose device it uses.
+    screens: Vec<Screen<N>>,
     pool: GpuPool,
-    /// The pause and the frame cap; the frontend writes the conditions it observes into `throttle.conditions`.
-    pub(crate) throttle: Throttle,
-    /// A pause can begin only after a frame has been presented: the frontend clears this when it rebuilds its outputs.
-    warm: bool,
-    /// A redraw of `frame` is needed even without a new frame (resize, resume).
-    dirty: bool,
-    /// The pass thread published a frame that no draw has taken: the next turn of the loop draws it.
-    published: bool,
-    display: OwnedDisplayHandle,
+    shared: &'a Shared<'s>,
+    /// Origin of the pass clock (`Shared::set_present_due_us` is relative to it).
+    clock: Instant,
+    /// Set while an output waits for a new frame: only then does the pass thread wake the event loop.
+    awaiting: &'a AtomicBool,
     assets: &'s SceneAssets,
-    link: PassLink<'a, 's>,
-    /// The frame drawn last; redrawn after a resize or a resume until a newer one is published.
+    /// The newest frame taken from the pass thread.
     frame: Option<Frame<'s>>,
     output: OutputSettings,
-    visual: openosaka_config::VisualOptions,
-    pacer: Pacer,
-    redraw_due: Option<Instant>,
+    visual: VisualOptions,
+    throttle: Throttle,
+    /// Read every [`openosaka_runtime::power::POLL`]; `None` for a window system that is told about power.
+    power: Option<Power>,
+    power_due: Instant,
+    reload: Option<Reload>,
+    tray: host::TrayIcon,
+    mouse: Option<Mouse>,
     stats: Stats,
+    /// The due time the pass thread was last given.
+    due_sent: Option<u64>,
+    exit: Option<bool>,
     failure: Option<String>,
-    switch_requested: bool,
-    /// The presenter stalled and the pass thread was told to build every frame again; cleared by the next present.
-    recovering: bool,
-    unavailable: bool,
 }
 
-/// Runs the world's pass thread beside the event loop. `frontend` builds the frontend's app around the `Presentation` it
-/// is given, runs it on the event loop and returns how it ended; the pass thread is stopped (it saves on a normal end)
-/// and joined after that. Returns whether the user asked to switch to the game window.
-pub(crate) fn host<N: Send + 'static>(
-    run: &Run,
-    input: WorldInput<'_>,
-    event_loop: EventLoop<Event<N>>,
-    proxy: Proxy<N>,
-    frontend: impl for<'a, 's> FnOnce(Presentation<'a, 's, N>, EventLoop<Event<N>>) -> Result<Outcome, EventLoopError>,
-) -> Result<bool, Box<dyn Error>> {
-    let shared = Shared::new(false);
-    let paused = AtomicBool::new(false);
-    shared.set_speed_milli(run.settings.game.speed_milli);
-    shared.set_present_interval(run.min_interval());
-    let start = Instant::now();
-    let (assets, viewport) = (input.assets, input.viewport);
-    thread::scope(|scope| -> Result<bool, Box<dyn Error>> {
-        let tray_config = run
-            .settings
-            .tray
-            .then(|| TrayConfig { proxy: Arc::clone(&proxy), options: run.tray_options(Frontend::Wallpaper) });
-        let _unwind = FinishOnUnwind(&shared);
-        let reload = Reload::new(&run.settings, run.overrides.clone(), openosaka_config::Mode::Wallpaper);
-        let watch_proxy = Arc::clone(&proxy);
-        let watch = reload.as_ref().and_then(|reload| {
-            FileWatch::start(reload.path(), move || {
-                if let Ok(proxy) = watch_proxy.lock() {
-                    let _ = proxy.send_event(Event::SettingsChanged);
-                }
-            })
-        });
-        let paused = &paused;
-        let notify = move |wake: Wake| {
-            let event = match wake {
-                Wake::Pass if paused.load(Ordering::Relaxed) => return true,
-                Wake::Pass => Event::Pass,
-                Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => return true,
-                Wake::SettingsApplied(applied) => Event::SettingsApplied(applied),
-                Wake::Failed(error) => Event::Failed(error),
-            };
-            proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
-        };
-        let pass = spawn_passes(scope, input, &shared, notify, start, None, Level::Background)?;
-        let link = PassLink { shared: &shared, start, paused };
-        let mut presentation =
-            Presentation::new(run, event_loop.owned_display_handle(), link, assets, viewport, tray_config);
-        presentation.reload = reload;
-        presentation._watch = watch;
-        let (switch, frontend): (bool, Result<(), Box<dyn Error>>) = match frontend(presentation, event_loop) {
-            Ok(Outcome { failure, switch }) => (switch, failure.map_or(Ok(()), |error| Err(error.into()))),
-            Err(error) => (false, Err(error.into())),
-        };
-        // Stops the pass thread (it saves on a normal end) and returns its result after the join.
-        end_passes(&shared, pass, frontend)?;
-        Ok(switch)
-    })
+/// The mouse of the wallpaper, when a control binding uses it: it writes the camera pointer the world reads.
+pub(crate) fn mouse(run: &Run, pointer: Arc<CameraPointer>) -> Option<Mouse> {
+    let controls = run.settings.wallpaper_controls();
+    controls.pointer_bound().then(|| Mouse::new(pointer, run.settings.fit, controls))
 }
 
-impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
-    fn new(
-        run: &Run,
-        display: OwnedDisplayHandle,
-        link: PassLink<'a, 's>,
-        assets: &'s SceneAssets,
-        viewport: (u32, u32),
-        tray_config: Option<TrayConfig<N>>,
-    ) -> Self {
-        let throttle = Throttle::new(&run.settings);
-        let pacer = Pacer::new(throttle.interval());
+/// The line that says the wallpaper's mouse is on and what the control bindings make of it.
+pub(crate) fn mouse_banner(controls: &ControlSettings) -> String {
+    let named =
+        |binding: Option<openosaka_config::Binding>| binding.map_or_else(|| "off".to_owned(), |b| b.to_string());
+    format!(
+        "wallpaper mouse: on (camera drag {}, zoom {}, TV shop click {})",
+        named(controls.camera),
+        named(controls.zoom),
+        named(controls.shop)
+    )
+}
+
+/// What a frontend hands the presentation besides the world.
+pub(crate) struct Observers {
+    /// The mouse, unless the bindings or the window system leave the pointer alone.
+    pub mouse: Option<Mouse>,
+    /// Where the power state is read, for a window system that does not report it.
+    pub power: Option<Power>,
+}
+
+impl<'a, 's, N: Native> Presentation<'a, 's, N> {
+    fn new(run: &Run, link: host::Link<'a, 's>, observers: Observers, send: Sender) -> Self {
+        let canvas = link.canvas;
+        let mut mouse = observers.mouse;
+        if let Some(mouse) = mouse.as_mut() {
+            mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
+        }
         Self {
-            tray: None,
-            tray_config,
-            reload: None,
-            _watch: None,
+            screens: Vec::new(),
             pool: GpuPool::new(),
-            throttle,
-            warm: false,
-            dirty: false,
-            published: false,
-            display,
-            assets,
-            link,
+            shared: link.shared,
+            clock: link.clock,
+            awaiting: link.awaiting,
+            assets: link.assets,
             frame: None,
             output: OutputSettings {
-                canvas: viewport,
+                canvas,
                 fit: run.settings.fit,
                 backend: run.settings.graphics.backend,
                 gpu: run.settings.graphics.gpu.clone(),
@@ -270,407 +129,312 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 render: RenderOptions::for_wallpaper(&run.settings),
             },
             visual: run.settings.visual,
-            pacer,
-            redraw_due: None,
+            throttle: Throttle::new(&run.settings),
+            power: observers.power,
+            power_due: link.clock,
+            reload: Reload::new(&run.settings, run.overrides.clone(), openosaka_config::Mode::Wallpaper),
+            tray: host::TrayIcon::new(run, send),
+            mouse,
             stats: Stats::new(),
+            due_sent: None,
+            exit: None,
             failure: None,
-            switch_requested: false,
-            recovering: false,
-            unavailable: false,
         }
     }
 
-    /// What `frontend` returns to `host` once the event loop ended. Takes `&mut self` so the frontend, and the outputs
-    /// it owns, drop in field order afterwards: every presenter before the GPU pool.
-    pub(crate) fn outcome(&mut self) -> Outcome {
-        Outcome { failure: self.failure.take(), switch: self.switch_requested }
+    /// Adds an output.
+    pub(crate) fn add(&mut self, name: String, native: N) {
+        self.screens.push(Screen::new(name, native, self.throttle.interval()));
     }
 
-    /// Ends the event loop on a failure, which `host` returns after the pass thread is joined.
-    pub(crate) fn fail(&mut self, event_loop: &ActiveEventLoop, message: String) {
-        self.failure.get_or_insert(message);
-        event_loop.exit();
+    /// The outputs, in the order they were added.
+    pub(crate) fn screens(&mut self) -> &mut [Screen<N>] {
+        &mut self.screens
     }
 
-    /// Starts the tray, once, when the event loop runs.
-    pub(crate) fn start_tray(&mut self) {
-        let Some(TrayConfig { proxy, options }) = self.tray_config.take() else {
-            return;
-        };
-        self.tray = Tray::start(options, move |action| {
-            let event = match action {
-                Action::Quit => Event::Stop { switch: false },
-                Action::Switch => Event::Stop { switch: true },
-                Action::Speed(milli) => Event::Speed(milli),
-                Action::Show => return,
-            };
-            if let Ok(proxy) = proxy.lock() {
-                let _ = proxy.send_event(event);
-            }
-        });
-        if let Some(tray) = &self.tray {
-            tray.set_speed(self.link.shared.speed_milli());
-        }
+    /// Removes the output at `index`.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn remove(&mut self, index: usize) {
+        self.screens.remove(index);
+        self.lose_mouse();
     }
 
-    /// Handles an event of the event loop; a frontend's own notice is handed back.
-    ///
-    /// Nothing is drawn here: [`cycle`](Self::cycle) draws. winit hands over every queued event before the loop's turn
-    /// ends, and a draw can block on its present for as long as the pass thread takes to queue dozens more, so drawing
-    /// for an event can keep the turn from ever ending, and with it the stop signal, the frame cap and the pause.
-    pub(crate) fn handle<O: AsMut<Surface>>(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        event: Event<N>,
-        outputs: &mut [O],
-        mut mouse: Option<&mut openosaka_input::Mouse>,
-    ) -> Option<N> {
-        match event {
-            Event::Pass => self.published = true,
-            Event::Failed(error) => self.fail(event_loop, error),
-            Event::Stop { switch } => {
-                self.switch_requested = switch;
-                event_loop.exit();
-            }
-            Event::Speed(milli) => {
-                self.link.shared.set_speed_milli(milli);
-                if let Some(tray) = &self.tray {
-                    tray.set_speed(milli);
-                }
-            }
-            Event::SettingsChanged => {
-                if let Some(reload) = &mut self.reload
-                    && let Some(reloaded) = self.link.shared.read_settings(reload, openosaka_config::Pacing::Modern)
-                {
-                    if let (Some(milli), Some(tray)) = (reloaded.speed, &self.tray) {
-                        tray.set_speed(milli);
-                    }
-                    let mut changes = reloaded.changes;
-                    let stale = apply_picture(
-                        &mut changes,
-                        &mut self.output,
-                        mouse.as_deref_mut(),
-                        outputs.iter_mut().map(|output| output.as_mut().presented_by()),
-                    );
-                    self.dirty |= stale;
-                    if changes.touches(Group::Cadence) {
-                        self.throttle.set_cap(&changes.settings);
-                        self.apply_cap();
-                        Change::announce(&changes.take(Group::Cadence));
-                    }
-                    if changes.touches(Group::Policy) {
-                        self.throttle.set_policy(&changes.settings);
-                        self.apply_pause(outputs);
-                        Change::announce(&changes.take(Group::Policy));
-                    }
-                    apply_input(&mut changes, mouse.as_deref_mut());
-                    if !changes.world.is_empty()
-                        && let Err(error) = self.link.shared.send_settings(changes.settings, changes.world)
-                    {
-                        openosaka_runtime::warning!("startup", "cannot apply settings: {error}");
-                    }
-                }
-            }
-            Event::SettingsApplied(applied) => {
-                self.dirty |= apply_canvas(
-                    &applied,
-                    self.link.shared,
-                    self.frame.as_mut(),
-                    &mut self.output,
-                    self.visual,
-                    mouse,
-                    outputs.iter_mut().map(|output| output.as_mut().presented_by()),
-                );
-            }
-            Event::Notice(notice) => return Some(notice),
-        }
-        None
+    /// Removes every output and drops the GPU, for a new monitor layout.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) fn clear(&mut self) {
+        self.release_gpu();
+        self.screens.clear();
+        self.lose_mouse();
     }
 
-    /// An output's window changed size: its presenter follows and the frame is drawn again.
-    pub(crate) fn resized(&mut self, surface: &mut Surface, size: PhysicalSize<u32>) {
-        surface.size = size;
-        if size.width == 0 || size.height == 0 {
-            return;
-        }
-        if let Some(presenter) = surface.presenter.as_mut() {
-            if let Err(error) = presenter.resize(size.width, size.height) {
-                openosaka_runtime::warning!("startup", "resizing renderer: {error}");
-            } else if let Some(warning) = presenter.take_scale_warning() {
-                openosaka_runtime::warning!("startup", "output {}: {warning}", surface.name);
-            }
-        }
-        self.dirty = true;
-    }
-
-    /// The frontend rebuilt its outputs: nothing is on screen yet, so nothing may pause, and a frame is due.
-    pub(crate) fn outputs_rebuilt(&mut self) {
-        self.warm = false;
-        self.dirty = true;
-    }
-
-    /// An output lost its window or its presenter: nothing may pause until a frame is on screen again.
-    #[cfg(windows)]
-    pub(crate) fn cool(&mut self) {
-        self.warm = false;
-    }
-
-    /// A redraw of the last frame is needed (a window appeared or was uncovered).
-    pub(crate) fn want_redraw(&mut self) {
-        self.dirty = true;
-    }
-
-    /// Why presentation is paused right now. Nothing pauses before the first frame is on screen.
-    fn paused(&self) -> Option<PauseReason> {
-        self.throttle.reason(self.warm)
-    }
-
-    /// Whether presentation is paused right now: what the mouse over the wallpaper follows.
-    pub(crate) fn is_paused(&self) -> bool {
-        self.paused().is_some()
-    }
-
-    /// Drops every presenter and the GPU context, keeping the windows. The window keeps its last frame; the first
-    /// present after the pause builds a context and presenters again.
-    pub(crate) fn release_gpu<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) {
-        for output in outputs {
-            output.as_mut().presenter = None;
+    /// Drops every presenter and the GPU context, keeping the outputs and their pictures.
+    pub(crate) fn release_gpu(&mut self) {
+        for screen in &mut self.screens {
+            screen.release();
         }
         self.pool.clear();
     }
 
-    /// One turn of the loop, after the frontend observed what it observes and rebuilt its outputs: applies the pause and
-    /// the frame cap, draws when a frame is due, prints the statistics and tells the pass thread when the next frame is
-    /// due. The loop wakes at the earliest of `wake_at` (the frontend's own deadlines) and the next redraw.
-    pub(crate) fn cycle<O: AsMut<Surface>>(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        now: Instant,
-        outputs: &mut [O],
-        wake_at: impl IntoIterator<Item = Option<Instant>>,
-    ) {
-        let drawable = outputs.iter_mut().any(|output| output.as_mut().window.is_some());
-        self.apply_pause(outputs);
+    fn lose_mouse(&mut self) {
+        if let Some(mouse) = self.mouse.as_mut() {
+            mouse.lost();
+        }
+    }
+
+    /// What the window system observes that may pause the wallpaper. `fullscreen` is derived from the outputs.
+    pub(crate) fn conditions(&mut self) -> &mut Conditions {
+        &mut self.throttle.conditions
+    }
+
+    /// The mouse, if the wallpaper has one.
+    pub(crate) fn mouse(&mut self) -> Option<&mut Mouse> {
+        self.mouse.as_mut()
+    }
+
+    /// Whether presentation is paused.
+    #[cfg(windows)]
+    pub(crate) fn is_paused(&self) -> bool {
+        self.throttle.paused().is_some()
+    }
+
+    /// Ends the wallpaper with an error at the next turn.
+    pub(crate) fn fail(&mut self, message: String) {
+        self.failure.get_or_insert(message);
+    }
+
+    /// Adds the tray icon, once. Call it from the thread that runs the event loop.
+    pub(crate) fn start_tray(&mut self) {
+        self.tray.start(self.shared.speed_milli());
+    }
+
+    /// Takes in what another thread sent. Nothing is drawn here.
+    pub(crate) fn handle(&mut self, event: Event) {
+        match event {
+            // The turn that follows takes the frame from the mailbox.
+            Event::Frame => {}
+            Event::Failed(error) => self.fail(error),
+            Event::Stop { switch } => {
+                self.exit.get_or_insert(switch);
+            }
+            Event::Speed(milli) => {
+                self.shared.set_speed_milli(milli);
+                self.tray.set_speed(milli);
+            }
+            Event::SettingsChanged => self.reload_settings(),
+            Event::SettingsApplied(applied) => self.apply_canvas(&applied),
+        }
+    }
+
+    /// One turn of the event loop, after the window system observed what it observes: applies the pause and the frame
+    /// cap, draws what is due and tells the pass thread when the next frame is due.
+    ///
+    /// # Errors
+    /// The world, a renderer or the window system failed.
+    pub(crate) fn turn(&mut self, now: Instant) -> Result<Turn, String> {
+        if let Some(error) = self.failure.take() {
+            return Err(error);
+        }
+        if let Some(switch) = self.exit {
+            return Ok(Turn::Exit { switch });
+        }
+        let power_due = self.poll_power(now);
+        self.observe_cover(now);
         self.apply_cap();
-        let paused = self.paused();
-        if let Some(hint) = output_hint(drawable, &mut self.unavailable) {
-            self.link.shared.set_present_due_us(if drawable && paused.is_some() { u64::MAX } else { hint });
-            if drawable {
-                self.dirty = true;
-            } else {
-                self.pacer = Pacer::new(self.pacer.interval());
-                self.redraw_due = None;
-                self.recovering = false;
-            }
+        // Set before the mailbox is read, so that a frame published while this turn draws wakes the loop again.
+        self.awaiting.store(true, Ordering::Relaxed);
+        if let Some(frame) = self.shared.take() {
+            self.stats.updates(frame.updates);
+            self.frame = Some(frame);
         }
-        if self.redraw_due.is_some_and(|at| at <= now) {
-            self.redraw_due = None;
-            if paused.is_none() {
-                self.present(event_loop, outputs);
-            }
-        } else if (self.dirty || self.published) && self.redraw_due.is_none() && paused.is_none() && drawable {
-            self.request_present(event_loop, outputs);
-        }
+        let (waiting, frame_due) = self.present(now)?;
+        // The first frame of an output is what makes a pause possible, and a present or a probe may have asked the
+        // window system for an answer whose deadline the loop has to wake for.
+        let tick_due = self.observe_cover(now);
+        let waiting = waiting && self.throttle.paused().is_none();
+        self.awaiting.store(waiting, Ordering::Relaxed);
+        self.schedule_pass(now, waiting);
+        self.shared.presented.store(self.stats.presents(), Ordering::Relaxed);
         if let Some(line) = self.stats.line(now) {
             println!("{line}");
         }
-        // Tell the pass thread when the next frame is due so it builds one only for the pass that ends there.
-        let mut stall_check = None;
-        if drawable && self.paused().is_none() {
-            match self.pacer.due() {
-                Some(due) if due > now => {
-                    let micros = due.saturating_duration_since(self.link.start).as_micros();
-                    self.link.shared.set_present_due_us(u64::try_from(micros).unwrap_or(u64::MAX));
+        let wake = [frame_due, tick_due, power_due, Some(self.stats.due())].into_iter().flatten().min();
+        Ok(Turn::Sleep(wake))
+    }
+
+    /// Lets the outputs judge whether they are covered and applies the pause that follows. Returns when one wants to
+    /// judge again.
+    fn observe_cover(&mut self, now: Instant) -> Option<Instant> {
+        let due = self.screens.iter_mut().filter_map(|screen| screen.native.tick(now)).min();
+        let shown = self.screens.iter().filter(|screen| screen.drawn() && screen.native.size() != (0, 0));
+        self.throttle.conditions.fullscreen = all_covered(shown.map(|screen| screen.native.covered()));
+        self.apply_pause();
+        due
+    }
+
+    /// Serves every output. Returns whether one waits for a new frame, and when one waits for the clock.
+    fn present(&mut self, now: Instant) -> Result<(bool, Option<Instant>), String> {
+        if let Some(reason) = self.throttle.paused() {
+            if reason == PauseReason::Fullscreen {
+                for screen in self.screens.iter_mut().filter(|screen| screen.native.size() != (0, 0)) {
+                    screen.native.probe();
                 }
-                due if stalled(due, now) => self.recover_stall(now),
-                _ => {}
             }
-            stall_check = self.pacer.due().map(|due| due + STALL_GRACE).filter(|at| *at > now);
+            return Ok((false, None));
         }
-        let next = wake_at.into_iter().chain([self.redraw_due, stall_check]).flatten().min();
-        event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+        let skip_covered = self.throttle.pauses_when_covered();
+        let mut renderer =
+            Renderer { pool: &mut self.pool, settings: &self.output, assets: self.assets, stats: &mut self.stats };
+        let (mut waiting, mut due) = (false, None::<Instant>);
+        for screen in &mut self.screens {
+            match screen.serve(&mut renderer, self.frame.as_ref(), now, skip_covered)? {
+                Next::Frame => waiting = true,
+                Next::At(at) => due = Some(due.map_or(at, |due| due.min(at))),
+                Next::Window => {}
+            }
+        }
+        Ok((waiting, due))
     }
 
-    /// The presenter missed its due time by `STALL_GRACE` (a blocked loop, a swapchain that did not hand out an image):
-    /// the pass thread has stopped building frames for it and nothing else would wake it. Asks for a frame at every
-    /// pass again; the next present re-arms the due time.
-    fn recover_stall(&mut self, now: Instant) {
-        if !self.recovering {
-            self.recovering = true;
-            let late = self.pacer.due().map_or(Duration::ZERO, |due| now.saturating_duration_since(due));
-            openosaka_runtime::warning!(
-                "startup",
-                "wallpaper presentation stalled for {late:?}; building every frame until it presents again"
-            );
+    /// Reads the power state when the policy or the frame cap depends on it; returns when to read it next.
+    fn poll_power(&mut self, now: Instant) -> Option<Instant> {
+        let power = self.power.as_ref().filter(|_| self.throttle.polls_power())?;
+        if now >= self.power_due {
+            self.throttle.poll_power(power);
+            self.power_due = now + openosaka_runtime::power::POLL;
         }
-        self.link.shared.set_present_due_us(0);
+        Some(self.power_due)
     }
 
-    /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it (not
-    /// on a software adapter).
-    fn apply_pause<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) {
-        let Some(change) = self.throttle.update_pause(self.warm, self.pool.has_software_adapter()) else { return };
-        eprintln!("{change}");
+    /// Applies a change of the pause. A pause that lasts also drops the presenters and the GPU context (not on a
+    /// software adapter).
+    fn apply_pause(&mut self) {
+        // Every output that can be drawn on has shown a frame: a wallpaper that starts on battery draws first. A
+        // covered output that is left undrawn does not hold the others back.
+        let skip_covered = self.throttle.pauses_when_covered();
+        let warm = self.screens.iter().any(Screen::drawn)
+            && self.screens.iter().all(|screen| {
+                screen.drawn() || screen.native.size() == (0, 0) || (skip_covered && screen.native.covered())
+            });
+        let software = self.pool.has_software_adapter();
+        let Some(change) = self.throttle.update_pause(warm, software) else { return };
+        println!("{change}");
         match change {
             PauseChange::Paused { release_gpu, .. } => {
-                if release_gpu {
-                    self.release_gpu(outputs);
+                if let Some(mouse) = self.mouse.as_mut() {
+                    mouse.set_active(false);
                 }
-                self.link.paused.store(true, Ordering::Relaxed);
-                self.link.shared.set_present_due_us(u64::MAX);
+                if release_gpu {
+                    self.release_gpu();
+                }
             }
             PauseChange::Resumed => {
-                self.link.paused.store(false, Ordering::Relaxed);
-                self.link.shared.set_present_due_us(0);
-                self.dirty = true;
+                if let Some(mouse) = self.mouse.as_mut() {
+                    mouse.set_active(true);
+                }
+                for screen in &mut self.screens {
+                    screen.native.redraw();
+                }
             }
         }
     }
 
     /// Applies the frame cap the power state asks for: `frame.max_fps` on mains, lowered to `frame.battery_fps` on
-    /// battery or in the power-saving mode (a wallpaper whose pause for the condition is on is paused then). The pass
-    /// thread learns the new cap; lifting it asks for a frame at every pass again.
+    /// battery or in the power-saving mode.
     fn apply_cap(&mut self) {
         let Some(change) = self.throttle.update_cap() else { return };
-        self.pacer.set_interval(change.interval);
-        self.link.shared.set_present_interval(change.interval);
-        if change.lifted {
-            self.link.shared.set_present_due_us(0);
+        for screen in &mut self.screens {
+            screen.pacer.set_interval(change.interval);
         }
-        eprintln!("{change}");
+        self.shared.set_present_interval(change.interval);
+        println!("{change}");
     }
 
-    /// Requests a present of the newest frame, at most one per grid step of the `frame.max_fps` cap.
-    fn request_present<O: AsMut<Surface>>(&mut self, event_loop: &ActiveEventLoop, outputs: &mut [O]) {
-        if self.paused().is_some() || self.redraw_due.is_some() {
-            return;
-        }
-        match self.pacer.wait_until(Instant::now()) {
-            None => self.present(event_loop, outputs),
-            Some(at) => self.redraw_due = Some(at),
+    /// Tells the pass thread when to build the next frame, so that it builds one only for the pass that ends there.
+    fn schedule_pass(&mut self, now: Instant, waiting: bool) {
+        let paused =
+            self.throttle.paused().is_some() || self.screens.iter().all(|screen| screen.native.size() == (0, 0));
+        let next_slot = self.screens.iter().filter_map(|screen| screen.pacer.due()).filter(|due| *due > now).min();
+        let due = match pass_due(paused, self.throttle.interval().is_some(), next_slot, waiting.then_some(now)) {
+            PassDue::Keep => return,
+            PassDue::Never => u64::MAX,
+            PassDue::Every => 0,
+            PassDue::At(at) => u64::try_from(at.saturating_duration_since(self.clock).as_micros()).unwrap_or(u64::MAX),
+        };
+        if self.due_sent != Some(due) {
+            self.due_sent = Some(due);
+            self.shared.set_present_due_us(due);
         }
     }
+}
 
-    fn present<O: AsMut<Surface>>(&mut self, event_loop: &ActiveEventLoop, outputs: &mut [O]) {
-        if let Err(error) = self.draw(outputs) {
-            self.fail(event_loop, error);
+impl<N: Native> Drop for Presentation<'_, '_, N> {
+    fn drop(&mut self) {
+        // Every surface is released before any renderer resource.
+        for screen in &mut self.screens {
+            screen.release_surface();
         }
     }
+}
 
-    /// Draws the newest published frame on every output that shows; skips when nothing changed.
-    fn draw<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) -> Result<(), String> {
-        self.published = false;
-        let fresh = self.link.shared.take();
-        let changed = fresh.is_some() || self.dirty;
-        if let Some(frame) = fresh {
-            self.stats.updates(frame.updates);
-            self.frame = Some(frame);
-        }
-        let Some(frame) = self.frame.as_ref().filter(|_| changed) else { return Ok(()) };
-        let skip_covered = self.throttle.pauses_when_covered();
-        let mut presented = false;
-        for output in outputs {
-            let output = output.as_mut();
-            let Some(window) = output.window.as_ref() else { continue };
-            let size = output.size;
-            if size.width == 0 || size.height == 0 || (output.covered && skip_covered) {
-                continue;
-            }
-            if output.presenter.is_none() {
-                let surface = (size.width, size.height);
-                let mut pooled = self
-                    .pool
-                    .attach(window.clone(), self.display.clone(), surface, &self.output)
-                    .map_err(|error| error.to_string())?;
-                let context = self.pool.context(pooled.context);
-                if !pooled.shared {
-                    for warning in context.warnings() {
-                        openosaka_runtime::warning!("startup", "{warning}");
-                    }
-                }
-                if let Some(warning) = pooled.presenter.take_scale_warning() {
-                    openosaka_runtime::warning!("startup", "output {}: {warning}", output.name);
-                }
-                println!(
-                    "renderer {:?} on {} for {}: present effective {:?}, surface {}x{}, fit {:?}, scene {:?}, canvas region {:?}, canvas {}x{}",
-                    context.backend(),
-                    context.device_name(),
-                    output.name,
-                    pooled.present_mode,
-                    surface.0,
-                    surface.1,
-                    self.output.fit,
-                    scene_layout(self.output.canvas, surface, self.output.fit),
-                    canvas_region(self.output.canvas, surface, self.output.fit),
-                    self.output.canvas.0,
-                    self.output.canvas.1
-                );
-                println!(
-                    "output {}: {} GPU context {}",
-                    output.name,
-                    if pooled.shared { "shared" } else { "new" },
-                    pooled.context
-                );
-                output.presenter = Some(pooled.presenter);
-                output.context = pooled.context;
-            }
-            let Some(presenter) = output.presenter.as_mut() else { continue };
-            if presenter.canvas() != frame.canvas {
-                presenter
-                    .set_canvas(frame.canvas)
-                    .map_err(|error| format!("canvas {}x{}: {error}", frame.canvas.0, frame.canvas.1))?;
-            }
-            let context = self.pool.context_mut(output.context);
-            let drawn = draw(context, presenter, self.assets, &frame.scene)
-                .map_err(|error| format!("drawing frame: {error}"))?;
-            for warning in context.take_effect_warnings() {
-                openosaka_runtime::warning!("graphics", "{warning}");
-            }
-            presented |= drawn.presented;
-        }
-        self.dirty = false;
-        if presented {
-            self.warm = true;
-            self.recovering = false;
-            self.pacer.presented(Instant::now());
-            self.link.shared.presented.fetch_add(1, Ordering::Relaxed);
-            self.stats.present();
-        }
-        Ok(())
+/// When the pass thread should build a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PassDue {
+    /// What it was last told still holds.
+    Keep,
+    /// Nothing is shown: build none.
+    Never,
+    /// Every pass is shown.
+    Every,
+    /// For the pass that reaches this time.
+    At(Instant),
+}
+
+/// What to tell the pass thread: nothing is built while nothing is `shown`, every pass without a cap, and under a cap
+/// the next slot of an output. With no slot ahead, an output that waits for a frame asks for one `now`: after a stall
+/// the pass thread has stopped building frames for the old due time.
+fn pass_due(paused: bool, capped: bool, next_slot: Option<Instant>, waiting_since: Option<Instant>) -> PassDue {
+    if paused {
+        PassDue::Never
+    } else if !capped {
+        PassDue::Every
+    } else {
+        next_slot.or(waiting_since).map_or(PassDue::Keep, PassDue::At)
     }
+}
+
+/// Whether other windows hide every output that shows a picture, which is what pauses the wallpaper under
+/// `wallpaper.pause_on_fullscreen`; an output that is hidden while another shows is only left undrawn.
+fn all_covered(covered: impl IntoIterator<Item = bool>) -> bool {
+    let mut covered = covered.into_iter().peekable();
+    covered.peek().is_some() && covered.all(|covered| covered)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
-    fn check(due_ago: Option<Duration>, stall: bool) {
+    #[test]
+    fn the_pass_thread_builds_nothing_while_hidden_every_pass_uncapped_and_the_next_slot_when_capped() {
         let now = Instant::now();
-        assert_eq!(stalled(due_ago.map(|ago| now - ago), now), stall, "due {due_ago:?} ago");
+        let slot = now + Duration::from_millis(16);
+        for (paused, capped, next_slot, waiting, due) in [
+            (true, false, Some(slot), Some(now), PassDue::Never),
+            (true, true, Some(slot), None, PassDue::Never),
+            (false, false, Some(slot), Some(now), PassDue::Every),
+            (false, true, Some(slot), Some(now), PassDue::At(slot)),
+            (false, true, None, Some(now), PassDue::At(now)),
+            (false, true, None, None, PassDue::Keep),
+        ] {
+            assert_eq!(pass_due(paused, capped, next_slot, waiting), due, "{paused} {capped} {next_slot:?}");
+        }
     }
 
     #[test]
-    fn a_presenter_stalls_once_its_due_time_is_missed_by_the_grace() {
-        check(None, false);
-        check(Some(Duration::ZERO), false);
-        check(Some(STALL_GRACE - Duration::from_millis(1)), false);
-        check(Some(STALL_GRACE), true);
-        check(Some(Duration::from_secs(5)), true);
-    }
-
-    #[test]
-    fn a_due_time_in_the_future_is_not_a_stall() {
-        let now = Instant::now();
-        assert!(!stalled(Some(now + Duration::from_secs(1)), now));
-    }
-
-    #[test]
-    fn missing_outputs_suspend_builds_and_return_rearms_presentation() {
-        let mut unavailable = false;
-        assert_eq!(output_hint(true, &mut unavailable), None);
-        assert_eq!(output_hint(false, &mut unavailable), Some(u64::MAX));
-        assert_eq!(output_hint(false, &mut unavailable), Some(u64::MAX));
-        assert_eq!(output_hint(true, &mut unavailable), Some(0));
-        assert_eq!(output_hint(true, &mut unavailable), None);
+    fn the_wallpaper_is_covered_only_when_every_shown_output_is() {
+        assert!(!all_covered([]), "with nothing shown nothing is covered");
+        assert!(all_covered([true, true]));
+        assert!(!all_covered([true, false]));
+        assert!(!all_covered([false]));
     }
 }

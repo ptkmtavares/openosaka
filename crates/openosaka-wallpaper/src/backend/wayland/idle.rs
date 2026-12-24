@@ -3,15 +3,18 @@
 //! adapter; the simulation keeps running) until `resumed`, when the next present rebuilds them. It is also how a locked
 //! session pauses it: a client cannot observe another client's `ext-session-lock`, and a locked desktop is idle.
 
-use smithay_client_toolkit::reexports::{
-    client::{Dispatch, QueueHandle, delegate_noop, globals::GlobalList, protocol::wl_seat::WlSeat},
-    protocols::ext::idle_notify::v1::client::{
-        ext_idle_notification_v1::{self, ExtIdleNotificationV1},
-        ext_idle_notifier_v1::ExtIdleNotifierV1,
+use smithay_client_toolkit::{
+    reexports::{
+        client::{Dispatch, QueueHandle, delegate_noop, globals::GlobalList, protocol::wl_seat::WlSeat},
+        protocols::ext::idle_notify::v1::client::{
+            ext_idle_notification_v1::{self, ExtIdleNotificationV1},
+            ext_idle_notifier_v1::ExtIdleNotifierV1,
+        },
     },
+    seat::SeatState,
 };
 
-use super::Wall;
+use super::handlers::{Seen, State};
 
 struct SeatEntry<S, N> {
     seat: S,
@@ -50,7 +53,12 @@ pub(super) struct Idle {
 
 impl Idle {
     /// Registers idle notifications (`seconds` > 0) for every existing and future seat.
-    pub(super) fn bind(globals: &GlobalList, qh: &QueueHandle<Wall>, seconds: u32, wall: &Wall) -> Option<Self> {
+    pub(super) fn bind(
+        globals: &GlobalList,
+        qh: &QueueHandle<State>,
+        seconds: u32,
+        seat_state: &SeatState,
+    ) -> Option<Self> {
         let Ok(notifier) = globals.bind::<ExtIdleNotifierV1, _, _>(qh, 1..=1, ()) else {
             openosaka_runtime::warning!(
                 "startup",
@@ -59,13 +67,13 @@ impl Idle {
             return None;
         };
         let mut idle = Self { notifier, timeout_ms: seconds.saturating_mul(1000), seats: Seats(Vec::new()) };
-        for seat in wall.seat.seats() {
+        for seat in seat_state.seats() {
             idle.add_seat(qh, seat);
         }
         Some(idle)
     }
 
-    pub(super) fn add_seat(&mut self, qh: &QueueHandle<Wall>, seat: WlSeat) {
+    pub(super) fn add_seat(&mut self, qh: &QueueHandle<State>, seat: WlSeat) {
         let notification = self.notifier.get_idle_notification(self.timeout_ms, &seat, qh, seat.clone());
         self.seats.add(seat, notification);
     }
@@ -75,35 +83,33 @@ impl Idle {
             notification.destroy();
         }
     }
-}
 
-impl Wall {
-    pub(super) fn update_idle(&mut self) {
-        self.throttle.conditions.idle = self.idle.as_ref().is_some_and(|idle| idle.seats.all_idle());
-        self.update_pause();
+    /// Whether every seat reports the user idle.
+    pub(super) fn all_idle(&self) -> bool {
+        self.seats.all_idle()
     }
 }
 
-impl Dispatch<ExtIdleNotificationV1, WlSeat> for Wall {
+impl Dispatch<ExtIdleNotificationV1, WlSeat> for State {
     fn event(
-        wall: &mut Self,
+        state: &mut Self,
         _: &ExtIdleNotificationV1,
         event: ext_idle_notification_v1::Event,
         seat: &WlSeat,
         _: &smithay_client_toolkit::reexports::client::Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(idle) = &mut wall.idle else { return };
+        let Some(idle) = &mut state.idle else { return };
         match event {
             ext_idle_notification_v1::Event::Idled => idle.seats.set_idle(seat, true),
             ext_idle_notification_v1::Event::Resumed => idle.seats.set_idle(seat, false),
             _ => return,
         }
-        wall.update_idle();
+        state.seen.push(Seen::Idle(idle.all_idle()));
     }
 }
 
-delegate_noop!(Wall: ExtIdleNotifierV1);
+delegate_noop!(State: ExtIdleNotifierV1);
 
 #[cfg(test)]
 mod tests {

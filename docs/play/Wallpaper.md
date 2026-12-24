@@ -142,8 +142,8 @@ All three systems pause under the same conditions:
 | Condition | Linux (Wayland) | Linux (X11) | Windows | Turn it off |
 |---|---|---|---|---|
 | No input for `wallpaper.idle_pause_s` seconds | The compositor reports it (`ext-idle-notify-v1`). | The X server's idle time (MIT-SCREEN-SAVER), checked every 2 seconds. | The last input time, checked every 2 seconds. | `wallpaper.idle_pause_s = 0` |
-| On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The same, checked every 2 seconds. | The power source. | `wallpaper.pause_on_battery = false` |
-| Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | The same, checked every 2 seconds. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
+| On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The same. | The power source. | `wallpaper.pause_on_battery = false` |
+| Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | The same. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
 | A full-screen application, or a window that covers the output | The compositor stops answering the wallpaper's frame requests for that output (see [A covered output (Wayland)](#a-covered-output-wayland)). | A window that hides a monitor: the X server reports it as fully obscured. | The shell reports a full-screen application (Direct3D full screen or presentation mode) and the window in front covers the monitor. A full-screen window that is not in front is not seen. | `wallpaper.pause_on_fullscreen = false` |
 | The session is locked | Through idleness: a program cannot see another program's lock, and a locked desktop is idle. | Not observed; a locked desktop is idle. | The session lock. | always on |
 | The display is off | Not observed; a compositor that sends no frames to an output that is off lets the wallpaper pause as for a covered output (see [A covered output (Wayland)](#a-covered-output-wayland)). | Not observed. | The display state. | always on |
@@ -151,8 +151,8 @@ All three systems pause under the same conditions:
 A covered output stops drawing on its own: the other outputs keep their rate, and the wallpaper pauses as a whole (the log line `presentation paused`) only when every output is covered. An output that shows again is drawn at once.
 
 A wallpaper that starts while one of these holds draws its first frame and then pauses. It resumes when the condition ends:
-on Wayland at once for input and otherwise at the next check (every 10 seconds); on Windows and X11 at the next check (every
-2 seconds).
+on Wayland at once for input and otherwise at the next check (every 10 seconds); on X11 at the next check (every 2 seconds
+for input, every 10 seconds for power); on Windows at the next check (every 2 seconds).
 
 Idleness, battery and the power-saving mode also free the GPU memory, since they last; the other pauses keep it, so the
 wallpaper is back on the next frame. Resuming from a pause that freed it rebuilds the GPU state, which takes a fraction of a
@@ -169,8 +169,7 @@ With `wallpaper.pause_on_battery` or `wallpaper.pause_on_power_saver` turned off
 or in the power-saving mode presents at most `frame.battery_fps` frames per second (30 by default, never above
 `frame.max_fps`; `0` keeps `frame.max_fps`). The game keeps its rate and the animation stays smooth.
 
-On mains it goes back to `frame.max_fps`: at the next check on Wayland (every 10 seconds) and X11 (every 2 seconds), at
-once on Windows. While the pause for a condition is on, the wallpaper does not draw at all in it, so the lower rate is
+On mains it goes back to `frame.max_fps`: at the next check on Wayland and X11 (every 10 seconds), at once on Windows. While the pause for a condition is on, the wallpaper does not draw at all in it, so the lower rate is
 only seen with the pause turned off.
 
 ## While it is paused
@@ -194,7 +193,7 @@ whatever is under it; with it on, it hears the pointer where it is the topmost w
 
 Keeping it behind every other window is the window manager's job for that window type; the wallpaper also asks for the
 lowest stacking level. One window covers each monitor the X server reports, and the wallpaper reads the monitors again
-every 2 seconds. It was tried on a bare X server without a window manager: how a given window manager places and shows
+when the X server says they changed (RandR). It was tried on a bare X server without a window manager: how a given window manager places and shows
 the window has not been verified.
 
 ### Mouse on each system

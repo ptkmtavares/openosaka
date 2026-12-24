@@ -1,23 +1,15 @@
-//! Platform-independent startup of the wallpaper frontends: CLI + settings (same discovery and
-//! precedence as `openosaka play`), world loading, presentation pacing and the periodic
-//! observability line. Frontends supply only the surface, the event wait and the present call.
-use std::{
-    error::Error,
-    fmt, io,
-    path::PathBuf,
-    sync::LazyLock,
-    time::{Duration, Instant},
-};
+//! The command line of `openosaka-wallpaper` over the settings file (same discovery and precedence as
+//! `openosaka play`), and the run it describes: the world's inputs and what the tray offers.
+use std::{error::Error, io, path::PathBuf, sync::LazyLock, time::Duration};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use openosaka_config::{
-    Binding, ControlSettings, Overrides, Pacing, Persistence, Settings,
+    Overrides, Pacing, Persistence, Settings,
     cli::{PersistenceArgs, SettingsArgs},
 };
 use openosaka_content::ContentStore;
 use openosaka_runtime::{
-    CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, pacer::interval, power::frame_cap,
-    with_world_recovering,
+    CameraPointer, Console, WorldInput, WorldSpec, journal::JournalSpec, pacer::interval, with_world_recovering,
 };
 
 /// The `--version` text, built once at startup (clap keeps `&'static str`).
@@ -233,165 +225,9 @@ pub(crate) fn check_mode(settings: &Settings) -> Result<(), io::Error> {
     Ok(())
 }
 
-/// The wallpaper's frame cap: `frame.max_fps` (unset = the display rate), lowered to `frame.battery_fps` while power is
-/// being saved (on battery or in the power-saving mode). A wallpaper whose pause for that condition is on does not
-/// draw then, so the lowered rate is only ever seen with the pause turned off.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct FrameCap {
-    user: Option<u32>,
-    battery: u32,
-}
-
-impl FrameCap {
-    pub(crate) fn from_settings(settings: &Settings) -> Self {
-        Self { user: settings.frame.max_fps, battery: settings.frame.battery_fps }
-    }
-
-    /// Whether the cap ever differs from `frame.max_fps`, which is when the power state has to be read (Linux polls it;
-    /// Windows is told by the power notices).
-    #[cfg(target_os = "linux")]
-    pub(crate) fn adapts(self) -> bool {
-        self.battery != 0
-    }
-
-    /// The time between two presents while `saving` power or not; `None` presents at the display rate.
-    pub(crate) fn interval(self, saving: bool) -> Option<Duration> {
-        interval(frame_cap(self.user, self.battery, saving).unwrap_or(0))
-    }
-}
-
-/// Whether `name` is selected by `wallpaper.output` (`None` = all, else one name or several separated by commas).
-#[cfg(target_os = "linux")]
-pub(crate) fn output_selected(filter: Option<&str>, name: &str) -> bool {
-    filter.is_none_or(|wanted| openosaka_config::output_names(wanted).iter().any(|wanted| wanted == name))
-}
-
-/// The names `wallpaper.output` lists that no monitor answers to (`same` compares a listed name with a monitor's), in the
-/// order listed. With others listed that do answer, the wallpaper runs on those and says what is missing.
-#[cfg(any(target_os = "linux", windows))]
-pub(crate) fn unplugged_outputs(
-    wanted: Option<&str>,
-    monitors: &[&str],
-    same: impl Fn(&str, &str) -> bool,
-) -> Vec<String> {
-    let listed = wanted.map(openosaka_config::output_names).unwrap_or_default();
-    listed.into_iter().filter(|name| !monitors.iter().any(|monitor| same(name, monitor))).collect()
-}
-
-/// Says once that listed outputs are missing, and again only when the missing ones change: a laptop undocked does not
-/// repeat itself at every rescan.
-#[cfg(any(target_os = "linux", windows))]
-#[derive(Debug, Default)]
-pub(crate) struct UnpluggedNotice {
-    said: Vec<String>,
-}
-
-#[cfg(any(target_os = "linux", windows))]
-impl UnpluggedNotice {
-    /// The warning to print for `missing`, or `None` when it is empty or was already said.
-    pub(crate) fn update(&mut self, missing: Vec<String>) -> Option<String> {
-        if self.said == missing {
-            return None;
-        }
-        let line = (!missing.is_empty()).then(|| {
-            format!(
-                "wallpaper.output lists {} with no monitor of that name; the others are covered",
-                missing.join(", ")
-            )
-        });
-        self.said = missing;
-        line
-    }
-}
-
-/// The line that says the wallpaper's mouse is on and what the control bindings make of it.
-#[cfg(any(target_os = "linux", windows))]
-pub(crate) fn mouse_banner(controls: &ControlSettings) -> String {
-    let named = |binding: Option<Binding>| binding.map_or_else(|| "off".to_owned(), |binding| binding.to_string());
-    format!(
-        "wallpaper mouse: on (camera drag {}, zoom {}, TV shop click {})",
-        named(controls.camera),
-        named(controls.zoom),
-        named(controls.shop)
-    )
-}
-
-/// Interval between `Stats` lines.
-pub(crate) const STATS_PERIOD: Duration = Duration::from_secs(10);
-
-/// Counts presents and simulation updates; yields a line about every 10 s.
-pub(crate) struct Stats {
-    started: Instant,
-    presents: u64,
-    updates: u64,
-    window_start: Instant,
-    window_presents: u64,
-    window_updates: u64,
-}
-
-impl Stats {
-    pub(crate) fn new() -> Self {
-        let now = Instant::now();
-        Self { started: now, presents: 0, updates: 0, window_start: now, window_presents: 0, window_updates: 0 }
-    }
-
-    pub(crate) fn present(&mut self) {
-        self.presents += 1;
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn presents(&self) -> u64 {
-        self.presents
-    }
-
-    /// Latest simulation update count seen in a published frame.
-    pub(crate) fn updates(&mut self, updates: u64) {
-        self.updates = self.updates.max(updates);
-    }
-
-    /// `Some(line)` once at least 10 s passed since the previous line.
-    pub(crate) fn line(&mut self, now: Instant) -> Option<StatsLine> {
-        let seconds = now.duration_since(self.window_start).as_secs_f64();
-        if seconds < STATS_PERIOD.as_secs_f64() {
-            return None;
-        }
-        let line = StatsLine {
-            elapsed: now.duration_since(self.started).as_secs_f64(),
-            presents_per_second: (self.presents - self.window_presents) as f64 / seconds,
-            updates_per_second: (self.updates - self.window_updates) as f64 / seconds,
-            presents: self.presents,
-            updates: self.updates,
-        };
-        self.window_start = now;
-        self.window_presents = self.presents;
-        self.window_updates = self.updates;
-        Some(line)
-    }
-}
-
-/// One line of [`Stats`], written straight to the output: formatting it builds no `String`.
-pub(crate) struct StatsLine {
-    elapsed: f64,
-    presents_per_second: f64,
-    updates_per_second: f64,
-    presents: u64,
-    updates: u64,
-}
-
-impl fmt::Display for StatsLine {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "stats t={:.0}s: {:.2} presents/s, {:.2} updates/s ({} presents, {} updates total)",
-            self.elapsed, self.presents_per_second, self.updates_per_second, self.presents, self.updates,
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openosaka_config::FrameSettings;
 
     #[test]
     fn window_handover_arguments_are_accepted_by_the_real_wallpaper_parser() {
@@ -446,74 +282,6 @@ mod tests {
             assert!(!effective.game.initialize);
             assert_eq!(effective.game.save.as_str(), if persistence.is_some() { "chosen" } else { "old" });
         }
-    }
-
-    #[test]
-    fn the_wallpaper_cap_is_frame_max_fps_lowered_to_the_battery_cap_only_while_saving() {
-        let cap = |fps: u32, battery: u32| {
-            FrameCap::from_settings(&Settings {
-                frame: FrameSettings {
-                    max_fps: Some(fps).filter(|fps| *fps > 0),
-                    battery_fps: battery,
-                    ..FrameSettings::default()
-                },
-                ..Settings::default()
-            })
-        };
-        let fps = |interval: Option<Duration>| interval.map(|interval| (1.0 / interval.as_secs_f64()).round() as u32);
-        let shipped = cap(60, 30);
-        #[cfg(target_os = "linux")]
-        assert!(shipped.adapts());
-        assert_eq!((fps(shipped.interval(false)), fps(shipped.interval(true))), (Some(60), Some(30)));
-        assert_eq!(fps(cap(0, 30).interval(false)), None, "the display rate on mains");
-        assert_eq!(fps(cap(0, 30).interval(true)), Some(30), "capped on battery");
-        assert_eq!(fps(cap(24, 30).interval(true)), Some(24), "a lower frame.max_fps stays");
-        let off = cap(60, 0);
-        #[cfg(target_os = "linux")]
-        assert!(!off.adapts());
-        assert_eq!(fps(off.interval(true)), Some(60), "battery_fps 0 never lowers it");
-    }
-
-    #[test]
-    #[cfg(target_os = "linux")]
-    fn output_filter() {
-        assert!(output_selected(None, "DP-1"));
-        assert!(output_selected(Some("DP-1"), "DP-1"));
-        assert!(!output_selected(Some("DP-1"), "eDP-1"));
-        assert!(output_selected(Some("DP-1, HDMI-A-1"), "HDMI-A-1"), "a list selects each name in it");
-        assert!(!output_selected(Some("DP-1,HDMI-A-1"), "DP-2"));
-    }
-
-    #[test]
-    #[cfg(any(target_os = "linux", windows))]
-    fn an_unplugged_output_in_a_list_is_said_once_until_the_missing_ones_change() {
-        let same = |wanted: &str, name: &str| wanted == name;
-        let missing = |wanted: Option<&str>, monitors: &[&str]| unplugged_outputs(wanted, monitors, same);
-        assert!(missing(None, &["DP-1"]).is_empty(), "all outputs name nothing");
-        assert!(missing(Some("DP-1,HDMI-A-1"), &["DP-1", "HDMI-A-1"]).is_empty());
-        assert_eq!(missing(Some("DP-1, DP-9"), &["DP-1"]), ["DP-9"]);
-
-        let mut notice = UnpluggedNotice::default();
-        let line = notice.update(vec!["DP-9".to_owned()]).expect("a new missing output is said");
-        assert!(line.contains("DP-9"), "{line}");
-        assert_eq!(notice.update(vec!["DP-9".to_owned()]), None, "not again at the next rescan");
-        assert!(notice.update(vec!["DP-9".to_owned(), "DP-8".to_owned()]).is_some(), "a change is said");
-        assert_eq!(notice.update(Vec::new()), None, "plugging it in is silent");
-        assert!(notice.update(vec!["DP-9".to_owned()]).is_some(), "and unplugging it again is said again");
-    }
-
-    #[test]
-    fn stats_line_every_10s() {
-        let mut stats = Stats::new();
-        let t0 = stats.window_start;
-        for _ in 0..300 {
-            stats.present();
-        }
-        stats.updates(620);
-        assert!(stats.line(t0 + Duration::from_secs(5)).is_none());
-        let line = stats.line(t0 + Duration::from_secs(10)).unwrap().to_string();
-        assert!(line.contains("30.00 presents/s") && line.contains("62.00 updates/s"), "{line}");
-        assert!(stats.line(t0 + Duration::from_secs(11)).is_none());
     }
 
     #[test]

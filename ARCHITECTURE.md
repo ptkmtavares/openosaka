@@ -78,7 +78,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `open` (`openosaka PATH...`: the game, a mod or a saved game by what is in the path), `wizard` (the guided setup: native dialogs choose the folder of the original game and import it), `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
 | `input` | `router` (which input a key or button is, for the window and the wallpaper), `notches` (wheel fractions), `mouse` (the whole mouse of a surface frontend) |
 | `menu` | `model` (state, actions and rules), `catalog` (what each setting is called and which widget it takes), `view` (egui drawing), `motion` (tweens), `input` (window events and the clipboard), `panel_keys` (the back, peek and search keys), `capture` (waiting for a key binding), `host` (the requests and replies the app answers), `fonts`, `tokens` |
-| `wallpaper` | `run`, `pause`, `throttle`, `presentation`, `presenters`, `linux`, `windows` |
+| `wallpaper` | `cli`; `presentation` (the wallpaper itself, the same on every window system: outputs, pause, frame cap, settings, mouse, tray); `backend` (one adapter per window system: `wayland`, `x11`, `windows`, with `winit_loop` for the last two and `unix` for the Linux ones) |
 | `testkit` | `fixtures`, `scratch` |
 | `tidy` | `tests/it/{graph,layout,fixtures,errors,names,scan,support}.rs` |
 
@@ -116,8 +116,8 @@ Policy details live where they run:
 - [Frame cadence and hidden batches](crates/openosaka-runtime/src/world/passes.rs),
   [power caps](crates/openosaka-runtime/src/power.rs) and [background scheduling](crates/openosaka-runtime/src/background.rs).
 - [Idle output and device lifetime](crates/openosaka-audio/src/output.rs), and
-  [wallpaper pause policy](crates/openosaka-wallpaper/src/pause.rs) and
-  [its pause and frame-cap decisions](crates/openosaka-wallpaper/src/throttle.rs), and
+  [wallpaper pause policy](crates/openosaka-wallpaper/src/presentation/pause.rs) and
+  [its pause and frame-cap decisions](crates/openosaka-wallpaper/src/presentation/throttle.rs), and
   [which input a key or button is, and what the wallpaper's pointer events become](crates/openosaka-input/src/router.rs).
 - [Render scale and UI composition](crates/openosaka-render/src/frame.rs),
   [shared scene targets](crates/openosaka-render/src/group.rs), and
@@ -151,6 +151,6 @@ Policy details live where they run:
 | Animation, contact or overlay | [`scene`](crates/openosaka-scene/src/lib.rs); presentation transitions start in [`runtime::world`](crates/openosaka-runtime/src/world.rs) |
 | New debug command that changes the world | [`Session::command`](crates/openosaka-runtime/src/world/session.rs), then the [`debug` adapter](crates/openosaka-app/src/debug.rs) |
 | Audit or original reference replay | [`runtime::debug`](crates/openosaka-runtime/src/debug.rs) or [`scene::debug`](crates/openosaka-scene/src/debug.rs) |
-| Window or wallpaper behavior | [`simulate/window`](crates/openosaka-app/src/simulate/window.rs) or [`wallpaper`](crates/openosaka-wallpaper/src/main.rs); GPU work belongs in [`render`](crates/openosaka-render/src/lib.rs) |
+| Window or wallpaper behavior | [`simulate/window`](crates/openosaka-app/src/simulate/window.rs) or [`wallpaper`](crates/openosaka-wallpaper/src/presentation.rs), with window system code in [`wallpaper::backend`](crates/openosaka-wallpaper/src/backend.rs); GPU work belongs in [`render`](crates/openosaka-render/src/lib.rs) |
 
 Build and test commands: [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
