@@ -233,6 +233,7 @@ fn presentation_options_toggle_without_changing_the_simulation() {
             session.step(300)?;
             if toggle {
                 session.command(Command::SetOption(Setting::SmoothLighting(false))).expect("lighting");
+                session.command(Command::SetOption(Setting::SmoothCamera(true))).expect("camera");
                 session.command(Command::SetOption(Setting::SecondaryPhysics(false))).expect("secondary");
                 let options = session.state().options;
                 assert!(!options.smooth_lighting && !options.secondary_physics);

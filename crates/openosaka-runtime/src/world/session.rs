@@ -566,6 +566,7 @@ impl<'s> Session<'s> {
             options: Options {
                 smooth_transitions: self.world.visual.smooth_transitions,
                 smooth_lighting: self.world.visual.smooth_lighting,
+                smooth_camera: self.world.visual.smooth_camera,
                 secondary_physics: self.world.visual.secondary_physics,
                 hirahira: sim.hirahira(),
                 automatic_camera: self.world.scene.camera_auto(),

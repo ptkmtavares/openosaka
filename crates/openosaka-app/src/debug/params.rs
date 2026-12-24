@@ -356,6 +356,8 @@ pub(super) struct ConfigSet {
     pub smooth_transitions: Option<bool>,
     /// Room-light transition.
     pub smooth_lighting: Option<bool>,
+    /// Glide of the view after a drag or a zoom.
+    pub smooth_camera: Option<bool>,
     /// The modern hair and dress (one solver over the analytic body and room volumes); switching it rebuilds the
     /// collider world and restarts the hair.
     pub secondary_physics: Option<bool>,
@@ -379,6 +381,7 @@ impl ConfigSet {
         let options = [
             self.smooth_transitions.map(Setting::SmoothTransitions),
             self.smooth_lighting.map(Setting::SmoothLighting),
+            self.smooth_camera.map(Setting::SmoothCamera),
             self.secondary_physics.map(Setting::SecondaryPhysics),
         ];
         commands.extend(options.into_iter().flatten().map(Command::SetOption));

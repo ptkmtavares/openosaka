@@ -101,6 +101,8 @@ pub struct Options {
     pub smooth_transitions: bool,
     /// Room-light transition.
     pub smooth_lighting: bool,
+    /// Glide of the view after a drag or a zoom.
+    pub smooth_camera: bool,
     /// The modern hair and dress.
     pub secondary_physics: bool,
     /// Menu `HirahiraMode`.

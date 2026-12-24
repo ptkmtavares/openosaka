@@ -16,6 +16,12 @@ impl AutonomousScene<'_> {
         self.camera.set_auto_enabled(enabled);
     }
 
+    /// Whether the view glides to where a drag or a zoom puts the camera (`modern.smooth_camera`). Presentation only: the
+    /// committed camera is the same either way.
+    pub fn set_smooth_camera(&mut self, smooth: bool) {
+        self.camera.set_smooth(smooth);
+    }
+
     /// Whether the menu enables the automatic camera.
     pub fn camera_auto(&self) -> bool {
         self.camera.auto_enabled()

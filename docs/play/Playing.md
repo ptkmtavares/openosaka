@@ -35,6 +35,9 @@ after you stop touching it. With `"manual"` it stays where you leave it.
 `controls.camera_sensitivity = "original"` uses raw pointer motion and a discrete-wheel response; the default
 `"relative"` scales a drag to the displayed scene size.
 
+The view glides for a fraction of a second to where you turn or zoom it. Turn off **Smooth camera** in the menu's Motion
+group (`modern.smooth_camera`) to move it at once, as the original does.
+
 ### Window dragging
 
 With `drag.window_move = true` and `drag.camera_rotation = true` (as in `--preset original`), the central circle

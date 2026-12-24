@@ -33,6 +33,8 @@ pub enum Setting {
     SmoothTransitions(bool),
     /// Room-light transition.
     SmoothLighting(bool),
+    /// Glide of the view after a drag or a zoom.
+    SmoothCamera(bool),
     /// The modern hair and dress: one solver with weight, air drag and inertia over the analytic
     /// body and room volumes; switching it rebuilds the collider world and restarts the hair.
     SecondaryPhysics(bool),

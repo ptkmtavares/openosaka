@@ -15,7 +15,7 @@ impl Scratch {
         std::fs::write(
             config.join("settings.toml"),
             format!(
-                "[modern]\nsmooth_transitions = false\nsmooth_lighting = false\nsecondary_physics = false\n[display]\nui_scale = \"original\"\n{resolution}"
+                "[modern]\nsmooth_transitions = false\nsmooth_lighting = false\nsmooth_camera = false\nsecondary_physics = false\n[display]\nui_scale = \"original\"\n{resolution}"
             ),
         )
         .unwrap();

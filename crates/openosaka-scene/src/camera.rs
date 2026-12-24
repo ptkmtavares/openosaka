@@ -6,12 +6,14 @@ use crate::{SceneError, error::contract};
 use openosaka_core::math::{self, Mat4, Vec3};
 
 mod automatic;
+mod glide;
 mod manual;
 mod movers;
 mod setter;
 
+use glide::Glide;
 use movers::candidate_mean;
-pub(crate) use setter::CommittedCamera;
+pub(crate) use setter::ShownCamera;
 pub use setter::wait_band_point;
 
 /// Overlook countdown and restart value: `O+0x28 = 4000f` (ctor `0040c43c`), copied to `O+0x24` on entry
@@ -348,6 +350,8 @@ pub struct CameraController {
     press_motion: [i32; 2],
     /// Whether a drag or the wheel restarted the return timer that runs.
     player_moved: bool,
+    /// How far the view is behind the committed pair after the player moves it. Not in the original.
+    glide: Glide,
 }
 
 impl CameraController {
@@ -377,6 +381,7 @@ impl CameraController {
             manual_radius: MANUAL_RADIUS_CTOR,
             press_motion: [0; 2],
             player_moved: false,
+            glide: Glide::default(),
         }
     }
 
@@ -384,6 +389,12 @@ impl CameraController {
     /// mode and timer state are untouched, a cleared flag makes every later update Manual.
     pub fn set_auto_enabled(&mut self, enabled: bool) {
         self.config.auto_enabled = enabled;
+    }
+
+    /// Whether the view glides to where a drag or a zoom puts the camera (`modern.smooth_camera`) instead of jumping
+    /// there; off in a new controller. The committed pair is the same either way.
+    pub fn set_smooth(&mut self, smooth: bool) {
+        self.glide.set_enabled(smooth);
     }
 
     /// Whether the menu enables the automatic camera.
@@ -464,6 +475,7 @@ impl CameraController {
             manual_radius: source.manual_radius,
             press_motion: [0; 2],
             player_moved: false,
+            glide: Glide::default(),
         }
     }
 
@@ -526,9 +538,14 @@ impl CameraController {
             if previous_mode != CameraMode::Manual {
                 self.manual_enter();
             }
+            let before = self.committed;
             self.manual_update(input);
+            self.glide.trail(before, self.committed);
+            // In the update of the move itself, so that the view answers without waiting for the next one.
+            self.glide.settle(dt);
             return Ok(());
         }
+        self.glide.settle(dt);
 
         // 0040aa40 calls 0040aa00 whenever the previous wrapper mode was not Auto.
         if previous_mode != CameraMode::Automatic {
@@ -779,6 +796,88 @@ mod tests {
 
         assert_eq!(controller.provider_matrices().unwrap(), prior);
         assert_eq!(controller.setter_local().unwrap(), &prior_local);
+    }
+
+    /// Two controllers with the same input, the second with the smooth camera.
+    struct Twins([CameraController; 2]);
+
+    impl Twins {
+        fn new() -> Self {
+            let mut twins = [(); 2].map(|()| CameraController::new(config(), initial()));
+            twins[1].set_smooth(true);
+            Self(twins)
+        }
+
+        /// Runs one update of `dt` in both and returns the matrices each one draws. What the original computes, and so
+        /// what a save holds, must agree at every update.
+        fn update(&mut self, dt: f32, input: CameraInput) -> [CameraMatrices; 2] {
+            for controller in &mut self.0 {
+                controller.update(dt, input, &[[10.0, 20.0, 30.0]]).unwrap();
+                controller.set().unwrap();
+            }
+            let [plain, smooth] = &self.0;
+            assert_eq!(plain.source_state(), smooth.source_state());
+            assert_eq!(plain.committed_words(), smooth.committed_words());
+            [plain.provider_matrices().unwrap(), smooth.provider_matrices().unwrap()]
+        }
+    }
+
+    #[test]
+    fn the_smooth_camera_answers_a_move_at_once_and_ends_exactly_on_it() {
+        let drag = CameraInput { left_button: true, mouse_dx: 60, mouse_dy: 20, ..CameraInput::default() };
+        let zoom = CameraInput { wheel: 120, ..CameraInput::default() };
+        let shift_drag = CameraInput { left_button: true, shift: true, mouse_dy: 40, ..CameraInput::default() };
+        for (case, input, settle_ms) in
+            [("drag", drag, 120.0), ("zoom", zoom, 200.0), ("shift drag", shift_drag, 200.0)]
+        {
+            let mut twins = Twins::new();
+            let [start, _] = twins.update(0.0, CameraInput { left_button: true, ..CameraInput::default() });
+            // The largest difference between two views and projections.
+            let apart = |a: &CameraMatrices, b: &CameraMatrices| {
+                let pairs = a.view.iter().zip(&b.view).chain(a.projection.iter().zip(&b.projection));
+                pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+            };
+            // Ten updates cover the settle time, as at a steady frame rate.
+            let [end, first] = twins.update(settle_ms / 10.0, input);
+            let whole = apart(&start, &end);
+            let left = apart(&first, &end) / whole;
+            assert!((0.6..0.9).contains(&left), "{case}: the first update leaves {left} of the move");
+            let mut last = first;
+            for _ in 1..10 {
+                [_, last] = twins.update(settle_ms / 10.0, CameraInput::default());
+            }
+            let left = apart(&last, &end) / whole;
+            assert!((0.03..0.07).contains(&left), "{case}: {left} of the move is left after {settle_ms} ms");
+            for _ in 0..20 {
+                [_, last] = twins.update(settle_ms / 10.0, CameraInput::default());
+            }
+            assert_eq!(last, end, "{case}: at rest");
+        }
+    }
+
+    #[test]
+    fn the_automatic_camera_does_not_glide() {
+        let mut twins = Twins::new();
+        twins.update(16.0, CameraInput { wheel: -240, ..CameraInput::default() });
+        let mut automatic = 0;
+        for _ in 0..400 {
+            let [plain, smooth] = twins.update(16.0, CameraInput::default());
+            if twins.0[0].state().mode == CameraMode::Automatic {
+                automatic += 1;
+                assert_eq!(plain, smooth);
+            }
+        }
+        assert!(automatic > 100, "the camera returned to its own work");
+    }
+
+    #[test]
+    fn turning_the_smooth_camera_off_ends_the_glide() {
+        let mut twins = Twins::new();
+        let [plain, smooth] = twins.update(16.0, CameraInput { wheel: 120, ..CameraInput::default() });
+        assert_ne!(plain, smooth);
+        twins.0[1].set_smooth(false);
+        let [plain, smooth] = twins.update(16.0, CameraInput::default());
+        assert_eq!(plain, smooth);
     }
 
     #[test]

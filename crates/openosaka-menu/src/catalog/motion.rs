@@ -75,6 +75,17 @@ pub(super) static ENTRIES: &[Entry] = &[
         confirm: None,
     },
     Entry {
+        key: "modern.smooth_camera",
+        group: Group::Motion,
+        label: "Smooth camera",
+        about: "Glide briefly when you turn or zoom the camera. Off moves it at once.",
+        options: &[],
+        basics: false,
+        needs: None,
+        avail: None,
+        confirm: None,
+    },
+    Entry {
         key: "modern.secondary_physics",
         group: Group::Motion,
         label: "Hair and dress physics",

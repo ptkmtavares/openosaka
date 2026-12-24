@@ -72,6 +72,7 @@ pub(super) fn options(options: &Options) -> Value {
     json!({
         "smooth_transitions": options.smooth_transitions,
         "smooth_lighting": options.smooth_lighting,
+        "smooth_camera": options.smooth_camera,
         "secondary_physics": options.secondary_physics,
         "hirahira": options.hirahira,
         "automatic_camera": options.automatic_camera,

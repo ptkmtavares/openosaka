@@ -29,6 +29,8 @@ pub enum WorldSetting {
     SmoothTransitions,
     /// `modern.smooth_lighting`.
     SmoothLighting,
+    /// `modern.smooth_camera`.
+    SmoothCamera,
     /// `modern.secondary_physics`.
     SecondaryPhysics,
     /// `audio.mute_when_hidden`.

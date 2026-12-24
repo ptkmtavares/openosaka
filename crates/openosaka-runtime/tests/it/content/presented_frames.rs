@@ -3,7 +3,8 @@
 //! with each other; nothing is recorded or compared with another build (`openosaka debug replay` does that). One run
 //! per presentation checks both: it asserts the blends while it hashes, and its twin run is the repeat.
 use openosaka_config::VisualOptions;
-use openosaka_runtime::session::{Command, Session, SessionConfig, SessionError};
+use openosaka_runtime::journal::PointerInput;
+use openosaka_runtime::session::{Command, Session, SessionConfig, SessionError, Setting};
 use openosaka_scene::animation::BlendPlan;
 use openosaka_scene::scene::{BlendQueueId, PreparedScene};
 
@@ -149,6 +150,40 @@ fn the_frames_repeat_and_blend_the_same_with_the_original_options() {
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn the_frames_repeat_and_blend_the_same_over_the_original_dress_and_hair() {
     presents_the_same_frames_twice(VisualOptions { secondary_physics: false, ..VisualOptions::default() });
+}
+
+/// The projection each update draws around a wheel notch, with the smooth camera started as `at_start` and then set to
+/// `live` by the option the settings file and the menu change.
+fn projections_of_a_zoom(at_start: bool, live: bool) -> Vec<[f32; 16]> {
+    let mut config = SessionConfig::new(SEED);
+    config.visual = VisualOptions { smooth_camera: at_start, ..VisualOptions::original() };
+    Session::with(content(), &config, |session: &mut Session<'_>| -> Result<Vec<[f32; 16]>, SessionError> {
+        session.step(10)?;
+        session.command(Command::SetOption(Setting::SmoothCamera(live))).expect("the option");
+        assert_eq!(session.state().options.smooth_camera, live);
+        let zoom = PointerInput { flag: true, wheel: 120, ..PointerInput::default() };
+        session.command(Command::Pointer(zoom)).expect("the zoom");
+        let mut projections = Vec::new();
+        for _ in 0..60 {
+            session.step(1)?;
+            projections.push(session.frame()?.scene.camera.projection);
+        }
+        Ok(projections)
+    })
+    .expect("the session runs")
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_smooth_camera_glides_in_the_frames_and_switches_live() {
+    let plain = projections_of_a_zoom(false, false);
+    assert!(plain.iter().all(|projection| *projection == plain[0]), "the original zooms in one update");
+    let smooth = projections_of_a_zoom(true, true);
+    assert_ne!(smooth[0], plain[0]);
+    assert_ne!(smooth[1], smooth[0]);
+    assert_eq!(smooth.last(), plain.last());
+    assert_eq!(projections_of_a_zoom(false, true), smooth, "turned on while it runs");
+    assert_eq!(projections_of_a_zoom(true, false), plain, "turned off while it runs");
 }
 
 #[test]

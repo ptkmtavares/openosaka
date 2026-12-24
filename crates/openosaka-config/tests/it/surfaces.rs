@@ -206,6 +206,7 @@ fn every_key_has_the_scope_of_its_section_unless_it_is_listed() {
         ("frame.max_fps", Scope::Shared),
         ("modern.interpolation", Scope::Window),
         ("modern.smooth_lighting", Scope::Shared),
+        ("modern.smooth_camera", Scope::Shared),
         ("controls.exit_key", Scope::Window),
         ("controls.camera_key", Scope::Shared),
         ("controls.zoom_invert", Scope::Shared),

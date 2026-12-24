@@ -81,7 +81,7 @@ owns the state, the random numbers and the clock; Luau says what Osaka decides.
 - Every control is a binding you can change or turn off, so the game fits your hands and your devices.
 - `game.autobuy` buys the shop's offer for you, so playing never needs a click.
 - The menu pauses the game, and each motion effect has its own switch (`modern.smooth_transitions`,
-  `modern.smooth_lighting`, `modern.interpolation`), so you can calm the picture down.
+  `modern.smooth_lighting`, `modern.smooth_camera`, `modern.interpolation`), so you can calm the picture down.
 - Brightness, contrast, saturation, gamma, interface brightness and scale, sharpening and anti-aliasing adapt the picture
   to your eyes and your screen.
 - One master volume and an off switch, and a game that goes quiet when hidden.

@@ -98,6 +98,7 @@ window_move = true
 [modern]
 smooth_transitions = false
 smooth_lighting = false
+smooth_camera = false
 secondary_physics = false
 interpolation = false
 "#;
@@ -536,6 +537,7 @@ mod tests {
         );
         assert!(
             !original.visual.smooth_transitions
+                && !original.visual.smooth_camera
                 && !original.visual.secondary_physics
                 && !original.graphics.mipmaps
                 && !original.graphics.room_shadows

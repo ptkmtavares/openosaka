@@ -73,8 +73,8 @@ edited twice; use `[audio]` and `volume = 5`, or edit the file by hand.
 The running game applies most edits when you save. Both the window and the wallpaper apply `audio.*`, `game.camera`,
 `game.hirahira`, `game.speed`, `[color]`, `graphics.render_scale`, `graphics.upscale_filter`, `graphics.sharpen`,
 `graphics.post_aa`, `frame.latency`, `frame.max_fps`, `frame.battery_fps`, `display.resolution`, `display.fit`,
-`modern.smooth_transitions`, `modern.smooth_lighting`, `modern.secondary_physics` and the keys of `[controls]` and
-`[drag]` that the frontend reads. The window also applies `frame.present_mode`, `modern.interpolation`,
+`modern.smooth_transitions`, `modern.smooth_lighting`, `modern.smooth_camera`, `modern.secondary_physics` and the keys
+of `[controls]` and `[drag]` that the frontend reads. The window also applies `frame.present_mode`, `modern.interpolation`,
 `window.fullscreen`, `window.clip`, `window.fix_position` and `window.topmost`; the wallpaper also applies
 `wallpaper.pause_on_battery`, `wallpaper.pause_on_power_saver` and `wallpaper.pause_on_fullscreen`. The speed and the
 frame caps apply only with modern pacing. Every other key, `display.ui_scale` and `wallpaper.idle_pause_s` among
@@ -337,6 +337,7 @@ These improve on the original and change only how the game is presented, not the
 |---|---|---|---|
 | `modern.smooth_transitions` | shared | `true` | Blend between animations instead of snapping. |
 | `modern.smooth_lighting` | shared | `true` | Blend the room light changes. |
+| `modern.smooth_camera` | shared | `true` | Glide briefly to where a drag or a zoom puts the camera; `false` moves the view at once, as the original does. The automatic camera moves the same either way. |
 | `modern.secondary_physics` | shared | `true` | The modern hair and dress physics, colliding with body, floor and furniture. The hair also blows in the air of the electric fan while its blade turns, when it stands in front of the fan. |
 | `modern.interpolation` | window | `true` | Draw the in-between state of two game updates at the display rate (modern pacing only). |
 

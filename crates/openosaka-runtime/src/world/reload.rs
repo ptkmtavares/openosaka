@@ -113,6 +113,7 @@ fn apply_setting(world: &mut Autonomous<'_>, settings: &Settings, setting: World
             set_visual(world, Setting::SmoothTransitions(settings.visual.smooth_transitions))
         }
         WorldSetting::SmoothLighting => set_visual(world, Setting::SmoothLighting(settings.visual.smooth_lighting)),
+        WorldSetting::SmoothCamera => set_visual(world, Setting::SmoothCamera(settings.visual.smooth_camera)),
         WorldSetting::SecondaryPhysics => {
             set_visual(world, Setting::SecondaryPhysics(settings.visual.secondary_physics))
         }
@@ -155,6 +156,13 @@ pub(super) fn set_visual(world: &mut Autonomous<'_>, setting: Setting) -> Result
                 return Ok(false);
             }
             world.visual.smooth_lighting = on;
+        }
+        Setting::SmoothCamera(on) => {
+            if world.visual.smooth_camera == on {
+                return Ok(false);
+            }
+            world.scene.set_smooth_camera(on);
+            world.visual.smooth_camera = on;
         }
         Setting::SecondaryPhysics(on) => {
             if world.visual.secondary_physics == on {

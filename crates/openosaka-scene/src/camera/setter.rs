@@ -1,19 +1,20 @@
-//! The setter and the projection of the camera: the Eye/Target/Up pose and the projection that the committed pair derives,
-//! the provider matrices read from them, and the saved words of the committed pair.
+//! The setter and the projection of the camera: the Eye/Target/Up pose and the projection of the pair that is drawn, the
+//! provider matrices read from them, and the saved words of the committed pair. The pair drawn is the committed one
+//! except while the smooth camera glides to it.
 use super::{CameraConfig, CameraController, CameraMatrices, CameraPose, Mat4, SceneError, Vec3, contract, math};
 
-/// The committed camera pair with the camera constants of one moment: what its matrices derive from, kept so that they
-/// are only derived if something reads them.
+/// The camera pair drawn at one moment with its camera constants: what its matrices derive from, kept so that they are
+/// only derived if something reads them.
 #[derive(Clone, Copy)]
-pub(crate) struct CommittedCamera {
+pub(crate) struct ShownCamera {
     config: CameraConfig,
-    committed: (Vec3, f32),
+    pair: (Vec3, f32),
 }
 
-impl CommittedCamera {
+impl ShownCamera {
     /// View and projection of the pair (what a setter run at that moment would have produced).
     pub(crate) fn matrices(&self) -> Result<CameraMatrices, SceneError> {
-        let pose = pose_for(&self.config, self.committed)?;
+        let pose = pose_for(&self.config, self.pair)?;
         let view = view_of(&pose.local)?;
         Ok(CameraMatrices { projection: pose.projection, view })
     }
@@ -55,33 +56,33 @@ impl CameraController {
         Ok(())
     }
 
-    /// Generate the selected Eye/Target/Up setter pose and projection.
+    /// Generate the Eye/Target/Up setter pose and projection of the pair that is drawn.
     pub fn set(&mut self) -> Result<(), SceneError> {
-        let pose = pose_for(&self.config, self.committed)?;
+        let pose = pose_for(&self.config, self.glide.shown(self.committed))?;
         self.pose = Some(pose);
         Ok(())
     }
 
-    /// View and projection of the currently committed pair, without touching the generated setter pose
-    /// (what a setter run now would produce): the camera as it stands before the next `update`.
+    /// View and projection of the currently committed pair, without touching the generated setter pose.
     pub fn committed_matrices(&self) -> Result<CameraMatrices, SceneError> {
-        self.committed_camera().matrices()
+        ShownCamera { config: self.config, pair: self.committed }.matrices()
     }
 
-    /// The committed pair as it stands now.
-    pub(crate) fn committed_camera(&self) -> CommittedCamera {
-        CommittedCamera { config: self.config, committed: self.committed }
+    /// The pair a setter run now would draw: the camera as it stands before the next `update`.
+    pub(crate) fn shown_camera(&self) -> ShownCamera {
+        ShownCamera { config: self.config, pair: self.glide.shown(self.committed) }
     }
 
     /// Apply the scalar projection callback after its Eye/Target/Up setter.
     pub(crate) fn project(&mut self, fov_factor: f32, aspect: f32, near: f32, far: f32) -> Result<Mat4, SceneError> {
+        let (_, scalar) = self.glide.shown(self.committed);
         let pose = self.pose.as_mut().ok_or(SceneError::Order("camera projection requested before a camera setter"))?;
         self.config.fov_factor = fov_factor;
         self.config.aspect = aspect;
         self.config.near = near;
         self.config.far = far;
         // `00409d30` projects with the committed scalar (`S+0x2b8` times `S+0x2c8`), not the owner scalar.
-        pose.projection = math::projection(self.committed.1 * fov_factor, aspect, near, far);
+        pose.projection = math::projection(scalar * fov_factor, aspect, near, far);
         Ok(pose.projection)
     }
 

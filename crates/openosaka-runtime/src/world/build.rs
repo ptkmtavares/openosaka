@@ -259,6 +259,7 @@ impl<'s> WorldInput<'s> {
         let transition = Transition::new(&sim, self.visual.smooth_transitions)?;
         let room_gate = sim.actor().room_flag.map(f32::to_bits);
         let mut scene = AutonomousScene::new_with_shop(self.catalog, self.assets, self.setup, self.shop)?;
+        scene.set_smooth_camera(self.visual.smooth_camera);
         let skipped = scene.set_secondary_physics(self.visual.secondary_physics)?;
         if keep {
             report_skipped(&skipped);

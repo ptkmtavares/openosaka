@@ -109,8 +109,8 @@ Every optional module is a Cargo feature, and the `openosaka-app` default enable
 | `wizard` (`openosaka-app`, needs `import`) | guided setup dialogs |
 
 The `report` subcommand and the crash report are always built. The modern presentation and physics (smooth
-transitions, smooth lighting, frame interpolation, hair and dress contacts) are always built too; the `modern.*`
-settings turn each of them off.
+transitions, smooth lighting, smooth camera, frame interpolation, hair and dress contacts) are always built too; the
+`modern.*` settings turn each of them off.
 
 A headless build without a window, sound or mods, for example on a server:
 

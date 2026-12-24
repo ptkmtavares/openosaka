@@ -39,6 +39,8 @@ pub struct VisualOptions {
     pub smooth_transitions: bool,
     /// Smooth lighting.
     pub smooth_lighting: bool,
+    /// The view glides for a moment to where a drag or a zoom puts the camera; never changes the camera saved.
+    pub smooth_camera: bool,
     /// UI scale of the presentation.
     pub ui_scale: UiScale,
     /// The modern secondary motion: one solver with weight, air drag and inertia for the hair and the dress, over the
@@ -52,6 +54,7 @@ impl VisualOptions {
         Self {
             smooth_transitions: false,
             smooth_lighting: false,
+            smooth_camera: false,
             ui_scale: UiScale::Original,
             secondary_physics: false,
         }
@@ -78,6 +81,7 @@ impl Default for VisualOptions {
         Self {
             smooth_transitions: true,
             smooth_lighting: true,
+            smooth_camera: true,
             ui_scale: UiScale::Proportional,
             secondary_physics: true,
         }

@@ -52,6 +52,7 @@
 - **Shared mailbox** — `openosaka_runtime::Shared`, the frontend/pass-thread boundary for presentation snapshots and control state.
 - **Shop/supplier** — `shop::Shop` handles offers and purchases; `supplier::first_supplier` selects candidates from actor needs and history.
 - **Skirt swing** — The modern dress's body-relative motion driven by the pins; see [`physics/cloth/modern`](crates/openosaka-scene/src/physics/cloth/modern.rs).
+- **Smooth camera** — The short glide of the view to where a drag or a zoom puts the committed camera, enabled by `VisualOptions::smooth_camera`; see [`camera::glide`](crates/openosaka-scene/src/camera/glide.rs). The committed camera, which a save holds, does not glide.
 - **Transition (policy)** — [`Transition`](crates/openosaka-runtime/src/world/transition.rs) maps the authoritative pose and boundary events to a presented pose, smoothing changes or cutting when necessary.
 - **Update/tick** — An update is one simulation callback (`Simulation::step`). A driver tick may contain zero, one or several updates depending on pause and speed.
 - **Wallpaper pause policy** — [`wallpaper::presentation::pause`](crates/openosaka-wallpaper/src/presentation/pause.rs) combines observed conditions and settings into one pause reason; it can stop presentation and release GPU storage without pausing simulation. [`wallpaper::presentation::throttle`](crates/openosaka-wallpaper/src/presentation/throttle.rs) applies it, with the frame cap, on every window system.

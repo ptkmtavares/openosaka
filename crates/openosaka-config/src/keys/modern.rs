@@ -21,6 +21,14 @@ pub(super) static KEYS: &[Key] = &[
     )
     .world(WorldSetting::SmoothLighting),
     bool_key!(
+        "modern.smooth_camera",
+        Scope::Shared,
+        "true",
+        "Glide briefly to where a drag or a zoom puts the camera; false moves the view at once. Presentation only.",
+        |s| s.visual.smooth_camera
+    )
+    .world(WorldSetting::SmoothCamera),
+    bool_key!(
         "modern.secondary_physics",
         Scope::Shared,
         "true",
