@@ -199,7 +199,8 @@ the frame requests alone.
 
 A sound has to last a second to count, and two seconds of silence end it, so a short notification does not count and the
 gap between two tracks does not bring the wallpaper's sound back. Desktop event sounds are ignored. On Linux, a program
-that keeps a playback stream open while silent counts as playing.
+that keeps a playback stream open while silent counts as playing, and a sound server that restarts is connected to
+again.
 
 ### Timing
 

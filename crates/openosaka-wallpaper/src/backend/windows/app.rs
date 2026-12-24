@@ -279,7 +279,8 @@ impl Win32 {
     /// and the user's idleness.
     fn poll_state(&mut self, presentation: &mut Presentation<'_, '_>, now: Instant) {
         let listed = presentation.policy().needs_window_list();
-        self.poll_due = now + if listed { WINDOW_POLL_INTERVAL } else { POLL_INTERVAL };
+        let urgent = listed && !presentation.frozen_for_all();
+        self.poll_due = now + if urgent { WINDOW_POLL_INTERVAL } else { POLL_INTERVAL };
         let focused = listed.then(ffi::focused_window).flatten();
         if listed {
             ffi::maximized_windows(&mut self.maximized);

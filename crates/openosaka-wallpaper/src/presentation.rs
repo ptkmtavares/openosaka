@@ -36,7 +36,7 @@ use openosaka_scene::scene::SceneAssets;
 
 use crate::backend::AudioWatch;
 use crate::cli::Run;
-use pause::{Conditions, Picture, Policy, Windows};
+use pause::{Conditions, PauseReason, Picture, Policy, Windows};
 use screen::{Next, Renderer};
 use stats::Stats;
 use throttle::{PauseChange, Throttle, settled};
@@ -340,12 +340,22 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         Some(self.power_due)
     }
 
+    /// Whether a condition of the whole session freezes every output, so that no window can change the picture.
+    #[cfg(windows)]
+    pub(crate) fn frozen_for_all(&self) -> bool {
+        self.throttle.session().picture != Picture::Run
+    }
+
     /// Applies a change of the pause of the whole wallpaper, which holds while no output is drawn. Outputs that are
     /// all stopped also drop the GPU context (not a `software` adapter's).
     fn apply_pause(&mut self, software: bool) {
         let outputs = self.screens.iter().filter(|screen| screen.native.size() != (0, 0)).map(Screen::picture);
         let Some(change) = self.throttle.update_pause(outputs, software) else { return };
         println!("{change}");
+        if let Some(watch) = self.audio_watch.as_ref() {
+            // While something else keeps the picture frozen, other programs' sound is not urgent.
+            watch.set_idle(matches!(change, PauseChange::Paused { reason, .. } if reason != PauseReason::OtherAudio));
+        }
         match change {
             PauseChange::Paused { release_gpu, .. } => {
                 if let Some(mouse) = self.mouse.as_mut() {
