@@ -1,6 +1,6 @@
 //! A base sound that fails to decode is an error, not a skipped member.
 
-use openosaka_audio::{AudioError, load_content_members, load_music_member};
+use openosaka_audio::{AudioError, MusicSource, load_content_members};
 use openosaka_content::{ContentError, ContentStore, hash_file};
 use openosaka_testkit::Scratch;
 
@@ -36,5 +36,5 @@ fn bad_base_ending_music_is_an_error() {
     );
     std::fs::write(base.join("content.toml"), manifest).expect("base content.toml");
     let store = ContentStore::open_with_mods(&root.join("content"), &root.join("mods")).expect("store");
-    assert!(load_music_member(&store).is_err(), "bad base music must not be skipped");
+    assert!(MusicSource::from_store(&store).decode().is_err(), "bad base music must not be skipped");
 }

@@ -1,6 +1,6 @@
 //! The sound members of the imported base content, and the fallback when a mod's sounds fail after its build.
 
-use openosaka_audio::{Audio, MusicSource, VoicePolicy, load_content_members, load_music_member};
+use openosaka_audio::{Audio, MusicSource, VoicePolicy, load_content_members};
 use openosaka_content::{CUES, ContentStore, MUSIC_MEMBER, Member, Origin};
 use openosaka_testkit::Scratch;
 
@@ -30,7 +30,7 @@ fn loads_all_cues_from_content_store_and_the_ending_track_on_demand() {
     assert!(!audio.play_cue("MOD_CUSTOM_BEEP"));
     assert!(!audio.has_cue("NONEXISTENT_CUE"));
 
-    let music = load_music_member(&store).expect("decode the ending track");
+    let music = MusicSource::from_store(&store).decode().expect("decode the ending track");
     assert_eq!((music.name.as_str(), music.channels, music.sample_rate), (MUSIC_MEMBER, 2, 48_000));
     assert!(!music.samples.is_empty());
     assert_eq!(music.samples.capacity(), music.samples.len(), "the ending track holds no spare capacity");
@@ -114,7 +114,7 @@ fn a_bad_mod_ending_track_falls_back_to_the_base_track() {
         &[(MUSIC_MEMBER, b"corrupted after the build".to_vec())],
     );
     let base_only = ContentStore::open_with_mods(&content, &root.join("no-mods")).expect("base store");
-    let eager = load_music_member(&base_only).expect("the base track");
+    let eager = MusicSource::from_store(&base_only).decode().expect("the base track");
     let store = ContentStore::open_with_mods(&content, &root.join("mods")).expect("store with the mod");
     assert_eq!(store.origin("sounds/ED_MIX_MASTER"), Some(Origin::Mod("base")));
     let source = MusicSource::from_store(&store);

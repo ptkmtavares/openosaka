@@ -68,7 +68,7 @@ const DECODE_THREADS: usize = 6;
 
 /// Loads every `sounds/<name>.opus` member of `store` except [`MUSIC_MEMBER`], validating that every member
 /// required by [`CUES`](openosaka_content::CUES) is present and non-empty and that the music exists, while keeping any
-/// extra sound members. The music is 24 MiB of PCM and is only needed by the ending: [`load_music_member`] decodes it
+/// extra sound members. The music is 24 MiB of PCM and is only needed by the ending: [`MusicSource`] decodes it
 /// then. A failing mod sound falls back to a lower layer, or is skipped if none provides it; a failing base sound
 /// is an error.
 pub fn load_content_members(store: &openosaka_content::ContentStore) -> Result<Vec<Member>, AudioError> {
@@ -154,9 +154,4 @@ impl MusicSource {
         let Some(Origin::Mod(mod_id)) = origin else { return Err(error) };
         recover_below(&content_dir, &mods_dir, MUSIC_MEMBER, mod_id, error)?.ok_or(missing)
     }
-}
-
-/// Decodes the ending track of `store` at once: [`MusicSource::from_store`] and [`MusicSource::decode`] on this thread.
-pub fn load_music_member(store: &openosaka_content::ContentStore) -> Result<Member, AudioError> {
-    MusicSource::from_store(store).decode()
 }

@@ -21,7 +21,7 @@ pub use pulse::export_pulse_server;
 
 use std::cell::{Cell, RefCell};
 
-pub use content::{MusicSource, load_content_members, load_music_member};
+pub use content::{MusicSource, load_content_members};
 use openosaka_content::{CUES, ContentError, MUSIC_MEMBER, Member, cue_member};
 
 use output::{Live, Output, State};
@@ -1214,7 +1214,7 @@ mod tests {
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
     fn a_background_decode_gives_the_samples_of_an_eager_decode() {
         let store = openosaka_content::ContentStore::open(&openosaka_testkit::content()).unwrap();
-        let eager = load_music_member(&store).unwrap();
+        let eager = MusicSource::from_store(&store).decode().unwrap();
         let mut audio = audio_without_music();
         audio.load_music(MusicSource::from_store(&store));
         assert!(!audio.has_music(), "the track is taken at PlayMusic, not at Download");
