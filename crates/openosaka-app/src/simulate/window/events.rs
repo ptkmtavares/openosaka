@@ -485,10 +485,11 @@ impl App<'_, '_> {
         let target_clip = if clip_change { settings.window.clip } else { self.clip };
         let preflight = if target_clip && (clip_change || resolution_change) {
             self.window.as_ref().ok_or_else(|| "there is no window".to_owned()).and_then(|window| {
-                if clip_change && window.fullscreen().is_some() {
+                // What the settings ask for, not what the window reports: leaving full screen takes a while.
+                if clip_change && settings.window.fullscreen == openosaka_config::Fullscreen::Borderless {
                     return Err("borderless fullscreen cannot be clipped".to_owned());
                 }
-                if clip_change && crate::shape::shaping(window).is_none() {
+                if clip_change && !self.can_clip(window) {
                     return Err("Window&Clip is not supported by this window system".to_owned());
                 }
                 let config = if resolution_change {

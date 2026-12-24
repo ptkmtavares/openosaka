@@ -245,7 +245,7 @@ impl App<'_, '_> {
                 if self.busy() {
                     return Err("the previous change is still being applied".into());
                 }
-                if shape::shaping(&window).is_none() {
+                if !self.can_clip(&window) {
                     return Err("Window&Clip is not supported by this window system".into());
                 }
                 // The content must hold the mask of the target canvas before anything changes.
@@ -376,6 +376,18 @@ impl App<'_, '_> {
         cut(window, mask, self.viewport, presenter)?;
         self.shaped = true;
         Ok(())
+    }
+
+    /// Whether `window` can be cut to the clip mask: the window system shapes it, or the renderer can make it
+    /// see-through, which only one that exists can deny.
+    pub(super) fn can_clip(&self, window: &Window) -> bool {
+        match shape::shaping(window) {
+            Some(Shaping::Native) => true,
+            Some(Shaping::SeeThrough) => {
+                self.renderer.as_ref().is_none_or(|(_, presenter)| presenter.can_see_through())
+            }
+            None => false,
+        }
     }
 
     /// Gives `window` its whole rectangle back.

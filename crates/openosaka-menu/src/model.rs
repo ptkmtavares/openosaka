@@ -1011,6 +1011,35 @@ mod tests {
     }
 
     #[test]
+    fn choosing_the_clipped_window_or_borderless_turns_the_other_off() {
+        let written = |requests: &[Request]| {
+            requests
+                .iter()
+                .find_map(|request| match request {
+                    Request::Write(pairs) => Some(pairs.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let mut state = state();
+        let mut requests = Vec::new();
+        reduce(&mut state, Action::Set("window.fullscreen", "borderless".into()), &mut requests);
+        assert_eq!(written(&requests), [("window.fullscreen", Some("borderless".into()))]);
+        requests.clear();
+        reduce(&mut state, Action::Toggle("window.clip"), &mut requests);
+        assert_eq!(
+            written(&requests),
+            [("window.clip", Some("true".into())), ("window.fullscreen", Some("windowed".into()))]
+        );
+        requests.clear();
+        reduce(&mut state, Action::Set("window.fullscreen", "borderless".into()), &mut requests);
+        assert_eq!(
+            written(&requests),
+            [("window.fullscreen", Some("borderless".into())), ("window.clip", Some("false".into()))]
+        );
+    }
+
+    #[test]
     fn mod_completions_report_toggle_move_and_failure_independently() {
         use crate::host::{ModsRequest, Relative};
 

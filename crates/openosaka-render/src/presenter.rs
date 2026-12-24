@@ -340,6 +340,11 @@ impl Presenter {
         self.resize_targets()
     }
 
+    /// Whether the surface can composite with what is behind it, as [`Presenter::set_cutout`] needs.
+    pub fn can_see_through(&self) -> bool {
+        self.see_through.is_some()
+    }
+
     /// Cuts the window where the window system cannot shape it: with `Some` only what `cut` keeps is seen, and the rest
     /// shows what is behind; `None` presents the whole surface again. The window itself must be transparent.
     ///

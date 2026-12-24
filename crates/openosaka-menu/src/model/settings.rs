@@ -174,7 +174,28 @@ fn cli(value: &toml::Value) -> String {
         _ => value.to_string(),
     }
 }
-fn write(state: &mut State, pairs: Vec<(&'static str, Option<String>)>, out: &mut Vec<Request>) {
+/// What a write of `pairs` has to write with it: the clipped window and borderless full screen exclude each other, and a
+/// start with both set is refused, so choosing one turns the other off.
+fn excluded_by(state: &State, pairs: &[(&'static str, Option<String>)]) -> Option<(&'static str, Option<String>)> {
+    let now = |name| state.values.get(name).and_then(Option::as_ref);
+    let writes = |name| pairs.iter().any(|(written, _)| *written == name);
+    pairs.iter().find_map(|(name, value)| match (*name, value.as_deref()) {
+        ("window.clip", Some("true"))
+            if !writes("window.fullscreen")
+                && now("window.fullscreen").and_then(toml::Value::as_str) == Some("borderless") =>
+        {
+            Some(("window.fullscreen", Some("windowed".to_owned())))
+        }
+        ("window.fullscreen", Some("borderless"))
+            if !writes("window.clip") && now("window.clip").and_then(toml::Value::as_bool) == Some(true) =>
+        {
+            Some(("window.clip", Some("false".to_owned())))
+        }
+        _ => None,
+    })
+}
+fn write(state: &mut State, mut pairs: Vec<(&'static str, Option<String>)>, out: &mut Vec<Request>) {
+    pairs.extend(excluded_by(state, &pairs));
     let mut before = Vec::new();
     let mut parsed = Vec::new();
     for (name, value) in &pairs {
