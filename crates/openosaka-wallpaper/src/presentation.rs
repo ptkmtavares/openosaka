@@ -29,6 +29,7 @@ use winit::{
 };
 
 use crate::pause::PauseReason;
+use crate::presenters::{apply_canvas, apply_input, apply_picture, draw};
 use crate::run::{Run, Stats};
 use crate::throttle::{PauseChange, Throttle};
 
@@ -106,6 +107,11 @@ pub(crate) struct Surface {
 impl Surface {
     pub(crate) fn new(name: String) -> Self {
         Self { presenter: None, context: 0, window: None, name, covered: false }
+    }
+
+    /// The presenter with the name its warnings carry.
+    fn presented_by(&mut self) -> (&str, Option<&mut Presenter>) {
+        (&self.name, self.presenter.as_mut())
     }
 }
 
@@ -282,28 +288,6 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         }
     }
 
-    /// Applies bindings only when the surface's pointer ownership can remain unchanged.
-    pub(crate) fn apply_input(
-        changes: &mut openosaka_config::reload::Changes,
-        mouse: Option<&mut openosaka_input::Mouse>,
-    ) {
-        if !changes.touches(Group::Input) {
-            return;
-        }
-        let controls = changes.settings.wallpaper_controls();
-        let group = changes.take(Group::Input);
-        if controls.pointer_bound() != mouse.is_some() {
-            let names = group.iter().map(|change| change.name).collect::<Vec<_>>().join(", ");
-            openosaka_runtime::warning!(
-                "startup",
-                "setting {names} not reloaded: needs a restart because the wallpaper would have to take or release the pointer"
-            );
-        } else if let Some(mouse) = mouse {
-            mouse.set_controls(controls);
-            Change::announce(&group);
-        }
-    }
-
     /// Handles an event of the event loop; a frontend's own notice is handed back.
     pub(crate) fn handle<O: AsMut<Surface>>(
         &mut self,
@@ -333,53 +317,13 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                         tray.set_speed(milli);
                     }
                     let mut changes = reloaded.changes;
-                    if changes.touches(Group::Render) {
-                        let options = RenderOptions::for_wallpaper(&changes.settings);
-                        let mut applied = true;
-                        for output in outputs.iter_mut() {
-                            let surface = output.as_mut();
-                            if let Some(presenter) = &mut surface.presenter {
-                                if let Err(error) = presenter.set_render_options(options) {
-                                    openosaka_runtime::warning!(
-                                        "startup",
-                                        "cannot apply renderer settings on {}: {error}",
-                                        surface.name
-                                    );
-                                    applied = false;
-                                } else if let Some(warning) = presenter.take_scale_warning() {
-                                    openosaka_runtime::warning!("startup", "output {}: {warning}", surface.name);
-                                }
-                            }
-                        }
-                        self.output.render = options;
-                        self.dirty = true;
-                        let group = changes.take(Group::Render);
-                        if applied {
-                            Change::announce(&group);
-                        }
-                    }
-                    if changes.touches(Group::Layout) {
-                        let fit = changes.settings.fit;
-                        let mut applied = true;
-                        for output in outputs.iter_mut() {
-                            let surface = output.as_mut();
-                            if let Some(presenter) = &mut surface.presenter
-                                && let Err(error) = presenter.set_fit(fit)
-                            {
-                                openosaka_runtime::warning!("startup", "cannot apply fit on {}: {error}", surface.name);
-                                applied = false;
-                            }
-                        }
-                        self.output.fit = fit;
-                        if let Some(mouse) = mouse.as_deref_mut() {
-                            mouse.set_fit(fit);
-                        }
-                        self.dirty = true;
-                        let group = changes.take(Group::Layout);
-                        if applied {
-                            Change::announce(&group);
-                        }
-                    }
+                    let stale = apply_picture(
+                        &mut changes,
+                        &mut self.output,
+                        mouse.as_deref_mut(),
+                        outputs.iter_mut().map(|output| output.as_mut().presented_by()),
+                    );
+                    self.dirty |= stale;
                     if changes.touches(Group::Cadence) {
                         self.throttle.set_cap(&changes.settings);
                         self.apply_cap();
@@ -390,7 +334,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                         self.apply_pause(outputs);
                         Change::announce(&changes.take(Group::Policy));
                     }
-                    Self::apply_input(&mut changes, mouse.as_deref_mut());
+                    apply_input(&mut changes, mouse.as_deref_mut());
                     if !changes.world.is_empty()
                         && let Err(error) = self.shared.send_settings(changes.settings, changes.world)
                     {
@@ -667,14 +611,8 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     .map_err(|error| format!("canvas {}x{}: {error}", frame.canvas.0, frame.canvas.1))?;
             }
             let context = self.pool.context_mut(output.context);
-            let mut drawn = context
-                .draw_shared(presenter, self.assets, &frame.scene, None)
+            let drawn = draw(context, presenter, self.assets, &frame.scene)
                 .map_err(|error| format!("drawing frame: {error}"))?;
-            if drawn.skipped_outdated {
-                drawn = context
-                    .draw_shared(presenter, self.assets, &frame.scene, None)
-                    .map_err(|error| format!("drawing frame: {error}"))?;
-            }
             for warning in context.take_effect_warnings() {
                 openosaka_runtime::warning!("graphics", "{warning}");
             }

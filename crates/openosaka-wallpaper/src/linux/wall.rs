@@ -9,6 +9,7 @@ use super::{
     canvas_region, output_selected, scene_layout, wl_output, wl_surface,
 };
 use crate::pause::PauseReason;
+use crate::presenters::draw;
 use crate::throttle::{PauseChange, Throttle};
 use openosaka_config::RENDER_SCALE_UNIT;
 use openosaka_render::scene_extent;
@@ -159,6 +160,14 @@ impl Wall {
             out.applied = (0, 0);
         }
         self.pool.clear();
+    }
+
+    /// Draws every output again: the frames on screen were drawn under settings that no longer hold.
+    pub(super) fn redraw_outputs(&mut self) {
+        for out in &mut self.outs {
+            out.shown = None;
+            out.ready = true;
+        }
     }
 
     /// Whether a pause may begin: every configured output has shown a frame. A wallpaper that starts on battery draws
@@ -496,14 +505,8 @@ impl Wall {
                 out.cover.requested(Instant::now());
             }
             let context = self.pool.context_mut(out.context);
-            let mut drawn = context
-                .draw_shared(presenter, assets, &frame.scene, None)
+            let drawn = draw(context, presenter, assets, &frame.scene)
                 .map_err(|error| format!("{}: drawing frame: {error}", out.name))?;
-            if drawn.skipped_outdated {
-                drawn = context
-                    .draw_shared(presenter, assets, &frame.scene, None)
-                    .map_err(|error| format!("{}: drawing frame: {error}", out.name))?;
-            }
             for warning in context.take_effect_warnings() {
                 openosaka_runtime::warning!("graphics", "output {}: {warning}", out.name);
             }

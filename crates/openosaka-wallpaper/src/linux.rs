@@ -69,6 +69,7 @@ use smithay_client_toolkit::{
     },
 };
 
+use crate::presenters::{apply_canvas, apply_input, apply_picture};
 use crate::run::{Run, Stats, output_selected};
 use crate::throttle::Throttle;
 use openosaka_runtime::{pacer::Pacer, power::Power};
@@ -327,33 +328,17 @@ fn event_loop(
     loop {
         queue.dispatch_pending(wall)?;
         for applied in std::mem::take(&mut *applied.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
-            if applied.changes.iter().any(|change| change.name == "display.resolution") {
-                if let Some(to) = shared.take_reprojection()
-                    && let Some(frame) = frame.as_mut()
-                {
-                    to.apply(frame);
-                }
-                match openosaka_runtime::window_size_for(
-                    i32::from(applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)),
-                    false,
-                ) {
-                    Ok(canvas) => {
-                        wall.output.canvas = canvas;
-                        if let Some(pointing) = &mut wall.pointing {
-                            pointing.mouse.set_canvas(canvas, wall.visual.ui_viewport(canvas));
-                        }
-                        for out in &mut wall.outs {
-                            if let Some(presenter) = &mut out.presenter
-                                && let Err(error) = presenter.set_canvas(canvas)
-                            {
-                                openosaka_runtime::warning!("startup", "cannot apply canvas on {}: {error}", out.name);
-                            }
-                            out.shown = None;
-                            out.ready = true;
-                        }
-                    }
-                    Err(error) => openosaka_runtime::warning!("startup", "cannot apply canvas: {error}"),
-                }
+            let stale = apply_canvas(
+                &applied,
+                shared,
+                frame.as_mut(),
+                &mut wall.output,
+                wall.visual,
+                wall.pointing.as_mut().map(|pointing| &mut pointing.mouse),
+                wall.outs.iter_mut().map(|out| (out.name.as_str(), out.presenter.as_mut())),
+            );
+            if stale {
+                wall.redraw_outputs();
             }
         }
         // The answers just dispatched say whether a window covers an output; a change pauses or resumes at once.
@@ -385,52 +370,14 @@ fn event_loop(
                 tray.set_speed(milli);
             }
             let mut changes = reloaded.changes;
-            if changes.touches(Group::Render) {
-                let options = RenderOptions::for_wallpaper(&changes.settings);
-                let mut applied = true;
-                for out in &mut wall.outs {
-                    if let Some(presenter) = &mut out.presenter {
-                        if let Err(error) = presenter.set_render_options(options) {
-                            openosaka_runtime::warning!(
-                                "startup",
-                                "cannot apply renderer settings on {}: {error}",
-                                out.name
-                            );
-                            applied = false;
-                        } else if let Some(warning) = presenter.take_scale_warning() {
-                            openosaka_runtime::warning!("startup", "output {}: {warning}", out.name);
-                        }
-                    }
-                    out.shown = None;
-                    out.ready = true;
-                }
-                wall.output.render = options;
-                let group = changes.take(Group::Render);
-                if applied {
-                    Change::announce(&group);
-                }
-            }
-            if changes.touches(Group::Layout) {
-                let fit = changes.settings.fit;
-                let mut applied = true;
-                for out in &mut wall.outs {
-                    if let Some(presenter) = &mut out.presenter
-                        && let Err(error) = presenter.set_fit(fit)
-                    {
-                        openosaka_runtime::warning!("startup", "cannot apply fit on {}: {error}", out.name);
-                        applied = false;
-                    }
-                    out.shown = None;
-                    out.ready = true;
-                }
-                wall.output.fit = fit;
-                if let Some(pointing) = &mut wall.pointing {
-                    pointing.mouse.set_fit(fit);
-                }
-                let group = changes.take(Group::Layout);
-                if applied {
-                    Change::announce(&group);
-                }
+            let stale = apply_picture(
+                &mut changes,
+                &mut wall.output,
+                wall.pointing.as_mut().map(|pointing| &mut pointing.mouse),
+                wall.outs.iter_mut().map(|out| (out.name.as_str(), out.presenter.as_mut())),
+            );
+            if stale {
+                wall.redraw_outputs();
             }
             if changes.touches(Group::Cadence) {
                 wall.throttle.set_cap(&changes.settings);
@@ -452,10 +399,7 @@ fn event_loop(
                 }
                 Change::announce(&changes.take(Group::Policy));
             }
-            crate::presentation::Presentation::<std::convert::Infallible>::apply_input(
-                &mut changes,
-                wall.pointing.as_mut().map(|pointing| &mut pointing.mouse),
-            );
+            apply_input(&mut changes, wall.pointing.as_mut().map(|pointing| &mut pointing.mouse));
             if !changes.world.is_empty()
                 && let Err(error) = shared.send_settings(changes.settings, changes.world)
             {

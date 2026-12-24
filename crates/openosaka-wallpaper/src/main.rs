@@ -1,7 +1,8 @@
 //! Optional wallpaper frontend: `openosaka-app` stays free of it.
 //!
 //! Modules: `run` (CLI, `FrameCap`, `Stats`), `pause` (the pause policy all frontends share), `throttle` (the pause
-//! and the frame cap, decided once for every frontend), `presentation` (what the winit frontends share), `linux`
+//! and the frame cap, decided once for every frontend), `presentation` (what the winit frontends share), `presenters`
+//! (drawing and settings changes of every frontend's presenters), `linux`
 //! (Wayland layer shell: `wall`, `handlers`, `pointer`, `idle`, `cover`, `surface`, `sys`; X11 desktop windows: `x11`),
 //! `windows` (`app`, `ffi`, `logic`); the power state is read through `openosaka_runtime::power` and the frame cap is
 //! scheduled by `openosaka_runtime::pacer::Pacer`.
@@ -14,6 +15,8 @@ mod linux;
 mod pause;
 #[cfg(any(target_os = "linux", windows))]
 mod presentation;
+#[cfg(any(target_os = "linux", windows))]
+mod presenters;
 mod run;
 #[cfg(any(target_os = "linux", windows))]
 mod throttle;
