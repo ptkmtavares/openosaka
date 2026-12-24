@@ -284,7 +284,8 @@ impl Menu {
         };
         input.on_window_event(window, event, &mut self.clipboard, self.state.capture.is_some()).consumed
     }
-    /// Draws using input collected from a real window.
+    /// Draws using input collected from a real window. The menu is laid out in `area`; what dims the room behind it
+    /// covers the whole window, also where `area` is only part of it.
     pub fn frame(&mut self, window: &Window, area: Area, now: Instant) -> Frame {
         if !self.shown() {
             return empty_frame();
@@ -292,7 +293,9 @@ impl Menu {
         let ui = ensure_ui(&mut self.ui, &mut self.kept_data);
         let input = ui.input.get_or_insert_with(|| Input::new(&ui.context, window));
         let (raw, modifiers) = (input.take(window), input.modifiers());
-        let (mut frame, output) = self.draw(raw, area, now, window.scale_factor() as f32, modifiers);
+        let surface = window.inner_size();
+        let surface = vec2(surface.width as f32, surface.height as f32);
+        let (mut frame, output) = self.draw(raw, area, surface, now, window.scale_factor() as f32, modifiers);
         if let Some(ui) = &mut self.ui
             && let Some(input) = &mut ui.input
         {
@@ -309,12 +312,13 @@ impl Menu {
     pub fn run_idle(&mut self, area: Area, now: Instant) -> Frame {
         self.run(egui::RawInput::default(), area, now)
     }
-    /// Draws with caller-supplied input, without a window.
+    /// Draws with caller-supplied input, without a window: the surface then ends where `area` does.
     pub fn run(&mut self, mut input: egui::RawInput, area: Area, now: Instant) -> Frame {
         // Input made by hand has no clock, and egui's animations (a scroll bar fading in) need one to finish.
         let epoch = *self.run_epoch.get_or_insert(now);
         input.time.get_or_insert(now.saturating_duration_since(epoch).as_secs_f64());
-        self.draw(input, area, now, 1.0, egui::Modifiers::NONE).0
+        let surface = vec2(area.x + area.width, area.y + area.height);
+        self.draw(input, area, surface, now, 1.0, egui::Modifiers::NONE).0
     }
     /// Drains requests for the host in their original order.
     pub fn take_requests(&mut self) -> std::vec::Drain<'_, Request> {
@@ -362,6 +366,7 @@ impl Menu {
         &mut self,
         mut input: egui::RawInput,
         area: Area,
+        surface: egui::Vec2,
         now: Instant,
         native_scale: f32,
         modifiers: egui::Modifiers,
@@ -470,11 +475,11 @@ impl Menu {
                 }
             });
             let scrim = dim * visibility * peek_fade;
-            context.layer_painter(egui::LayerId::background()).rect_filled(
-                logical,
-                0.0,
-                style.palette.scrim.gamma_multiply(scrim),
-            );
+            let backdrop = egui::Rect::from_min_size(egui::Pos2::ZERO, surface / scale);
+            let mut painter = context.layer_painter(egui::LayerId::background());
+            // The layer is clipped to the area the menu is laid out in until told otherwise.
+            painter.set_clip_rect(backdrop);
+            painter.rect_filled(backdrop, 0.0, style.palette.scrim.gamma_multiply(scrim));
             let panel_opacity = if reduced { visibility * peek_fade } else { peek_fade };
             let offset = if reduced {
                 0.0
@@ -1154,8 +1159,14 @@ mod tests {
         let mut icon = egui::CursorIcon::Default;
         for events in [Vec::new(), vec![Event::PointerMoved(at)], Vec::new(), Vec::new()] {
             now += Duration::from_millis(1000);
-            let (mut frame, output) =
-                menu.draw(RawInput { events, ..Default::default() }, area, now, 1.0, Modifiers::NONE);
+            let (mut frame, output) = menu.draw(
+                RawInput { events, ..Default::default() },
+                area,
+                vec2(area.width, area.height),
+                now,
+                1.0,
+                Modifiers::NONE,
+            );
             frame.textures.clear();
             icon = output.cursor_icon;
         }
