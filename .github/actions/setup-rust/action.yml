@@ -12,6 +12,13 @@ runs:
     - name: Install the Rust toolchain
       shell: bash
       run: |
+        # A hosted runner comes with rustup; a build container does not. It runs as root, so the programs are linked
+        # where every later step already looks.
+        if ! command -v rustup > /dev/null; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+          ln -s "$HOME"/.cargo/bin/* /usr/local/bin/
+        fi
         # With no argument rustup installs what rust-toolchain.toml names.
         rustup toolchain install
         rustc --version --verbose

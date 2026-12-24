@@ -58,12 +58,17 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            # A binary needs the glibc and libstdc++ it was linked against, or newer. AlmaLinux 9 has glibc 2.34 and GCC
+            # 11, so the archive starts on Ubuntu 22.04, Debian 12, RHEL 9 and newer.
+            container: almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
             target: x86_64-unknown-linux-gnu
             exe: ""
           - os: windows-2025
             target: x86_64-pc-windows-msvc
             exe: ".exe"
     runs-on: ${{ matrix.os }}
+    # Empty on Windows, which builds on the runner itself.
+    container: ${{ matrix.container }}
     # Fat LTO with one codegen unit is slow.
     timeout-minutes: 90
     permissions:
@@ -72,9 +77,17 @@ jobs:
       run:
         shell: bash
     steps:
+      # Without git the checkout downloads an archive, and the binaries could not say which commit they are.
+      - name: Install git in the build container
+        if: matrix.container
+        run: dnf install -y git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The container runs as root over a workspace the runner user owns, which git refuses until told to trust it.
+      - name: Trust the checkout
+        if: matrix.container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: ./.github/actions/setup-rust
       - name: Build (release, locked)
         run: cargo build --release --locked -p openosaka-app -p openosaka-wallpaper
@@ -148,7 +161,7 @@ jobs:
           OpenOsaka does not ship the game. You need your own copy of the original game for the one-time import
           (`openosaka import --game /path/to/original/game`); see the README.
 
-          - Linux x86_64: needs `libasound2` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
+          - Linux x86_64: needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and later), `libasound2` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
           - Windows x86_64: needs a Vulkan, Direct3D 12 or OpenGL driver; without one the game runs on Windows' software renderer (WARP), slowly.
           - Verify a download with `sha256sum -c <archive>.sha256`, and its origin with `gh attestation verify <archive> --repo ptkmtavares/openosaka`.
           - OpenOsaka is free software under the GNU GPL, version 3 or later (`LICENSE` in each archive); the source of this release is the source code archive of its tag.
