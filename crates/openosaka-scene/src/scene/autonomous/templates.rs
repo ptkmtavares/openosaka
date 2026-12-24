@@ -98,7 +98,9 @@ impl<'source> PrepareCache<'source> {
         cloths: usize,
         overlay: (usize, usize),
     ) -> Self {
-        let draws = queue.iter().map(|row| row.submeshes.len()).sum::<usize>();
+        // The overlay's draws and the speech balloon follow the room's.
+        let draws =
+            queue.iter().map(|row| row.submeshes.len()).sum::<usize>() + overlay.0 + usize::from(assets.speeches);
         let palette_rows = queue
             .iter()
             .map(|row| {
@@ -122,8 +124,8 @@ impl<'source> PrepareCache<'source> {
                     epoch: 0,
                 })
                 .collect(),
-            order: Vec::with_capacity(draws + overlay.0),
-            draws: FramePool::with_capacity(IN_FLIGHT, draws + overlay.0),
+            order: Vec::with_capacity(draws),
+            draws: FramePool::with_capacity(IN_FLIGHT, draws),
             palette_rows: FramePool::with_capacity(IN_FLIGHT, palette_rows),
             lights: FramePool::with_capacity(IN_FLIGHT, LIGHTS_HINT),
             cloths: FramePool::with_capacity(IN_FLIGHT, cloths),

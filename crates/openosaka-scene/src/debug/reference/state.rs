@@ -1,9 +1,9 @@
 use super::{
     CLOTH_TYPE7, CachedClip, CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraMatrices, CameraMode,
     ClipGroup, ContentStore, DynamicCloth, HAIR_NAMES, Hair, HashMap, Mat4, NEXT_SCENE_PRODUCER_ID, Ordering,
-    PoseNodeId, PoseState, PreparedLight, PreparedScene, QueuedSceneEntry, ReferenceInputs, SceneAssets, SceneError,
-    Vec3, contract, math, parse_float_array, parse_value, parse_word_array, resolve_queue_submeshes,
-    resolve_skin_consumer_nodes, same_vec3_words,
+    PoseNodeId, PoseState, PreparedLight, PreparedScene, ReferenceInputs, SceneAssets, SceneError, Vec3, contract,
+    math, parse_float_array, parse_value, parse_word_array, resolve_queue_submeshes, resolve_skin_consumer_nodes,
+    same_vec3_words,
 };
 use crate::Catalog;
 
@@ -26,6 +26,17 @@ pub(crate) struct CameraUpdateInput {
     pub(super) dt: f32,
     pub(super) axis: i32,
     pub(super) candidate: Option<[f32; 3]>,
+}
+
+/// One source enqueue of the replay: the queue row it joins to, with the world and camera its callbacks consumed.
+#[derive(Clone, Copy)]
+pub(crate) struct QueuedSceneEntry {
+    pub(super) queue_index: usize,
+    pub(super) asset_index: usize,
+    pub(super) mesh_index: usize,
+    pub(super) world: Mat4,
+    pub(super) camera: CameraMatrices,
+    pub(super) signed_depth: f32,
 }
 
 pub(super) struct CachedAnimation<'source> {

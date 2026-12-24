@@ -48,8 +48,8 @@ pub use prepared::{
     PreparedScene, PreparedScreen, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
 };
 pub(crate) use queue::{
-    QueuedSceneEntry, ResolvedSceneQueue, append_actor_scene_queues, append_asset_scene_queues, argb_rgba,
-    depth_bucket, resolve_mesh_asset, resolve_pose_node, resolve_queue_submeshes, resolve_skin_consumer_nodes,
+    ResolvedSceneQueue, append_actor_scene_queues, append_asset_scene_queues, argb_rgba, depth_bucket,
+    resolve_mesh_asset, resolve_pose_node, resolve_queue_submeshes, resolve_skin_consumer_nodes,
     resolve_time_of_day_gate, sequence_list, source_name_matches,
 };
 pub use setup::{

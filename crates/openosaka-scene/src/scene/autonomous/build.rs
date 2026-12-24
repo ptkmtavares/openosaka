@@ -189,7 +189,6 @@ impl<'source> AutonomousScene<'source> {
                     .find_map(|asset| pose.find_node(asset, instance))
             })
             .collect();
-        let queue_capacity = queue.len();
         let fade_gate_nodes = std::array::from_fn(|index| {
             resolve_time_of_day_gate(assets, &pose, &queue, catalog.time_of_day_gate_owners()[index])
         });
@@ -370,7 +369,6 @@ impl<'source> AutonomousScene<'source> {
             appearance_nodes: Vec::new(),
             has_update: false,
             queue,
-            queued: Vec::with_capacity(queue_capacity),
             light_node,
             palette_scratch,
             secondary: None,

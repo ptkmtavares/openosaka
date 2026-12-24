@@ -1,21 +1,11 @@
 use super::assets::Asset;
 use super::{
-    CameraMatrices, FAR_PLANE, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState,
-    QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner, ShaderFamily,
-    contract, parse_value, shader_family, strip_instance_suffix,
+    FAR_PLANE, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState, QUEUE_BUCKET_COUNT,
+    QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner, ShaderFamily, contract, parse_value,
+    shader_family, strip_instance_suffix,
 };
 use crate::Catalog;
 use crate::debug::ReferenceInputs;
-
-#[derive(Clone, Copy)]
-pub(crate) struct QueuedSceneEntry {
-    pub(crate) queue_index: usize,
-    pub(crate) asset_index: usize,
-    pub(crate) mesh_index: usize,
-    pub(crate) world: Mat4,
-    pub(crate) camera: CameraMatrices,
-    pub(crate) signed_depth: f32,
-}
 
 pub(crate) struct ResolvedSceneQueue<'source> {
     /// Construction (traversal at rest) position; a re-parent that has no anchor entry restores by it.

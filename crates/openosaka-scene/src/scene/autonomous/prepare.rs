@@ -1,10 +1,9 @@
-use super::templates::DrawTemplate;
 use super::{
     AutonomousScene, CLEAR_ARGB, CLEAR_DEPTH, DrawKey, MatrixSpace, PreparedDraw, PreparedLight, PreparedScene,
-    QueuePass, QueuedSceneEntry, RetainedUi, SceneError, TemplateInputs, UiKind, VertexSource, argb_rgba, contract,
-    depth_bucket, math, shader_rows, shop,
+    QueuePass, RetainedUi, SceneError, TemplateInputs, UiKind, VertexSource, argb_rgba, contract, depth_bucket, math,
+    shader_rows, shop,
 };
-use super::{CameraMatrices, Mat4, PoseState};
+use super::{CameraMatrices, Mat4};
 use crate::PreparedCard;
 use crate::overlay::ending::EndingFrame;
 use crate::overlay::shop::OverlayCamera;
@@ -22,17 +21,14 @@ impl<'source> AutonomousScene<'source> {
         let epoch = self.epoch;
         let view_projection = math::multiply(&camera.view, &camera.projection);
         let light = self.prepare_light(&camera, epoch)?;
-        self.collect_queue(camera, epoch)?;
         let face_selector = self.held_texture_selector.get("osaka_face").copied();
         self.cache.sync(face_selector);
-        let (draw_count, palette_count) = self.queue_capacity(face_selector)?;
+        // The pooled vectors have room for every row of the queue with the overlay and the balloon.
         let mut draw_buffer = self.cache.draws.checkout();
         let draws = draw_buffer.make_mut();
-        draws.reserve(draw_count + usize::from(!self.catalog.speech_textures().is_empty()));
         let mut palette_buffer = self.cache.palette_rows.checkout();
         let palette_rows = palette_buffer.make_mut();
-        palette_rows.reserve(palette_count);
-        self.emit_queue(&light, &view_projection, face_selector, draws, palette_rows)?;
+        self.emit_queue(&camera, &light, &view_projection, face_selector, draws, palette_rows)?;
         let smoke_camera = self.overlays.smoke_camera.unwrap_or(camera);
         let ending = self.ending_frame(smoke_camera)?;
         let ending_main_len = ending.as_ref().map_or(0, |frame| frame.main_len);
@@ -113,62 +109,10 @@ impl<'source> AutonomousScene<'source> {
         })
     }
 
-    fn collect_queue(&mut self, camera: CameraMatrices, epoch: u64) -> Result<(), SceneError> {
-        self.queued.clear();
-        for (queue_index, queue) in self.queue.iter().enumerate() {
-            if !self.pose.render_enabled(queue.transform_node)? {
-                continue;
-            }
-            if let Some(&Some(root)) = self.prop_roots.get(queue.asset_index)
-                && self.pose.render_gate(root)? == 0.0
-            {
-                continue;
-            }
-            let world = self.pose.global_at(queue.transform_node, epoch)?;
-            if queue.collapsed(&world) {
-                continue;
-            }
-            let signed_depth = math::transform_position([world[12], world[13], world[14]], &camera.view)[2];
-            if !signed_depth.is_finite() {
-                return Err(contract(format!(
-                    "autonomous queue row {} generated a non-finite view depth",
-                    queue_index + 1
-                )));
-            }
-            self.queued.push(QueuedSceneEntry {
-                queue_index,
-                asset_index: queue.asset_index,
-                mesh_index: queue.mesh_index,
-                world,
-                camera,
-                signed_depth,
-            });
-        }
-        if self.queued.is_empty() {
-            return Err(contract("autonomous scene render queue is empty".into()));
-        }
-        Ok(())
-    }
-
-    fn queue_capacity(&mut self, face_selector: Option<f32>) -> Result<(usize, usize), SceneError> {
-        let inputs = TemplateInputs {
-            assets: self.assets,
-            cloths: &self.garments.cloths,
-            palette_capacity: self.palette_scratch.len(),
-            appearance_textures: &self.appearance_textures,
-        };
-        let (mut draw_count, mut palette_count) = (0, 0);
-        for queued in &self.queued {
-            let owner = &self.queue[queued.queue_index];
-            let row = self.cache.row(queued.queue_index, owner, face_selector, &inputs)?;
-            draw_count += row.draws.len();
-            palette_count += row.draws.iter().filter_map(|draw| draw.palette_bones).sum::<usize>();
-        }
-        Ok((draw_count, palette_count))
-    }
-
+    /// Appends the draws and palettes of every queue row that shows in this pass, in queue order.
     fn emit_queue(
         &mut self,
+        camera: &CameraMatrices,
         light: &PreparedLight<'source>,
         view_projection: &Mat4,
         face_selector: Option<f32>,
@@ -182,9 +126,27 @@ impl<'source> AutonomousScene<'source> {
             palette_capacity: self.palette_scratch.len(),
             appearance_textures: &self.appearance_textures,
         };
-        for (queue_sequence, queued) in self.queued.iter().enumerate() {
-            let queue_index = queued.queue_index;
-            let owner = &self.queue[queue_index];
+        let mut queue_sequence = 0_u64;
+        for (queue_index, owner) in self.queue.iter().enumerate() {
+            if !self.pose.render_enabled(owner.transform_node)? {
+                continue;
+            }
+            if let Some(&Some(root)) = self.prop_roots.get(owner.asset_index)
+                && self.pose.render_gate(root)? == 0.0
+            {
+                continue;
+            }
+            let world = self.pose.global_at(owner.transform_node, epoch)?;
+            if owner.collapsed(&world) {
+                continue;
+            }
+            let signed_depth = math::transform_position([world[12], world[13], world[14]], &camera.view)[2];
+            if !signed_depth.is_finite() {
+                return Err(contract(format!(
+                    "autonomous queue row {} generated a non-finite view depth",
+                    queue_index + 1
+                )));
+            }
             let row = self.cache.row(queue_index, owner, face_selector, &inputs)?;
             let mut cached_object_light = None;
             // World, view and projection of the row: the same product for each of its room and static draws.
@@ -192,37 +154,54 @@ impl<'source> AutonomousScene<'source> {
             for (material_ordinal, (template, material_owner)) in row.draws.iter().zip(&owner.materials).enumerate() {
                 // The owner's flags are the time of day's to fade, so the pass is read in every pass.
                 let pass = material_owner.pass();
-                let bucket = depth_bucket(queued.signed_depth, owner.far, owner.bucket_count, pass)
+                let bucket = depth_bucket(signed_depth, owner.far, owner.bucket_count, pass)
                     .map_err(|error| SceneError::within(format!("autonomous queue row {}", queue_index + 1), error))?;
                 let matrix = match template.matrix_space {
                     MatrixSpace::WorldViewProjection => *world_view_projection.get_or_insert_with(|| {
-                        let world_view = math::multiply(&queued.world, &queued.camera.view);
-                        math::multiply(&world_view, &queued.camera.projection)
+                        let world_view = math::multiply(&world, &camera.view);
+                        math::multiply(&world_view, &camera.projection)
                     }),
                     MatrixSpace::ViewProjection => *view_projection,
-                    MatrixSpace::Projection => queued.camera.projection,
+                    MatrixSpace::Projection => camera.projection,
                 };
                 let palette_start = palette_rows.len();
-                append_palette(
-                    &mut self.pose,
-                    self.assets,
-                    &mut self.palette_scratch,
-                    palette_rows,
-                    queued,
-                    template,
-                    epoch,
-                )?;
+                if let Some(bones) = template.palette_bones {
+                    let palette = &mut self.palette_scratch[..bones];
+                    self.pose
+                        .material_palette(
+                            self.assets,
+                            owner.asset_index,
+                            template.submesh.material_index,
+                            &camera.view,
+                            epoch,
+                            palette,
+                        )
+                        .map_err(|error| {
+                            SceneError::within(
+                                format!(
+                                    "autonomous queue row {} material {} palette",
+                                    queue_index + 1,
+                                    template.material.name
+                                ),
+                                error,
+                            )
+                        })?;
+                    palette_rows.extend(palette.iter().map(|matrix| {
+                        let [x, y, z, _] = shader_rows(matrix);
+                        [x, y, z]
+                    }));
+                }
                 let palette_end = palette_rows.len();
                 let object_light = match cached_object_light {
                     Some(light) => light,
                     None => {
-                        let computed = queue_object_light(queued, light)?;
+                        let computed = queue_object_light(queue_index, &world, light)?;
                         cached_object_light = Some(computed);
                         computed
                     }
                 };
                 draws.push(PreparedDraw {
-                    queue_sequence: queue_sequence as u64,
+                    queue_sequence,
                     blend_queue_id: Some(BlendQueueId::Scene(owner.home)),
                     material_sequence: material_ordinal as u64,
                     context_slot: owner.context_slot,
@@ -230,8 +209,8 @@ impl<'source> AutonomousScene<'source> {
                     bucket,
                     source_mesh_name: owner.source_mesh,
                     source_transform_name: owner.source_transform,
-                    asset_index: queued.asset_index,
-                    mesh_index: queued.mesh_index,
+                    asset_index: owner.asset_index,
+                    mesh_index: owner.mesh_index,
                     submesh_index: template.submesh_index,
                     geometry_index: template.submesh.geometry_index,
                     material_index: template.submesh.material_index,
@@ -258,7 +237,7 @@ impl<'source> AutonomousScene<'source> {
                     matrix_register_base: template.shader_family.matrix_register_base(),
                     matrix_rows: shader_rows(&matrix),
                     perspective_projection: true,
-                    world: queued.world,
+                    world,
                     palette_rows: palette_start..palette_end,
                     material_rgba: [
                         material_owner.rgb[0],
@@ -276,6 +255,11 @@ impl<'source> AutonomousScene<'source> {
                     balloon_tip: None,
                 });
             }
+            queue_sequence += 1;
+        }
+        // A row that shows has at least one draw.
+        if queue_sequence == 0 {
+            return Err(contract("autonomous scene render queue is empty".into()));
         }
         Ok(())
     }
@@ -342,42 +326,8 @@ impl<'source> AutonomousScene<'source> {
     }
 }
 
-fn append_palette<'source>(
-    pose: &mut PoseState<'source>,
-    assets: &'source super::SceneAssets,
-    scratch: &mut [Mat4],
-    palette_rows: &mut Vec<[[f32; 4]; 3]>,
-    queued: &QueuedSceneEntry,
-    template: &DrawTemplate<'source>,
-    epoch: u64,
-) -> Result<(), SceneError> {
-    let queue_index = queued.queue_index;
-    if let Some(bones) = template.palette_bones {
-        pose.material_palette(
-            assets,
-            queued.asset_index,
-            template.submesh.material_index,
-            &queued.camera.view,
-            epoch,
-            &mut scratch[..bones],
-        )
-        .map_err(|error| {
-            SceneError::within(
-                format!("autonomous queue row {} material {} palette", queue_index + 1, template.material.name),
-                error,
-            )
-        })?;
-        for matrix in &scratch[..bones] {
-            let rows = shader_rows(matrix);
-            palette_rows.push([rows[0], rows[1], rows[2]]);
-        }
-    }
-    Ok(())
-}
-
-fn queue_object_light(queued: &QueuedSceneEntry, light: &PreparedLight<'_>) -> Result<[f32; 4], SceneError> {
-    let queue_index = queued.queue_index;
-    let inverse_world = math::inverse(&queued.world).map_err(|error| {
+fn queue_object_light(queue_index: usize, world: &Mat4, light: &PreparedLight<'_>) -> Result<[f32; 4], SceneError> {
+    let inverse_world = math::inverse(world).map_err(|error| {
         SceneError::within(format!("autonomous queue row {} world inverse", queue_index + 1), error)
     })?;
     Ok(math::transform_point4(
