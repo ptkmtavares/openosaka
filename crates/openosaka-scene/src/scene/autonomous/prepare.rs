@@ -7,7 +7,7 @@ use super::{CameraMatrices, Mat4};
 use crate::PreparedCard;
 use crate::overlay::ending::EndingFrame;
 use crate::overlay::shop::OverlayCamera;
-use crate::scene::BlendQueueId;
+use crate::scene::{BlendQueueId, FAR_PLANE, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT};
 
 impl<'source> AutonomousScene<'source> {
     /// Builds draw data from the current pass without advancing camera or solver state.
@@ -154,7 +154,7 @@ impl<'source> AutonomousScene<'source> {
             for (material_ordinal, (template, material_owner)) in row.draws.iter().zip(&owner.materials).enumerate() {
                 // The owner's flags are the time of day's to fade, so the pass is read in every pass.
                 let pass = material_owner.pass();
-                let bucket = depth_bucket(signed_depth, owner.far, owner.bucket_count, pass)
+                let bucket = depth_bucket(signed_depth, FAR_PLANE, QUEUE_BUCKET_COUNT, pass)
                     .map_err(|error| SceneError::within(format!("autonomous queue row {}", queue_index + 1), error))?;
                 let matrix = match template.matrix_space {
                     MatrixSpace::WorldViewProjection => *world_view_projection.get_or_insert_with(|| {
@@ -204,7 +204,7 @@ impl<'source> AutonomousScene<'source> {
                     queue_sequence,
                     blend_queue_id: Some(BlendQueueId::Scene(owner.home)),
                     material_sequence: material_ordinal as u64,
-                    context_slot: owner.context_slot,
+                    context_slot: QUEUE_CONTEXT_SLOT,
                     pass,
                     bucket,
                     source_mesh_name: owner.source_mesh,

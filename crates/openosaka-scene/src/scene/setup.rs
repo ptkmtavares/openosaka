@@ -16,10 +16,7 @@ pub(crate) fn strip_instance_suffix(name: &str) -> &str {
     name.strip_suffix("::the").unwrap_or(name)
 }
 
-#[derive(Clone)]
 pub(crate) struct SceneMaterialOwner {
-    pub(super) source_material: String,
-    pub(super) source_geometry: String,
     pub(super) rgb: [f32; 3],
     pub(super) transparency: f32,
     pub(super) extra: Option<[f32; 4]>,

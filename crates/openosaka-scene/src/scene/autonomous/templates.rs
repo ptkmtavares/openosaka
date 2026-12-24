@@ -100,16 +100,13 @@ impl<'source> PrepareCache<'source> {
     ) -> Self {
         // The overlay's draws and the speech balloon follow the room's.
         let draws =
-            queue.iter().map(|row| row.submeshes.len()).sum::<usize>() + overlay.0 + usize::from(assets.speeches);
+            queue.iter().map(|row| row.materials.len()).sum::<usize>() + overlay.0 + usize::from(assets.speeches);
         let palette_rows = queue
             .iter()
             .map(|row| {
                 let asset = &assets.assets[row.asset_index];
-                let mesh = &asset.model.meshes[row.mesh_index];
-                row.submeshes
-                    .iter()
-                    .map(|&submesh| asset.material_bones[mesh.submeshes[submesh].material_index].len())
-                    .sum::<usize>()
+                let submeshes = &asset.model.meshes[row.mesh_index].submeshes;
+                submeshes.iter().map(|submesh| asset.material_bones[submesh.material_index].len()).sum::<usize>()
             })
             .sum::<usize>()
             + overlay.1;
@@ -120,7 +117,7 @@ impl<'source> PrepareCache<'source> {
                 .iter()
                 .map(|row| RowTemplate {
                     mesh: &assets.assets[row.asset_index].model.meshes[row.mesh_index],
-                    draws: Vec::with_capacity(row.submeshes.len()),
+                    draws: Vec::with_capacity(row.materials.len()),
                     epoch: 0,
                 })
                 .collect(),
@@ -179,22 +176,11 @@ fn build_row<'source>(
     let assets = inputs.assets;
     let asset = &assets.assets[owner.asset_index];
     let mesh = &asset.model.meshes[owner.mesh_index];
-    if owner.materials.len() != owner.submeshes.len() {
-        return Err(contract(format!(
-            "autonomous queue row {} has {} material owners for {} HGM submeshes",
-            queue_index + 1,
-            owner.materials.len(),
-            owner.submeshes.len()
-        )));
-    }
     row.mesh = mesh;
     let draws = &mut row.draws;
     draws.clear();
-    draws.reserve(owner.submeshes.len());
-    for &submesh_index in &owner.submeshes {
-        let submesh = mesh.submeshes.get(submesh_index).ok_or_else(|| {
-            contract(format!("autonomous queue row {}: HGM submesh {} is missing", queue_index + 1, submesh_index))
-        })?;
+    draws.reserve(mesh.submeshes.len());
+    for (submesh_index, submesh) in mesh.submeshes.iter().enumerate() {
         let geometry = &asset.model.geometries[submesh.geometry_index];
         let material = &asset.model.materials[submesh.material_index];
         let shader_family = shader_family(geometry, material).map_err(|error| {

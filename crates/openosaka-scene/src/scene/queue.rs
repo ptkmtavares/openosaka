@@ -1,8 +1,7 @@
 use super::assets::Asset;
 use super::{
-    FAR_PLANE, GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState, QUEUE_BUCKET_COUNT,
-    QUEUE_CONTEXT_SLOT, QueuePass, SceneAssets, SceneError, SceneMaterialOwner, ShaderFamily, contract, parse_value,
-    shader_family, strip_instance_suffix,
+    GeometryDef, Mat4, MaterialDef, NodeReference, PoseNodeId, PoseState, QueuePass, SceneAssets, SceneError,
+    SceneMaterialOwner, ShaderFamily, contract, parse_value, shader_family, strip_instance_suffix,
 };
 use crate::Catalog;
 use crate::debug::ReferenceInputs;
@@ -17,10 +16,7 @@ pub(crate) struct ResolvedSceneQueue<'source> {
     pub(crate) transform_node: PoseNodeId,
     pub(super) source_mesh: &'source str,
     pub(super) source_transform: &'source str,
-    pub(crate) context_slot: u32,
-    pub(crate) far: f32,
-    pub(crate) bucket_count: usize,
-    pub(crate) submeshes: Vec<usize>,
+    /// Per submesh of the mesh, in order.
     pub(crate) materials: Vec<SceneMaterialOwner>,
     /// How far the vertices of a rigid row of a mod's model get from their node, in the node's units, so that a node
     /// shrunk to nothing is left undrawn; `None` for every other row.
@@ -76,8 +72,6 @@ pub(super) fn source_material_owner(
     catalog: &Catalog<'_>,
 ) -> SceneMaterialOwner {
     SceneMaterialOwner {
-        source_material: material.name.clone(),
-        source_geometry: geometry.name.clone(),
         rgb: [material.rgba[0], material.rgba[1], material.rgba[2]],
         // `+0x40` of the skinned clones (types 3/4/7) is never initialised (Wine debug-heap fill in the
         // captures); the derivable value is `1 - alpha` (a deliberate modern-presentation choice).
@@ -123,12 +117,10 @@ fn append_scene_node_queues<'source>(
         let transform_node = pose.node_for_transform(asset_index, transform_index)?;
         let source_transform = asset.model.transforms[transform_index].name.as_str();
         let mesh = &asset.model.meshes[mesh_index];
-        let mut submeshes = Vec::with_capacity(mesh.submeshes.len());
         let mut materials = Vec::with_capacity(mesh.submeshes.len());
-        for (submesh_index, submesh) in mesh.submeshes.iter().enumerate() {
+        for submesh in &mesh.submeshes {
             let material = &asset.model.materials[submesh.material_index];
             let geometry = &asset.model.geometries[submesh.geometry_index];
-            submeshes.push(submesh_index);
             let mut owner = source_material_owner(
                 material,
                 geometry,
@@ -141,7 +133,7 @@ fn append_scene_node_queues<'source>(
             }
             materials.push(owner)
         }
-        if !submeshes.is_empty() {
+        if !materials.is_empty() {
             queues.push(ResolvedSceneQueue {
                 home: queues.len(),
                 displaced: false,
@@ -150,10 +142,6 @@ fn append_scene_node_queues<'source>(
                 transform_node,
                 source_mesh: &mesh.name,
                 source_transform,
-                context_slot: QUEUE_CONTEXT_SLOT,
-                far: FAR_PLANE,
-                bucket_count: QUEUE_BUCKET_COUNT,
-                submeshes,
                 materials,
                 reach: rigid_reach(asset, mesh_index),
             });
@@ -207,10 +195,14 @@ pub(crate) fn resolve_time_of_day_gate(
         }
     }
     queues.iter().filter(|queue| queue.asset_index < assets.source_asset_count()).find_map(|queue| {
-        queue
-            .materials
+        let model = &assets.assets[queue.asset_index].model;
+        model.meshes[queue.mesh_index]
+            .submeshes
             .iter()
-            .any(|material| material.source_geometry == owner || material.source_material == owner)
+            .any(|submesh| {
+                model.geometries[submesh.geometry_index].name == owner
+                    || model.materials[submesh.material_index].name == owner
+            })
             .then_some(queue.transform_node)
     })
 }

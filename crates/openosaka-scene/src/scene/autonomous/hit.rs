@@ -47,8 +47,7 @@ impl AutonomousScene<'_> {
                 up = self.pose.actor_parent(id)?;
             }
             let asset = &assets.assets[queue.asset_index];
-            for &index in &queue.submeshes {
-                let submesh = &asset.model.meshes[queue.mesh_index].submeshes[index];
+            for submesh in &asset.model.meshes[queue.mesh_index].submeshes {
                 let bones = asset.material_bones.get(submesh.material_index).map_or(&[][..], Vec::as_slice);
                 if !hers && !bones.iter().any(|bone| bone.asset == self.osaka_asset) {
                     continue;

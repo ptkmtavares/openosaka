@@ -7,7 +7,7 @@ use super::shop as tv_overlay;
 use crate::Catalog;
 use crate::scene::BlendQueueId;
 use crate::scene::{
-    AutonomousScene, CachedClip, CameraMatrices, ClipGroup, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
+    AutonomousScene, CachedClip, CameraMatrices, ClipGroup, FAR_PLANE, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
     OverlayCamera, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedScene, QUEUE_BUCKET_COUNT, QueuePass,
     SOURCE_EPSILON, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, VertexSource, contract,
     depth_bucket, math, shader_rows,
@@ -415,12 +415,6 @@ impl<'source> AutonomousScene<'source> {
         if !overlay.smoke.is_empty() {
             let inverse_view = math::inverse(&smoke_camera.view)?;
             let eye = [inverse_view[12], inverse_view[13], inverse_view[14]];
-            let (far, buckets) = self
-                .queue
-                .iter()
-                .find(|row| row.context_slot == 0)
-                .map(|row| (row.far, row.bucket_count))
-                .ok_or_else(|| contract("the main context has no queue row for the ending smoke".into()))?;
             // Source order: the ending scene update enqueues the smoke (`0041d257`) before the main root (`00453930`),
             // so on an equal bucket smoke precedes the scene's rows; `prepare` shifts those rows behind these ordinals.
             // The smoke nodes do not depend on the puff: resolve their globals once.
@@ -435,8 +429,8 @@ impl<'source> AutonomousScene<'source> {
                     let world = puff_world(puff, node, eye);
                     let bucket = depth_bucket(
                         math::multiply(&world, &smoke_camera.view)[14],
-                        far,
-                        buckets,
+                        FAR_PLANE,
+                        QUEUE_BUCKET_COUNT,
                         QueuePass::Secondary,
                     )?;
                     let start = work.main.len();

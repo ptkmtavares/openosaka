@@ -171,11 +171,7 @@ pub(super) fn volume(
             .meshes
             .get(entry.mesh_index)
             .ok_or(SceneError::OutOfRange { what: "model mesh", index: entry.mesh_index })?;
-        for &submesh_index in &entry.submeshes {
-            let submesh = mesh
-                .submeshes
-                .get(submesh_index)
-                .ok_or(SceneError::OutOfRange { what: "mesh submesh", index: submesh_index })?;
+        for submesh in &mesh.submeshes {
             let geometry = asset
                 .model
                 .geometries

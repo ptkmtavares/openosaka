@@ -76,7 +76,7 @@ impl AutonomousCloth {
     ) -> Result<bool, SceneError> {
         for entry in queue.iter().filter(|entry| entry.asset_index == self.asset_index) {
             let mesh = &assets.assets[entry.asset_index].model.meshes[entry.mesh_index];
-            if entry.submeshes.iter().any(|&submesh| mesh.submeshes[submesh].geometry_index == self.geometry_index)
+            if mesh.submeshes.iter().any(|submesh| submesh.geometry_index == self.geometry_index)
                 && pose.render_enabled(entry.transform_node)?
             {
                 return Ok(true);
