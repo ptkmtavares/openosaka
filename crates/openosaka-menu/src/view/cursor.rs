@@ -13,7 +13,7 @@ const KEEP: &str = "menu-cursor-keep";
 
 /// Starts a frame: nothing is excluded yet.
 pub(crate) fn begin(ctx: &Context) {
-    ctx.data_mut(|data| data.insert_temp(Id::unique(KEEP), Vec::<Id>::new()));
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<Id>>(Id::unique(KEEP)).clear());
 }
 
 fn keep(ctx: &Context, id: Id) {
@@ -54,7 +54,7 @@ pub(crate) fn settle(ctx: &Context) {
     // An area answers clicks so that a click brings it to the front: that is not a control.
     let is_area = hit.id == hit.layer_id.id.with("move");
     let kept =
-        is_area || ctx.data(|data| data.get_temp::<Vec<Id>>(Id::unique(KEEP))).is_some_and(|ids| ids.contains(&hit.id));
+        is_area || ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<Id>>(Id::unique(KEEP)).contains(&hit.id));
     if hit.enabled && !kept && hit.sense.senses_click() && !hit.sense.senses_drag() {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
     }

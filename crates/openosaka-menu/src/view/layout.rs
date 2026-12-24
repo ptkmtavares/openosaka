@@ -1,6 +1,6 @@
 //! Layout in 480-high logical pixels.
 use crate::{tokens, view::style::Style};
-use egui::{CornerRadius, Painter, Rect, Vec2, pos2, vec2};
+use egui::{CornerRadius, Id, Painter, Rect, Vec2, pos2, vec2};
 /// Padding of the spread inside its rim: the pages start this far from the rim, so a selection
 /// bar at a row's left edge is not under it.
 pub(crate) const SPREAD_PAD: f32 = 2.0;
@@ -115,6 +115,18 @@ pub(crate) fn detail_page(
             });
             ui.add_space(DETAIL_BOTTOM_PAD);
         });
+}
+
+/// Whether the detail page remembered under `slot` shows another subject than in the frame before; a page that fades
+/// its content in does so then.
+pub(crate) fn subject_changed(ui: &egui::Ui, slot: Id, subject: Id) -> bool {
+    ui.ctx().data_mut(|data| {
+        let changed = data.get_temp::<Id>(slot) != Some(subject);
+        if changed {
+            data.insert_temp(slot, subject);
+        }
+        changed
+    })
 }
 
 fn round(ui: &egui::Ui, point: egui::Pos2) -> egui::Pos2 {

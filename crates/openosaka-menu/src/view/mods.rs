@@ -325,16 +325,7 @@ fn keyboard(ui: &Ui, ctx: &mut Ctx<'_>, row: &ModRow, selected: Option<&egui::Re
 }
 
 fn show_detail(ui: &mut Ui, ctx: &mut Ctx<'_>, page: Rect, rows: &[ModRow], row: &ModRow) {
-    let subject = Id::unique("mods-detail-subject");
-    let changed = ui.ctx().data_mut(|d| {
-        let old = d.get_temp::<String>(subject);
-        if old.as_deref() != Some(&row.id) {
-            d.insert_temp(subject, row.id.clone());
-            true
-        } else {
-            false
-        }
-    });
+    let changed = layout::subject_changed(ui, Id::unique("mods-detail-subject"), Id::unique(&row.id));
     let fade = Id::unique("mods-detail-fade");
     if changed && !ctx.style.reduced_motion {
         ctx.tweens.start(fade, tokens::FADE_IN, ctx.now);

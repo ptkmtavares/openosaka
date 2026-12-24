@@ -64,7 +64,11 @@ pub(crate) fn star(painter: &Painter, center: Pos2, radius: f32, rotation: f32, 
     });
     let feather = 1.0 / painter.ctx().pixels_per_point();
     let half = outline.width.max(0.0) / 2.0;
+    // The fan of the fill, and one ring of triangles for a bare fill or three for an outlined one.
+    let rings = if half <= 0.0 { 1 } else { 3 };
     let mut mesh = Mesh::default();
+    mesh.reserve_vertices(1 + OUTLINE_LEN + rings * 2 * OUTLINE_LEN);
+    mesh.reserve_triangles(OUTLINE_LEN + rings * 2 * OUTLINE_LEN);
     let ring = |mesh: &mut Mesh, from: (f32, Color32), to: (f32, Color32)| {
         let base = mesh.vertices.len() as u32;
         for (distance, colour) in [from, to] {

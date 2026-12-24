@@ -113,7 +113,7 @@ impl Ctx<'_> {
 
 /// Starts a frame: notes whether a key or the pointer was used last, and forgets the rows of the last frame.
 pub(crate) fn begin(ctx: &Context) {
-    ctx.data_mut(|data| data.insert_temp(Id::unique(INSET), Vec::<Id>::new()));
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<Id>>(Id::unique(INSET)).clear());
     let by_key = ctx.input(|input| {
         input.events.iter().rev().find_map(|event| match event {
             Event::Key { pressed: true, .. } => Some(true),
@@ -238,7 +238,7 @@ pub(crate) fn ring(ctx: &Context, colour: egui::Color32) {
         return;
     }
     let Some(widget) = ctx.viewport(|viewport| viewport.prev_pass.widgets.get(focused).copied()) else { return };
-    let inset = ctx.data(|data| data.get_temp::<Vec<Id>>(Id::unique(INSET))).is_some_and(|ids| ids.contains(&focused));
+    let inset = ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<Id>>(Id::unique(INSET)).contains(&focused));
     let (rect, radius) = if inset {
         (widget.rect.shrink(RING_INSET - RING_WIDTH / 2.0), RING_RADIUS - RING_INSET + RING_WIDTH / 2.0)
     } else {

@@ -21,9 +21,9 @@ mod presets;
 mod rail;
 mod wallpaper;
 
-/// Identifies the option stamp named by a model event.
-pub(crate) fn stamp_id(stamp: &str) -> Id {
-    Id::unique(("settings-stamp", stamp))
+/// Identifies the stamp of the option `value` of the setting `name`.
+pub(crate) fn stamp_id(name: &str, value: &str) -> Id {
+    Id::unique(("settings-stamp", name, value))
 }
 
 /// Draws the settings spread and reports interactions through `ctx`.
@@ -53,20 +53,10 @@ pub(crate) fn show(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect) {
             list::list_page(ui, ctx);
         }
     });
-    let subject = if presets_view {
-        format!("preset:{}", ctx.state.selected_preset)
-    } else {
-        format!("setting:{}", ctx.state.selected_setting)
-    };
-    let subject_key = subject.clone();
-    let subject_id = Id::unique("settings-detail-subject");
-    let changed = ui.ctx().data_mut(|data| {
-        let changed = data.get_temp::<String>(subject_id).as_deref() != Some(subject.as_str());
-        if changed {
-            data.insert_temp(subject_id, subject.clone());
-        }
-        changed
-    });
+    let state = ctx.state;
+    let subject =
+        Id::unique((presets_view, if presets_view { &state.selected_preset } else { state.selected_setting }));
+    let changed = layout::subject_changed(ui, Id::unique("settings-detail-subject"), subject);
     let fade_id = Id::unique("settings-detail-fade");
     if changed && !ctx.style.reduced_motion {
         ctx.tweens.start(fade_id, tokens::FADE_IN, ctx.now);
@@ -74,7 +64,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: &mut Ctx<'_>, spread: Rect) {
     let progress = ctx.tweens.value(fade_id, ctx.now);
     let lift = progress.map_or(0.0, |t| tokens::FADE_IN_FROM_Y * (1.0 - t));
     ctx.nav.detail_from(detail.left() + layout::COLUMN_RULE);
-    layout::detail_page(ui, detail, lift, &subject_key, |ui| {
+    layout::detail_page(ui, detail, lift, subject, |ui| {
         ui.multiply_opacity(progress.unwrap_or(1.0));
         if presets_view {
             presets::detail(ui, ctx);
@@ -99,7 +89,9 @@ fn switch_position(ui: &Ui, ctx: &mut Ctx<'_>, name: &str, on: bool) -> f32 {
     let id = Id::unique(("settings-switch-knob", name, ctx.wallpaper));
     let changed = ui.ctx().data_mut(|data| {
         let previous = data.get_temp::<bool>(id);
-        data.insert_temp(id, on);
+        if previous != Some(on) {
+            data.insert_temp(id, on);
+        }
         previous.is_some_and(|old| old != on)
     });
     widgets::switch_knob(ctx.tweens, id, on, changed, ctx.style.reduced_motion, ctx.now)

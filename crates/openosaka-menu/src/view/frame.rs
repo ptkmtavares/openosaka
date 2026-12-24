@@ -20,8 +20,8 @@ use crate::{
     motion::Tweens,
     tokens::{self, Face, TypeStyle},
 };
-use egui::{Color32, Id, LayerId, Order, Rect, Sense, Stroke, StrokeKind, Ui, epaint::text::LayoutJob, pos2, vec2};
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use egui::{Color32, Id, LayerId, Order, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use std::{collections::HashMap, time::Instant};
 
 /// The busy screen's text: 16 pixels, Rounded ExtraBold. Source: the menu design.
 const BUSY: TypeStyle = TypeStyle { size: 16.0, face: Face::ExtraBold, line: 1.35, tracking: 0.0, upper: false };
@@ -88,15 +88,6 @@ pub(crate) struct Draw<'a> {
     pub(crate) src: &'a mut Option<Id>,
 }
 
-/// Lays `text` out at `ty` in `width`. The galley has no colour of its own: the painter gives one.
-fn measure(egui: &egui::Context, style: &Style, text: &str, ty: &TypeStyle, width: f32) -> Arc<egui::Galley> {
-    let mut job = LayoutJob::default();
-    let text = if ty.upper { text.to_uppercase() } else { text.to_owned() };
-    job.append(&text, 0.0, style.format(ty, Color32::PLACEHOLDER));
-    job.wrap.max_width = width;
-    egui.fonts_mut(|fonts| fonts.layout_job(job))
-}
-
 /// Allocates and paints a wrapped block of text at `ty`.
 fn text(ui: &mut Ui, style: &Style, text: &str, ty: &TypeStyle, colour: Color32) {
     let galley = style.galley(ui, text, ty, colour, ui.available_width());
@@ -119,7 +110,7 @@ impl FrameView {
         for event in state.events.drain(..) {
             match event {
                 Event::Spin => self.badge.tab_changed(now, reduced),
-                Event::Stamp(key) => mapped.push(events::Event::Stamp(super::settings::stamp_id(&key))),
+                Event::Stamp(name, value) => mapped.push(events::Event::Stamp(super::settings::stamp_id(name, &value))),
                 Event::Applied(key) => mapped.push(events::Event::Applied(Id::unique(key))),
                 Event::Queued { from } => {
                     self.fly_from = from.and_then(|id| self.anchors.get(&id).copied());

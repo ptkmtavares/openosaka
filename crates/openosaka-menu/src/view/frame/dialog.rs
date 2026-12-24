@@ -1,5 +1,5 @@
 //! The speech bubble that asks or tells: a dialog is data, and the bubble pushes the action of the button pressed.
-use super::{Style, measure, text};
+use super::{Style, text};
 use crate::{
     model::{self, Action, Dialog, State},
     tokens::{self, Face, TypeStyle},
@@ -153,7 +153,7 @@ pub(super) fn show(
 
 /// Height of the bubble for this content, with the explanation and the error wrapped to `inner` pixels.
 fn height(egui: &egui::Context, style: &Style, dialog: &Dialog, error: Option<&str>, inner: f32) -> f32 {
-    let line = |text: &str, ty: &TypeStyle| measure(egui, style, text, ty, inner).size().y;
+    let line = |text: &str, ty: &TypeStyle| style.layout(egui, text, ty, Color32::PLACEHOLDER, inner).size().y;
     let mut total = 13.0 + 11.0 + line(&dialog.title, &TITLE) + TITLE_GAP;
     if !dialog.text.is_empty() {
         total += line(&dialog.text, &BODY) + BODY_GAP;

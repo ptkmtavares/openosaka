@@ -1,5 +1,5 @@
 //! The sheet above the foot that lists what waits for the next start.
-use super::{Style, measure};
+use super::Style;
 use crate::{
     model::{Action, Pending},
     tokens::{self, Face, TypeStyle},
@@ -65,7 +65,7 @@ pub(super) fn show(egui: &egui::Context, sheet: &Sheet<'_>, actions: &mut Vec<Ac
     let p = style.palette;
     let inner = panel.shrink(tokens::STROKE_RIM);
     let width = tokens::SHEET_W.min(inner.width() - 2.0 * INSET_X);
-    let title = measure(egui, style, "At the next start", &TITLE, f32::INFINITY).size().y;
+    let title = style.layout(egui, "At the next start", &TITLE, p.ink, f32::INFINITY).size().y;
     let head = HEAD_TOP + title + HEAD_BOTTOM + HEAD_RULE;
     let places = {
         let mut seen = Vec::new();
@@ -76,7 +76,7 @@ pub(super) fn show(egui: &egui::Context, sheet: &Sheet<'_>, actions: &mut Vec<Ac
         }
         seen.len() as f32
     };
-    let micro = measure(egui, style, "X", &tokens::MICRO, f32::INFINITY).size().y;
+    let micro = style.layout(egui, "X", &tokens::MICRO, p.ink3, f32::INFINITY).size().y;
     let list = if pending.is_empty() {
         EMPTY_H
     } else {

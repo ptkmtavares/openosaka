@@ -3,6 +3,8 @@
 //! Transcribed from the menu design. Lengths are logical pixels of the 480-high interface (the view multiplies them by
 //! its scale); durations are milliseconds; easings are CSS cubic-bezier control points.
 
+use std::sync::{Arc, LazyLock};
+
 use egui::Color32;
 
 /// The colour with this `0xRRGGBB` value.
@@ -210,14 +212,16 @@ pub(crate) enum Face {
 }
 
 impl Face {
-    /// The egui family of this face.
+    /// The egui family of this face. A named family shares one name: every text laid out asks for its family.
     pub(crate) fn family(self) -> egui::FontFamily {
         use crate::fonts::{BLACK, BOLD, EXTRA_BOLD};
+        static NAMED: LazyLock<[Arc<str>; 3]> = LazyLock::new(|| [BOLD, EXTRA_BOLD, BLACK].map(Arc::from));
+        let [bold, extra_bold, black] = &*NAMED;
         match self {
             Self::Regular => egui::FontFamily::Proportional,
-            Self::Bold => egui::FontFamily::Name(BOLD.into()),
-            Self::ExtraBold => egui::FontFamily::Name(EXTRA_BOLD.into()),
-            Self::Black => egui::FontFamily::Name(BLACK.into()),
+            Self::Bold => egui::FontFamily::Name(Arc::clone(bold)),
+            Self::ExtraBold => egui::FontFamily::Name(Arc::clone(extra_bold)),
+            Self::Black => egui::FontFamily::Name(Arc::clone(black)),
             Self::Code => egui::FontFamily::Monospace,
         }
     }

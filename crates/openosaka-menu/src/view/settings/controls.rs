@@ -140,8 +140,7 @@ fn choice_row(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, pills: &[Choice], e
     let mut members: Vec<(Id, bool)> = Vec::with_capacity(pills.len());
     ui.horizontal_wrapped(|ui| {
         for pill in pills {
-            let tween =
-                events::tween_id(super::stamp_id(&format!("{}:{}", entry.key, pill.value)), events::Part::Stamp);
+            let tween = events::tween_id(super::stamp_id(entry.key, &pill.value), events::Part::Stamp);
             let stamp = ctx.tweens.value(tween, ctx.now);
             let r = widgets::option_pill_hint(
                 ui,

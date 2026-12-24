@@ -244,6 +244,8 @@ pub(crate) struct RowState {
     /// Room kept at the right edge for a control the row does not draw: the switch of a boolean.
     pub(crate) trailing: f32,
 }
+/// Farthest the rule under a row reaches past the row's rectangle, its soft edge included.
+const RULE_BLEED: f32 = 2.0;
 /// A selectable setting, wrapping its summary to a second line when needed.
 pub(crate) fn settings_row(ui: &mut Ui, style: &Style, label: &str, value: &str, state: &RowState) -> Response {
     let p = style.palette;
@@ -256,56 +258,62 @@ pub(crate) fn settings_row(ui: &mut Ui, style: &Style, label: &str, value: &str,
     let two = layout::two_line(lg.size().x + 18.0, vg.size().x + adornment, 8.0, width - 14.0);
     let lines = two.then(|| (lg.size().y, vg.size().y));
     let (rect, response) = ui.allocate_exact_size(layout::row_size(width, style.text, lines), Sense::click());
-    // Whatever the row is taller than its two lines needs is shared evenly above and below them.
-    let slack = lines.map_or(0.0, |(label, value)| rect.height() - layout::two_line_content(label, value));
-    if state.selected || response.hovered() {
-        ui.painter().rect_filled(rect, 0.0, if state.selected { p.sel } else { p.hover });
-    }
-    ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, p.line.gamma_multiply(0.55)));
-    if state.selected {
-        ui.painter().rect_filled(
-            egui::Rect::from_min_max(rect.min + vec2(0.0, 4.0), pos2(rect.left() + 3.0, rect.bottom() - 4.0)),
-            2.0,
-            p.crimson,
+    let mut cut = false;
+    // The list lays out every row for its height; only a row on screen is painted. The margin covers the soft edge of
+    // the rule under a row that ends right above the list.
+    if ui.is_rect_visible(rect.expand(RULE_BLEED)) {
+        // Whatever the row is taller than its two lines needs is shared evenly above and below them.
+        let slack = lines.map_or(0.0, |(label, value)| rect.height() - layout::two_line_content(label, value));
+        if state.selected || response.hovered() {
+            ui.painter().rect_filled(rect, 0.0, if state.selected { p.sel } else { p.hover });
+        }
+        ui.painter()
+            .line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, p.line.gamma_multiply(0.55)));
+        if state.selected {
+            ui.painter().rect_filled(
+                egui::Rect::from_min_max(rect.min + vec2(0.0, 4.0), pos2(rect.left() + 3.0, rect.bottom() - 4.0)),
+                2.0,
+                p.crimson,
+            );
+        }
+        let label_y =
+            if two { rect.top() + layout::TWO_LINE_PAD + slack / 2.0 + lg.size().y / 2.0 } else { rect.center().y };
+        if state.changed {
+            ui.painter().circle_filled(pos2(rect.left() + 9.0, label_y), 3.0, p.rose);
+        }
+        let label_width = if two { width - 24.0 } else { width - 32.0 - vg.size().x - adornment };
+        let label_g =
+            style.ellipsis(ui, label, &tokens::LABEL, if state.off { p.ink3 } else { p.ink }, label_width.max(0.0));
+        cut = label_g.elided;
+        ui.painter().galley(
+            pos2(rect.left() + 16.0, label_y - label_g.size().y / 2.0),
+            label_g,
+            if state.off { p.ink3 } else { p.ink },
         );
-    }
-    let label_y =
-        if two { rect.top() + layout::TWO_LINE_PAD + slack / 2.0 + lg.size().y / 2.0 } else { rect.center().y };
-    if state.changed {
-        ui.painter().circle_filled(pos2(rect.left() + 9.0, label_y), 3.0, p.rose);
-    }
-    let label_width = if two { width - 24.0 } else { width - 32.0 - vg.size().x - adornment };
-    let label_g =
-        style.ellipsis(ui, label, &tokens::LABEL, if state.off { p.ink3 } else { p.ink }, label_width.max(0.0));
-    let mut cut = label_g.elided;
-    ui.painter().galley(
-        pos2(rect.left() + 16.0, label_y - label_g.size().y / 2.0),
-        label_g,
-        if state.off { p.ink3 } else { p.ink },
-    );
-    let value_y =
-        if two { rect.bottom() - layout::TWO_LINE_PAD - slack / 2.0 - vg.size().y / 2.0 } else { rect.center().y };
-    let value_g = style.ellipsis(ui, value, &tokens::NOTE, p.ink2, (width - 24.0 - adornment).max(0.0));
-    cut |= value_g.elided;
-    let mut x = rect.right() - 8.0 - state.trailing - value_g.size().x;
-    ui.painter().galley(pos2(x, value_y - value_g.size().y / 2.0), value_g, p.ink2);
-    if let Some(g) = pending {
-        let pill = egui::Rect::from_center_size(
-            pos2(x - 4.0 - (g.size().x + 10.0) / 2.0, value_y),
-            vec2(g.size().x + 10.0, g.size().y + 2.0),
-        );
-        shapes::dashed_rim(ui.painter(), pill, pill.height() / 2.0, Stroke::new(tokens::STROKE_THIN, p.oak));
-        ui.painter().galley(pill.center() - g.size() * 0.5, g, p.oak);
-        x = pill.left();
-    }
-    if state.locked {
-        icons::paint_icon(
-            ui.painter(),
-            egui::Rect::from_center_size(pos2(x - 10.0, value_y), vec2(12.0, 12.0)),
-            icons::LOCK,
-            p.info,
-            1.0,
-        );
+        let value_y =
+            if two { rect.bottom() - layout::TWO_LINE_PAD - slack / 2.0 - vg.size().y / 2.0 } else { rect.center().y };
+        let value_g = style.ellipsis(ui, value, &tokens::NOTE, p.ink2, (width - 24.0 - adornment).max(0.0));
+        cut |= value_g.elided;
+        let mut x = rect.right() - 8.0 - state.trailing - value_g.size().x;
+        ui.painter().galley(pos2(x, value_y - value_g.size().y / 2.0), value_g, p.ink2);
+        if let Some(g) = pending {
+            let pill = egui::Rect::from_center_size(
+                pos2(x - 4.0 - (g.size().x + 10.0) / 2.0, value_y),
+                vec2(g.size().x + 10.0, g.size().y + 2.0),
+            );
+            shapes::dashed_rim(ui.painter(), pill, pill.height() / 2.0, Stroke::new(tokens::STROKE_THIN, p.oak));
+            ui.painter().galley(pill.center() - g.size() * 0.5, g, p.oak);
+            x = pill.left();
+        }
+        if state.locked {
+            icons::paint_icon(
+                ui.painter(),
+                egui::Rect::from_center_size(pos2(x - 10.0, value_y), vec2(12.0, 12.0)),
+                icons::LOCK,
+                p.info,
+                1.0,
+            );
+        }
     }
     response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, state.selected, label));
     full_on_hover(response, cut, || format!("{label}\n{value}"))

@@ -113,7 +113,7 @@ pub(crate) enum Event {
     /// Turn the badge.
     Spin,
     /// Animate the selected setting value.
-    Stamp(String),
+    Stamp(&'static str, String),
     /// Animate a setting applied to the running game.
     Applied(&'static str),
     /// Animate a change waiting for restart.

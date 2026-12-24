@@ -133,47 +133,40 @@ pub(crate) fn visible_settings(state: &State) -> Vec<&'static Entry> {
         })
         .collect()
 }
-/// Target values from defaults and a preset, excluding machine-specific defaults.
-pub(crate) fn preset_target(preset: &PresetRow) -> Vec<(&'static str, Option<toml::Value>)> {
-    let mut target: Vec<_> = openosaka_config::keys::keys()
-        .filter(|k| !is_machine_key(k.name))
-        .map(|k| (k.name, default_of(k).cloned()))
-        .collect();
-    for (name, text) in &preset.values {
-        if let Some(k) = key(name)
-            && let Ok(value) = k.parse_cli(text)
-        {
-            if let Some(item) = target.iter_mut().find(|(name, _)| *name == k.name) {
-                item.1 = Some(value);
-            } else {
-                target.push((k.name, Some(value)));
-            }
-        }
-    }
-    target
+/// What applying `preset` whole would change, against the values shown: every setting that is not the machine's at
+/// the preset's value or else its default, and the machine's settings the preset names. `None` unsets a setting.
+fn target_differences<'a>(
+    state: &'a State,
+    preset: &'a PresetRow,
+) -> impl Iterator<Item = (&'static str, Option<toml::Value>)> + 'a {
+    let differs = |name: &str, target: Option<&toml::Value>| state.values.get(name).map(Option::as_ref) != Some(target);
+    let shared = openosaka_config::keys::keys().filter(|key| !is_machine_key(key.name)).filter_map(move |key| {
+        let named =
+            preset.values.iter().find(|(name, _)| *name == key.name).and_then(|(_, text)| key.parse_cli(text).ok());
+        differs(key.name, named.as_ref().or_else(|| default_of(key)))
+            .then(|| (key.name, named.or_else(|| default_of(key).cloned())))
+    });
+    shared
+        .chain(named_values(preset).filter(move |(name, value)| is_machine_key(name) && differs(name, value.as_ref())))
 }
-/// Differences the preset would write.
+/// The settings `preset` names with the values it gives them, without those it gives an unusable value.
+fn named_values(preset: &PresetRow) -> impl Iterator<Item = (&'static str, Option<toml::Value>)> + '_ {
+    preset.values.iter().filter_map(|(name, text)| {
+        let key = key(name)?;
+        Some((key.name, Some(key.parse_cli(text).ok()?)))
+    })
+}
+/// Differences the preset would write. The default preset writes every setting back; another one, what it names.
 pub(crate) fn preset_changes(state: &State, preset: &PresetRow) -> Vec<(&'static str, Option<toml::Value>)> {
-    let target = if preset.name == "default" {
-        preset_target(preset)
+    if preset.name == "default" {
+        target_differences(state, preset).collect()
     } else {
-        preset
-            .values
-            .iter()
-            .filter_map(|(name, text)| {
-                let k = key(name)?;
-                Some((k.name, Some(k.parse_cli(text).ok()?)))
-            })
-            .collect()
-    };
-    target.into_iter().filter(|(key, value)| state.values.get(key) != Some(value)).collect()
+        named_values(preset).filter(|(name, value)| state.values.get(name) != Some(value)).collect()
+    }
 }
 /// The closest preset and its count of differences.
 pub(crate) fn nearest_preset<'a>(state: &State, presets: &'a [PresetRow]) -> Option<(&'a PresetRow, usize)> {
-    presets
-        .iter()
-        .map(|p| (p, preset_target(p).into_iter().filter(|(key, value)| state.values.get(key) != Some(value)).count()))
-        .min_by_key(|(_, n)| *n)
+    presets.iter().map(|preset| (preset, target_differences(state, preset).count())).min_by_key(|(_, count)| *count)
 }
 fn cli(value: &toml::Value) -> String {
     match value {
@@ -205,7 +198,7 @@ fn write(state: &mut State, pairs: Vec<(&'static str, Option<String>)>, out: &mu
         return;
     }
     for (name, value) in parsed {
-        state.events.push(Event::Stamp(format!("{name}:{}", value.as_ref().map_or_else(|| "default".to_owned(), cli))));
+        state.events.push(Event::Stamp(name, value.as_ref().map_or_else(|| "default".to_owned(), cli)));
         state.values.insert(name, value);
         state.drafts.remove(name);
         if let Some(k) = key(name) {

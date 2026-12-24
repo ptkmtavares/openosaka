@@ -50,11 +50,21 @@ impl Style {
     }
     /// Lay out text with the token's uppercase and tracking rules.
     pub(crate) fn galley(&self, ui: &egui::Ui, text: &str, ty: &TypeStyle, colour: Color32, width: f32) -> Arc<Galley> {
-        let mut job = LayoutJob::default();
+        self.layout(ui.ctx(), text, ty, colour, width)
+    }
+    /// [`Style::galley`] outside a `Ui`, as for measuring what an area will hold.
+    pub(crate) fn layout(
+        &self,
+        egui: &egui::Context,
+        text: &str,
+        ty: &TypeStyle,
+        colour: Color32,
+        width: f32,
+    ) -> Arc<Galley> {
         let text = if ty.upper { text.to_uppercase() } else { text.to_owned() };
-        job.append(&text, 0.0, self.format(ty, colour));
+        let mut job = LayoutJob::single_section(text, self.format(ty, colour));
         job.wrap.max_width = width;
-        ui.fonts_mut(|f| f.layout_job(job))
+        egui.fonts_mut(|fonts| fonts.layout_job(job))
     }
     /// Lays out one line, replacing text beyond `width` with an ellipsis.
     pub(crate) fn ellipsis(
@@ -65,8 +75,7 @@ impl Style {
         colour: Color32,
         width: f32,
     ) -> Arc<Galley> {
-        let mut job = LayoutJob::default();
-        job.append(text, 0.0, self.format(ty, colour));
+        let mut job = LayoutJob::single_section(text.to_owned(), self.format(ty, colour));
         job.wrap.max_width = width.max(0.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;

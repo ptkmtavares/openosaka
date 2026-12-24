@@ -375,12 +375,9 @@ fn detail(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
     let initialize =
         ctx.state.values.get("game.initialize").and_then(|v| v.as_ref()).and_then(|v| v.as_bool()).unwrap_or(false);
     let subject = Id::unique("save-detail-subject");
-    let changed = ui.ctx().data(|d| d.get_temp::<String>(subject)).as_deref() != Some(row.name.as_str());
-    if changed {
-        ui.ctx().data_mut(|d| d.insert_temp(subject, row.name.to_string()));
-        if !ctx.style.reduced_motion {
-            ctx.tweens.start(subject, tokens::FADE_IN, ctx.now);
-        }
+    let changed = layout::subject_changed(ui, subject, Id::unique(row.name.as_str()));
+    if changed && !ctx.style.reduced_motion {
+        ctx.tweens.start(subject, tokens::FADE_IN, ctx.now);
     }
     let fade = ctx.tweens.value(subject, ctx.now);
     layout::detail_page(ui, rect, 0.0, ("save-detail", row.name.as_str()), |ui| {
