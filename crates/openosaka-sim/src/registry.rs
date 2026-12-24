@@ -7,7 +7,7 @@ use crate::callbacks::{CallbackAction, CallbackKind, FadeAction};
 use crate::controller::{Action, Objects};
 use crate::layer::{Layer, Layers};
 use crate::tables::Tables;
-use openosaka_content::ContentError;
+use openosaka_content::{ClipGroup, ContentError, ContentStore};
 use openosaka_core::math::transform_position;
 use std::fmt;
 
@@ -129,12 +129,34 @@ fn pose_free_object<'a>(kind: Kind) -> Option<Box<dyn Action + 'a>> {
     }
 }
 
+/// Threads [`decode_clips`] splits the registry's clips over; fixed, so the split does not depend on the host.
+const DECODE_THREADS: usize = 6;
+
+/// The clip of each of `entries`, in their order, `None` for a pose-free kind. Decoding is most of [`build`]'s time and
+/// the clips do not depend on one another, unlike the running pose they are then applied to.
+fn decode_clips(store: &ContentStore, entries: &[&Entry<'_>]) -> Vec<Option<Result<ClipGroup, ContentError>>> {
+    let decode = |entry: &&Entry<'_>| match entry.kind {
+        Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper { .. } => Some(store.load_anim(entry.group)),
+        Kind::Wait | Kind::Fade | Kind::Callback(_) => None,
+    };
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = entries
+            .chunks(entries.len().div_ceil(DECODE_THREADS).max(1))
+            .map(|chunk| scope.spawn(move || chunk.iter().map(decode).collect::<Vec<_>>()))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
+    })
+}
+
 /// Builds every object in source order from `store` (`anims/<group>.glb`) on one running pose
 /// (`ChainPose::construct`) of `model` (OSAKA) plus `props`, the scene models whose transforms actor groups
 /// animate (see [`ChainPose::with_props`]).
 pub fn build<'a>(
     tables: &Tables<'a>,
-    store: &openosaka_content::ContentStore,
+    store: &ContentStore,
     model: &'a openosaka_content::ModelAsset,
     props: &[&'a openosaka_content::ModelAsset],
     layers: Layers,
@@ -146,14 +168,14 @@ pub fn build<'a>(
     let mut objects: Vec<(&'a str, Box<dyn Action + 'a>)> =
         Vec::with_capacity(tables.base_entries().len() + hidden_count);
     let mut origins = Vec::with_capacity(tables.base_entries().len() + hidden_count);
-    for entry in tables.entries(layers) {
-        if let Some(object) = pose_free_object(entry.kind) {
-            objects.push((entry.action, object));
+    let entries: Vec<&Entry<'a>> = tables.entries(layers).collect();
+    let clips = decode_clips(store, &entries);
+    for (entry, clip) in entries.into_iter().zip(clips) {
+        let Some(clip) = clip else {
+            objects.extend(pose_free_object(entry.kind).map(|object| (entry.action, object)));
             continue;
-        }
-        let clip = store
-            .load_anim(entry.group)
-            .map_err(|source| RegistryError::Clip { name: entry.action.to_owned(), source })?;
+        };
+        let clip = clip.map_err(|source| RegistryError::Clip { name: entry.action.to_owned(), source })?;
         if clip.controller_period().is_none() {
             return Err(RegistryError::InconsistentPeriod { group: entry.group.to_owned() });
         }
@@ -183,7 +205,7 @@ pub fn build<'a>(
                 let bind = (pose.index_of(binding.parent), pose.index_of(binding.child));
                 Box::new(WrapperAction::new(clip, bind, binding.at_set))
             }
-            Kind::Wait | Kind::Fade | Kind::Callback(_) => unreachable!("pose-free kinds return above"),
+            Kind::Wait | Kind::Fade | Kind::Callback(_) => unreachable!("pose-free kinds decode no clip"),
         };
         objects.push((entry.action, object));
     }
