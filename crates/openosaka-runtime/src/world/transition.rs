@@ -118,51 +118,58 @@ pub(super) struct KoshiBasis {
     presented_inverse: Mat4,
 }
 
+/// `instance`'s rotation and scale as a matrix. The gameplay instance translation is applied by the renderer unblended;
+/// keeping it out of the blended frame stops the residual from absorbing its velocity (a stop would otherwise glide on
+/// as koshi world velocity).
+fn unplaced(instance: &[f32; 9]) -> Mat4 {
+    let mut instance = *instance;
+    instance[..3].fill(0.0);
+    local_matrix(&instance)
+}
+
+/// The world matrix of koshi's parent chain under `instance` without its translation ([`unplaced`]). `root` is
+/// osakaRoot's pose index; `scalars_of(node)` gives an ancestor's scalars.
+fn above_koshi(
+    pose: &ChainPose<'_>,
+    (koshi, root): (usize, usize),
+    scalars_of: impl Fn(usize) -> [f32; 9],
+    instance: &[f32; 9],
+) -> Result<Mat4, WorldError> {
+    let ancestor = |index: usize| {
+        let mut scalars = scalars_of(index);
+        if index == root {
+            scalars[6..9].copy_from_slice(&openosaka_content::OSAKA_ROOT_SCALE);
+        }
+        local_matrix(&scalars)
+    };
+    let first = pose.parent(koshi).ok_or(WorldError::Contract("OSAKA/koshi has no parent"))?;
+    let mut parent = ancestor(first);
+    let mut node = pose.parent(first);
+    while let Some(index) = node {
+        parent = multiply(&parent, &ancestor(index));
+        node = pose.parent(index);
+    }
+    Ok(multiply(&parent, &unplaced(instance)))
+}
+
 impl KoshiBasis {
-    /// `root` is osakaRoot's pose index. `presented(node)` gives an ancestor's presented scalars; the source ones are
-    /// the sim's own.
+    /// The basis of koshi between `source`, its [`above_koshi`] matrix in the sim's own pose, and the presented chain:
+    /// `presented(node)` gives an ancestor's presented scalars.
     pub(super) fn new(
         pose: &ChainPose<'_>,
-        (koshi, root): (usize, usize),
+        nodes: (usize, usize),
         presented: impl Fn(usize) -> [f32; 9],
         presented_instance: &[f32; 9],
-        source_instance: &[f32; 9],
+        source: Mat4,
     ) -> Result<Self, WorldError> {
-        let chain = |scalars_of: &dyn Fn(usize) -> [f32; 9], instance: &[f32; 9]| -> Result<Mat4, WorldError> {
-            let ancestor = |index: usize| {
-                let mut scalars = scalars_of(index);
-                if index == root {
-                    scalars[6..9].copy_from_slice(&openosaka_content::OSAKA_ROOT_SCALE);
-                }
-                local_matrix(&scalars)
-            };
-            let first = pose.parent(koshi).ok_or(WorldError::Contract("OSAKA/koshi has no parent"))?;
-            let mut parent = ancestor(first);
-            let mut node = pose.parent(first);
-            while let Some(index) = node {
-                parent = multiply(&parent, &ancestor(index));
-                node = pose.parent(index);
-            }
-            // The gameplay instance translation is applied by the renderer unblended; keeping it out of the blended frame
-            // stops the residual from absorbing its velocity (a stop would otherwise glide on as koshi world velocity).
-            let mut instance = *instance;
-            instance[..3].fill(0.0);
-            Ok(multiply(&parent, &local_matrix(&instance)))
-        };
-        let source = chain(&|node| *pose.osaka()[node].scalars(), source_instance)?;
-        let presented = chain(&presented, presented_instance)?;
+        let presented = above_koshi(pose, nodes, presented, presented_instance)?;
         Ok(Self { source, presented, presented_inverse: inverse(&presented)? })
     }
 
     /// The basis of osakaRoot itself: only the instance (without its translation) above it.
     pub(super) fn root(presented_instance: &[f32; 9], source_instance: &[f32; 9]) -> Result<Self, WorldError> {
-        let matrix = |instance: &[f32; 9]| {
-            let mut instance = *instance;
-            instance[..3].fill(0.0);
-            local_matrix(&instance)
-        };
-        let presented = matrix(presented_instance);
-        Ok(Self { source: matrix(source_instance), presented, presented_inverse: inverse(&presented)? })
+        let presented = unplaced(presented_instance);
+        Ok(Self { source: unplaced(source_instance), presented, presented_inverse: inverse(&presented)? })
     }
 
     pub(super) fn to_world(&self, local: &[f32; 3]) -> [f32; 3] {
@@ -371,11 +378,8 @@ impl Transition {
         }
         // The koshi node blends its translation in world space (see `KoshiBasis`), so it is seeded the same way.
         let bones = pose.osaka().len();
-        let basis =
-            KoshiBasis::new(pose, camera_nodes, |node| *pose.osaka()[node].scalars(), &actor.instance, &actor.instance)
-                .or_else(
-                    |error| if smooth { Err(error) } else { KoshiBasis::root(&actor.instance, &actor.instance) },
-                )?;
+        let source = above_koshi(pose, camera_nodes, |node| *pose.osaka()[node].scalars(), &actor.instance)
+            .or_else(|error| if smooth { Err(error) } else { Ok(unplaced(&actor.instance)) })?;
         let actors: Vec<_> = pose
             .osaka()
             .iter()
@@ -383,7 +387,7 @@ impl Transition {
             .map(|(index, bone)| {
                 let mut target = *bone.scalars();
                 if index == camera_nodes.0 {
-                    let world_position = basis.to_world(&[target[0], target[1], target[2]]);
+                    let world_position = transform_position([target[0], target[1], target[2]], &source);
                     target[..3].copy_from_slice(&world_position);
                 }
                 if index == camera_nodes.1 {
@@ -414,7 +418,8 @@ impl Transition {
             let s = pose.osaka()[node].scalars();
             [s[0], s[1], s[2]]
         };
-        let koshi_shift = KoshiShift::new(basis.to_world(&translation(camera_nodes.0)), instance_translation);
+        let koshi_shift =
+            KoshiShift::new(transform_position(translation(camera_nodes.0), &source), instance_translation);
         let root_shift = KoshiShift::new(
             KoshiBasis::root(&actor.instance, &actor.instance)?.to_world(&translation(camera_nodes.1)),
             instance_translation,
@@ -502,19 +507,12 @@ impl Transition {
         }
     }
 
-    /// Where the body is: koshi's position in the world of the source pose, with the gameplay instance. Changes no state.
-    fn body_position(&self, actor: &ActorState<'_>) -> Result<[f32; 3], WorldError> {
-        // The source chain alone gives koshi's position; the presented side of the basis is not read.
-        let basis = KoshiBasis::new(
-            &actor.pose,
-            self.camera_nodes,
-            |node| *actor.pose.osaka()[node].scalars(),
-            &actor.instance,
-            &actor.instance,
-        )?;
+    /// Where the body is: koshi's position under `source` (its [`above_koshi`] matrix in the sim's pose) with the
+    /// gameplay instance.
+    fn body_position(&self, actor: &ActorState<'_>, source: &Mat4) -> [f32; 3] {
         let koshi = actor.pose.osaka()[self.camera_nodes.0].scalars();
-        let world = basis.to_world(&[koshi[0], koshi[1], koshi[2]]);
-        Ok([0, 1, 2].map(|axis| world[axis] + actor.instance[axis]))
+        let world = transform_position([koshi[0], koshi[1], koshi[2]], source);
+        [0, 1, 2].map(|axis| world[axis] + actor.instance[axis])
     }
 
     /// Presents the actor's pose of one update: fills [`Self::samples`] and returns the presented instance with the body
@@ -528,7 +526,13 @@ impl Transition {
         // that is a cut for every bone, prop and the instance, and for the presenter between the frames. The instance's
         // handoff against koshi and the pose pop of a clip's first update move it far less and blend as any boundary does,
         // as does a relocation outside a door or teleporter action (the bed, a chair).
-        let body = if self.ordered { Some(self.body_position(actor)?) } else { None };
+        let source = if self.ordered {
+            let scalars_of = |node: usize| *actor.pose.osaka()[node].scalars();
+            Some(above_koshi(&actor.pose, self.camera_nodes, scalars_of, &actor.instance)?)
+        } else {
+            None
+        };
+        let body = source.map(|source| self.body_position(actor, &source));
         let relocated = step.teleport
             && self.initialized
             && body.zip(self.body).is_some_and(|(now, before)| {
@@ -571,7 +575,10 @@ impl Transition {
                 // The legs blend as world orientations so a planted foot stays planted (see `WorldFrames`).
                 self.frames.update(state, index, parent, transform.scalars(), written, node_event, dt)
             } else {
-                let sample = if index == koshi {
+                // A smoothed pose is an ordered one, so koshi has its source matrix here.
+                let sample = if index == koshi
+                    && let Some(source) = source
+                {
                     // koshi's translation moves with its presented parents and instance: its residual lives in world space.
                     let samples = &self.samples;
                     let basis = KoshiBasis::new(
@@ -579,7 +586,7 @@ impl Transition {
                         self.camera_nodes,
                         |node| samples[node].scalars,
                         &instance,
-                        &actor.instance,
+                        source,
                     )?;
                     basis.update(
                         &mut self.koshi_shift,
