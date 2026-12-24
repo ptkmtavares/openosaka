@@ -111,7 +111,7 @@ left and shows Osaka's balance, your progress, and these rows (the filled star m
 | Row | Choices |
 |---|---|
 | Resolution | small 640x480, medium 800x600, big 1280x1024 |
-| Shape | clipped speech-bubble window (X11 only), normal window, borderless fullscreen |
+| Shape | clipped speech-bubble window ([Clip](Settings.md#the-clipped-window)), normal window, borderless fullscreen |
 | Fix | keep the window where it is (X11 and Windows only) |
 | Topmost | keep the window above others (X11 and Windows only) |
 | Camera | automatic or manual |

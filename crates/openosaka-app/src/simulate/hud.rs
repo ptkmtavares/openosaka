@@ -1,20 +1,50 @@
 use std::time::Instant;
 
 use openosaka_config::{Change, LOGICAL_VIEWPORT_HEIGHT, Publication, SettingsWriteError, UiScale};
-use openosaka_render::{present_rect, ui_pixel};
-use openosaka_runtime::{MenuCommand, clip_mask, window_size_for};
+use openosaka_render::{Cut, Presenter, present_rect, ui_pixel};
+use openosaka_runtime::{ClipMask, MenuCommand, clip_mask, window_size_for};
 use openosaka_scene::overlay::menu::{MenuScene, MenuSetting, source_scale as menu_source_scale};
 use openosaka_scene::scene::SceneAssets;
 use winit::{
     dpi::PhysicalSize,
-    window::{Fullscreen as WinitFullscreen, WindowLevel},
+    window::{Fullscreen as WinitFullscreen, Window, WindowLevel},
 };
 
 use crate::menu::{Action, Layout, Menu, Outcome};
-use crate::shape;
+use crate::shape::{self, Shaping};
 
 use super::window::App;
 use super::{QUIT_DELAY, TITLE, can_place_window};
+
+/// Cuts `window` to `mask` over the `canvas` it presents. A see-through window is cut by its `presenter`; without one
+/// yet, the cut is made when the renderer is.
+pub(super) fn cut(
+    window: &Window,
+    mask: &ClipMask,
+    canvas: (u32, u32),
+    presenter: Option<&mut Presenter>,
+) -> Result<(), String> {
+    let shaping =
+        shape::shaping(window).ok_or_else(|| "Window&Clip is not supported by this window system".to_owned())?;
+    let size = window.inner_size();
+    let (x, y, width, height) = present_rect(canvas, (size.width, size.height))
+        .ok_or_else(|| "window shape needs a nonzero canvas and surface".to_owned())?;
+    let mut rectangles = mask.rectangles((width, height));
+    for (rect_x, rect_y, _, _) in &mut rectangles {
+        *rect_x += x;
+        *rect_y += y;
+    }
+    match shaping {
+        Shaping::Native => shape::set(window, Some(&rectangles)),
+        Shaping::SeeThrough => {
+            window.set_transparent(true);
+            let Some(presenter) = presenter else { return Ok(()) };
+            presenter
+                .set_cutout(Some(Cut { size: (size.width, size.height), visible: &rectangles }))
+                .map_err(|error| error.to_string())
+        }
+    }
+}
 
 /// The optional original panel and everything its controls need besides the menu state.
 pub(super) struct Hud<'s> {
@@ -215,7 +245,7 @@ impl App<'_, '_> {
                 if self.busy() {
                     return Err("the previous change is still being applied".into());
                 }
-                if !shape::supported(&window) {
+                if shape::shaping(&window).is_none() {
                     return Err("Window&Clip is not supported by this window system".into());
                 }
                 // The content must hold the mask of the target canvas before anything changes.
@@ -300,8 +330,11 @@ impl App<'_, '_> {
         (self.config, self.clip) = (config, clip);
         self.viewport = canvas;
         self.ui_viewport = self.visual.ui_viewport(canvas);
-        if let Some(window) = self.window.as_ref().filter(|window| window.fullscreen().is_none()) {
-            let _ = window.request_inner_size(PhysicalSize::new(canvas.0, canvas.1));
+        if let Some(window) = self.window.as_ref().filter(|window| window.fullscreen().is_none())
+            && window.request_inner_size(PhysicalSize::new(canvas.0, canvas.1)).is_some()
+        {
+            // Applied at once, as on Wayland: no `Resized` follows, so the next redraw follows the size itself.
+            self.resize_pending = true;
         }
         Ok(())
     }
@@ -316,28 +349,18 @@ impl App<'_, '_> {
         let Some(window) = self.window.clone() else { return Ok(()) };
         if !clipped {
             if self.shaped {
-                shape::set(&window, None)?;
+                self.uncut(&window)?;
             }
             self.shaped = false;
             self.clip_mask = None;
             window.set_decorations(true);
             return Ok(());
         }
-        if !shape::supported(&window) {
-            return Err("Window&Clip is not supported by this window system".into());
-        }
         let mask = clip_mask(self.content, canvas).map_err(|error| error.to_string())?;
-        let size = window.inner_size();
-        let (x, y, width, height) = present_rect(canvas, (size.width, size.height))
-            .ok_or_else(|| "window shape needs a nonzero canvas and surface".to_owned())?;
-        let mut rectangles = mask.rectangles((width, height));
-        for (rect_x, rect_y, _, _) in &mut rectangles {
-            *rect_x += x;
-            *rect_y += y;
-        }
         let was_decorated = window.is_decorated();
         window.set_decorations(false);
-        if let Err(error) = shape::set(&window, Some(&rectangles)) {
+        let presenter = self.renderer.as_mut().map(|(_, presenter)| presenter);
+        if let Err(error) = cut(&window, &mask, canvas, presenter) {
             window.set_decorations(was_decorated);
             return Err(error);
         }
@@ -349,17 +372,24 @@ impl App<'_, '_> {
     /// Installs the mask scaled to the window's current client size (also after every resize).
     pub(super) fn reshape(&mut self) -> Result<(), String> {
         let (Some(window), Some(mask)) = (self.window.as_ref(), self.clip_mask.as_ref()) else { return Ok(()) };
-        let size = window.inner_size();
-        let (x, y, width, height) = present_rect(self.viewport, (size.width, size.height))
-            .ok_or_else(|| "window shape needs a nonzero canvas and surface".to_owned())?;
-        let mut rectangles = mask.rectangles((width, height));
-        for (rect_x, rect_y, _, _) in &mut rectangles {
-            *rect_x += x;
-            *rect_y += y;
-        }
-        shape::set(window, Some(&rectangles))?;
+        let presenter = self.renderer.as_mut().map(|(_, presenter)| presenter);
+        cut(window, mask, self.viewport, presenter)?;
         self.shaped = true;
         Ok(())
+    }
+
+    /// Gives `window` its whole rectangle back.
+    fn uncut(&mut self, window: &Window) -> Result<(), String> {
+        match shape::shaping(window) {
+            Some(Shaping::SeeThrough) => {
+                if let Some((_, presenter)) = self.renderer.as_mut() {
+                    presenter.set_cutout(None).map_err(|error| error.to_string())?;
+                }
+                window.set_transparent(false);
+                Ok(())
+            }
+            Some(Shaping::Native) | None => shape::set(window, None),
+        }
     }
 
     /// The owner accepted `setting`: move the star and write it to the modern settings file. A write failure is

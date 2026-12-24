@@ -119,9 +119,6 @@ pub(crate) struct Entry {
 fn placement(env: &Env) -> Option<&'static str> {
     (env.platform == Platform::Wayland).then_some("Wayland does not let a window do this.")
 }
-fn clip(env: &Env) -> Option<&'static str> {
-    (env.platform != Platform::X11).then_some("Only on X11.")
-}
 fn sound(env: &Env) -> Option<&'static str> {
     (!env.build.sound).then_some("This build has no sound.")
 }

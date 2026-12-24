@@ -35,6 +35,7 @@ mod baked_shadows;
 mod card;
 mod constants;
 mod context;
+mod cutout;
 /// What the debug tools reach beyond drawing.
 pub mod debug;
 mod draws;
@@ -69,6 +70,7 @@ use openosaka_config::{Antialiasing, Settings, TextureCompression};
 pub use context::{
     AdapterKind, AdapterSummary, GpuContext, GpuMemory, GpuProfile, SceneTextures, adapter_listing, adapters,
 };
+pub use cutout::Cut;
 pub use layout::{SceneLayout, canvas_region, present_rect, scene_extent, scene_layout, ui_pixel};
 pub use pool::{GpuPool, OutputSettings, PoolError, PooledOutput};
 pub use present_mode::PresentModeRequest;

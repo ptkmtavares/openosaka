@@ -488,7 +488,7 @@ impl App<'_, '_> {
                 if clip_change && window.fullscreen().is_some() {
                     return Err("borderless fullscreen cannot be clipped".to_owned());
                 }
-                if clip_change && !crate::shape::supported(window) {
+                if clip_change && crate::shape::shaping(window).is_none() {
                     return Err("Window&Clip is not supported by this window system".to_owned());
                 }
                 let config = if resolution_change {

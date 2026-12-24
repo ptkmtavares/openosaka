@@ -20,7 +20,10 @@ use openosaka_runtime::journal::{EntryKind, Journal, MARKS_DIR};
 
 use crate::ppm::write_ppm;
 
-use super::{hud::Persist, window::App};
+use super::{
+    hud::{Persist, cut},
+    window::App,
+};
 
 /// How long a requested redraw may stay unanswered before presentation pauses. A hidden Wayland surface receives
 /// frame callbacks at most about once a second, or never; a visible one is answered within a refresh.
@@ -302,6 +305,17 @@ impl App<'_, '_> {
                         adapter: context.device_name().to_owned(),
                     },
                 );
+            }
+            // A see-through window is cut by the renderer that now exists.
+            if self.shaped
+                && let (Some(window), Some(mask)) = (self.window.as_ref(), self.clip_mask.as_ref())
+                && let Err(error) = cut(window, mask, self.viewport, Some(&mut presenter))
+            {
+                openosaka_runtime::warning!("window", "window.clip: {error}; the window stays whole");
+                window.set_transparent(false);
+                window.set_decorations(true);
+                self.shaped = false;
+                self.clip_mask = None;
             }
             self.renderer = Some((context, presenter));
         }

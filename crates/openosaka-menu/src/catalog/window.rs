@@ -1,5 +1,5 @@
 //! Window settings.
-use super::{Entry, Group, Opt, clip, placement};
+use super::{Entry, Group, Opt, placement};
 
 /// Entries in this group.
 pub(super) static ENTRIES: &[Entry] = &[
@@ -13,7 +13,7 @@ pub(super) static ENTRIES: &[Entry] = &[
             Opt { value: "windowed", label: "Windowed", detail: None },
             Opt { value: "borderless", label: "Borderless", detail: None },
         ],
-        basics: false,
+        basics: true,
         needs: None,
         avail: None,
         confirm: None,
@@ -23,11 +23,11 @@ pub(super) static ENTRIES: &[Entry] = &[
         group: Group::Window,
         section: Some("Shape and size"),
         label: "Clip",
-        about: "Speech-bubble window shaped by the original clipper mask (X11 only).",
+        about: "A speech-bubble window cut out by the original clipper mask. On Wayland the cut-away part is see-through but still takes clicks.",
         options: &[],
-        basics: false,
+        basics: true,
         needs: None,
-        avail: Some(clip),
+        avail: None,
         confirm: None,
     },
     Entry {

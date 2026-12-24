@@ -1,12 +1,23 @@
 //! `Window&Clip`: the window's bounding shape from the original clipper mask (`SetWindowRgn` in the original).
-//! X11 uses the SHAPE extension; Windows uses `SetWindowRgn` (user32/gdi32 FFI). Wayland and macOS have no
-//! client-set window shape and report an explicit error instead of silently ignoring the mode.
+//! X11 uses the SHAPE extension; Windows uses `SetWindowRgn` (user32/gdi32 FFI). Wayland has no client-set window
+//! shape: the window is made see-through outside the mask instead, and still takes input there. Other systems report an
+//! explicit error instead of silently ignoring the mode.
 
 use winit::window::Window;
 
-/// Whether this window can be shaped by [`set`] (an X11 or Win32 window).
-pub(crate) fn supported(window: &Window) -> bool {
-    imp::supported(window)
+/// How a window system cuts a window to a shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shaping {
+    /// The window system takes the shape ([`set`]).
+    Native,
+    /// The window stays a rectangle and the renderer leaves what is outside the shape transparent.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), expect(dead_code, reason = "only Wayland is see-through"))]
+    SeeThrough,
+}
+
+/// How `window` can be cut, or `None` where it cannot.
+pub(crate) fn shaping(window: &Window) -> Option<Shaping> {
+    imp::shaping(window)
 }
 
 /// Makes only `rectangles` `(x, y, w, h)` (client coordinates) of the window visible; `None` restores the full rectangle.
@@ -16,10 +27,15 @@ pub(crate) fn set(window: &Window, rectangles: Option<&[(u32, u32, u32, u32)]>) 
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
+    use super::Shaping;
     use winit::window::Window;
 
-    pub(super) fn supported(window: &Window) -> bool {
-        window_id(window).is_ok()
+    pub(super) fn shaping(window: &Window) -> Option<Shaping> {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Wayland(_) => Some(Shaping::SeeThrough),
+            _ => window_id(window).is_ok().then_some(Shaping::Native),
+        }
     }
 
     fn window_id(window: &Window) -> Result<u32, String> {
@@ -30,7 +46,7 @@ mod imp {
                 u32::try_from(handle.window).map_err(|_| "X11 window id out of range".to_owned())
             }
             RawWindowHandle::Xcb(handle) => Ok(handle.window.get()),
-            _ => Err("Window&Clip needs an X11 window (Wayland cannot shape a client window)".to_owned()),
+            _ => Err("Window&Clip needs an X11 window".to_owned()),
         }
     }
 
@@ -110,6 +126,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
+    use super::Shaping;
     use std::ffi::c_void;
     use winit::window::Window;
 
@@ -199,8 +216,8 @@ mod imp {
         }
     }
 
-    pub(super) fn supported(window: &Window) -> bool {
-        hwnd(window).is_ok()
+    pub(super) fn shaping(window: &Window) -> Option<Shaping> {
+        hwnd(window).is_ok().then_some(Shaping::Native)
     }
 
     /// Offset of the client origin inside the window rectangle: `SetWindowRgn` coordinates are window-relative.
@@ -257,10 +274,11 @@ mod imp {
 
 #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
 mod imp {
+    use super::Shaping;
     use winit::window::Window;
 
-    pub(super) fn supported(_: &Window) -> bool {
-        false
+    pub(super) fn shaping(_: &Window) -> Option<Shaping> {
+        None
     }
 
     pub(super) fn set(_: &Window, _: Option<&[(u32, u32, u32, u32)]>) -> Result<(), String> {

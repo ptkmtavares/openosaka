@@ -916,6 +916,9 @@ fn surface_setup(
     if !capabilities.present_modes.contains(&wgpu::PresentMode::Fifo) {
         return Err(RenderError("surface does not support required FIFO presentation".into()));
     }
+    let see_through = [wgpu::CompositeAlphaMode::PreMultiplied, wgpu::CompositeAlphaMode::PostMultiplied]
+        .into_iter()
+        .find(|mode| capabilities.alpha_modes.contains(mode));
     Ok(SurfaceSetup {
         config: wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -929,6 +932,7 @@ fn surface_setup(
             color_space: wgpu::SurfaceColorSpace::Auto,
         },
         present_modes: capabilities.present_modes,
+        see_through,
     })
 }
 

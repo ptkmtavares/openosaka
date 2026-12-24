@@ -83,7 +83,7 @@ comments.
 
 Reloads keep the command-line overrides and report applied changes and pending restarts on stderr. If the file
 is invalid or missing, OpenOsaka keeps the settings in use until you save a valid file. A change that the platform
-refuses, such as `window.clip` on Wayland, is reported and the previous value stays in force.
+refuses, such as `window.topmost` on Wayland, is reported and the previous value stays in force.
 
 The in-game menu writes its settings to the TOML file, and editing the same settings in the file moves the
 menu marks. The menu's Initialize entry is the exception: it takes effect at the next launch. Speed changes made in
@@ -247,12 +247,20 @@ The game window.
 |---|---|---|---|
 | `window.width`, `window.height` | window | `800`, `600` | Initial window size in physical pixels. Set both or neither. |
 | `window.fullscreen` | install | `windowed` | `windowed` or `borderless`. |
-| `window.clip` | install | `false` | The speech-bubble window, shaped by the original mask (X11 only). |
+| `window.clip` | install | `false` | The speech-bubble window, shaped by the original mask. See [The clipped window](#the-clipped-window). |
 | `window.fix_position` | window | `false` | Keep the window where it is (X11 and Windows only). |
 | `window.topmost` | window | `false` | Keep the window above others (X11 and Windows only). |
 | `window.splash` | window | `"openosaka"` | What the startup window shows: `"openosaka"`, `"original"` (the game's own bitmap), `"off"`, or a PNG path relative to the settings file (`./original` for a keyword name). A bad file warns and shows `"openosaka"`. |
 | `window.menu` | window | `"openosaka"` | The in-game menu: `"openosaka"` (settings, saves and mods) or `"original"` (the game's own settings panel). Takes effect at the next start. |
 | `window.startup_hud_ms` | window | `1500` | How long the startup window stays up, from the start of loading; `0` shows none. |
+
+#### The clipped window
+
+`window.clip` cuts the window to the speech bubble of the original and drops its title bar; it does not go with
+`window.fullscreen = "borderless"`. X11 and Windows give the window that shape, so clicks outside the bubble reach what
+is behind. Wayland has no window shapes: the window stays a rectangle whose outside is see-through and still takes
+clicks, and it needs a graphics driver that composites transparent windows (without one, a `warning:` line says so and
+the window stays whole).
 
 ### `[display]`
 

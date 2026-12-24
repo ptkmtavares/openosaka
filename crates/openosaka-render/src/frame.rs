@@ -598,6 +598,9 @@ impl GpuContext {
             let target = UiTarget { view: target, size, brightness_percent: presenter.ui_brightness_percent };
             ui_commands = pass.encode(&self.device, &self.queue, &mut encoder, target, paint);
         }
+        if let (Some(view), Some(cutout)) = (&surface_view, &presenter.cutout) {
+            cutout.encode(&mut encoder, view);
+        }
         if let Some(timer) = timer {
             timer.mark(&mut encoder, Mark::Interface);
             timer.resolve(&mut encoder);

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::{
     PresentModeRequest, RenderError,
     context::{ErrorSink, take_error, with_error_scopes},
+    cutout::{Cut, Cutout},
     group::{Group, GroupKey, Groups, lock, target_fits},
     layout::{SceneLayout, largest_fitting_scale, scene_extent, scene_layout},
     look::{PresentLook, Resampling},
@@ -125,6 +126,8 @@ pub(crate) struct SurfaceSetup {
     pub(crate) config: wgpu::SurfaceConfiguration,
     /// Present modes the surface supports, from `get_capabilities` at creation.
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
+    /// The alpha mode that composites with what is behind the window, when the surface has one.
+    pub(crate) see_through: Option<wgpu::CompositeAlphaMode>,
 }
 
 /// One presentation surface of a [`crate::GpuContext`]: its swapchain configuration, size and the scene target of its
@@ -134,6 +137,9 @@ pub struct Presenter {
     surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
     present_modes: Vec<wgpu::PresentMode>,
+    see_through: Option<wgpu::CompositeAlphaMode>,
+    /// The cut of a see-through window ([`Presenter::set_cutout`]).
+    pub(crate) cutout: Option<Cutout>,
     pub(crate) width: u32,
     pub(crate) height: u32,
     /// Virtual original canvas the content rectangle must preserve the aspect of.
@@ -202,6 +208,8 @@ impl Presenter {
             surface,
             config: setup.config,
             present_modes: setup.present_modes,
+            see_through: setup.see_through,
+            cutout: None,
             width: 0,
             height: 0,
             canvas,
@@ -247,6 +255,7 @@ impl Presenter {
                 color_space: wgpu::SurfaceColorSpace::Auto,
             },
             present_modes: vec![wgpu::PresentMode::Fifo],
+            see_through: None,
         };
         let mut presenter = Self::with_target(context, None, setup, size, Fit::Letterbox, true);
         presenter.resize(size.0, size.1)?;
@@ -329,6 +338,31 @@ impl Presenter {
             self.resize_surface(width, height)?;
         }
         self.resize_targets()
+    }
+
+    /// Cuts the window where the window system cannot shape it: with `Some` only what `cut` keeps is seen, and the rest
+    /// shows what is behind; `None` presents the whole surface again. The window itself must be transparent.
+    ///
+    /// # Errors
+    /// The surface has no alpha mode that composites with what is behind it, or a pipeline cannot be made.
+    pub fn set_cutout(&mut self, cut: Option<Cut<'_>>) -> Result<(), RenderError> {
+        let (cutout, alpha_mode) = match cut {
+            Some(cut) => {
+                let alpha_mode = self
+                    .see_through
+                    .ok_or_else(|| RenderError("the graphics driver cannot show a see-through window".into()))?;
+                (Some(Cutout::new(&self.device, self.config.format, cut)?), alpha_mode)
+            }
+            None => (None, wgpu::CompositeAlphaMode::Opaque),
+        };
+        self.cutout = cutout;
+        if self.config.alpha_mode != alpha_mode {
+            self.config.alpha_mode = alpha_mode;
+            if !self.offscreen && self.width != 0 && self.height != 0 {
+                self.reconfigure()?;
+            }
+        }
+        Ok(())
     }
 
     /// Changes the virtual original canvas (the menu's Resolution): the content rectangle and scene target follow
