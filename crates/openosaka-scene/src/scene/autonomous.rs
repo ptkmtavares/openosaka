@@ -2,11 +2,11 @@ use super::{
     AuthoritativePose, BodyEvent, BodyMesh, BodyWitness, CLEAR_ARGB, CLEAR_DEPTH, CLOTH_TYPE6, CLOTH_TYPE7,
     CameraController, CameraInput, CameraMatrices, CameraMode, CameraProjection, ClothFrame, ColliderParents,
     ColliderWorld, DynamicCloth, EndingScene, FNV_OFFSET_BASIS, FNV_PRIME, FramePool, GarmentCost, GeometryDef,
-    HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, HAIR_SUBSTEPS, Hair, HashMap, IN_FLIGHT, Mat4, MaterialDef,
-    MeshDef, ModernHair, NEXT_SCENE_PRODUCER_ID, NodeReference, OSAKA_ROOT_SCALE, Ordering, Penetration, PoseNodeId,
-    PoseState, PoseWrite, PreparedCloth, PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection,
-    ResolvedSceneQueue, RetainedUi, SceneAssets, SceneError, SceneSetup, SecondaryStats, ShaderFamily, ShopClips,
-    ShopScene, StrandClearance, SubmeshDef, UiKind, UiLayout, Vec3, VertexSource, append_actor_scene_queues,
+    HAIR_ANCHORS, HAIR_FREE, HAIR_NAMES, HAIR_OVERRIDES, HAIR_SUBSTEPS, Hair, IN_FLIGHT, Mat4, MaterialDef, MeshDef,
+    ModernHair, NEXT_SCENE_PRODUCER_ID, NodeReference, OSAKA_ROOT_SCALE, Ordering, Penetration, PoseNodeId, PoseState,
+    PoseWrite, PreparedCloth, PreparedDraw, PreparedLight, PreparedScene, QueuePass, Reprojection, ResolvedSceneQueue,
+    RetainedUi, SceneAssets, SceneError, SceneSetup, SecondaryStats, ShaderFamily, ShopClips, ShopScene,
+    StrandClearance, SubmeshDef, UiKind, UiLayout, Vec3, VertexSource, append_actor_scene_queues,
     append_asset_scene_queues, argb_rgba, camera_chain, contract, depth_bucket, derive_strand_clearance, math,
     primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family, shader_rows, shop, strip_instance_suffix,
 };
@@ -217,10 +217,11 @@ pub struct AutonomousScene<'source> {
     camera_tail: Option<PoseNodeId>,
     pub(crate) camera: CameraController,
     previous_camera_candidate: Option<Vec3>,
-    held_texture_selector: HashMap<&'source str, f32>,
-    appearance_textures: HashMap<&'source str, &'source str>,
-    /// The texture overrides before the latest [`Self::set_appearance`], to tell whether it changed them.
-    appearance_previous: HashMap<&'source str, &'source str>,
+    /// The latest type-14 value held for `osaka_face`, the only texture target that is read.
+    face_selector: Option<f32>,
+    /// The `(material, texture)` overrides of the latest [`Self::set_appearance`], in the order they arrived; the last
+    /// one of a material wins.
+    appearance_textures: Vec<(&'source str, &'source str)>,
     /// What `prepare` keeps between passes; see [`PrepareCache`].
     cache: PrepareCache<'source>,
     /// The pose nodes each wardrobe gate name of [`Self::set_appearance`] resolves to, in the order the gates arrive, with the
@@ -511,13 +512,18 @@ impl<'source> AutonomousScene<'source> {
                 self.pose.set_render_gate(node, gate)?;
             }
         }
-        // The overrides of the last call, swapped aside so that a change shows without allocating.
-        std::mem::swap(&mut self.appearance_textures, &mut self.appearance_previous);
-        self.appearance_textures.clear();
-        for (material, texture) in texture_overrides {
-            self.appearance_textures.insert(material, texture);
+        // The overrides are rewritten in place from the first one that differs from the last call's.
+        let (mut count, mut changed) = (0, false);
+        for over in texture_overrides {
+            if self.appearance_textures.get(count) != Some(&over) {
+                self.appearance_textures.truncate(count);
+                self.appearance_textures.push(over);
+                changed = true;
+            }
+            count += 1;
         }
-        if self.appearance_textures != self.appearance_previous {
+        if changed || self.appearance_textures.len() > count {
+            self.appearance_textures.truncate(count);
             self.cache.invalidate();
         }
         self.current_camera = None;
@@ -718,16 +724,8 @@ impl<'source> AutonomousScene<'source> {
         }
         self.pose.set_scalars(self.actor_root, instance)?;
 
-        for &(target, value) in held_texture_selector {
-            let texture = self.assets.assets[self.osaka_asset]
-                .model
-                .textures
-                .iter()
-                .find(|texture| texture.name == target)
-                .ok_or_else(|| {
-                    contract(format!("autonomous held type-14 target {target:?} is not an OSAKA HGM texture"))
-                })?;
-            self.held_texture_selector.insert(texture.name.as_str(), value);
+        if let Some(&(_, value)) = held_texture_selector.iter().rev().find(|(target, _)| *target == "osaka_face") {
+            self.face_selector = Some(value);
         }
         Ok(())
     }

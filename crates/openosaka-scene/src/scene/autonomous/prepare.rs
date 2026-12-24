@@ -21,7 +21,7 @@ impl<'source> AutonomousScene<'source> {
         let epoch = self.epoch;
         let view_projection = math::multiply(&camera.view, &camera.projection);
         let light = self.prepare_light(&camera, epoch)?;
-        let face_selector = self.held_texture_selector.get("osaka_face").copied();
+        let face_selector = self.face_selector;
         self.cache.sync(face_selector);
         // The pooled vectors have room for every row of the queue with the overlay and the balloon.
         let mut draw_buffer = self.cache.draws.checkout();

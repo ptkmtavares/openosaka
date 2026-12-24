@@ -2,10 +2,9 @@
 //! the garment cloths and the overlays they need.
 use super::{
     APPEARANCE_TEXTURES_HINT, AutonomousCloth, AutonomousScene, BodyEvent, CLOTH_TYPE6, CLOTH_TYPE7, CameraController,
-    DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, HashMap, NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering,
-    PoseNodeId, PoseState, PrepareCache, SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene,
-    append_actor_scene_queues, append_asset_scene_queues, camera_chain, contract, math, resolve_pose_node,
-    resolve_time_of_day_gate,
+    DynamicCloth, EndingScene, Fan, HAIR_NAMES, Hair, NEXT_SCENE_PRODUCER_ID, OSAKA_ROOT_SCALE, Ordering, PoseNodeId,
+    PoseState, PrepareCache, SceneAssets, SceneError, SceneSetup, ShopClips, ShopScene, append_actor_scene_queues,
+    append_asset_scene_queues, camera_chain, contract, math, resolve_pose_node, resolve_time_of_day_gate,
 };
 use crate::Catalog;
 use crate::physics::wind::Wind;
@@ -330,7 +329,6 @@ impl<'source> AutonomousScene<'source> {
         let producer_id = NEXT_SCENE_PRODUCER_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
             .map_err(|_| SceneError::Exhausted("prepared scene producer identity"))?;
-        let held_texture_selector = HashMap::with_capacity(assets.assets[osaka_asset].model.textures.len());
         // Render constructor `00452d30` sets both owners to (1,1,1,1); the world tick replaces them before the
         // first draw (`AutonomousScene::set_time_of_day`).
         let time_of_day_vectors = [[1.0; 4]; 4];
@@ -362,9 +360,8 @@ impl<'source> AutonomousScene<'source> {
             camera: CameraController::new(setup.camera_config, setup.camera_initial),
             previous_camera_candidate: None,
             current_camera: None,
-            held_texture_selector,
-            appearance_textures: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
-            appearance_previous: HashMap::with_capacity(APPEARANCE_TEXTURES_HINT),
+            face_selector: None,
+            appearance_textures: Vec::with_capacity(APPEARANCE_TEXTURES_HINT),
             cache,
             appearance_nodes: Vec::new(),
             has_update: false,

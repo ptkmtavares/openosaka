@@ -1,7 +1,7 @@
 use super::{
-    AutonomousCloth, CLOTH_TYPE6, CLOTH_TYPE7, FramePool, GeometryDef, HashMap, IN_FLIGHT, MaterialDef, MeshDef,
-    PreparedCloth, PreparedDraw, PreparedLight, ResolvedSceneQueue, SceneAssets, SceneError, ShaderFamily, SubmeshDef,
-    contract, primitive, shader_family, strip_instance_suffix,
+    AutonomousCloth, CLOTH_TYPE6, CLOTH_TYPE7, FramePool, GeometryDef, IN_FLIGHT, MaterialDef, MeshDef, PreparedCloth,
+    PreparedDraw, PreparedLight, ResolvedSceneQueue, SceneAssets, SceneError, ShaderFamily, SubmeshDef, contract,
+    primitive, shader_family, strip_instance_suffix,
 };
 use crate::scene::PreparedModLight;
 
@@ -55,7 +55,7 @@ pub(super) struct TemplateInputs<'a, 'source> {
     pub(super) cloths: &'a [AutonomousCloth],
     /// Bones the palette scratch of the scene holds: the most a skinned material may bind.
     pub(super) palette_capacity: usize,
-    pub(super) appearance_textures: &'a HashMap<&'source str, &'source str>,
+    pub(super) appearance_textures: &'a [(&'source str, &'source str)],
 }
 
 /// Lights a frame carries: the scene's own, the shop's overlay light, an overlay skin's and the ending indicator's.
@@ -305,17 +305,15 @@ fn texture_binding<'source>(
     material_index: usize,
     queue_index: usize,
     face_selector: Option<f32>,
-    appearance_textures: &HashMap<&'source str, &'source str>,
+    appearance_textures: &[(&'source str, &'source str)],
 ) -> Result<TextureBinding<'source>, SceneError> {
     let material = &assets.assets[asset_index].model.materials[material_index];
     let binding = assets.material_texture_resource(asset_index, material_index)?;
+    let override_of = |name: &str| {
+        appearance_textures.iter().rev().find(|(material, _)| *material == name).map(|&(_, texture)| texture)
+    };
     let appearance_filename = (asset_index < assets.source_asset_count())
-        .then(|| {
-            appearance_textures
-                .get(material.name.as_str())
-                .or_else(|| appearance_textures.get(strip_instance_suffix(&material.name)))
-                .copied()
-        })
+        .then(|| override_of(&material.name).or_else(|| override_of(strip_instance_suffix(&material.name))))
         .flatten();
     let Some((resource_asset_index, resource_index)) = binding else {
         let white = assets.texture_name_indices.get("WHITETEX").copied().ok_or_else(|| {
