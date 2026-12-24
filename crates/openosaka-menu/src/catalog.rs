@@ -152,6 +152,17 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Entry> {
     .flatten()
 }
 
+/// The name of `entry` where no heading is around it: a label that only finishes its heading says the whole of it.
+pub(crate) fn standalone_label(entry: &'static Entry) -> &'static str {
+    match entry.key {
+        "wallpaper.on_focused" => "Another app is focused",
+        "wallpaper.on_maximized" => "Another app is maximized",
+        "wallpaper.on_fullscreen" => "Another app is full screen",
+        "wallpaper.on_audio" => "Another app plays audio",
+        _ => entry.label,
+    }
+}
+
 /// Looks up presentation data by registry key.
 pub(crate) fn entry(key: &str) -> Option<&'static Entry> {
     entries().find(|entry| entry.key == key)

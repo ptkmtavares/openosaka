@@ -26,7 +26,7 @@ pub(super) fn detail(ui: &mut Ui, ctx: &mut Ctx<'_>) {
         widgets::cards::detail_title(
             ui,
             ctx.style,
-            entry.label,
+            catalog::standalone_label(entry),
             &format!("{} · {}", entry.group.label(), entry.group.japanese()),
         );
         paint::doc(ui, ctx, entry.about);

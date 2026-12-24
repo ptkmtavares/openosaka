@@ -251,7 +251,7 @@ fn diff_table(ui: &mut Ui, ctx: &Ctx<'_>, changes: &[&(&'static str, Option<toml
         let before = display_value(k, ctx.state.values.get(name).and_then(Option::as_ref));
         let after = display_value(k, value.as_ref());
         let cells = [
-            ctx.style.galley(ui, entry.label, &tokens::CAPTION, p.ink2, cols[0] - 8.0),
+            ctx.style.galley(ui, catalog::standalone_label(entry), &tokens::CAPTION, p.ink2, cols[0] - 8.0),
             ctx.style.galley(ui, &before, &tokens::CAPTION, p.ink3, cols[1] - 8.0),
             ctx.style.galley(ui, &after, &tokens::LABEL, p.ink, cols[2] - 8.0),
         ];
