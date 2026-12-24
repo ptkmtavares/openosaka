@@ -111,7 +111,8 @@ fn nlerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 }
 
 /// What `mix_affine_with` derives from the two endpoints alone: the polar rotations' quaternions and the stretches,
-/// or `Linear` when either basis has no rotation (singular or mirrored).
+/// or `Linear` when either basis has no rotation (singular or mirrored), or when the endpoints are equal, which
+/// `mix_affine_with` returns without reading this.
 pub(crate) enum AffineEnds {
     Linear,
     Polar { qa: [f32; 4], qb: [f32; 4], sa: M3, sb: M3 },
@@ -119,6 +120,10 @@ pub(crate) enum AffineEnds {
 
 impl AffineEnds {
     pub(crate) fn new(a: &[[f32; 4]; 3], b: &[[f32; 4]; 3]) -> Self {
+        // Most transforms of two frames did not move: their decomposition would be computed and never read.
+        if a == b {
+            return Self::Linear;
+        }
         let basis = |rows: &[[f32; 4]; 3]| -> M3 { std::array::from_fn(|i| std::array::from_fn(|j| rows[i][j])) };
         let (ma, mb) = (basis(a), basis(b));
         let (Some(ra), Some(rb)) = (polar_rotation(&ma), polar_rotation(&mb)) else { return Self::Linear };
