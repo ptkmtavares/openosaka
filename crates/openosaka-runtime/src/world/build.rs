@@ -133,8 +133,8 @@ pub(super) fn blame(culprit: &OnceLock<String>, error: &SimulationError) {
     }
 }
 
-/// Source audio engine: the content's `sounds/` cues and the master volume. Opened where the passes run;
-/// `enabled == false` loads the cues but opens no device until the menu's Sound control enables it.
+/// Source audio engine: the content's `sounds/` cues and the master volume. Opened where the passes run. A world with
+/// sound off keeps the setup and decodes no cue until the menu's Sound control or a settings edit turns sound on.
 #[cfg(feature = "audio")]
 #[derive(Clone, Copy)]
 pub struct AudioSetup<'s> {
@@ -147,7 +147,7 @@ pub struct AudioSetup<'s> {
     /// `audio.mute_when_hidden`: the engine is muted while the pass thread finds the game hidden (see
     /// `Autonomous::set_hidden`).
     pub mute_when_hidden: bool,
-    /// Whether a device is opened now; `false` loads the cues only.
+    /// Whether a device is opened; the world builds no engine while this is `false`.
     pub enabled: bool,
     /// `audio.device`: the output device to open, as the menu lists it; `None` is the system's default.
     pub device: Option<&'s str>,
@@ -305,13 +305,9 @@ impl<'s> WorldInput<'s> {
             presentation: Presentation { frame: None, updates: 0, state: None, prepare: true },
             audio: Audio {
                 #[cfg(feature = "audio")]
-                engine: self
-                    .audio
-                    .filter(|audio| audio.enabled || self.menu.is_some())
-                    .map(AudioSetup::open)
-                    .transpose()?,
+                engine: self.audio.filter(|audio| audio.enabled).map(AudioSetup::open).transpose()?,
                 #[cfg(feature = "audio")]
-                deferred: self.audio.filter(|audio| !audio.enabled && self.menu.is_none()),
+                deferred: self.audio.filter(|audio| !audio.enabled),
                 #[cfg(feature = "audio")]
                 paused: std::cell::Cell::new(false),
                 #[cfg(feature = "audio")]

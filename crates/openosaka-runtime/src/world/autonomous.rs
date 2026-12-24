@@ -130,7 +130,7 @@ pub(super) struct Audio<'s> {
     /// The output engine, absent while deferred or in a run without sound support.
     #[cfg(feature = "audio")]
     pub(super) engine: Option<openosaka_audio::Audio>,
-    /// A muted wallpaper loads its cues only if the player enables sound.
+    /// With sound off at the start, the engine is built only when the player turns sound on.
     #[cfg(feature = "audio")]
     pub(super) deferred: Option<super::build::AudioSetup<'s>>,
     /// Pause and visibility also apply to a device opened after startup.
