@@ -158,6 +158,10 @@ impl Rules {
             }
         }
         let faces = crate::tables::faces_of(&prototypes)?.into_iter().map(|face| (face.name, face.slot)).collect();
+        // The prototypes and the files' chunks are garbage now, about a third of what the VM holds. A run stage that
+        // allocates nothing never starts a collection, so they would stay for as long as the world.
+        drop(prototypes);
+        vm.lua().gc_collect().map_err(|error| ScriptError::lua("collecting the data stage", error))?;
         Ok(Self {
             vm,
             declared,
