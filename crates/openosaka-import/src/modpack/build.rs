@@ -648,14 +648,18 @@ fn write_layer(
         source.borrow_mut().read(path)
     };
     // A mod that replaces OSAKA is read first: its garments are told from skeletons by that body's joints. An error
-    // here is left to the main loop, which reports it against the file.
+    // here is left to the main loop, which reports it against the file. Converting it encodes its textures, so the
+    // loop takes this conversion instead of making it again.
+    let mut osaka = None;
     if let Some(rel) = files.iter().find(|rel| is_osaka_model(rel))
         && let Ok(bytes) = source.borrow_mut().read(rel)
         && let Ok((route, stem, ext)) = route(rel)
         && let Ok(produced) = (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside })
-        && let Some(model) = produced.first().and_then(|o| decode_glb_model("OSAKA", &o.bytes).ok())
     {
-        ctx.set_osaka(&model);
+        if let Some(model) = produced.first().and_then(|o| decode_glb_model("OSAKA", &o.bytes).ok()) {
+            ctx.set_osaka(&model);
+        }
+        osaka = Some((rel, produced));
     }
     for rel in &files {
         let bytes = source.borrow_mut().read(rel)?;
@@ -666,7 +670,9 @@ fn write_layer(
             continue;
         }
         let (route, stem, ext) = route(rel)?;
-        let produced = if let Some(model_name) = clip_models.get(rel) {
+        let produced = if let Some((_, produced)) = osaka.take_if(|(converted, _)| *converted == rel) {
+            produced
+        } else if let Some(model_name) = clip_models.get(rel) {
             let model_path = staging.join(format!("models/{model_name}.glb"));
             let model_bytes =
                 std::fs::read(&model_path).map_err(|e| reject(format!("{rel}: companion {model_name}: {e}")))?;
