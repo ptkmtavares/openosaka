@@ -915,25 +915,27 @@ impl<'source> AutonomousScene<'source> {
         // LIKELY: the original advances type-7 cloth (`0046ec90`) from draw preparation of the
         // type-7 material (`00460979`), which only nodes enqueued by the gate-guarded traversal
         // `00472180` reach; a hidden garment's cloth keeps its last state.
-        // The dress is held outside the skin of the body as drawn: the palettes of the body mesh in this pose.
-        if let Some((world, _)) = self.secondary.as_mut() {
-            let started = std::time::Instant::now();
-            world.refresh_skin(&mut self.pose, epoch)?;
-            world.record(started.elapsed(), false);
-        }
-        let (queue, pose, assets) = (&self.queue, &self.pose, self.assets);
         let mut world = self.secondary.as_mut().map(|(world, _)| world);
         if let (Some(world), true) = (world.as_deref_mut(), colliders.is_some()) {
-            world.begin_tick(pose, epoch, &mut self.hair_state.fk_memo)?;
+            world.begin_tick(&self.pose, epoch, &mut self.hair_state.fk_memo)?;
         }
+        // The dress is held outside the skin of the body as drawn: the first drawn garment held outside it brings the
+        // palettes of the body mesh to this pose.
+        let mut skinned = false;
         for cloth in &mut self.garments.cloths {
-            if !cloth.is_drawn(queue, assets, pose)? {
+            if !cloth.is_drawn(&self.queue, self.assets, &self.pose)? {
                 continue;
             }
             let Some(colliders) = colliders.as_ref() else { continue };
             let frame = ClothFrame { palettes: &cloth.palette_scratch, parents, elapsed_ms: cloth_elapsed_ms };
             // A collider world (`secondary_physics`) means the modern dress; without one the original dress runs untouched.
             if let Some(world) = world.as_deref_mut() {
+                if !skinned && cloth.solver.holds_skin() {
+                    let started = std::time::Instant::now();
+                    world.refresh_skin(&mut self.pose, epoch)?;
+                    world.record(started.elapsed(), false);
+                    skinned = true;
+                }
                 cloth.solver.update_modern(
                     frame,
                     self.garments.body,

@@ -137,6 +137,11 @@ impl ModernCloth {
 }
 
 impl DynamicCloth {
+    /// Whether the modern dress is held outside the skin of the body, so that its update reads the skin of the pose.
+    pub(crate) fn holds_skin(&self) -> bool {
+        self.modern.profile.skin.is_some()
+    }
+
     /// One update of the modern dress against the collider world `world`: the shared skeleton of
     /// [`DynamicCloth::update_source`], with the modern stage loop and the modern settling.
     pub(crate) fn update_modern(
