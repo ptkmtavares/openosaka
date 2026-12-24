@@ -1,8 +1,10 @@
+use std::ops::Range;
+
 use super::{
     frame::{SHADOW_FRAME_BYTES, inject},
     mesh::RigidMesh,
     shell::RIGID_ATLAS,
-    views::{CasterViews, MOVING_ATLAS, View},
+    views::{CasterViews, MOVING_ATLAS, Tile, View},
 };
 
 const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = super::DEPTH_MAP_FORMAT;
@@ -151,44 +153,47 @@ impl SceneMaps {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &wgpu::BindGroup,
-        (mesh, rigid, light): (&RigidMesh, &CasterViews, [f32; 3]),
+        (mesh, rigid, light): (&RigidMesh, &[View], [f32; 3]),
         moving: Option<(wgpu::BufferSlice<'_>, &CasterViews)>,
     ) {
         let key = (mesh.key, light.map(f32::to_bits));
         if self.cached_rigid != Some(key) {
-            self.draw(encoder, &self.rigid, frame, (mesh.buffer.slice(..), rigid), 0);
+            // Every face sees the whole set, so a receiver reads all the casters between it and the light from one face.
+            let faces = (0..).zip(rigid).map(|(index, view)| (index, view.tile, 0..mesh.vertices));
+            self.draw(encoder, &self.rigid, frame, mesh.buffer.slice(..), faces);
             self.cached_rigid = Some(key);
             self.rigid_draws += 1;
             tracing::debug!(target: "openosaka::graphics", event = "graphics.room_shadow_map",
                 rigid_vertices = mesh.vertices, light = ?light, "Room shadow map refreshed");
         }
-        if let Some(moving) = moving {
-            self.draw(encoder, &self.moving, frame, moving, rigid.views().len() as u32);
+        if let Some((vertices, views)) = moving {
+            let first_view = rigid.len() as u32;
+            let runs = views.draws().iter().filter_map(|draw| {
+                let view = views.views().get(draw.view as usize)?;
+                Some((first_view + draw.view, view.tile, draw.first..draw.first + draw.count))
+            });
+            self.draw(encoder, &self.moving, frame, vertices, runs);
         }
     }
 
-    /// Draws each run of casters into its view in `atlas`; the instance tells the shader which view of the frame, the
-    /// first of `views` being `first_view`.
+    /// Draws each run of casters into its view's tile in `atlas`; the instance tells the shader which view of the frame
+    /// it is.
     fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         atlas: &wgpu::TextureView,
         frame: &wgpu::BindGroup,
-        (vertices, views): (wgpu::BufferSlice<'_>, &CasterViews),
-        first_view: u32,
+        vertices: wgpu::BufferSlice<'_>,
+        runs: impl Iterator<Item = (u32, Tile, Range<u32>)>,
     ) {
         let mut pass = depth_pass(encoder, atlas);
         pass.set_pipeline(&self.views_pipeline);
         pass.set_bind_group(0, frame, &[]);
         pass.set_vertex_buffer(0, vertices);
-        for draw in views.draws() {
-            let Some(&View { tile: [x, y, width, height], .. }) = views.views().get(draw.view as usize) else {
-                continue;
-            };
+        for (view, [x, y, width, height], casters) in runs {
             pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, width, height);
-            let view = first_view + draw.view;
-            pass.draw(draw.first..draw.first + draw.count, view..view + 1);
+            pass.draw(casters, view..view + 1);
         }
     }
 }

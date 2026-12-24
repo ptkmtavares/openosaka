@@ -72,7 +72,7 @@ fn reaches(index: u32, ray: vec4f) -> bool {
 }
 
 // The first view of the casters that stand still that holds the receiver at `p` with its whole comparison, or their count
-// when none does. Every view shows all of them, and the finer ones come first.
+// when none does. Every view shows all of them.
 fn rigid_view(p: vec4f, beam: vec4f) -> u32 {
     var index = 0u;
     for (; index < shadow_frame.counts.x; index++) {

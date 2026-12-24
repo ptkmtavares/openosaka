@@ -71,8 +71,6 @@ impl Track {
 pub(crate) struct Triangles {
     /// Rigid geometry that kept its place for [`SETTLE_FRAMES`]: baked once.
     pub(crate) rigid: Vec<[f32; 4]>,
-    /// Each draw's run of vertices in `rigid`, in draw order.
-    pub(crate) rigid_spans: Vec<Span>,
     /// Rigid geometry that lies on the floor: it casts no shadow, but the occlusion volume counts it.
     pub(crate) decals: Vec<[f32; 4]>,
     /// Rigid geometry that moved within [`SETTLE_FRAMES`], where it last rested: the occlusion volume counts it there
@@ -89,7 +87,7 @@ pub(crate) struct Triangles {
 /// One draw's vertices among the casters.
 #[derive(Clone, Copy)]
 pub(crate) struct Span {
-    /// In [`Triangles::moved`] rather than [`Triangles::moving`]; false for a rigid span.
+    /// In [`Triangles::moved`] rather than [`Triangles::moving`].
     pub(crate) moved: bool,
     /// A draw of Osaka's own model.
     pub(crate) actor: bool,
@@ -282,7 +280,6 @@ impl TriangleCache {
         Self {
             triangles: Triangles {
                 rigid: Vec::new(),
-                rigid_spans: Vec::new(),
                 decals: Vec::new(),
                 resting: Vec::new(),
                 moving: Vec::new(),
@@ -412,7 +409,6 @@ impl TriangleCache {
         if rigid_changed {
             self.key = None;
             self.triangles.rigid.clear();
-            self.triangles.rigid_spans.clear();
             self.triangles.decals.clear();
         }
         if rest_changed {
@@ -553,14 +549,10 @@ impl TriangleCache {
             let start = target.len();
             append_triangles(draw, target, positions, indices)?;
             let end = target.len();
-            if end > start && !decal {
+            if end > start && receiver != Receiver::Rigid {
                 // MAX_TRIANGLE_VERTICES keeps both within u32.
                 let span = Span { moved: receiver == Receiver::Moved, actor, start: start as u32, end: end as u32 };
-                if receiver == Receiver::Rigid {
-                    self.triangles.rigid_spans.push(span);
-                } else {
-                    self.triangles.spans.push(span);
-                }
+                self.triangles.spans.push(span);
             }
         }
         self.key = Some(key);

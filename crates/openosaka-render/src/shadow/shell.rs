@@ -1,36 +1,20 @@
-//! The views of the casters that stand still: one framing each piece of furniture, and the six faces of a cube around the
-//! light for the rest of the room.
+//! The views of the casters that stand still: the six faces of a cube around the light.
 //!
 //! A cube face covers 90 degrees, but the room does not: seen from a light near its ceiling, the four side faces only
 //! hold the walls below the horizon, and the face above holds nothing. Each face is cropped to the rectangle its
 //! casters occupy, so its texels fall on the room and not on the empty sky.
+//!
+//! A piece of furniture has no view of its own: there are more pieces than an atlas holds tiles for, and the shadow on
+//! one would sharpen or blur as others moved and took its tile.
 
-use super::views::{Rows, Split, Tile, View, rows_along, transform};
+use super::views::{Rows, Tile, View, rows_along, transform};
 
 /// Width and height of the atlas of the casters that stand still, in texels: 4096 is what every Vulkan device supports
-/// along a side, and 1408 rows make 11 MiB at 16 bits.
-pub(crate) const RIGID_ATLAS: [u32; 2] = [4096, 1408];
-
-/// The tiles of the furniture's views. Source of their size: debug captures of the base room at 1280 by 1024. Tiles of
-/// 1024 by 768 make an edge sharper than a pixel of the picture, which draws it as steps.
-const FURNITURE_TILES: [Tile; 8] = [
-    [0, 0, 512, 512],
-    [512, 0, 512, 512],
-    [1024, 0, 512, 512],
-    [1536, 0, 512, 512],
-    [2048, 0, 512, 512],
-    [2560, 0, 512, 512],
-    [3072, 0, 512, 512],
-    [3584, 0, 512, 512],
-];
-
-/// The furniture. Two pieces share a view only when the tiles run out, and a piece too wide for one is left to the faces
-/// of the cube. Source of the widest tangent: at 0.4 a tile has 640 texels per unit of `x / depth` before the crop, about
-/// what a face of the cube has, so a wider piece gains nothing from a view of its own.
-pub(crate) const FURNITURE: Split = Split { tiles: &FURNITURE_TILES, merge_gap: None, widest: 0.4 };
+/// along a side, and 896 rows make 7 MiB at 16 bits.
+pub(crate) const RIGID_ATLAS: [u32; 2] = [4096, 896];
 
 /// The views the casters that stand still can take.
-pub(crate) const MAX_RIGID_VIEWS: usize = FURNITURE_TILES.len() + FACES.len();
+pub(crate) const MAX_RIGID_VIEWS: usize = FACES.len();
 
 /// A face of the cube: its tile, then the directions across it and out of it.
 struct Face {
@@ -41,12 +25,12 @@ struct Face {
 /// The faces +x, -x, +y, -y, +z and -z. The tiles of the four sides are wide, as the room is below the horizon of the
 /// light; the face above, which holds nothing in the base room, has the smallest.
 const FACES: [Face; 6] = [
-    Face { tile: [0, 512, 1536, 448], axes: [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]] },
-    Face { tile: [1536, 512, 1536, 448], axes: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]] },
-    Face { tile: [3072, 1152, 1024, 256], axes: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]] },
-    Face { tile: [3072, 512, 1024, 640], axes: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]] },
-    Face { tile: [0, 960, 1536, 448], axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] },
-    Face { tile: [1536, 960, 1536, 448], axes: [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]] },
+    Face { tile: [0, 0, 1536, 448], axes: [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]] },
+    Face { tile: [1536, 0, 1536, 448], axes: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]] },
+    Face { tile: [3072, 640, 1024, 256], axes: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]] },
+    Face { tile: [3072, 0, 1024, 640], axes: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]] },
+    Face { tile: [0, 448, 1536, 448], axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] },
+    Face { tile: [1536, 448, 1536, 448], axes: [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]] },
 ];
 
 /// The nearest distance along a face at which a caster is projected.
@@ -68,7 +52,7 @@ fn face_view(rows: Rows, vertices: &[[f32; 4]], tile: Tile) -> Option<View> {
 
 /// The low and high corners, in `(x / depth, y / depth, depth)`, of what of the triangles of `vertices` falls in the
 /// view of `rows`, the depths widened by [`DEPTH_SLACK`]; `None` when nothing does.
-pub(crate) fn extent(rows: &Rows, vertices: &[[f32; 4]]) -> Option<[[f32; 3]; 2]> {
+fn extent(rows: &Rows, vertices: &[[f32; 4]]) -> Option<[[f32; 3]; 2]> {
     let [mut low, mut high] = [[f32::MAX; 3], [f32::MIN; 3]];
     for triangle in vertices.as_chunks::<3>().0 {
         let mut polygon = Polygon::from_triangle(triangle.map(|[x, y, z, _]| transform(rows, [x, y, z])));
@@ -165,9 +149,19 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_that_appears_leaves_the_texels_under_the_others_in_place() {
+        // What rests on the floor keeps its shadow as it is when something else comes to stand on it.
+        let room = floor(0.0, 200.0);
+        let mut furnished = room.clone();
+        furnished.extend(floor(60.0, 30.0));
+        let [(_, before)] = faces(LIGHT, &room)[..] else { panic!("one face") };
+        let [(_, after)] = faces(LIGHT, &furnished)[..] else { panic!("one face") };
+        assert_eq!((before.rows, before.tile, before.fit[2]), (after.rows, after.tile, after.fit[2]));
+    }
+
+    #[test]
     fn the_tiles_lie_in_the_atlas_without_overlapping() {
-        let tiles: Vec<Tile> = FURNITURE_TILES.into_iter().chain(FACES.map(|face| face.tile)).collect();
-        assert_eq!(tiles.len(), MAX_RIGID_VIEWS);
+        let tiles = FACES.map(|face| face.tile);
         for (index, &[x, y, width, height]) in tiles.iter().enumerate() {
             assert!(x + width <= RIGID_ATLAS[0] && y + height <= RIGID_ATLAS[1], "tile {index} leaves the atlas");
             for &[ox, oy, ow, oh] in &tiles[index + 1..] {

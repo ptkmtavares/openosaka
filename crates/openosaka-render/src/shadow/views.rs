@@ -1,12 +1,8 @@
-//! Views of the light fitted to groups of shadow casters.
+//! Views of the light, and the ones fitted to groups of the casters that move.
 //!
-//! Each group of casters near each other gets a view that frames only its casters, so Osaka's shadow keeps fine texels
-//! even while an item she left across the room moves as well, and so does the shadow of a chair in a wide room. The
-//! casters that move and the ones that stand still have an atlas each and a [`CasterViews`] each. The ones that stand
-//! still are drawn whole into each of their views, and into the faces of a cube (`shell`) for the rest of the room, so a
-//! receiver reads a single view of them.
-
-use super::shell::{extent, face_views};
+//! Each group of moving casters near each other gets a view that frames only its casters, so Osaka's shadow keeps fine
+//! texels even while an item she left across the room moves as well. The casters that stand still are seen by the faces
+//! of a cube instead (`shell`).
 
 /// A view's rectangle in its atlas: the texel of its corner, then its width and height.
 pub(crate) type Tile = [u32; 4];
@@ -30,21 +26,10 @@ pub(crate) const MOVING_TILES: [Tile; 10] = [
     [768, 768, 256, 256],
 ];
 
-/// How a set of casters is split into views.
-pub(crate) struct Split {
-    /// The tiles of the groups, the ones for the largest groups first.
-    pub(crate) tiles: &'static [Tile],
-    /// Casters whose spheres come within this distance of each other, in room units, share a view. `None` keeps them
-    /// apart until the tiles run out.
-    pub(crate) merge_gap: Option<f32>,
-    /// The widest half-angle tangent a group may have, seen from the light. Wider casters get no view.
-    pub(crate) widest: f32,
-}
-
-/// The moving casters. Source of the merge gap: tuned by eye on debug captures of the base room, so the parts of one
-/// item, or of Osaka, share a view; with no original counterpart.
+/// Casters whose spheres come within this distance of each other, in room units, share a view. Source: tuned by eye on
+/// debug captures of the base room, so the parts of one item, or of Osaka, share a view; with no original counterpart.
 /// `casters_far_apart_get_views_of_their_own_and_close_ones_share_one` pins the two sides.
-pub(crate) const MOVING: Split = Split { tiles: &MOVING_TILES, merge_gap: Some(24.0), widest: f32::INFINITY };
+const MERGE_GAP: f32 = 24.0;
 
 /// The widest half-angle tangent of a view, for a light inside or beside its casters' sphere; a caster outside that
 /// cone casts no shadow. Source: tuned, with no original counterpart. A sphere of radius `r` seen from a distance `d`
@@ -128,13 +113,6 @@ impl View {
         }
     }
 
-    /// Stores the depths of everything of `vertices` that falls in the view, instead of those of its own group.
-    fn reach(&mut self, vertices: &[[f32; 4]]) {
-        if let Some([[_, _, near], [_, _, far]]) = extent(&self.rows, vertices) {
-            [self.fit[0], self.fit[1]] = stored_depth(near, far);
-        }
-    }
-
     /// Texels across one unit of `x / depth` and of `y / depth`, how finely the view samples the room.
     pub(crate) fn texels_per_tangent(&self) -> [f32; 2] {
         let [x, y, along] = self.rows;
@@ -176,19 +154,17 @@ struct Group {
     actor: bool,
 }
 
-/// A caster of the set: the group it belongs to, `None` for the ones too wide for a view, the box around it, and its
-/// first vertex and their count.
+/// A caster of the set: the group it belongs to, the box around it, and its first vertex and their count.
 #[derive(Clone, Copy)]
 struct Member {
-    group: Option<usize>,
+    group: usize,
     bounds: Bounds,
     first: u32,
     count: u32,
 }
 
-/// The views of one set of casters and the draws into them, with their scratch reused from frame to frame.
+/// The views of the moving casters and the draws into them, with their scratch reused from frame to frame.
 pub(crate) struct CasterViews {
-    split: Split,
     groups: Vec<Group>,
     members: Vec<Member>,
     views: Vec<View>,
@@ -196,11 +172,11 @@ pub(crate) struct CasterViews {
 }
 
 impl CasterViews {
-    pub(crate) fn new(split: Split) -> Self {
-        Self { split, groups: Vec::new(), members: Vec::new(), views: Vec::new(), draws: Vec::new() }
+    pub(crate) fn new() -> Self {
+        Self { groups: Vec::new(), members: Vec::new(), views: Vec::new(), draws: Vec::new() }
     }
 
-    /// The views: each group's, then the faces of the cube if [`Self::see_all`] added them.
+    /// The views, one for each group.
     pub(crate) fn views(&self) -> &[View] {
         &self.views
     }
@@ -210,7 +186,7 @@ impl CasterViews {
         &self.draws
     }
 
-    /// Groups `casters` and fits a view from `light` to each group that is not too wide for one.
+    /// Groups `casters` and fits a view from `light` to each group.
     pub(crate) fn update<'a>(&mut self, light: [f32; 3], casters: impl Iterator<Item = Caster<'a>>) {
         self.groups.clear();
         self.members.clear();
@@ -218,47 +194,24 @@ impl CasterViews {
         self.draws.clear();
         for Caster { vertices, first, actor } in casters {
             let bounds = caster_bounds(vertices);
-            let sphere = around(&bounds);
-            let group = (tangent(light, sphere) <= self.split.widest).then_some(self.groups.len());
-            if group.is_some() {
-                self.groups.push(Group { sphere, actor });
-            }
-            self.members.push(Member { group, bounds, first, count: vertices.len() as u32 });
+            self.members.push(Member { group: self.groups.len(), bounds, first, count: vertices.len() as u32 });
+            self.groups.push(Group { sphere: around(&bounds), actor });
         }
         while let Some((a, b)) = self.touching() {
             self.merge(a, b);
         }
-        while self.groups.len() > self.split.tiles.len() {
+        while self.groups.len() > MOVING_TILES.len() {
             let (a, b) = self.tightest();
-            if tangent(light, enclose(self.groups[a].sphere, self.groups[b].sphere)) <= self.split.widest {
-                self.merge(a, b);
-            } else {
-                self.remove(b, None);
-            }
+            self.merge(a, b);
         }
         self.largest_first();
-        for (index, (group, &tile)) in self.groups.iter().zip(self.split.tiles).enumerate() {
-            let boxes = self.members.iter().filter(|member| member.group == Some(index)).map(|member| &member.bounds);
+        for (index, (group, tile)) in self.groups.iter().zip(MOVING_TILES).enumerate() {
+            let boxes = self.members.iter().filter(|member| member.group == index).map(|member| &member.bounds);
             self.views.push(group_view(light, settle(group.sphere), boxes, tile));
         }
         for member in &self.members {
-            if let Some(group) = member.group {
-                push_draw(&mut self.draws, group, member);
-            }
+            push_draw(&mut self.draws, member);
         }
-    }
-
-    /// Adds a view for each face of the cube around `light` that `vertices`, the whole set, reach, and draws the whole set
-    /// into every view. A receiver then finds every caster between it and the light in any one view that holds it, and
-    /// the ones of the groups, which come first, have the finer texels.
-    pub(crate) fn see_all(&mut self, light: [f32; 3], vertices: &[[f32; 4]]) {
-        for view in &mut self.views {
-            view.reach(vertices);
-        }
-        self.views.extend(face_views(light, vertices));
-        self.draws.clear();
-        let count = vertices.len() as u32;
-        self.draws.extend((0..self.views.len() as u32).map(|view| ViewDraw { view, first: 0, count }));
     }
 
     /// Orders the groups so the actor's comes first and the widest others follow, which are the views with the large
@@ -276,23 +229,22 @@ impl CasterViews {
             if best != first {
                 self.groups.swap(first, best);
                 for member in &mut self.members {
-                    if member.group == Some(first) {
-                        member.group = Some(best);
-                    } else if member.group == Some(best) {
-                        member.group = Some(first);
+                    if member.group == first {
+                        member.group = best;
+                    } else if member.group == best {
+                        member.group = first;
                     }
                 }
             }
         }
     }
 
-    /// Two groups, both the actor's or neither, whose spheres come within [`Split::merge_gap`], the first index lower.
+    /// Two groups, both the actor's or neither, whose spheres come within [`MERGE_GAP`], the first index lower.
     fn touching(&self) -> Option<(usize, usize)> {
-        let gap = self.split.merge_gap?;
         for (a, first) in self.groups.iter().enumerate() {
             for (b, second) in self.groups.iter().enumerate().skip(a + 1) {
                 if first.actor == second.actor
-                    && distance(first.sphere, second.sphere) <= first.sphere[3] + second.sphere[3] + gap
+                    && distance(first.sphere, second.sphere) <= first.sphere[3] + second.sphere[3] + MERGE_GAP
                 {
                     return Some((a, b));
                 }
@@ -321,26 +273,21 @@ impl CasterViews {
     fn merge(&mut self, a: usize, b: usize) {
         let (first, second) = (self.groups[a], self.groups[b]);
         self.groups[a] = Group { sphere: enclose(first.sphere, second.sphere), actor: first.actor || second.actor };
-        self.remove(b, Some(a));
-    }
-
-    /// Removes group `index` and gives its members to `heir`, a lower group, or leaves them without a view.
-    fn remove(&mut self, index: usize, heir: Option<usize>) {
         let last = self.groups.len() - 1;
-        self.groups.swap_remove(index);
+        self.groups.swap_remove(b);
         for member in &mut self.members {
-            if member.group == Some(index) {
-                member.group = heir;
-            } else if member.group == Some(last) {
-                member.group = Some(index);
+            if member.group == b {
+                member.group = a;
+            } else if member.group == last {
+                member.group = b;
             }
         }
     }
 }
 
-/// Adds the run of `member` to the draws into `view`, in one draw with the last when it follows it.
-fn push_draw(draws: &mut Vec<ViewDraw>, view: usize, member: &Member) {
-    let view = view as u32;
+/// Adds the run of `member` to the draws into its group's view, in one draw with the last when it follows it.
+fn push_draw(draws: &mut Vec<ViewDraw>, member: &Member) {
+    let view = member.group as u32;
     match draws.last_mut() {
         Some(last) if last.view == view && last.first + last.count == member.first => last.count += member.count,
         _ => draws.push(ViewDraw { view, first: member.first, count: member.count }),
@@ -570,12 +517,12 @@ mod tests {
     }
 
     /// The views of one triangle for each `(x, width, actor)`, 20 high and starting at `x`, and the group of each.
-    fn views(split: Split, casters: &[(f32, f32, bool)]) -> (CasterViews, Vec<Option<usize>>) {
+    fn views(casters: &[(f32, f32, bool)]) -> (CasterViews, Vec<usize>) {
         let vertices: Vec<[[f32; 4]; 3]> = casters
             .iter()
             .map(|&(x, width, _)| [[x, 0.0, 0.0, 1.0], [x + width, 0.0, 0.0, 1.0], [x, 20.0, 0.0, 1.0]])
             .collect();
-        let mut views = CasterViews::new(split);
+        let mut views = CasterViews::new();
         let casters = vertices.iter().zip(casters).enumerate();
         let casters = casters.map(|(i, (vertices, &(_, _, actor)))| Caster { vertices, first: 3 * i as u32, actor });
         views.update(LIGHT, casters);
@@ -585,7 +532,7 @@ mod tests {
 
     #[test]
     fn casters_far_apart_get_views_of_their_own_and_close_ones_share_one() {
-        let (views, _) = views(MOVING, &[(0.0, 20.0, false), (250.0, 20.0, false), (15.0, 20.0, false)]);
+        let (views, _) = views(&[(0.0, 20.0, false), (250.0, 20.0, false), (15.0, 20.0, false)]);
         assert_eq!(views.views().len(), 2);
         let draw = |view, first| ViewDraw { view, first, count: 3 };
         assert_eq!(views.draws(), [draw(0, 0), draw(1, 3), draw(0, 6)]);
@@ -593,52 +540,24 @@ mod tests {
 
     #[test]
     fn the_actors_parts_keep_a_view_apart_from_items_beside_them() {
-        let (_, groups) = views(MOVING, &[(0.0, 10.0, true), (3.0, 10.0, false), (6.0, 10.0, true)]);
-        assert_eq!(groups, [Some(0), Some(1), Some(0)]);
+        let (_, groups) = views(&[(0.0, 10.0, true), (3.0, 10.0, false), (6.0, 10.0, true)]);
+        assert_eq!(groups, [0, 1, 0]);
     }
 
     #[test]
     fn the_actors_group_takes_the_first_tile_even_when_a_wider_item_moves() {
-        let (views, groups) = views(MOVING, &[(300.0, 80.0, false), (0.0, 10.0, true)]);
-        assert_eq!(groups, [Some(1), Some(0)]);
+        let (views, groups) = views(&[(300.0, 80.0, false), (0.0, 10.0, true)]);
+        assert_eq!(groups, [1, 0]);
         assert_eq!(views.views()[0].tile, MOVING_TILES[0]);
     }
 
     #[test]
     fn running_out_of_tiles_merges_items_but_never_one_with_the_actor() {
         let crowd: Vec<_> = (0..MOVING_TILES.len() + 3).map(|i| (i as f32 * 100.0, 10.0, i == 0)).collect();
-        let (views, groups) = views(MOVING, &crowd);
+        let (views, groups) = views(&crowd);
         assert_eq!(views.views().len(), MOVING_TILES.len());
         assert_eq!(groups.iter().filter(|group| **group == groups[0]).count(), 1, "only her part is in her view");
         assert_eq!(views.draws().iter().map(|draw| draw.count).sum::<u32>(), 3 * crowd.len() as u32);
-    }
-
-    #[test]
-    fn a_caster_too_wide_gets_no_view_and_the_others_do() {
-        let split = Split { tiles: &MOVING_TILES[..2], merge_gap: None, widest: 0.4 };
-        let (views, groups) = views(split, &[(-400.0, 800.0, false), (100.0, 20.0, false), (125.0, 20.0, false)]);
-        assert_eq!(groups[0], None);
-        assert!(groups[1].is_some() && groups[2].is_some() && groups[1] != groups[2], "{groups:?}");
-        assert_eq!(views.views().len(), 2);
-    }
-
-    #[test]
-    fn a_view_of_the_whole_set_stores_the_depth_of_every_caster_in_it() {
-        let small = [[90.0, 100.0, 0.0, 1.0], [110.0, 100.0, 0.0, 1.0], [90.0, 120.0, 0.0, 1.0]];
-        let wide = [[-900.0, 0.0, -900.0, 1.0], [900.0, 0.0, -900.0, 1.0], [0.0, 0.0, 900.0, 1.0]];
-        let vertices = [small, wide].concat();
-        let mut views = CasterViews::new(Split { tiles: &MOVING_TILES[..2], merge_gap: None, widest: 0.4 });
-        let casters = [&small, &wide].into_iter().zip([0, 3]);
-        views.update(LIGHT, casters.map(|(vertices, first)| Caster { vertices, first, actor: false }));
-        views.see_all(LIGHT, &vertices);
-        assert!(views.views().len() > 1, "the small caster's view and the faces the wide one reaches");
-        let whole = |view| ViewDraw { view, first: 0, count: 6 };
-        assert_eq!(views.draws(), (0..views.views().len() as u32).map(whole).collect::<Vec<_>>());
-        // The floor on the ray through the small caster lies far behind it, and is still told apart from the empty map.
-        let view = views.views()[0];
-        let stored = |p: [f32; 3]| view.fit[0] + view.fit[1] / project(&view.rows, p)[2];
-        let (near, far) = (stored([95.0, 105.0, 0.0]), stored([146.0, 0.0, 0.0]));
-        assert!(near > far && far > 1e-4 && near <= 1.0, "{near} and {far}");
     }
 
     #[test]

@@ -10,7 +10,7 @@ use super::{
     ambient::{VOLUME, volume_bytes},
     maps::DEPTH_BYTES,
     shell::RIGID_ATLAS,
-    views::{CasterViews, MOVING_ATLAS},
+    views::{MOVING_ATLAS, View},
 };
 use crate::{RenderError, context::GpuContext};
 
@@ -37,13 +37,13 @@ pub struct AtlasStats {
 }
 
 impl AtlasStats {
-    fn new(vertices: usize, size: [u32; 2], views: &CasterViews) -> Self {
-        let views = views.views().iter();
+    fn new(vertices: usize, size: [u32; 2], views: &[View]) -> Self {
         Self {
             vertices,
             size,
             bytes: u64::from(size[0]) * u64::from(size[1]) * DEPTH_BYTES,
             views: views
+                .iter()
                 .map(|view| ViewStats { tile: view.tile, texels_per_tangent: view.texels_per_tangent() })
                 .collect(),
         }
@@ -55,8 +55,7 @@ impl AtlasStats {
 pub struct ShadowStats {
     /// The light the maps were drawn for; `None` before a frame with a light.
     pub light: Option<[f32; 3]>,
-    /// The atlas of the casters that stand still: the views of the furniture, then the cube faces for
-    /// the rest of the room.
+    /// The atlas of the casters that stand still: the faces of the cube around the light that they reach.
     pub rigid: AtlasStats,
     /// How many times the rigid atlas was drawn: it is drawn again only when the rigid set or the light changes.
     pub rigid_draws: u64,
@@ -100,7 +99,7 @@ impl ShadowPass {
             light: self.light,
             rigid: AtlasStats::new(triangles.rigid.len(), RIGID_ATLAS, &self.rigid_views),
             rigid_draws: self.maps.rigid_draws(),
-            moving: AtlasStats::new(moving, [MOVING_ATLAS; 2], &self.moving_views),
+            moving: AtlasStats::new(moving, [MOVING_ATLAS; 2], self.moving_views.views()),
             volume: VOLUME.map(|side| side as u32),
             volume_bytes: volume_bytes(),
         }

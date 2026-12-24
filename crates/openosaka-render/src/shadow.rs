@@ -18,8 +18,8 @@ use self::{
     frame::{FrameBytes, SHADOW_FRAME_BYTES},
     maps::{FrameCasters, SceneMaps},
     mesh::RigidMesh,
-    shell::FURNITURE,
-    views::{Caster, CasterViews, MOVING},
+    shell::face_views,
+    views::{Caster, CasterViews, View},
 };
 use crate::RenderError;
 
@@ -99,7 +99,7 @@ pub(crate) struct ShadowPass {
     /// Whether the maps can be read back (`SceneQuality::inspect_shadows`).
     inspectable: bool,
     /// The views of the casters that stand still, and the rigid set and light they were made for.
-    rigid_views: CasterViews,
+    rigid_views: Vec<View>,
     rigid_views_for: Option<(u64, [u32; 3])>,
     moving_views: CasterViews,
     frame: FrameBytes,
@@ -119,9 +119,9 @@ impl ShadowPass {
             maps: SceneMaps::new(device, inspectable),
             ambient: AmbientVolume::new(device, inspectable),
             inspectable,
-            rigid_views: CasterViews::new(FURNITURE),
+            rigid_views: Vec::new(),
             rigid_views_for: None,
-            moving_views: CasterViews::new(MOVING),
+            moving_views: CasterViews::new(),
             frame: FrameBytes::new(),
             generation: 0,
             pending: false,
@@ -171,9 +171,8 @@ impl ShadowPass {
         self.mesh.update(device, queue, &triangles.rigid, rigid_key)?;
         let views_for = (rigid_key, light.map(f32::to_bits));
         if self.rigid_views_for != Some(views_for) {
-            let casters = triangles.rigid_spans.iter().map(|span| caster(&triangles.rigid, 0, span));
-            self.rigid_views.update(light, casters);
-            self.rigid_views.see_all(light, &triangles.rigid);
+            self.rigid_views.clear();
+            self.rigid_views.extend(face_views(light, &triangles.rigid));
             self.rigid_views_for = Some(views_for);
         }
         // The frame uploads the moved casters after the deforming ones.
@@ -197,7 +196,7 @@ impl ShadowPass {
         self.frame.set_light(light);
         self.frame.set_eye([eye(0), eye(4), eye(8)]);
         self.frame.set_ambient(placement.origin, placement.scale);
-        self.frame.set_views(self.rigid_views.views(), self.moving_views.views());
+        self.frame.set_views(&self.rigid_views, self.moving_views.views());
         self.light = Some(light);
         self.shared_frame = key;
         self.moving_dirty = true;
