@@ -645,10 +645,8 @@ fn writable_output<'a>(current: &'a mut Arc<Vec<u8>>, spares: &mut Vec<Arc<Vec<u
 }
 
 fn write_vertex_vector(output: &mut [u8], offset: usize, value: Vec3) {
-    for (axis, scalar) in value.into_iter().enumerate() {
-        let start = offset + axis * 4;
-        output[start..start + 4].copy_from_slice(&scalar.to_le_bytes());
-    }
+    let bytes = value.map(f32::to_le_bytes);
+    output[offset..offset + size_of_val(&bytes)].copy_from_slice(bytes.as_flattened());
 }
 
 #[cfg(test)]
