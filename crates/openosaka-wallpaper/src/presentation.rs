@@ -7,7 +7,10 @@
 //! first: every presenter drops before the GPU pool whose device it uses.
 use std::{
     error::Error,
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -98,6 +101,9 @@ pub(crate) struct Surface {
     /// Index into `Presentation::pool` of the context `presenter` belongs to.
     context: usize,
     pub(crate) window: Option<Arc<Window>>,
+    /// The window's size in physical pixels, from its creation and its `Resized` events: asking an X11 window for it is
+    /// a round trip to the server, too much for every frame.
+    size: PhysicalSize<u32>,
     /// The monitor name, for the log lines.
     name: String,
     /// Another window hides the whole output. The output is not drawn while `wallpaper.pause_on_fullscreen` is on.
@@ -106,7 +112,13 @@ pub(crate) struct Surface {
 
 impl Surface {
     pub(crate) fn new(name: String) -> Self {
-        Self { presenter: None, context: 0, window: None, name, covered: false }
+        Self { presenter: None, context: 0, window: None, size: PhysicalSize::new(0, 0), name, covered: false }
+    }
+
+    /// Gives the output its window.
+    pub(crate) fn open(&mut self, window: Window) {
+        self.size = window.inner_size();
+        self.window = Some(Arc::new(window));
     }
 
     /// The presenter with the name its warnings carry.
@@ -119,6 +131,16 @@ impl Surface {
 struct TrayConfig<N: 'static> {
     proxy: Proxy<N>,
     options: TrayOptions,
+}
+
+/// What the frontend shares with the pass thread.
+#[derive(Clone, Copy)]
+struct PassLink<'a, 's> {
+    shared: &'a Shared<'s>,
+    /// Origin of the pass clock (`present_due_us` is relative to it).
+    start: Instant,
+    /// Set while presentation is paused: the passes that run on then have nothing to tell the event loop.
+    paused: &'a AtomicBool,
 }
 
 /// The shared state and decisions of a winit wallpaper frontend.
@@ -138,9 +160,7 @@ pub(crate) struct Presentation<'a, 's, N: 'static> {
     dirty: bool,
     display: OwnedDisplayHandle,
     assets: &'s SceneAssets,
-    shared: &'a Shared<'s>,
-    /// The pass clock's origin (`present_due_us` is relative to it).
-    start: Instant,
+    link: PassLink<'a, 's>,
     /// The frame drawn last; redrawn after a resize or a resume until a newer one is published.
     frame: Option<Frame<'s>>,
     output: OutputSettings,
@@ -166,6 +186,7 @@ pub(crate) fn host<N: Send + 'static>(
     frontend: impl for<'a, 's> FnOnce(Presentation<'a, 's, N>, EventLoop<Event<N>>) -> Result<Outcome, EventLoopError>,
 ) -> Result<bool, Box<dyn Error>> {
     let shared = Shared::new(false);
+    let paused = AtomicBool::new(false);
     shared.set_speed_milli(run.settings.game.speed_milli);
     shared.set_present_interval(run.min_interval());
     let start = Instant::now();
@@ -185,8 +206,10 @@ pub(crate) fn host<N: Send + 'static>(
                 }
             })
         });
+        let paused = &paused;
         let notify = move |wake: Wake| {
             let event = match wake {
+                Wake::Pass if paused.load(Ordering::Relaxed) => return true,
                 Wake::Pass => Event::Pass,
                 Wake::PauseApplied { .. } | Wake::CommandApplied { .. } => return true,
                 Wake::SettingsApplied(applied) => Event::SettingsApplied(applied),
@@ -195,8 +218,9 @@ pub(crate) fn host<N: Send + 'static>(
             proxy.lock().is_ok_and(|proxy| proxy.send_event(event).is_ok())
         };
         let pass = spawn_passes(scope, input, &shared, notify, start, None, Level::Background)?;
+        let link = PassLink { shared: &shared, start, paused };
         let mut presentation =
-            Presentation::new(run, event_loop.owned_display_handle(), &shared, start, assets, viewport, tray_config);
+            Presentation::new(run, event_loop.owned_display_handle(), link, assets, viewport, tray_config);
         presentation.reload = reload;
         presentation._watch = watch;
         let (switch, frontend): (bool, Result<(), Box<dyn Error>>) = match frontend(presentation, event_loop) {
@@ -213,8 +237,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
     fn new(
         run: &Run,
         display: OwnedDisplayHandle,
-        shared: &'a Shared<'s>,
-        start: Instant,
+        link: PassLink<'a, 's>,
         assets: &'s SceneAssets,
         viewport: (u32, u32),
         tray_config: Option<TrayConfig<N>>,
@@ -232,8 +255,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             dirty: false,
             display,
             assets,
-            shared,
-            start,
+            link,
             frame: None,
             output: OutputSettings {
                 canvas: viewport,
@@ -284,7 +306,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             }
         });
         if let Some(tray) = &self.tray {
-            tray.set_speed(self.shared.speed_milli());
+            tray.set_speed(self.link.shared.speed_milli());
         }
     }
 
@@ -304,14 +326,14 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 event_loop.exit();
             }
             Event::Speed(milli) => {
-                self.shared.set_speed_milli(milli);
+                self.link.shared.set_speed_milli(milli);
                 if let Some(tray) = &self.tray {
                     tray.set_speed(milli);
                 }
             }
             Event::SettingsChanged => {
                 if let Some(reload) = &mut self.reload
-                    && let Some(reloaded) = self.shared.read_settings(reload, openosaka_config::Pacing::Modern)
+                    && let Some(reloaded) = self.link.shared.read_settings(reload, openosaka_config::Pacing::Modern)
                 {
                     if let (Some(milli), Some(tray)) = (reloaded.speed, &self.tray) {
                         tray.set_speed(milli);
@@ -336,45 +358,22 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                     }
                     apply_input(&mut changes, mouse.as_deref_mut());
                     if !changes.world.is_empty()
-                        && let Err(error) = self.shared.send_settings(changes.settings, changes.world)
+                        && let Err(error) = self.link.shared.send_settings(changes.settings, changes.world)
                     {
                         openosaka_runtime::warning!("startup", "cannot apply settings: {error}");
                     }
                 }
             }
             Event::SettingsApplied(applied) => {
-                if applied.changes.iter().any(|change| change.name == "display.resolution") {
-                    if let Some(to) = self.shared.take_reprojection()
-                        && let Some(frame) = self.frame.as_mut()
-                    {
-                        to.apply(frame);
-                    }
-                    match openosaka_runtime::window_size_for(
-                        i32::from(applied.settings.resolution.unwrap_or(openosaka_config::DEFAULT_WINDOW_CONFIG)),
-                        false,
-                    ) {
-                        Ok(canvas) => {
-                            self.output.canvas = canvas;
-                            if let Some(mouse) = mouse {
-                                mouse.set_canvas(canvas, self.visual.ui_viewport(canvas));
-                            }
-                            for output in outputs.iter_mut() {
-                                let surface = output.as_mut();
-                                if let Some(presenter) = &mut surface.presenter
-                                    && let Err(error) = presenter.set_canvas(canvas)
-                                {
-                                    openosaka_runtime::warning!(
-                                        "startup",
-                                        "cannot apply canvas on {}: {error}",
-                                        surface.name
-                                    );
-                                }
-                            }
-                            self.dirty = true;
-                        }
-                        Err(error) => openosaka_runtime::warning!("startup", "cannot apply canvas: {error}"),
-                    }
-                }
+                self.dirty |= apply_canvas(
+                    &applied,
+                    self.link.shared,
+                    self.frame.as_mut(),
+                    &mut self.output,
+                    self.visual,
+                    mouse,
+                    outputs.iter_mut().map(|output| output.as_mut().presented_by()),
+                );
             }
             Event::Notice(notice) => return Some(notice),
         }
@@ -383,6 +382,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
 
     /// An output's window changed size: its presenter follows and the frame is drawn again.
     pub(crate) fn resized(&mut self, surface: &mut Surface, size: PhysicalSize<u32>) {
+        surface.size = size;
         if size.width == 0 || size.height == 0 {
             return;
         }
@@ -447,7 +447,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         self.apply_cap();
         let paused = self.paused();
         if let Some(hint) = output_hint(drawable, &mut self.unavailable) {
-            self.shared.set_present_due_us(if drawable && paused.is_some() { u64::MAX } else { hint });
+            self.link.shared.set_present_due_us(if drawable && paused.is_some() { u64::MAX } else { hint });
             if drawable {
                 self.dirty = true;
             } else {
@@ -472,8 +472,8 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         if drawable && self.paused().is_none() {
             match self.pacer.due() {
                 Some(due) if due > now => {
-                    let micros = due.saturating_duration_since(self.start).as_micros();
-                    self.shared.set_present_due_us(u64::try_from(micros).unwrap_or(u64::MAX));
+                    let micros = due.saturating_duration_since(self.link.start).as_micros();
+                    self.link.shared.set_present_due_us(u64::try_from(micros).unwrap_or(u64::MAX));
                 }
                 due if stalled(due, now) => self.recover_stall(now),
                 _ => {}
@@ -496,7 +496,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 "wallpaper presentation stalled for {late:?}; building every frame until it presents again"
             );
         }
-        self.shared.set_present_due_us(0);
+        self.link.shared.set_present_due_us(0);
     }
 
     /// Applies a change of the pause: logs it, tells the pass thread, and drops the GPU when the reason asks for it (not
@@ -509,10 +509,12 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
                 if release_gpu {
                     self.release_gpu(outputs);
                 }
-                self.shared.set_present_due_us(u64::MAX);
+                self.link.paused.store(true, Ordering::Relaxed);
+                self.link.shared.set_present_due_us(u64::MAX);
             }
             PauseChange::Resumed => {
-                self.shared.set_present_due_us(0);
+                self.link.paused.store(false, Ordering::Relaxed);
+                self.link.shared.set_present_due_us(0);
                 self.dirty = true;
             }
         }
@@ -524,9 +526,9 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
     fn apply_cap(&mut self) {
         let Some(change) = self.throttle.update_cap() else { return };
         self.pacer.set_interval(change.interval);
-        self.shared.set_present_interval(change.interval);
+        self.link.shared.set_present_interval(change.interval);
         if change.lifted {
-            self.shared.set_present_due_us(0);
+            self.link.shared.set_present_due_us(0);
         }
         eprintln!("{change}");
     }
@@ -550,7 +552,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
 
     /// Draws the newest published frame on every output that shows; skips when nothing changed.
     fn draw<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) -> Result<(), String> {
-        let fresh = self.shared.take();
+        let fresh = self.link.shared.take();
         let changed = fresh.is_some() || self.dirty;
         if let Some(frame) = fresh {
             self.stats.updates(frame.updates);
@@ -562,7 +564,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         for output in outputs {
             let output = output.as_mut();
             let Some(window) = output.window.as_ref() else { continue };
-            let size = window.inner_size();
+            let size = output.size;
             if size.width == 0 || size.height == 0 || (output.covered && skip_covered) {
                 continue;
             }
@@ -623,7 +625,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             self.warm = true;
             self.recovering = false;
             self.pacer.presented(Instant::now());
-            self.shared.presented.fetch_add(1, Ordering::Relaxed);
+            self.link.shared.presented.fetch_add(1, Ordering::Relaxed);
             self.stats.present();
         }
         Ok(())

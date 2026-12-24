@@ -172,7 +172,7 @@ impl<'a, 's> App<'a, 's> {
                 "wallpaper window on {} {}x{} at ({}, {})",
                 monitor.name, monitor.size.width, monitor.size.height, monitor.position.x, monitor.position.y
             );
-            output.surface.window = Some(Arc::new(window));
+            output.surface.open(window);
         }
         self.presentation.want_redraw();
         Ok(())

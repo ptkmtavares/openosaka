@@ -212,7 +212,7 @@ impl<'a, 's> App<'a, 's> {
                 rect.top
             );
             output.hwnd = hwnd;
-            output.surface.window = Some(Arc::new(window));
+            output.surface.open(window);
         }
         self.presentation.want_redraw();
         Ok(())
