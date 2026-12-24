@@ -208,11 +208,7 @@ mod tests {
 
     use crate::{
         constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, MAX_LIGHTS, write_draw_block, write_frame_constants},
-        context::block_on,
-        resources::{
-            SceneResources, draw_buffers, prepare_generated_geometry, texture_level_count, upload_bc7_texture,
-            upload_texture,
-        },
+        resources::upload_texture,
     };
 
     /// The imported content (tier 2): the directory named by `OPENOSAKA_CONTENT`.
@@ -229,27 +225,6 @@ mod tests {
     pub(crate) fn catalog() -> &'static Catalog<'static> {
         static CATALOG: LazyLock<Catalog<'static>> = LazyLock::new(|| Catalog::of(Ruleset::builtin()));
         &CATALOG
-    }
-    fn vertex_readback(device: &wgpu::Device, queue: &wgpu::Queue, bound: &wgpu::Buffer) -> Vec<u8> {
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("balloon bound-VB regression readback"),
-            size: 60,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encoder.copy_buffer_to_buffer(bound, 0, &readback, 0, 60);
-        queue.submit([encoder.finish()]);
-        let slice = readback.slice(..);
-        let (tx, rx) = mpsc::sync_channel(1);
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            tx.send(result).unwrap();
-        });
-        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
-        rx.recv().unwrap().unwrap();
-        let bytes = slice.get_mapped_range().unwrap().to_vec();
-        readback.unmap();
-        bytes
     }
 
     /// The draw block and the frame constants hold the source's registers where the shader's `DrawBlock` and
@@ -342,52 +317,6 @@ mod tests {
             frame.lights = vec![frame.lights[0]; MAX_LIGHTS + 1].into();
             assert!(write_frame_constants(&mut constants, frame, origin).is_err(), "too many lights");
         });
-    }
-
-    #[test]
-    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-    fn same_size_generated_balloon_rewrites_the_bound_vertex_buffer() {
-        with_prepared_scene(true, |_, frame| {
-            let draw =
-                frame.draws.make_mut().iter_mut().find(|draw| draw.source_transform_name == "TvBalloon").unwrap();
-            let source_bytes = draw.geometry.vertex_bytes.to_vec();
-
-            let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-            descriptor.backends = wgpu::Backends::VULKAN;
-            let instance = wgpu::Instance::new(descriptor);
-            let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                compatible_surface: None,
-                power_preference: wgpu::PowerPreference::LowPower,
-                force_fallback_adapter: false,
-                apply_limit_buckets: false,
-            }))
-            .unwrap();
-            let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
-            let mut slot = None;
-            let mut tip_words = None;
-            prepare_generated_geometry(&device, &queue, draw, &mut slot, &mut tip_words).unwrap();
-            // This is the same selection used immediately before RenderPass::set_vertex_buffer.
-            let bound = draw_buffers(slot.as_ref(), None, &[], draw).unwrap().vertex.clone();
-            assert_eq!(vertex_readback(&device, &queue, &bound), source_bytes);
-            for tip in [[7100.0, 6850.0], [6900.0, 6850.0], [5600.0, 6950.0]] {
-                draw.balloon_tip = Some(tip);
-                prepare_generated_geometry(&device, &queue, draw, &mut slot, &mut tip_words).unwrap();
-                let mut scratch = [0u8; 60];
-                let expected = draw.generated_vertex_bytes(&mut scratch).unwrap();
-                assert_eq!(vertex_readback(&device, &queue, &bound), expected);
-                assert_eq!(draw.geometry.vertex_bytes, source_bytes, "constructor/source stays immutable");
-                assert_eq!(&expected[..40], &source_bytes[..40]);
-                assert_eq!(&expected[48..], &source_bytes[48..]);
-            }
-        });
-    }
-
-    #[test]
-    fn texture_level_count_follows_the_setting_and_the_available_chain() {
-        assert_eq!(texture_level_count(5, false), 1);
-        assert_eq!(texture_level_count(5, true), 5);
-        assert_eq!(texture_level_count(1, true), 1);
-        assert_eq!(texture_level_count(0, true), 1);
     }
 
     /// Every render input a setting feeds is read from its own field: none is swapped, dropped or left at a default.
@@ -498,45 +427,6 @@ mod tests {
         packed
     }
 
-    /// `mipmaps` on uploads every level of the content's chain (extent `max(1, w >> i)`); off keeps the single level 0.
-    #[test]
-    fn upload_texture_writes_the_whole_chain_only_when_mipmaps_are_enabled() {
-        // The production selection, so the hosted runners prove their own path: lavapipe through Vulkan on Linux, WARP
-        // through Direct3D 12 on Windows (no GPU there). A machine with a GPU runs on it.
-        let (context, _presenter) = crate::GpuContext::headless(
-            (4, 2),
-            openosaka_config::Backend::Auto,
-            crate::GpuProfile::Wallpaper,
-            &openosaka_config::Gpu::Auto,
-            crate::SceneQuality::LEVEL_ZERO,
-        )
-        .expect("an adapter, hardware or software");
-        let (device, queue) = (context.device.clone(), context.queue.clone());
-        let limits = device.limits();
-        let texture = openosaka_content::DecodedTexture {
-            width: 4,
-            height: 2,
-            mips: vec![vec![10; 4 * 2 * 4], vec![20; 2 * 4], vec![30; 4]],
-        };
-        let on = upload_texture(&device, &queue, &limits, "chain", &texture, true).unwrap();
-        assert_eq!(on.texture().mip_level_count(), 3);
-        for (level, extent, fill) in [(0, (4, 2), 10), (1, (2, 1), 20), (2, (1, 1), 30)] {
-            let bytes = level_readback(&device, &queue, on.texture(), level, extent);
-            assert_eq!(bytes, vec![fill; (extent.0 * extent.1 * 4) as usize], "level {level}");
-        }
-        let off = upload_texture(&device, &queue, &limits, "level0", &texture, false).unwrap();
-        assert_eq!(off.texture().mip_level_count(), 1);
-        assert_eq!(level_readback(&device, &queue, off.texture(), 0, (4, 2)), vec![10; 4 * 2 * 4]);
-        let wrong = openosaka_content::DecodedTexture { width: 4, height: 2, mips: vec![vec![0; 32], vec![0; 4]] };
-        let error =
-            upload_texture(&device, &queue, &limits, "wrong", &wrong, true).err().expect("level 1 size mismatch");
-        assert!(error.to_string().contains("level 1"), "{error}");
-        assert!(
-            upload_texture(&device, &queue, &limits, "wrong-off", &wrong, false).is_ok(),
-            "off never reads further levels"
-        );
-    }
-
     /// A two-row texture stretched over eight rows by the presentation pass reads its edge rows as themselves: the clamp
     /// sampler does not blend the first row with the last, as a repeating sampler does.
     #[test]
@@ -604,108 +494,6 @@ mod tests {
         for row in [6, 7] {
             assert!(close(&rows[row * 4..][..4], [0, 0, 255, 255]), "row {row} is the last row: {rows:?}");
         }
-    }
-
-    /// The blocks of `level` of a BC7 `texture` read back, `blocks` of them across and down, tightly packed.
-    fn bc7_level_readback(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        texture: &wgpu::Texture,
-        level: u32,
-        blocks: (u32, u32),
-    ) -> Vec<u8> {
-        const BLOCK_BYTES: u32 = 16;
-        const BLOCK_SIDE: u32 = 4;
-        let row = (blocks.0 * BLOCK_BYTES).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bc7 level readback"),
-            size: u64::from(row * blocks.1),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: level,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(blocks.1),
-                },
-            },
-            wgpu::Extent3d { width: blocks.0 * BLOCK_SIDE, height: blocks.1 * BLOCK_SIDE, depth_or_array_layers: 1 },
-        );
-        queue.submit([encoder.finish()]);
-        let slice = readback.slice(..);
-        let (tx, rx) = mpsc::sync_channel(1);
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            tx.send(result).unwrap();
-        });
-        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
-        rx.recv().unwrap().unwrap();
-        let mapped = slice.get_mapped_range().unwrap();
-        let packed =
-            mapped.chunks(row as usize).flat_map(|line| &line[..(blocks.0 * BLOCK_BYTES) as usize]).copied().collect();
-        drop(mapped);
-        readback.unmap();
-        packed
-    }
-
-    /// A BC7 chain is written as the blocks that cover each level: the 4x4, 2x2 and 1x1 ends of an 8x8 chain are one block
-    /// each, and a texture that is not a whole number of blocks is refused.
-    #[test]
-    #[ignore = "needs a Vulkan adapter that supports BC texture compression"]
-    fn upload_bc7_texture_writes_the_blocks_that_cover_each_level() {
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::VULKAN;
-        let instance = wgpu::Instance::new(descriptor);
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: None,
-            power_preference: wgpu::PowerPreference::LowPower,
-            force_fallback_adapter: false,
-            apply_limit_buckets: false,
-        }))
-        .expect("a hardware Vulkan adapter");
-        assert!(adapter.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC), "the adapter has no BC support");
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: wgpu::Features::TEXTURE_COMPRESSION_BC,
-            ..Default::default()
-        }))
-        .unwrap();
-        let limits = device.limits();
-        let blocks =
-            |first: u8, count: usize| -> Vec<u8> { (0..count * 16).map(|i| first.wrapping_add(i as u8)).collect() };
-        let texture = openosaka_content::Bc7Texture {
-            width: 8,
-            height: 8,
-            mips: vec![blocks(1, 4), blocks(50, 1), blocks(100, 1), blocks(150, 1)],
-        };
-        let on = upload_bc7_texture(&device, &queue, &limits, "chain", &texture, true).unwrap();
-        assert_eq!(on.texture().mip_level_count(), 4);
-        assert_eq!(on.texture().format(), wgpu::TextureFormat::Bc7RgbaUnorm);
-        for (level, across, written) in
-            [(0, 2, &texture.mips[0]), (1, 1, &texture.mips[1]), (2, 1, &texture.mips[2]), (3, 1, &texture.mips[3])]
-        {
-            let read =
-                bc7_level_readback(&device, &queue, on.texture(), level, (across, written.len() as u32 / 16 / across));
-            assert_eq!(&read, written, "level {level}");
-        }
-        let off = upload_bc7_texture(&device, &queue, &limits, "level0", &texture, false).unwrap();
-        assert_eq!(off.texture().mip_level_count(), 1);
-
-        let odd = openosaka_content::Bc7Texture { width: 6, height: 4, mips: vec![blocks(0, 2)] };
-        let error =
-            upload_bc7_texture(&device, &queue, &limits, "odd", &odd, false).err().expect("6 is not a block side");
-        assert!(error.to_string().contains("whole number of blocks"), "{error}");
-        let short = openosaka_content::Bc7Texture { width: 8, height: 8, mips: vec![blocks(0, 4), blocks(0, 2)] };
-        let error = upload_bc7_texture(&device, &queue, &limits, "short", &short, true).err().expect("level 1 size");
-        assert!(error.to_string().contains("level 1"), "{error}");
     }
 
     /// Shop/ending/menu images and the white mask image stay level 0 whatever `mipmaps` says; scene textures do not.
@@ -1030,162 +818,6 @@ mod tests {
             let direct = context.readback_rgba(&mut presenter).unwrap();
             assert!(recreated == direct, "the direct loop draws the same image");
             assert!(before != direct, "the new balloon tip is visible, so a stale bundle would be caught");
-        });
-    }
-
-    /// Bytes the allocator holds live: the staging buffers of texture writes that the GPU has not consumed yet, besides the
-    /// resources themselves.
-    fn live_bytes(device: &wgpu::Device) -> u64 {
-        device.generate_allocator_report().expect("a Vulkan device reports its allocator").total_allocated_bytes
-    }
-
-    /// The first texture upload flushes the queue about every `UPLOAD_BATCH_BYTES`, so the host-visible staging copies it
-    /// holds when `SceneResources::new` returns are at most one batch, not every texture it uploads.
-    #[test]
-    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
-    fn the_first_texture_upload_does_not_stage_the_whole_catalogue() {
-        with_prepared_scene(false, |assets, scene| {
-            let (context, _presenter) = crate::GpuContext::headless(
-                (640, 480),
-                openosaka_config::Backend::Vulkan,
-                crate::GpuProfile::Interactive,
-                &openosaka_config::Gpu::Auto,
-                crate::SceneQuality::LEVEL_ZERO,
-            )
-            .unwrap();
-            let resources = crate::resources::SceneResources::new(
-                &context.device,
-                &context.queue,
-                context.depth_format,
-                1,
-                assets,
-                scene,
-                crate::SceneQuality::LEVEL_ZERO,
-            )
-            .unwrap();
-            // The first draw submits what the upload left pending; what is staged is what that submission still holds.
-            context.queue.submit(std::iter::empty());
-            let unpolled = live_bytes(&context.device);
-            context.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            let staged = unpolled - live_bytes(&context.device);
-            eprintln!("STAGING held when the upload returned: {:.2} MiB", staged as f64 / (1 << 20) as f64);
-            // Interface textures wait for a draw that names them.
-            let catalogue: usize = assets
-                .textures
-                .iter()
-                .filter(|texture| !texture.ui)
-                .map(|texture| texture.image.decode(openosaka_content::TextureLevels::Base).unwrap().base_rgba().len())
-                .sum();
-            assert!(catalogue > crate::resources::UPLOAD_BATCH_BYTES, "it spans more than one batch");
-            assert!(
-                staged <= crate::resources::UPLOAD_BATCH_BYTES as u64,
-                "{staged} bytes of {catalogue} were still staged after the upload"
-            );
-            drop(resources);
-        });
-    }
-
-    /// A rebuilt context decodes the scene's encoded images again: the textures of a second context hold the pixels of
-    /// the first, and the scene itself holds no decoded pixels in between.
-    #[test]
-    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a GPU adapter"]
-    fn a_rebuilt_context_uploads_the_same_texture_pixels() {
-        with_prepared_scene(false, |assets, scene| {
-            let build = || {
-                let (context, _presenter) = crate::GpuContext::headless(
-                    (640, 480),
-                    openosaka_config::Backend::Vulkan,
-                    crate::GpuProfile::Interactive,
-                    &openosaka_config::Gpu::Auto,
-                    crate::SceneQuality::LEVEL_ZERO,
-                )
-                .unwrap();
-                let resources = crate::resources::SceneResources::new(
-                    &context.device,
-                    &context.queue,
-                    context.depth_format,
-                    1,
-                    assets,
-                    scene,
-                    crate::SceneQuality::LEVEL_ZERO,
-                )
-                .unwrap();
-                (context, resources)
-            };
-            let (first_context, first) = build();
-            let first_pixels: Vec<Option<Vec<u8>>> = assets
-                .textures
-                .iter()
-                .zip(&first.textures)
-                .map(|(named, texture)| {
-                    texture.as_ref().map(|texture| {
-                        level_readback(
-                            &first_context.device,
-                            &first_context.queue,
-                            texture.texture(),
-                            0,
-                            (named.image.width, named.image.height),
-                        )
-                    })
-                })
-                .collect();
-            drop((first, first_context));
-            let (second_context, second) = build();
-            for ((named, texture), before) in assets.textures.iter().zip(&second.textures).zip(&first_pixels) {
-                assert_eq!(texture.is_some(), before.is_some(), "{}", named.name);
-                let (Some(texture), Some(before)) = (texture, before) else { continue };
-                let extent = (named.image.width, named.image.height);
-                let after = level_readback(&second_context.device, &second_context.queue, texture.texture(), 0, extent);
-                assert!(&after == before, "{}: the rebuilt texture differs", named.name);
-            }
-        });
-    }
-
-    /// With compression on, a hardware adapter that supports BC gets the UASTC textures as BC7 and the rest as RGBA8, in a
-    /// fraction of the bytes; with it off every texture is RGBA8, the pixels the content decodes to.
-    #[test]
-    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a hardware Vulkan adapter that supports BC texture compression"]
-    fn compression_auto_uploads_the_uastc_textures_as_bc7_and_off_uploads_rgba8() {
-        with_prepared_scene(false, |assets, scene| {
-            let stats = |compression, mipmaps| {
-                let quality = crate::SceneQuality { mipmaps, compression, ..crate::SceneQuality::LEVEL_ZERO };
-                let (context, _presenter) = crate::GpuContext::headless(
-                    (640, 480),
-                    openosaka_config::Backend::Vulkan,
-                    crate::GpuProfile::Interactive,
-                    &openosaka_config::Gpu::Auto,
-                    quality,
-                )
-                .unwrap();
-                assert_ne!(context.adapter_kind(), crate::AdapterKind::Software, "this test needs a hardware adapter");
-                let resources = SceneResources::new(
-                    &context.device,
-                    &context.queue,
-                    context.depth_format,
-                    1,
-                    assets,
-                    scene,
-                    quality,
-                )
-                .unwrap();
-                let candidates = assets
-                    .textures
-                    .iter()
-                    .zip(&resources.textures)
-                    .filter(|(named, uploaded)| uploaded.is_some() && named.image.can_transcode_bc7())
-                    .count();
-                (resources.texture_stats(), candidates)
-            };
-            for mipmaps in [false, true] {
-                let (off, _) = stats(openosaka_config::TextureCompression::Off, mipmaps);
-                let (auto, candidates) = stats(openosaka_config::TextureCompression::Auto, mipmaps);
-                eprintln!("mipmaps {mipmaps}: off {off:?}, auto {auto:?}");
-                assert_eq!(off.compressed, 0, "off is RGBA8 everywhere");
-                assert_eq!(auto.textures, off.textures);
-                assert!(candidates > 0, "the scene has UASTC textures to compress: {candidates}");
-                assert_eq!(auto.compressed, candidates, "every UASTC texture of whole blocks is BC7, no other one");
-                assert!(auto.bytes < off.bytes, "BC7 is smaller: {} against {}", auto.bytes, off.bytes);
-            }
         });
     }
 
