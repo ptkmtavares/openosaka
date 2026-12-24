@@ -1062,8 +1062,8 @@ mod tests {
         assert_ne!(cloth.output_vertices(), held, "the garment moved");
         assert_ne!(cloth.output_vertices().as_ptr(), first);
 
-        // Frames come and go: the buffers rotate among the ones the garment made when it was built (the current output and its
-        // spares), and none is allocated or copied.
+        // Frames come and go: the buffers rotate among the current output and the spares the garment made at its first update,
+        // and none is allocated or copied.
         drop(shown);
         let mut seen: std::collections::HashSet<*const u8> = [first, cloth.output_vertices().as_ptr()].into();
         for step in 0..32 {
@@ -1074,7 +1074,7 @@ mod tests {
         }
         assert!(
             seen.len() <= 1 + PREPARED_SPARES,
-            "{} buffers for a garment made with {PREPARED_SPARES} spares",
+            "{} buffers for a garment with {PREPARED_SPARES} prepared spares",
             seen.len()
         );
     }
