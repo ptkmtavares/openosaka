@@ -139,31 +139,13 @@ pub struct CachedControl<'a> {
     pub target: CachedTarget<'a>,
 }
 
-/// Group controls in their original source-declared order.
-#[derive(Debug)]
-pub struct CachedGroup<'a> {
-    name: &'a str,
-    control_indices: Vec<usize>,
-}
-
-impl CachedGroup<'_> {
-    /// Group name as the clip declares it.
-    pub fn name(&self) -> &str {
-        self.name
-    }
-
-    /// Indices into the clip's controls, in source-declared order.
-    pub fn control_indices(&self) -> &[usize] {
-        &self.control_indices
-    }
-}
-
-/// Reusable cached curves, controls, and the source-ordered group of one clip group.
+/// Reusable cached curves and source-ordered controls of one clip group.
 #[derive(Debug)]
 pub struct CachedClip<'a> {
+    /// Group name as the clip declares it.
+    name: &'a str,
     curves: Vec<CachedCurve<'a>>,
     controls: Vec<CachedControl<'a>>,
-    groups: Vec<CachedGroup<'a>>,
 }
 
 impl<'a> CachedClip<'a> {
@@ -227,11 +209,7 @@ impl<'a> CachedClip<'a> {
             };
             controls.push(CachedControl { name: &track.curve_name, curve, target });
         }
-        Ok(Self {
-            curves,
-            controls,
-            groups: vec![CachedGroup { name: &clip.name, control_indices: (0..clip.tracks.len()).collect() }],
-        })
+        Ok(Self { name: &clip.name, curves, controls })
     }
 
     /// The clip's animation curves.
@@ -244,6 +222,14 @@ impl<'a> CachedClip<'a> {
         &self.controls
     }
 
+    /// The controls of the group named `group_name`, in source-declared order.
+    fn group(&self, group_name: &str) -> Result<&[CachedControl<'a>], SceneError> {
+        if group_name != self.name {
+            return Err(contract(format!("HGA group {group_name} is missing")));
+        }
+        Ok(&self.controls)
+    }
+
     /// Samples unsupported texture-target controls of one group at `query`, as
     /// `(texture name, component, value)` in source order, into `samples` (emptied first). These are not applied to the pose.
     pub(crate) fn texture_channels_into(
@@ -252,14 +238,9 @@ impl<'a> CachedClip<'a> {
         query: f32,
         samples: &mut Vec<(&'a str, u32, f32)>,
     ) -> Result<(), SceneError> {
-        let group = self
-            .groups
-            .iter()
-            .find(|group| group.name == group_name)
-            .ok_or_else(|| contract(format!("HGA group {group_name} is missing")))?;
+        let controls = self.group(group_name)?;
         samples.clear();
-        for &index in &group.control_indices {
-            let control = self.controls[index];
+        for control in controls {
             if let CachedTarget::Unsupported { target, target_type: TargetKind::Texture, component } = control.target {
                 samples.push((target, component.code(), self.curves[control.curve].sample(query)));
             }
@@ -267,29 +248,18 @@ impl<'a> CachedClip<'a> {
         Ok(())
     }
 
-    /// Samples the material-transparency controls (`target_type` 1, component 20) of one group at `query`,
-    /// as `(material name, transparency)` in source order. A material's colour alpha is `1 - transparency`
-    /// (c78 alpha). These are not applied to the pose.
-    pub fn material_transparency(&self, group_name: &str, query: f32) -> Result<Vec<(&'a str, f32)>, SceneError> {
-        let mut samples = Vec::new();
-        self.material_transparency_into(group_name, query, &mut samples)?;
-        Ok(samples)
-    }
-
+    /// Samples the material-transparency controls (`target_type` 1, component 20) of one group at `query`, as
+    /// `(material name, transparency)` in source order, into `samples` (emptied first). A material's colour alpha is
+    /// `1 - transparency` (c78 alpha). These are not applied to the pose.
     pub(crate) fn material_transparency_into(
         &self,
         group_name: &str,
         query: f32,
         samples: &mut Vec<(&'a str, f32)>,
     ) -> Result<(), SceneError> {
-        let group = self
-            .groups
-            .iter()
-            .find(|group| group.name == group_name)
-            .ok_or_else(|| contract(format!("HGA group {group_name} is missing")))?;
+        let controls = self.group(group_name)?;
         samples.clear();
-        for &index in &group.control_indices {
-            let control = self.controls[index];
+        for control in controls {
             if let CachedTarget::Unsupported {
                 target,
                 target_type: TargetKind::Material,
@@ -300,11 +270,6 @@ impl<'a> CachedClip<'a> {
             }
         }
         Ok(())
-    }
-
-    /// The clip's groups; each lists its controls by index.
-    pub fn groups(&self) -> &[CachedGroup<'a>] {
-        &self.groups
     }
 
     /// Samples and applies one source group in its declared control order.
@@ -331,39 +296,27 @@ impl<'a> CachedClip<'a> {
         query: f32,
         skip_unsupported: bool,
     ) -> Result<(), SceneError> {
-        let group = self
-            .groups
-            .iter()
-            .find(|group| group.name == group_name)
-            .ok_or_else(|| contract(format!("HGA group {group_name} is missing")))?;
+        let controls = self.group(group_name)?;
+        // Refused before any control is applied, so a failed group leaves the pose as it was.
         if !skip_unsupported {
-            for &index in &group.control_indices {
-                if let CachedTarget::Unsupported { target, target_type, component } = self.controls[index].target {
+            for control in controls {
+                if let CachedTarget::Unsupported { target, target_type, component } = control.target {
                     return Err(contract(format!(
-                        "HGA group {} control {}: unsupported target {} type {} component {}",
-                        group.name, self.controls[index].name, target, target_type, component
+                        "HGA group {group_name} control {}: unsupported target {target} type {target_type} component {component}",
+                        control.name
                     )));
                 }
             }
         }
-        for &index in &group.control_indices {
-            let control = self.controls[index];
+        for control in controls {
             match control.target {
                 CachedTarget::Scalar { node, component } => {
-                    let value = self.curves[control.curve].sample(query);
-                    pose.set_component(node, component, value)?
+                    pose.set_component(node, component, self.curves[control.curve].sample(query))?;
                 }
                 CachedTarget::RenderGate { node } => {
-                    let value = self.curves[control.curve].sample(query);
-                    pose.set_render_gate(node, value)?
+                    pose.set_render_gate(node, self.curves[control.curve].sample(query))?;
                 }
-                CachedTarget::Unsupported { .. } if skip_unsupported => {}
-                CachedTarget::Unsupported { target, target_type, component } => {
-                    return Err(contract(format!(
-                        "HGA group {} control {}: unsupported target {target} type {target_type} component {component}",
-                        group.name, control.name
-                    )));
-                }
+                CachedTarget::Unsupported { .. } => {}
             }
         }
         Ok(())
