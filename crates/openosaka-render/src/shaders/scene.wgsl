@@ -362,12 +362,3 @@ fn mod_light(input: PixelLitOutput, texel: vec3<f32>) -> vec3<f32> {
                       0.0, 1.0);
     return vec4<f32>(mod_light(input, texel.rgb), texel.a * alpha);
 }
-
-// The source's lighting evaluated for every pixel instead of every vertex: the same formula and clamps, on the
-// interpolated inputs with the normal brought back to unit length.
-@fragment fn fs_modulate_pixel(input: PixelLitOutput) -> @location(0) vec4<f32> {
-    let normal = vec4<f32>(normalize(input.normal.xyz), input.normal.w);
-    let diffuse = source_lighting(input.lit_position, normal, input.light_position, frame.lights[draw.indices.y].rgba,
-                                  input.color, input.global_multiplier != 0u);
-    return __SAMPLE_SOURCE__ * diffuse;
-}

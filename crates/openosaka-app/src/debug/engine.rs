@@ -104,8 +104,6 @@ pub(super) enum Request {
     /// Replays the recording the world was started from (`StartRequest::replay`) up to this update (`None`: its end).
     ReplayTo(Option<u64>),
     Capture,
-    /// Compare the two lighting experiments on the current frame.
-    CaptureLighting,
     /// Like `Capture`, with the OpenOsaka menu open on this page over the frame.
     CaptureMenu(crate::debug_args::MenuPage),
     /// Replaces the shader constants the offscreen renderer is tuned with (empty: every default) and drops the
@@ -393,10 +391,6 @@ fn handle<'s>(
                 png,
             })
         }
-        Request::CaptureLighting => {
-            let (png, info) = capture.lighting(session).map_err(Failure::Refused)?;
-            Ok(Output::Image { png, info })
-        }
         Request::CaptureMenu(page) => {
             let (png, (width, height)) = capture.menu_png(session, page).map_err(Failure::Refused)?;
             Ok(Output::Image {
@@ -537,10 +531,6 @@ mod capture {
 
         pub(super) fn png(&mut self, _: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
             Err("frame_capture is unavailable: this build has no `window` feature".into())
-        }
-
-        pub(super) fn lighting(&mut self, _: &mut Session<'_>) -> Result<(Vec<u8>, serde_json::Value), String> {
-            Err("lighting comparison is unavailable: this build has no `window` feature".into())
         }
 
         pub(super) fn shadow_stats(&mut self, _: &mut Session<'_>) -> Result<serde_json::Value, String> {

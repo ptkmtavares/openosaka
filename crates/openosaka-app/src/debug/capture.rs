@@ -80,8 +80,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
         let mut row = Vec::new();
         for &update in &updates {
             run.step_to(update).map_err(|error| format!("variant `{}`: {error}", variant.name))?;
-            let (png, lighting) = run
-                .capture(args.menu.clone(), args.lighting)
+            let png = run
+                .capture(args.menu.clone())
                 .map_err(|error| format!("variant `{}` at update {update}: {error}", variant.name))?;
             let cell = if args.crop.is_some() || args.sheet {
                 let cell = decode(&png)?;
@@ -105,9 +105,6 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: CaptureArgs) -> Result<(),
                 "file": file,
                 "pose_digest": run.state["pose_digest"],
             });
-            if let Some(lighting) = lighting {
-                entry["lighting"] = lighting;
-            }
             if let Some(mods) = &run.mods {
                 entry["mods"] = mods.clone();
             }

@@ -180,7 +180,11 @@ pub(crate) fn scene_source(shadows: bool, mip_bias_milli: i32) -> String {
     // The array sizes of the shader are the Rust constants that size the buffers: substituted, never copied. A scene
     // sampled with a mip bias reads `textureSampleBias`; without one it keeps the plain `textureSample`.
     let source = if shadows {
-        crate::debug::tune::apply(&inject(&format!("{}\n{}", include_str!("shaders/scene.wgsl"), SCENE_SHADOWS_SHADER)))
+        crate::shadow::tune::apply(&inject(&format!(
+            "{}\n{}",
+            include_str!("shaders/scene.wgsl"),
+            SCENE_SHADOWS_SHADER
+        )))
     } else {
         include_str!("shaders/scene.wgsl").to_owned()
     };
@@ -302,8 +306,8 @@ impl SceneProgram<'_> {
     }
 }
 
-/// Source scene pipelines, with the draw and frame binding layouts used by retained bundles. With `pixel_lighting`,
-/// the lit families evaluate the source's lighting per pixel instead of per vertex. One set per sample count.
+/// Source scene pipelines, with the draw and frame binding layouts used by retained bundles. With room shadows the lit
+/// families evaluate the source's lighting per pixel instead of per vertex. One set per sample count.
 #[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
 pub(crate) fn create_scene_pipelines(
     device: &wgpu::Device,
@@ -311,7 +315,6 @@ pub(crate) fn create_scene_pipelines(
     scene_layout: &wgpu::BindGroupLayout,
     frame_layout: &wgpu::BindGroupLayout,
     mip_bias_milli: i32,
-    pixel_lighting: bool,
     shadow_layout: Option<&wgpu::BindGroupLayout>,
     sample_counts: &[u32],
     topologies: &[bool],
@@ -327,7 +330,6 @@ pub(crate) fn create_scene_pipelines(
         for (family, narrow, vertex_entry, pixel_entry, name) in FAMILIES {
             let (vertex_entry, fragment_entry) = match pixel_entry {
                 Some(pixel_entry) if shadow_layout.is_some() => (pixel_entry, "fs_room_shadows"),
-                Some(pixel_entry) if pixel_lighting => (pixel_entry, "fs_modulate_pixel"),
                 _ => (vertex_entry, "fs_modulate"),
             };
             for depth_write in [false, true] {
@@ -767,7 +769,7 @@ mod tests {
     #[test]
     fn scene_shader_compiles_with_and_without_mip_bias() {
         let (context, _) = crate::tests::headless((4, 4));
-        check_mip_bias(&context, [(false, None), (true, None)]);
+        check_mip_bias(&context, None);
     }
 
     #[test]
@@ -786,45 +788,35 @@ mod tests {
             return;
         }
         let shadow = crate::shadow::shadow_bind_layout(&context.device);
-        check_mip_bias(&context, [(false, Some(&shadow))]);
+        check_mip_bias(&context, Some(&shadow));
     }
 
-    fn check_mip_bias<const N: usize>(
-        context: &crate::GpuContext,
-        variants: [(bool, Option<&wgpu::BindGroupLayout>); N],
-    ) {
+    fn check_mip_bias(context: &crate::GpuContext, shadow_layout: Option<&wgpu::BindGroupLayout>) {
         let device = &context.device;
         let scene = scene_bind_layout(device);
         let frame = frame_bind_layout(device);
         for bias in [0, -250, 500] {
-            for (pixel_lighting, shadow_layout) in variants {
-                let _pipelines = create_scene_pipelines(
-                    device,
-                    context.depth_format,
-                    &scene,
-                    &frame,
-                    bias,
-                    pixel_lighting,
-                    shadow_layout,
-                    &[1],
-                    &[false, true],
-                );
-                let _lights = create_light_pipelines(
-                    device,
-                    context.depth_format,
-                    &scene,
-                    &frame,
-                    bias,
-                    shadow_layout,
-                    &[1],
-                    &[false, true],
-                );
-                assert_eq!(
-                    context.take_uncaptured_error(),
-                    None,
-                    "scene pipelines with mip bias {bias}, pixel lighting {pixel_lighting}"
-                );
-            }
+            let _pipelines = create_scene_pipelines(
+                device,
+                context.depth_format,
+                &scene,
+                &frame,
+                bias,
+                shadow_layout,
+                &[1],
+                &[false, true],
+            );
+            let _lights = create_light_pipelines(
+                device,
+                context.depth_format,
+                &scene,
+                &frame,
+                bias,
+                shadow_layout,
+                &[1],
+                &[false, true],
+            );
+            assert_eq!(context.take_uncaptured_error(), None, "scene pipelines with mip bias {bias}");
         }
     }
 }

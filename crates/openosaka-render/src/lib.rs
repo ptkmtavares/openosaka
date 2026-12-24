@@ -35,7 +35,7 @@ mod baked_shadows;
 mod card;
 mod constants;
 mod context;
-/// Offscreen renderer experiments.
+/// What the debug tools reach beyond drawing.
 pub mod debug;
 mod draws;
 mod effects;
@@ -85,9 +85,6 @@ pub struct SceneQuality {
     /// Scene textures upload the content's whole mip chain and are sampled trilinearly; UI and mask textures stay
     /// level 0. `false`: every texture is level 0 only, the original's one-level footprint.
     pub mipmaps: bool,
-    /// Evaluate the source's lamp lighting for every pixel instead of every vertex. No setting selects it yet: only
-    /// the debug lighting comparison does.
-    pub pixel_lighting: bool,
     /// Draw soft shadows from room geometry on the shared scene target.
     pub room_shadows: bool,
     /// Draw the material and screen effects of the mods' shaders.
@@ -116,7 +113,6 @@ impl SceneQuality {
     /// The original's quality: level 0 only, the pixels the content decodes to and one sample per pixel.
     pub const LEVEL_ZERO: Self = Self {
         mipmaps: false,
-        pixel_lighting: false,
         room_shadows: false,
         mod_shaders: false,
         inspect_shadows: false,
@@ -131,7 +127,6 @@ impl SceneQuality {
     pub fn from_settings(settings: &Settings) -> Self {
         Self {
             mipmaps: settings.graphics.mipmaps,
-            pixel_lighting: false,
             room_shadows: settings.graphics.room_shadows,
             mod_shaders: settings.graphics.mod_shaders,
             inspect_shadows: false,
@@ -346,7 +341,6 @@ mod tests {
             SceneQuality::from_settings(&settings),
             SceneQuality {
                 mipmaps: true,
-                pixel_lighting: false,
                 room_shadows: true,
                 mod_shaders: false,
                 inspect_shadows: false,

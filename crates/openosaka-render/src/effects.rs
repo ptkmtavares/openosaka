@@ -736,7 +736,6 @@ mod tests {
             &stage.scene_layout,
             &stage.frame_layout,
             0,
-            false,
             None,
             &[1],
             &[false],

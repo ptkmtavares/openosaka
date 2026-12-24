@@ -8,6 +8,7 @@ pub(crate) mod maps;
 pub(crate) mod mesh;
 mod shell;
 mod source;
+pub mod tune;
 mod views;
 
 use openosaka_scene::scene::{PreparedDraw, PreparedScene, SceneAssets, ShaderFamily};

@@ -86,7 +86,6 @@ fn play(settings_args: &SettingsArgs, out: &Path) -> Result<(), Box<dyn Error>> 
                 variant: Vec::new(),
                 crop: None,
                 menu: None,
-                lighting: false,
                 sheet: false,
                 out: out.join(format!("capture-{seed}")),
                 scenario: None,

@@ -261,16 +261,11 @@ impl<'c> Run<'c> {
             .ok_or_else(|| "the world state has no physics summary".to_owned())
     }
 
-    /// The PNG of the world as it is now and, for a lighting comparison, its measurements.
-    pub(super) fn capture(
-        &self,
-        menu: Option<crate::debug_args::MenuPage>,
-        lighting: bool,
-    ) -> Result<(Vec<u8>, Option<Value>), String> {
-        let request =
-            if lighting { Request::CaptureLighting } else { menu.map_or(Request::Capture, Request::CaptureMenu) };
+    /// The PNG of the world as it is now, with the menu over it when `menu` names a page.
+    pub(super) fn capture(&self, menu: Option<crate::debug_args::MenuPage>) -> Result<Vec<u8>, String> {
+        let request = menu.map_or(Request::Capture, Request::CaptureMenu);
         match self.client.call(request)? {
-            Output::Image { png, info } => Ok((png, lighting.then_some(info))),
+            Output::Image { png, .. } => Ok(png),
             Output::Json(_) => Err("the capture did not return an image".into()),
         }
     }
