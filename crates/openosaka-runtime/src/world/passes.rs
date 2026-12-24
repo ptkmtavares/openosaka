@@ -198,11 +198,15 @@ fn drive_passes<'s>(
         }
         world.set_prepare_presentation(prepare);
         world.pass(callbacks as u32, capturing && !pinned).map_err(|error| WorldError::Pass(Box::new(error)))?;
-        if prepare && !pinned {
+        let publish = prepare && !pinned;
+        if publish {
             pinned = publish_frame(world, shared, clock, capture_after)?;
         }
         report(world, clock, shared.presented.load(Ordering::Relaxed), &mut last_report);
-        if !wake(Wake::Pass) {
+        // A presenter that shows and waits for its next frame has nothing to do with a pass that built none. A hidden one
+        // still hears of every pass it did not sleep through (the window looks for its restore then), and so does a
+        // capture, whose pinned frame may need another redraw.
+        if (publish || hidden || capturing) && !wake(Wake::Pass) {
             break;
         }
     }
