@@ -158,6 +158,8 @@ pub(crate) struct Presentation<'a, 's, N: 'static> {
     warm: bool,
     /// A redraw of `frame` is needed even without a new frame (resize, resume).
     dirty: bool,
+    /// The pass thread published a frame that no draw has taken: the next turn of the loop draws it.
+    published: bool,
     display: OwnedDisplayHandle,
     assets: &'s SceneAssets,
     link: PassLink<'a, 's>,
@@ -253,6 +255,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             throttle,
             warm: false,
             dirty: false,
+            published: false,
             display,
             assets,
             link,
@@ -311,6 +314,10 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
     }
 
     /// Handles an event of the event loop; a frontend's own notice is handed back.
+    ///
+    /// Nothing is drawn here: [`cycle`](Self::cycle) draws. winit hands over every queued event before the loop's turn
+    /// ends, and a draw can block on its present for as long as the pass thread takes to queue dozens more, so drawing
+    /// for an event can keep the turn from ever ending, and with it the stop signal, the frame cap and the pause.
     pub(crate) fn handle<O: AsMut<Surface>>(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -319,7 +326,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
         mut mouse: Option<&mut openosaka_input::Mouse>,
     ) -> Option<N> {
         match event {
-            Event::Pass => self.request_present(event_loop, outputs),
+            Event::Pass => self.published = true,
             Event::Failed(error) => self.fail(event_loop, error),
             Event::Stop { switch } => {
                 self.switch_requested = switch;
@@ -461,7 +468,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
             if paused.is_none() {
                 self.present(event_loop, outputs);
             }
-        } else if self.dirty && self.redraw_due.is_none() && paused.is_none() && drawable {
+        } else if (self.dirty || self.published) && self.redraw_due.is_none() && paused.is_none() && drawable {
             self.request_present(event_loop, outputs);
         }
         if let Some(line) = self.stats.line(now) {
@@ -552,6 +559,7 @@ impl<'a, 's, N: Send + 'static> Presentation<'a, 's, N> {
 
     /// Draws the newest published frame on every output that shows; skips when nothing changed.
     fn draw<O: AsMut<Surface>>(&mut self, outputs: &mut [O]) -> Result<(), String> {
+        self.published = false;
         let fresh = self.link.shared.take();
         let changed = fresh.is_some() || self.dirty;
         if let Some(frame) = fresh {
