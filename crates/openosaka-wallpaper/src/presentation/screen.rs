@@ -110,6 +110,9 @@ pub(crate) struct Screen<N> {
     shown: Option<(u64, u64)>,
     /// A frame was presented since the output got its window: it holds a picture a pause can leave up.
     drawn: bool,
+    /// What is on screen no longer holds (the size, the settings or the exposed area changed): a frozen output draws
+    /// once more.
+    repaint: bool,
     /// What other applications' windows do on this output, as the window system observes them.
     pub(crate) windows: Windows,
     /// What the conditions make of the picture, as last applied, and why it is not drawn.
@@ -129,6 +132,7 @@ impl<N: Native> Screen<N> {
             retry_at: None,
             shown: None,
             drawn: false,
+            repaint: false,
             windows: Windows::default(),
             picture: Picture::Run,
             reason: None,
@@ -190,6 +194,7 @@ impl<N: Native> Screen<N> {
     /// Draws the current frame again: what is on screen no longer holds.
     pub(crate) fn invalidate(&mut self) {
         self.shown = None;
+        self.repaint = true;
         self.native.redraw();
     }
 
@@ -216,16 +221,21 @@ impl<N: Native> Screen<N> {
         self.drawn = false;
     }
 
+    /// Whether a frozen output still waits to replace a picture that no longer holds.
+    pub(super) fn repainting(&self) -> bool {
+        self.repaint && self.drawn && !self.native.covered()
+    }
+
     /// Presents `frame` when the output is due one, and says what it waits for next. `now` is the time of the loop's
     /// turn, the same for every output, so that outputs under one cap stay due together. An output that is not drawn
-    /// only asks a cover to tell when it goes.
+    /// draws only to replace a stale picture, and asks a cover to tell when it goes.
     pub(super) fn serve(
         &mut self,
         renderer: &mut Renderer<'_, '_>,
         frame: Option<&Frame<'_>>,
         now: Instant,
     ) -> Result<Next, String> {
-        if self.picture != Picture::Run {
+        if self.picture != Picture::Run && !self.repainting() {
             if self.native.covered() {
                 self.native.probe();
             }
@@ -290,6 +300,7 @@ impl<N: Native> Screen<N> {
         self.native.presented();
         self.shown = Some(key);
         self.drawn = true;
+        self.repaint = false;
         self.retry_at = None;
         self.pacer.presented(now);
         renderer.stats.present();

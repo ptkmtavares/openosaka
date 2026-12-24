@@ -320,12 +320,24 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         let mut renderer =
             Renderer { pool: &mut self.pool, settings: &self.output, assets: self.assets, stats: &mut self.stats };
         let (mut waiting, mut due) = (false, None::<Instant>);
+        let software = renderer.pool.has_software_adapter();
+        let mut repainted_stopped = false;
         for screen in &mut self.screens {
+            let stopped = !software && screen.picture().0 == Picture::Stop;
+            let repainting = stopped && screen.repainting();
             match screen.serve(&mut renderer, self.frame.as_ref(), now)? {
                 Next::Frame => waiting = true,
                 Next::At(at) => due = Some(due.map_or(at, |due| due.min(at))),
                 Next::Window => {}
             }
+            // A stopped output gives its renderer back as soon as its new picture is up.
+            if repainting && !screen.repainting() {
+                screen.release();
+                repainted_stopped = true;
+            }
+        }
+        if repainted_stopped && self.screens.iter().all(|screen| screen.picture().0 == Picture::Stop) {
+            self.pool.clear();
         }
         Ok((waiting, due))
     }
