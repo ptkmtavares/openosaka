@@ -84,6 +84,9 @@ impl ApplicationHandler<Event> for App<'_, '_> {
                 self.set_speed(milli);
                 return;
             }
+            // Only the wallpaper's tray offers a pause.
+            #[cfg(any(target_os = "linux", windows))]
+            Event::Tray(Action::Pause(_)) => return,
             #[cfg(any(target_os = "linux", windows))]
             Event::Tray(Action::Show) => {
                 let splash = self.splash.active.as_ref().and_then(|splash| splash.window.as_ref());

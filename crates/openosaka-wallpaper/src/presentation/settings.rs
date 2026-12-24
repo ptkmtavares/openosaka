@@ -28,6 +28,7 @@ impl<N: Native> Presentation<'_, '_, N> {
         }
         if changes.touches(Group::Policy) {
             self.throttle.set_policy(&changes.settings);
+            self.watch_audio();
             self.power_due = Instant::now();
             Change::announce(&changes.take(Group::Policy));
         }

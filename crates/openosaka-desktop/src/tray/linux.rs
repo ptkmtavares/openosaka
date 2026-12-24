@@ -1,7 +1,7 @@
 use ksni::{
     Icon, MenuItem, ToolTip,
     blocking::{Handle, TrayMethods},
-    menu::{RadioGroup, RadioItem, StandardItem, SubMenu},
+    menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem, SubMenu},
 };
 
 use super::{Available, Dispatch, Frontend, Pick, Slot, SpeedMenu};
@@ -22,7 +22,7 @@ impl NativeTray {
         }
         let icon = Icon { width: i32::try_from(width)?, height: i32::try_from(height)?, data: argb };
         let speed = speed.map(|menu| Speeds { options: menu.options(), current: menu.current });
-        Ok(Self(Model { frontend, icon, available, speed, dispatch }.spawn()?))
+        Ok(Self(Model { frontend, icon, available, speed, paused: false, dispatch }.spawn()?))
     }
 
     /// Marks `milli` in the Speed submenu; the menu is read again by the shell.
@@ -52,6 +52,8 @@ struct Model {
     icon: Icon,
     available: Available,
     speed: Option<Speeds>,
+    /// Whether Pause Wallpaper is checked.
+    paused: bool,
     dispatch: Dispatch,
 }
 
@@ -112,6 +114,18 @@ impl ksni::Tray for Model {
             .iter()
             .filter_map(|&slot| match slot {
                 Slot::Speed => self.speed.as_ref().map(Self::speed_menu),
+                Slot::Pause(label) => Some(
+                    CheckmarkItem {
+                        label: label.into(),
+                        checked: self.paused,
+                        activate: Box::new(|model: &mut Self| {
+                            model.paused = !model.paused;
+                            (model.dispatch)(Pick::Pause(model.paused));
+                        }),
+                        ..Default::default()
+                    }
+                    .into(),
+                ),
                 Slot::Entry(label, entry) => Some(
                     StandardItem {
                         label: label.into(),

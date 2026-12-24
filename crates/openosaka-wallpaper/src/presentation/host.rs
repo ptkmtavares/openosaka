@@ -32,6 +32,10 @@ pub(crate) enum Event {
     Stop { switch: bool },
     /// The speed chosen in the tray menu, in thousandths of the original's.
     Speed(u32),
+    /// The tray menu's Pause Wallpaper was checked or cleared.
+    TrayPause(bool),
+    /// Another application started or stopped playing sound.
+    OtherAudio(bool),
     /// The settings file changed.
     SettingsChanged,
     /// The pass thread applied changed settings to the world.
@@ -69,6 +73,7 @@ impl TrayIcon {
                 Action::Quit => Event::Stop { switch: false },
                 Action::Switch => Event::Stop { switch: true },
                 Action::Speed(milli) => Event::Speed(milli),
+                Action::Pause(on) => Event::TrayPause(on),
                 Action::Show => return,
             };
             send(event);

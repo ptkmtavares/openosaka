@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use openosaka_config::MouseButton;
 
-use crate::presentation::pause::Conditions;
+use crate::presentation::pause::{Conditions, Windows};
 
 /// A native window handle value.
 pub(super) type Hwnd = isize;
@@ -16,6 +16,10 @@ pub(super) const WIN11_24H2_BUILD: u32 = 26100;
 
 /// Coarse timer for the shell/session state poll; the only wake-up while presentation is paused.
 pub(super) const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The poll while `wallpaper.on_focused` or `on_maximized` acts: minimising a window brings the wallpaper back within
+/// half a second.
+pub(super) const WINDOW_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Pixel rectangle, `right`/`bottom` exclusive, like Win32 `RECT`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +57,12 @@ impl Rect {
             right: self.right.saturating_sub(origin.0),
             bottom: self.bottom.saturating_sub(origin.1),
         }
+    }
+
+    /// The middle of the rectangle.
+    pub(super) fn centre(&self) -> (i32, i32) {
+        let middle = |start: i32, end: i32| start.saturating_add(end.saturating_sub(start) / 2);
+        (middle(self.left, self.right), middle(self.top, self.bottom))
     }
 
     /// Whether this rectangle covers all of `other`.
@@ -185,6 +195,13 @@ pub(super) fn fullscreen_hides(foreground: Option<Rect>, monitor: Rect) -> bool 
     foreground.is_some_and(|window| window.covers(monitor))
 }
 
+/// What the applications' windows do on `monitor`: a window belongs to the monitor that holds its centre, which a
+/// maximized window's invisible border does not move off it.
+pub(super) fn windows_on(monitor: Rect, maximized: &[Rect], focused: Option<Rect>) -> Windows {
+    let here = |window: &Rect| monitor.contains(window.centre());
+    Windows { focused: focused.as_ref().is_some_and(here), maximized: maximized.iter().any(here), fullscreen: false }
+}
+
 /// What the shell and the power notices report. `conditions` maps them onto what the pause policy (`crate::presentation::pause`)
 /// decides over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,8 +222,6 @@ impl PauseInputs {
             locked: self.locked || self.shell == Some(SHELL_NOT_PRESENT),
             display_off: self.display_off,
             idle: self.idle,
-            // Derived from the monitors each application hides, not from the shell state.
-            fullscreen: false,
             on_battery: self.on_battery,
             power_saver: self.battery_saver || self.energy_saver,
         }
@@ -247,6 +262,15 @@ pub(super) fn attach_wake(retry: Option<Instant>, probing: bool, now: Instant) -
     if probing { Some(now + PROBE_POLL_INTERVAL) } else { retry }
 }
 
+/// The classes of the taskbar on the primary and on the other monitors.
+const TASKBAR_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+
+/// Whether a top-level window of the UTF-16 `class` belongs to the shell, the desktop or a taskbar: focusing it is not
+/// focusing an application.
+pub(super) fn is_shell_class(class: &[u16]) -> bool {
+    is_desktop_class(class) || TASKBAR_CLASSES.iter().any(|shell| shell.encode_utf16().eq(class.iter().copied()))
+}
+
 /// The top-level window classes of the desktop: the shell window and the helper that holds the icons or the wallpaper.
 /// A pointer over a window whose top-level ancestor has one of these is over the visible desktop; over anything else
 /// (an application, the taskbar, a menu) something is on top of it.
@@ -279,7 +303,8 @@ pub(super) fn locate(rects: impl IntoIterator<Item = Rect>, point: (i32, i32)) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::presentation::pause::{PauseReason, Policy};
+    use crate::presentation::pause::{Effect, PauseReason, Picture, Policy};
+    use openosaka_config::ConditionAction;
 
     #[test]
     fn rect_math_handles_negative_virtual_desktop_origins() {
@@ -343,46 +368,82 @@ mod tests {
     }
 
     #[test]
+    fn a_window_counts_on_the_monitor_that_holds_its_centre() {
+        let (left, right) = (Rect::at(0, 0, 1920, 1080), Rect::at(1920, 0, 1920, 1080));
+        // A maximized window reaches 8 pixels past its monitor on every side.
+        let maximized = [Rect { left: 1912, top: -8, right: 3848, bottom: 1048 }];
+        let focused = Some(Rect::at(100, 100, 800, 600));
+        assert_eq!(
+            windows_on(left, &maximized, focused),
+            Windows { focused: true, maximized: false, fullscreen: false }
+        );
+        assert_eq!(
+            windows_on(right, &maximized, focused),
+            Windows { focused: false, maximized: true, fullscreen: false }
+        );
+        assert_eq!(windows_on(left, &[], None), Windows::default());
+    }
+
+    #[test]
+    fn the_shell_classes_are_the_desktop_and_the_taskbars() {
+        let class = |name: &str| name.encode_utf16().collect::<Vec<_>>();
+        for name in ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+            assert!(is_shell_class(&class(name)), "{name}");
+        }
+        assert!(!is_shell_class(&class("CabinetWClass")) && !is_shell_class(&class("Shell_TrayWndX")));
+    }
+
+    #[test]
     fn shell_states_and_notices_map_onto_the_pause_conditions() {
-        let all = Policy { fullscreen: true, on_battery: true, power_saver: true };
-        let none = Policy { fullscreen: false, on_battery: false, power_saver: false };
+        let pause = Policy {
+            focused: ConditionAction::Keep,
+            maximized: ConditionAction::Keep,
+            fullscreen: ConditionAction::Keep,
+            audio: ConditionAction::Keep,
+            battery: ConditionAction::Pause,
+            power_saver: ConditionAction::Pause,
+            per_monitor: true,
+        };
+        let keep = Policy { battery: ConditionAction::Keep, power_saver: ConditionAction::Keep, ..pause };
+        let reason = |policy: Policy, inputs: &PauseInputs| policy.session(&inputs.conditions(), false, false).reason;
         let mut inputs = PauseInputs::default();
-        assert_eq!(all.reason(&inputs.conditions()), None);
+        assert_eq!(pause.session(&inputs.conditions(), false, false), Effect::default());
         for state in [5, 6, 7] {
             inputs.shell = Some(state);
-            assert_eq!(all.reason(&inputs.conditions()), None, "state {state}");
+            assert_eq!(reason(pause, &inputs), None, "state {state}");
         }
         // State 1 is a screen saver or a lock: always a pause. States 2 to 4 are a full-screen application.
         inputs.shell = Some(1);
-        assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::SessionLocked));
-        assert_eq!(none.reason(&inputs.conditions()), Some(PauseReason::SessionLocked));
+        assert_eq!(reason(pause, &inputs), Some(PauseReason::SessionLocked));
+        assert_eq!(reason(keep, &inputs), Some(PauseReason::SessionLocked));
         for state in 2..=4 {
             inputs.shell = Some(state);
-            assert_eq!(all.reason(&inputs.conditions()), None, "state {state}: the shell does not say which monitor");
+            assert_eq!(reason(pause, &inputs), None, "state {state}: the shell does not say which monitor");
         }
         inputs.shell = None;
-        for (on, off, reason) in [
+        for (on, off, expected) in [
             (Notice::OnBattery(true), Notice::OnBattery(false), PauseReason::OnBattery),
             (Notice::BatterySaver(true), Notice::BatterySaver(false), PauseReason::PowerSaver),
             (Notice::EnergySaver(true), Notice::EnergySaver(false), PauseReason::PowerSaver),
         ] {
             assert!(inputs.apply(on));
-            assert_eq!(all.reason(&inputs.conditions()), Some(reason), "{on:?}");
-            assert_eq!(none.reason(&inputs.conditions()), None, "{on:?}");
+            assert_eq!(reason(pause, &inputs), Some(expected), "{on:?}");
+            assert_eq!(reason(keep, &inputs), None, "{on:?}");
             assert!(inputs.apply(off));
-            assert_eq!(all.reason(&inputs.conditions()), None, "{off:?}");
+            assert_eq!(reason(pause, &inputs), None, "{off:?}");
         }
         // Battery saver and energy saver are two inputs of one condition: it holds while either does.
         inputs.apply(Notice::BatterySaver(true));
         inputs.apply(Notice::EnergySaver(true));
         inputs.apply(Notice::BatterySaver(false));
-        assert_eq!(all.reason(&inputs.conditions()), Some(PauseReason::PowerSaver));
+        assert_eq!(reason(pause, &inputs), Some(PauseReason::PowerSaver));
         inputs.apply(Notice::EnergySaver(false));
-        assert_eq!(all.reason(&inputs.conditions()), None);
+        assert_eq!(reason(pause, &inputs), None);
         assert!(inputs.apply(Notice::SessionLock(true)));
-        assert_eq!(none.reason(&inputs.conditions()), Some(PauseReason::SessionLocked));
+        assert_eq!(reason(keep, &inputs), Some(PauseReason::SessionLocked));
         assert!(inputs.apply(Notice::DisplayOff(true)) && inputs.apply(Notice::SessionLock(false)));
-        assert_eq!(none.reason(&inputs.conditions()), Some(PauseReason::DisplayOff));
+        assert_eq!(reason(keep, &inputs), Some(PauseReason::DisplayOff));
+        assert_eq!(keep.session(&inputs.conditions(), false, false).picture, Picture::Pause);
         assert!(!inputs.apply(Notice::ExplorerRestarted));
         assert_eq!(session_lock(7), Some(true));
         assert_eq!(session_lock(8), Some(false));

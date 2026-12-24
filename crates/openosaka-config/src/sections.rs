@@ -10,7 +10,7 @@ use crate::defaults::{
     DEFAULT_MUTE_WHEN_HIDDEN, DEFAULT_PEEK_KEY, DEFAULT_REPORT_KEY, DEFAULT_SATURATION_PERCENT, DEFAULT_SEARCH_KEY,
     DEFAULT_SHARPEN_PERCENT, DEFAULT_SHIFT_KEY, DEFAULT_SHOP_KEY, DEFAULT_SPEED_KEY, DEFAULT_SPEED_PRESETS_MILLI,
     DEFAULT_STARTUP_HUD_MS, DEFAULT_TEXT_SIZE_PERCENT, DEFAULT_VOLUME, DEFAULT_WALLPAPER_IDLE_PAUSE_S,
-    DEFAULT_WALLPAPER_PAUSE, DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, MILLI, RENDER_SCALE_UNIT,
+    DEFAULT_ZOOM_KEY, MAX_ANISOTROPY, MILLI, RENDER_SCALE_UNIT,
 };
 use crate::error::SettingsError;
 use crate::{
@@ -179,6 +179,20 @@ pub fn output_spec<S: AsRef<str>>(names: &[S]) -> String {
     escaped.join(",")
 }
 
+/// What the wallpaper does while one of the `wallpaper.on_*` conditions holds, from the mildest to the strongest: with
+/// several conditions true, the strongest one decides the picture. The game goes on under every action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ConditionAction {
+    /// Run as if the condition did not hold.
+    Keep,
+    /// Keep drawing, silent.
+    Mute,
+    /// Freeze the picture and keep what draws it loaded.
+    Pause,
+    /// Freeze the picture and free the GPU memory.
+    Stop,
+}
+
 /// `[wallpaper]`: the keys of the wallpaper frontend itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WallpaperSettings {
@@ -186,12 +200,20 @@ pub struct WallpaperSettings {
     pub output: Option<String>,
     /// `wallpaper.idle_pause_s`: seconds without user input before the wallpaper stops presenting (`0` = never).
     pub idle_pause_s: u32,
-    /// `wallpaper.pause_on_battery`: the wallpaper stops drawing while the computer runs on battery.
-    pub pause_on_battery: bool,
-    /// `wallpaper.pause_on_power_saver`: the wallpaper stops drawing while the system's power-saving mode is on.
-    pub pause_on_power_saver: bool,
-    /// `wallpaper.pause_on_fullscreen`: the wallpaper stops drawing while another application runs full screen.
-    pub pause_on_fullscreen: bool,
+    /// `wallpaper.on_focused`: while another application's window is focused.
+    pub on_focused: ConditionAction,
+    /// `wallpaper.on_maximized`: while a window is maximized.
+    pub on_maximized: ConditionAction,
+    /// `wallpaper.on_fullscreen`: while another application is full screen or a window covers the output.
+    pub on_fullscreen: ConditionAction,
+    /// `wallpaper.on_audio`: while another application plays sound.
+    pub on_audio: ConditionAction,
+    /// `wallpaper.per_monitor`: a window condition applies to the output it happens on, not to all of them.
+    pub per_monitor: bool,
+    /// `wallpaper.on_battery`: while the computer runs on battery.
+    pub on_battery: ConditionAction,
+    /// `wallpaper.on_power_saver`: while the system's power-saving mode is on.
+    pub on_power_saver: ConditionAction,
 }
 
 impl Default for WallpaperSettings {
@@ -199,9 +221,13 @@ impl Default for WallpaperSettings {
         Self {
             output: None,
             idle_pause_s: DEFAULT_WALLPAPER_IDLE_PAUSE_S,
-            pause_on_battery: DEFAULT_WALLPAPER_PAUSE,
-            pause_on_power_saver: DEFAULT_WALLPAPER_PAUSE,
-            pause_on_fullscreen: DEFAULT_WALLPAPER_PAUSE,
+            on_focused: ConditionAction::Keep,
+            on_maximized: ConditionAction::Pause,
+            on_fullscreen: ConditionAction::Pause,
+            on_audio: ConditionAction::Mute,
+            per_monitor: true,
+            on_battery: ConditionAction::Stop,
+            on_power_saver: ConditionAction::Stop,
         }
     }
 }

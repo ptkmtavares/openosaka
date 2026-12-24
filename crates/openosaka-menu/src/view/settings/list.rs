@@ -5,7 +5,7 @@ use openosaka_config::keys::{Control, key};
 
 use super::{format::display_value, presets::preset_label, switch_position, unavailable};
 use crate::{
-    catalog::Group,
+    catalog::{self, Group},
     model::{self, Action, SettingsView, Tab},
     tokens::{self, Face, TypeStyle},
     view::{
@@ -75,6 +75,7 @@ pub(super) fn list_page(ui: &mut Ui, ctx: &mut Ctx<'_>) {
         let mut next_top: Option<f32> = None;
         let mut sticky: Option<Header> = None;
         let mut current: Option<Group> = None;
+        let mut section = None;
         for entry in &entries {
             if basics && current.is_none() {
                 current = Some(entry.group);
@@ -105,6 +106,13 @@ pub(super) fn list_page(ui: &mut Ui, ctx: &mut Ctx<'_>) {
                     sticky = Some(header);
                 } else if next_top.is_none() {
                     next_top = Some(r.rect.top());
+                }
+            }
+            let under = catalog::section(entry.key);
+            if !basics && under != section {
+                section = under;
+                if let Some(title) = under {
+                    widgets::cards::list_heading(ui, ctx.style, title);
                 }
             }
             row(ui, ctx, entry);

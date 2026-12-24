@@ -153,6 +153,11 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Entry> {
     .flatten()
 }
 
+/// The heading `key` is listed under inside its group's page, for the groups that are split into sections.
+pub(crate) fn section(key: &str) -> Option<&'static str> {
+    wallpaper::section(key)
+}
+
 /// Looks up presentation data by registry key.
 pub(crate) fn entry(key: &str) -> Option<&'static Entry> {
     entries().find(|entry| entry.key == key)

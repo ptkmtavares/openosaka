@@ -29,11 +29,14 @@ pub(super) struct Monitor {
     pub size: PhysicalSize<u32>,
 }
 
-/// What the thread tells the event loop: a monitor was plugged, unplugged, moved or resized. One change makes several
-/// events, so the loop waits for them to settle before it reads the layout.
+/// What the watching threads tell the event loop. One change makes several events, so the loop waits for them to settle
+/// before it reads.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Notice {
+    /// A monitor was plugged, unplugged, moved or resized.
     Monitors,
+    /// The applications' windows changed (`super::clients`).
+    Windows,
 }
 
 /// A connection to the X server that reads the monitors and tells when they change.

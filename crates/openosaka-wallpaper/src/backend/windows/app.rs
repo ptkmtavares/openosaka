@@ -22,13 +22,13 @@ use winit::{
 use super::{
     ffi,
     logic::{
-        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Probe, Rect, attach_wake, button_of, choose_layout,
-        fullscreen_hides, is_fullscreen_state, locate, names_match, retry_delay,
+        Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Probe, Rect, WINDOW_POLL_INTERVAL, attach_wake,
+        button_of, choose_layout, fullscreen_hides, is_fullscreen_state, locate, names_match, retry_delay, windows_on,
     },
 };
 use crate::backend::winit_loop::{self, Proxy, UserEvent, WindowOutput, WindowPresentation, WindowSystem};
 use crate::cli::Run;
-use crate::presentation::{Observers, mouse, mouse_banner, selection::Selection};
+use crate::presentation::{Observers, mouse, mouse_banner, pause::Windows, selection::Selection};
 
 /// Placement corrections per output before the window is left where the shell put it.
 const MAX_PLACEMENT_CORRECTIONS: u8 = 4;
@@ -74,6 +74,8 @@ struct Win32 {
     inputs: PauseInputs,
     idle_after: Option<Duration>,
     poll_due: Instant,
+    /// The maximized windows of the last poll, kept to read without allocating.
+    maximized: Vec<Rect>,
     layout: Option<Layout>,
     layout_logged: Option<Layout>,
     /// Next attach attempt and the number of failures so far.
@@ -101,6 +103,7 @@ impl Win32 {
             idle_after: (run.settings.wallpaper.idle_pause_s > 0)
                 .then(|| Duration::from_secs(u64::from(run.settings.wallpaper.idle_pause_s))),
             poll_due: Instant::now(),
+            maximized: Vec::new(),
             layout: None,
             layout_logged: None,
             attach_retry: None,
@@ -272,9 +275,24 @@ impl Win32 {
         }
     }
 
-    /// Reads what the shell reports: the monitors a full-screen application hides and the user's idleness.
+    /// Reads what the shell reports: the monitors a full-screen application hides, the focused and maximized windows
+    /// and the user's idleness.
     fn poll_state(&mut self, presentation: &mut Presentation<'_, '_>, now: Instant) {
-        self.poll_due = now + POLL_INTERVAL;
+        let listed = presentation.policy().needs_window_list();
+        self.poll_due = now + if listed { WINDOW_POLL_INTERVAL } else { POLL_INTERVAL };
+        let focused = listed.then(ffi::focused_window).flatten();
+        if listed {
+            ffi::maximized_windows(&mut self.maximized);
+        } else {
+            self.maximized.clear();
+        }
+        for screen in presentation.screens() {
+            screen.windows = if listed {
+                windows_on(screen.native.data.monitor.rect, &self.maximized, focused)
+            } else {
+                Windows::default()
+            };
+        }
         let shell = ffi::shell_notification_state();
         self.inputs.shell = shell;
         let foreground = is_fullscreen_state(shell).then(ffi::foreground_rect).flatten();

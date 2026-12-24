@@ -1,5 +1,5 @@
-//! The only module with `unsafe`: hand-written `extern "system"` Win32 declarations (no `windows-sys`) and
-//! thin safe wrappers. Written from documentation, NOT
+//! The hand-written `extern "system"` Win32 declarations (no `windows-sys`) and thin safe wrappers; with the COM calls
+//! of `audio`, the only `unsafe` of the Windows frontend. Written from documentation, NOT
 //! native-verified. 64-bit only (`GetWindowLongPtrW`).
 #![expect(
     clippy::upper_case_acronyms,
@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use super::logic::{Hwnd, Layout, Notice, Probe, Rect, SPAWN_VARIANTS, idle_for, is_desktop_class};
+use super::logic::{Hwnd, Layout, Notice, Probe, Rect, SPAWN_VARIANTS, idle_for, is_desktop_class, is_shell_class};
 
 #[repr(C)]
 #[derive(Default)]
@@ -132,6 +132,15 @@ unsafe extern "system" {
     fn GetForegroundWindow() -> Hwnd;
     fn GetClassNameW(hwnd: Hwnd, buffer: *mut u16, max: i32) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
+    fn IsZoomed(hwnd: Hwnd) -> i32;
+    fn IsIconic(hwnd: Hwnd) -> i32;
+    fn IsWindowVisible(hwnd: Hwnd) -> i32;
+    fn GetWindowThreadProcessId(hwnd: Hwnd, process: *mut u32) -> u32;
+}
+
+#[link(name = "dwmapi")]
+unsafe extern "system" {
+    fn DwmGetWindowAttribute(hwnd: Hwnd, attribute: u32, value: *mut c_void, size: u32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -158,6 +167,9 @@ unsafe extern "system" {
     fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32;
 }
 
+/// `DWMWA_CLOAKED`: nonzero for a window that exists but is not shown, such as one on another virtual desktop or a
+/// suspended store application.
+const DWMWA_CLOAKED: u32 = 14;
 const PROGMAN_SPAWN_WORKER: u32 = 0x052C;
 const SMTO_ABORTIFHUNG: u32 = 0x0002;
 const GA_PARENT: u32 = 1;
@@ -324,6 +336,59 @@ pub(super) fn foreground_rect() -> Option<Rect> {
         return None;
     }
     window_rect(hwnd)
+}
+
+/// Whether `hwnd` is an application's window somebody sees: visible, not minimised, not cloaked, not this process's and
+/// not the desktop or a taskbar.
+fn is_application(hwnd: Hwnd) -> bool {
+    // SAFETY: a handle is a plain value; each call answers zero for one that is gone.
+    let shown = unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
+    if !shown {
+        return false;
+    }
+    let mut cloaked = 0u32;
+    // SAFETY: `cloaked` is a `u32`, the size passed, as the attribute requires.
+    let asked =
+        unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32) };
+    if asked >= 0 && cloaked != 0 {
+        return false;
+    }
+    let mut process = 0;
+    // SAFETY: `process` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(hwnd, &mut process) };
+    if process == std::process::id() {
+        return false;
+    }
+    let mut name = [0u16; CLASS_NAME_UNITS];
+    // SAFETY: `name` holds `CLASS_NAME_UNITS` UTF-16 units, which is the length passed.
+    let length = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
+    usize::try_from(length).is_ok_and(|length| !is_shell_class(&name[..length]))
+}
+
+unsafe extern "system" fn maximized_proc(hwnd: Hwnd, lparam: isize) -> i32 {
+    // SAFETY: a handle is a plain value.
+    if unsafe { IsZoomed(hwnd) } != 0
+        && is_application(hwnd)
+        && let Some(rect) = window_rect(hwnd)
+    {
+        // SAFETY: `lparam` points to the vector held by `maximized_windows`; EnumWindows is synchronous.
+        unsafe { &mut *(lparam as *mut Vec<Rect>) }.push(rect);
+    }
+    1
+}
+
+/// Writes into `rects` the rectangles of the maximized application windows.
+pub(super) fn maximized_windows(rects: &mut Vec<Rect>) {
+    rects.clear();
+    // SAFETY: the callback only dereferences `rects`, which lives past the synchronous call.
+    unsafe { EnumWindows(maximized_proc, rects as *mut _ as isize) };
+}
+
+/// The rectangle of the focused application window, or `None` while the desktop, a taskbar or nothing has the focus.
+pub(super) fn focused_window() -> Option<Rect> {
+    // SAFETY: no arguments; the call returns a window handle or zero.
+    let hwnd = nonzero(unsafe { GetForegroundWindow() })?;
+    is_application(hwnd).then(|| window_rect(hwnd)).flatten()
 }
 
 /// Moves and sizes the child to `screen` (screen coordinates), converting to the parent's client

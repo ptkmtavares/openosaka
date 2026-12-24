@@ -59,7 +59,7 @@ pub enum Group {
     Layout,
     /// `[controls]` and `[drag]`: what the pointer and the keys do.
     Input,
-    /// The `wallpaper.pause_on_*` keys: when the wallpaper stops drawing.
+    /// The `wallpaper.on_*` keys and `wallpaper.per_monitor`: what the wallpaper does under each condition.
     Policy,
     /// `window.fullscreen`, `window.fix_position` and `window.topmost`: how the window is placed. The wallpaper has
     /// no window and ignores them.

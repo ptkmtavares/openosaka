@@ -27,6 +27,8 @@ enum Slot {
     Entry(&'static str, Entry),
     /// The submenu of speeds, when the frontend has speeds to offer.
     Speed,
+    /// A checkable entry that pauses the wallpaper until it is cleared.
+    Pause(&'static str),
 }
 
 impl Frontend {
@@ -56,7 +58,8 @@ impl Frontend {
                 Slot::Entry("Open Reports Folder", Entry::OpenReports),
                 Slot::Entry("Open Mods Folder", Entry::OpenMods),
                 Slot::Entry("Open Settings", Entry::Settings),
-                Slot::Entry("Stop Wallpaper", Entry::Quit),
+                Slot::Pause("Pause Wallpaper"),
+                Slot::Entry("Quit Wallpaper", Entry::Quit),
             ],
         }
     }
@@ -74,6 +77,8 @@ pub enum Action {
     /// Run the game at this speed, in thousandths of the original's (`1000` is the original's). The frontend sets it and
     /// calls [`Tray::set_speed`], so a platform that does not mark the choice itself shows it.
     Speed(u32),
+    /// Pause Wallpaper was checked (`true`) or cleared. The tray keeps the mark; only the wallpaper offers it.
+    Pause(bool),
 }
 
 /// An entry of the menu that does one thing; the speeds are chosen from their own submenu ([`Pick::Speed`]).
@@ -94,6 +99,8 @@ enum Pick {
     Entry(Entry),
     /// A speed of the Speed submenu, in thousandths of the original's.
     Speed(u32),
+    /// Pause Wallpaper was checked or cleared.
+    Pause(bool),
 }
 
 /// The speeds of the Speed submenu and the one that runs now, in thousandths of the original's speed.
@@ -198,6 +205,7 @@ impl Tray {
             Pick::Entry(Entry::Switch) => dispatch(Action::Switch),
             Pick::Entry(Entry::Quit) => dispatch(Action::Quit),
             Pick::Speed(milli) => dispatch(Action::Speed(milli)),
+            Pick::Pause(on) => dispatch(Action::Pause(on)),
             Pick::Entry(Entry::Settings) => open_in_background(settings.as_deref(), false),
             Pick::Entry(Entry::OpenSaves) => open_in_background(saves_dir.as_deref(), true),
             Pick::Entry(Entry::OpenReports) => open_in_background(reports_dir.as_deref(), true),
@@ -279,7 +287,8 @@ mod tests {
                     "Open Reports Folder",
                     "Open Mods Folder",
                     "Open Settings",
-                    "Stop Wallpaper",
+                    "Pause Wallpaper",
+                    "Quit Wallpaper",
                 ][..],
             ),
         ] {
@@ -287,7 +296,7 @@ mod tests {
                 .slots()
                 .iter()
                 .map(|slot| match slot {
-                    Slot::Entry(label, _) => *label,
+                    Slot::Entry(label, _) | Slot::Pause(label) => *label,
                     Slot::Speed => "Speed",
                 })
                 .collect();

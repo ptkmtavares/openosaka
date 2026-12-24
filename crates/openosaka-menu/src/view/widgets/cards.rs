@@ -495,6 +495,10 @@ pub(crate) fn detail_title(ui: &mut Ui, style: &Style, title: &str, caption: &st
 pub(crate) fn section_heading(ui: &mut Ui, style: &Style, text: &str) -> Response {
     heading(ui, style, text, 12.0, 5.0, 0.0)
 }
+/// A section heading inside the settings list, 8 above, 3 below, in line with the rows' labels.
+pub(crate) fn list_heading(ui: &mut Ui, style: &Style, text: &str) -> Response {
+    heading(ui, style, text, 8.0, 3.0, 9.0)
+}
 /// A heading of the settings rail, 8 above (2 for the first), 3 below, 6 in from the left.
 pub(crate) fn rail_heading(ui: &mut Ui, style: &Style, text: &str, first: bool) -> Response {
     heading(ui, style, text, if first { 2.0 } else { 8.0 }, 3.0, 6.0)

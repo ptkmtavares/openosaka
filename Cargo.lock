@@ -2786,9 +2786,11 @@ dependencies = [
  "openosaka-runtime",
  "openosaka-scene",
  "openosaka-testkit",
+ "pulseaudio",
  "smithay-client-toolkit",
  "tracing",
  "wayland-backend",
+ "windows",
  "winit",
  "x11rb",
 ]

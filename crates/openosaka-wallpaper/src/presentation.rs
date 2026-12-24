@@ -7,8 +7,8 @@
 //! handling an [`Event`] only records it, so a slow present never keeps a loop from its other events.
 //!
 //! Modules: `host` (the pass thread and the events from other threads), `screen` (one output and [`Native`], the
-//! trait a window system implements for it), `pause` and `throttle` (the pause and the frame cap), `selection`
-//! (`wallpaper.output`), `settings` (a changed settings file), `stats`.
+//! trait a window system implements for it), `pause` (what each condition does), `throttle` (the pause, the silence
+//! and the frame cap that follow), `selection` (`wallpaper.output`), `settings` (a changed settings file), `stats`.
 mod host;
 pub(crate) mod pause;
 mod screen;
@@ -28,17 +28,18 @@ use std::{
 pub(crate) use host::{Event, Sender, host};
 pub(crate) use screen::{Native, Screen};
 
-use openosaka_config::{ControlSettings, VisualOptions, reload::Reload};
+use openosaka_config::{ConditionAction, ControlSettings, VisualOptions, reload::Reload};
 use openosaka_input::Mouse;
 use openosaka_render::{GpuPool, OutputSettings, PresentModeRequest, RenderOptions, SceneQuality};
 use openosaka_runtime::{CameraPointer, Frame, Shared, power::Power};
 use openosaka_scene::scene::SceneAssets;
 
+use crate::backend::AudioWatch;
 use crate::cli::Run;
-use pause::{Conditions, PauseReason};
+use pause::{Conditions, Picture, Policy, Windows};
 use screen::{Next, Renderer};
 use stats::Stats;
-use throttle::{PauseChange, Throttle};
+use throttle::{PauseChange, Throttle, settled};
 
 /// How a turn of the event loop ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +72,10 @@ pub(crate) struct Presentation<'a, 's, N: Native> {
     reload: Option<Reload>,
     tray: host::TrayIcon,
     mouse: Option<Mouse>,
+    /// Reaches this loop from other threads.
+    send: Sender,
+    /// Tells whether another application plays sound, while `wallpaper.on_audio` acts on it.
+    audio_watch: Option<AudioWatch>,
     stats: Stats,
     /// The due time the pass thread was last given.
     due_sent: Option<u64>,
@@ -111,7 +116,7 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         if let Some(mouse) = mouse.as_mut() {
             mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         }
-        Self {
+        let mut presentation = Self {
             screens: Vec::new(),
             pool: GpuPool::new(),
             shared: link.shared,
@@ -133,12 +138,29 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
             power: observers.power,
             power_due: link.clock,
             reload: Reload::new(&run.settings, run.overrides.clone(), openosaka_config::Mode::Wallpaper),
-            tray: host::TrayIcon::new(run, send),
+            tray: host::TrayIcon::new(run, Arc::clone(&send)),
             mouse,
+            send,
+            audio_watch: None,
             stats: Stats::new(),
             due_sent: None,
             exit: None,
             failure: None,
+        };
+        presentation.watch_audio();
+        presentation
+    }
+
+    /// Starts or ends the watch for other applications' sound, as `wallpaper.on_audio` needs it.
+    fn watch_audio(&mut self) {
+        if self.throttle.policy().audio == ConditionAction::Keep {
+            self.audio_watch = None;
+            self.throttle.audio.report(false, Instant::now());
+        } else if self.audio_watch.is_none() {
+            let send = Arc::clone(&self.send);
+            self.audio_watch = AudioWatch::start(move |playing| {
+                send(Event::OtherAudio(playing));
+            });
         }
     }
 
@@ -181,9 +203,14 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         }
     }
 
-    /// What the window system observes that may pause the wallpaper. `fullscreen` is derived from the outputs.
+    /// What the window system observes for the whole session. What windows do on an output is in its `Screen`.
     pub(crate) fn conditions(&mut self) -> &mut Conditions {
         &mut self.throttle.conditions
+    }
+
+    /// The actions of the settings, which say what a window system has to observe.
+    pub(crate) fn policy(&self) -> Policy {
+        self.throttle.policy()
     }
 
     /// The mouse, if the wallpaper has one.
@@ -220,13 +247,15 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
                 self.shared.set_speed_milli(milli);
                 self.tray.set_speed(milli);
             }
+            Event::TrayPause(on) => self.throttle.tray_paused = on,
+            Event::OtherAudio(playing) => self.throttle.audio.report(playing, Instant::now()),
             Event::SettingsChanged => self.reload_settings(),
             Event::SettingsApplied(applied) => self.apply_canvas(&applied),
         }
     }
 
-    /// One turn of the event loop, after the window system observed what it observes: applies the pause and the frame
-    /// cap, draws what is due and tells the pass thread when the next frame is due.
+    /// One turn of the event loop, after the window system observed what it observes: applies the conditions and the
+    /// frame cap, draws what is due and tells the pass thread when the next frame is due.
     ///
     /// # Errors
     /// The world, a renderer or the window system failed.
@@ -238,7 +267,7 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
             return Ok(Turn::Exit { switch });
         }
         let power_due = self.poll_power(now);
-        self.observe_cover(now);
+        self.apply_conditions(now);
         self.apply_cap();
         // Set before the mailbox is read, so that a frame published while this turn draws wakes the loop again.
         self.awaiting.store(true, Ordering::Relaxed);
@@ -249,7 +278,7 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         let (waiting, frame_due) = self.present(now)?;
         // The first frame of an output is what makes a pause possible, and a present or a probe may have asked the
         // window system for an answer whose deadline the loop has to wake for.
-        let tick_due = self.observe_cover(now);
+        let tick_due = self.apply_conditions(now);
         let waiting = waiting && self.throttle.paused().is_none();
         self.awaiting.store(waiting, Ordering::Relaxed);
         self.schedule_pass(now, waiting);
@@ -261,32 +290,38 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         Ok(Turn::Sleep(wake))
     }
 
-    /// Lets the outputs judge whether they are covered and applies the pause that follows. Returns when one wants to
-    /// judge again.
-    fn observe_cover(&mut self, now: Instant) -> Option<Instant> {
-        let due = self.screens.iter_mut().filter_map(|screen| screen.native.tick(now)).min();
-        let shown = self.screens.iter().filter(|screen| screen.drawn() && screen.native.size() != (0, 0));
-        self.throttle.conditions.fullscreen = all_covered(shown.map(|screen| screen.native.covered()));
-        self.apply_pause();
-        due
+    /// Lets the outputs judge whether they are covered, then applies what every condition asks of each picture, of the
+    /// pause of the whole wallpaper and of the sound. Returns when the answer can change by itself.
+    fn apply_conditions(&mut self, now: Instant) -> Option<Instant> {
+        let cover_due = self.screens.iter_mut().filter_map(|screen| screen.native.tick(now)).min();
+        let audio_due = self.throttle.audio.update(now);
+        let policy = self.throttle.policy();
+        let session = self.throttle.session();
+        let all = self.screens.iter().map(Screen::occupants).fold(Windows::default(), Windows::merge);
+        let software = self.pool.has_software_adapter();
+        let several = self.screens.len() > 1;
+        let mut mute = session.mute;
+        for screen in &mut self.screens {
+            let effect = policy.output(session, screen.occupants(), all);
+            mute = mute.or(effect.mute);
+            let picture = settled(effect, screen.drawn(), screen.native.covered());
+            screen.apply(picture, effect.reason, software, several);
+        }
+        if let Some(change) = self.throttle.update_mute(mute) {
+            println!("{change}");
+            self.shared.set_muted(mute.is_some());
+        }
+        self.apply_pause(software);
+        [cover_due, audio_due].into_iter().flatten().min()
     }
 
     /// Serves every output. Returns whether one waits for a new frame, and when one waits for the clock.
     fn present(&mut self, now: Instant) -> Result<(bool, Option<Instant>), String> {
-        if let Some(reason) = self.throttle.paused() {
-            if reason == PauseReason::Fullscreen {
-                for screen in self.screens.iter_mut().filter(|screen| screen.native.size() != (0, 0)) {
-                    screen.native.probe();
-                }
-            }
-            return Ok((false, None));
-        }
-        let skip_covered = self.throttle.pauses_when_covered();
         let mut renderer =
             Renderer { pool: &mut self.pool, settings: &self.output, assets: self.assets, stats: &mut self.stats };
         let (mut waiting, mut due) = (false, None::<Instant>);
         for screen in &mut self.screens {
-            match screen.serve(&mut renderer, self.frame.as_ref(), now, skip_covered)? {
+            match screen.serve(&mut renderer, self.frame.as_ref(), now)? {
                 Next::Frame => waiting = true,
                 Next::At(at) => due = Some(due.map_or(at, |due| due.min(at))),
                 Next::Window => {}
@@ -305,18 +340,11 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         Some(self.power_due)
     }
 
-    /// Applies a change of the pause. A pause that lasts also drops the presenters and the GPU context (not on a
-    /// software adapter).
-    fn apply_pause(&mut self) {
-        // Every output that can be drawn on has shown a frame: a wallpaper that starts on battery draws first. A
-        // covered output that is left undrawn does not hold the others back.
-        let skip_covered = self.throttle.pauses_when_covered();
-        let warm = self.screens.iter().any(Screen::drawn)
-            && self.screens.iter().all(|screen| {
-                screen.drawn() || screen.native.size() == (0, 0) || (skip_covered && screen.native.covered())
-            });
-        let software = self.pool.has_software_adapter();
-        let Some(change) = self.throttle.update_pause(warm, software) else { return };
+    /// Applies a change of the pause of the whole wallpaper, which holds while no output is drawn. Outputs that are
+    /// all stopped also drop the GPU context (not a `software` adapter's).
+    fn apply_pause(&mut self, software: bool) {
+        let outputs = self.screens.iter().filter(|screen| screen.native.size() != (0, 0)).map(Screen::picture);
+        let Some(change) = self.throttle.update_pause(outputs, software) else { return };
         println!("{change}");
         match change {
             PauseChange::Paused { release_gpu, .. } => {
@@ -330,9 +358,6 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
             PauseChange::Resumed => {
                 if let Some(mouse) = self.mouse.as_mut() {
                     mouse.set_active(true);
-                }
-                for screen in &mut self.screens {
-                    screen.native.redraw();
                 }
             }
         }
@@ -353,7 +378,13 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
     fn schedule_pass(&mut self, now: Instant, waiting: bool) {
         let paused =
             self.throttle.paused().is_some() || self.screens.iter().all(|screen| screen.native.size() == (0, 0));
-        let next_slot = self.screens.iter().filter_map(|screen| screen.pacer.due()).filter(|due| *due > now).min();
+        let next_slot = self
+            .screens
+            .iter()
+            .filter(|screen| screen.picture().0 == Picture::Run)
+            .filter_map(|screen| screen.pacer.due())
+            .filter(|due| *due > now)
+            .min();
         let due = match pass_due(paused, self.throttle.interval().is_some(), next_slot, waiting.then_some(now)) {
             PassDue::Keep => return,
             PassDue::Never => u64::MAX,
@@ -402,13 +433,6 @@ fn pass_due(paused: bool, capped: bool, next_slot: Option<Instant>, waiting_sinc
     }
 }
 
-/// Whether other windows hide every output that shows a picture, which is what pauses the wallpaper under
-/// `wallpaper.pause_on_fullscreen`; an output that is hidden while another shows is only left undrawn.
-fn all_covered(covered: impl IntoIterator<Item = bool>) -> bool {
-    let mut covered = covered.into_iter().peekable();
-    covered.peek().is_some() && covered.all(|covered| covered)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,13 +452,5 @@ mod tests {
         ] {
             assert_eq!(pass_due(paused, capped, next_slot, waiting), due, "{paused} {capped} {next_slot:?}");
         }
-    }
-
-    #[test]
-    fn the_wallpaper_is_covered_only_when_every_shown_output_is() {
-        assert!(!all_covered([]), "with nothing shown nothing is covered");
-        assert!(all_covered([true, true]));
-        assert!(!all_covered([true, false]));
-        assert!(!all_covered([false]));
     }
 }

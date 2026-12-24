@@ -7,10 +7,13 @@
 //! | X11 | `x11` | one desktop-type window per monitor | `winit_loop` |
 //! | Windows | `windows` | one window per monitor under the shell's wallpaper host | `winit_loop` |
 //!
-//! `unix` holds the stop signals of the Linux backends. A new window system is a module here with its own `run` and an
+//! `unix` holds the stop signals of the Linux backends. [`AudioWatch`] tells whether another program plays sound:
+//! `pulse` on Linux, the Windows audio sessions on Windows. A new window system is a module here with its own `run` and an
 //! arm in [`run`]. One that winit drives implements `winit_loop::WindowSystem`, whose outputs already implement
 //! `Native`; any other implements `Native` for its surfaces and turns the presentation from its own loop. A new
 //! operating system also joins the `cfg` lists of the `presentation` items the compiler then reports missing.
+#[cfg(target_os = "linux")]
+mod pulse;
 #[cfg(target_os = "linux")]
 mod unix;
 #[cfg(target_os = "linux")]
@@ -21,6 +24,11 @@ mod windows;
 mod winit_loop;
 #[cfg(target_os = "linux")]
 mod x11;
+
+#[cfg(target_os = "linux")]
+pub(crate) use pulse::AudioWatch;
+#[cfg(windows)]
+pub(crate) use windows::AudioWatch;
 
 use std::error::Error;
 

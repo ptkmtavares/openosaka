@@ -1251,7 +1251,7 @@ mod tests {
                     Change::Set("wallpaper.idle_pause_s", "9"),
                     Change::Set("audio.enabled", "off"),
                     Change::Set("frame.present_mode", "mailbox"),
-                    Change::Set("wallpaper.pause_on_battery", "off"),
+                    Change::Set("wallpaper.on_battery", "keep"),
                     Change::Reset("audio.volume"),
                 ],
                 &[],
@@ -1259,7 +1259,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             fs::read_to_string(&f).unwrap(),
-            "[frame]\nlatency = 2\nmax_fps = 30\npresent_mode = \"mailbox\"\n\n[audio]\n# volume = 50\nenabled = false\n\n[wallpaper]\nidle_pause_s = 9\npause_on_battery = false\n"
+            "[frame]\nlatency = 2\nmax_fps = 30\npresent_mode = \"mailbox\"\n\n[audio]\n# volume = 50\nenabled = false\n\n[wallpaper]\nidle_pause_s = 9\non_battery = \"keep\"\n"
         );
     }
 

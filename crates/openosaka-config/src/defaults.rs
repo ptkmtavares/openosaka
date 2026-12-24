@@ -111,8 +111,6 @@ pub(crate) const MAX_GRADE_PERCENT: u8 = 200;
 pub(crate) const DEFAULT_BATTERY_FPS: u32 = 30;
 /// Shipped `wallpaper.idle_pause_s`, in seconds.
 pub(crate) const DEFAULT_WALLPAPER_IDLE_PAUSE_S: u32 = 300;
-/// Wallpaper presentation stops while hidden by fullscreen or while power saving is active, unless disabled.
-pub(crate) const DEFAULT_WALLPAPER_PAUSE: bool = true;
 /// Highest `audio.volume`, in percent.
 pub(crate) const MAX_VOLUME: u8 = 100;
 /// Shipped `audio.volume`, in percent: half, so that the first start is not loud.

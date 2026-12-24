@@ -57,14 +57,17 @@ Windows versions, use `openosaka-wallpaper-launcher.exe` instead. From CMD or Po
 
 ### The tray menu
 
-The wallpaper's tray menu has **Switch to Window**, the **Speed** submenu (the presets of `game.speed_presets`), **Open
-Saves Folder**, **Open Reports Folder**, **Open Mods Folder**, **Open Settings**, and **Stop Wallpaper**.
+The wallpaper's tray menu has the **Speed** submenu (the presets of `game.speed_presets`), **Switch to Window**, **Open
+Saves Folder**, **Open Reports Folder**, **Open Mods Folder**, **Open Settings**, **Pause
+Wallpaper**, and **Quit Wallpaper**.
 
 - Switching saves and closes the wallpaper before opening the game window with the same profile.
 - Switching requires `openosaka` next to `openosaka-wallpaper` and does not change your saved display mode.
 - On Windows, the switch starts the companion directly without a console, including on earlier versions; the launchers
   are only needed for manual desktop starts there.
-- Stopping also saves if persistence is enabled.
+- Quitting also saves if persistence is enabled.
+- **Pause Wallpaper** freezes the picture on every output and silences the sound until you turn it off. It overrides every
+  [condition](#when-it-pauses), the game goes on, and it is off again at the next start.
 
 The icon is on by default where the desktop supports it; set [`app.tray`](Settings.md#app) to `false` to
 disable it on the next launch.
@@ -74,15 +77,21 @@ disable it on the next launch.
 | Key | Default | Meaning |
 |---|---|---|
 | `wallpaper.output` | `all` | `all` outputs, or the outputs named, separated by commas (`DP-1,HDMI-A-1`); a comma in a name is written `\,`. A listed output that is not connected is skipped with a warning, and the others are covered. |
-| `wallpaper.idle_pause_s` | `300` | Seconds without input before it pauses drawing and frees its GPU memory (a software renderer keeps it). `0` never pauses. |
-| `wallpaper.pause_on_battery` | `true` | Pause drawing while the computer runs on battery. |
-| `wallpaper.pause_on_power_saver` | `true` | Pause drawing while the system's power-saving mode is on. |
-| `wallpaper.pause_on_fullscreen` | `true` | Pause drawing while another application runs full screen (Windows) or a window covers the output (Linux). |
+| `wallpaper.on_focused` | `"keep"` | What happens while another window is focused (see [When it pauses](#when-it-pauses)). |
+| `wallpaper.on_maximized` | `"pause"` | What happens while a window is maximized. |
+| `wallpaper.on_fullscreen` | `"pause"` | What happens while another application is full screen or a window covers the output. |
+| `wallpaper.on_audio` | `"mute"` | What happens while another application plays sound. |
+| `wallpaper.per_monitor` | `true` | A focused, maximized or full-screen window affects the picture of its own output only; `false` affects every output. |
+| `wallpaper.on_battery` | `"stop"` | What happens while the computer runs on battery. |
+| `wallpaper.on_power_saver` | `"stop"` | What happens while the system's power-saving mode is on. |
+| `wallpaper.idle_pause_s` | `300` | Seconds without input before it stops drawing and frees its GPU memory. `0` never. |
+
+The in-game menu has the same settings in its **Wallpaper** group.
 
 The wallpaper reads settings marked `shared` or `install`, plus `wallpaper.*`; settings marked `window` do not apply.
 See the [scope column](Settings.md#reference). It uses the same progress as the window.
 
-With sound on, the wallpaper is silent while it is paused (`audio.mute_when_hidden`, on by default).
+With sound on, the wallpaper is silent while no output is drawn (`audio.mute_when_hidden`, on by default).
 
 Only one running session owns a save, so a second one that plays the same save exits as busy. Start it with
 `--persistence off` or another save (`--set game.save=NAME`). On Linux, a handled SIGINT or SIGTERM saves before exiting.
@@ -103,7 +112,7 @@ The mouse works only where the wallpaper is visible, never through a window:
 
 - A click on an application, the taskbar or a menu goes to that and never turns the camera.
 - A drag that you start on the desktop and end over a window ends there; the camera is not left held.
-- While the wallpaper is paused (idle, on battery, full screen, locked) the mouse does nothing.
+- While no output is drawn (see [When it pauses](#when-it-pauses)) the mouse does nothing.
 
 Other details:
 
@@ -143,44 +152,80 @@ when it has the shape.
 
 ## When it pauses
 
-A paused wallpaper stops drawing. On Wayland and Windows the last frame stays on screen; on X11 it stays only if the window
-keeps its contents once the GPU memory is freed, which depends on the window manager. The simulation keeps running, so
-Osaka's day goes on.
+Each `wallpaper.on_*` key takes one of four actions for its condition:
 
-All three systems pause under the same conditions:
+| Action | Picture | Sound |
+|---|---|---|
+| `"keep"` | Drawn as usual. | As usual. |
+| `"mute"` | Drawn as usual. | Off. |
+| `"pause"` | The last frame stays and the renderer stays loaded, so it is back on the next frame. | Off once no output is drawn (`audio.mute_when_hidden`). |
+| `"stop"` | The last frame stays and its GPU memory is freed. | Off once no output is drawn (`audio.mute_when_hidden`). |
 
-| Condition | Linux (Wayland) | Linux (X11) | Windows | Turn it off |
+The game keeps running under every action, so Osaka's day goes on. When several conditions hold, the strongest picture
+action wins (`stop`, then `pause`), and any one of them set to `mute` silences the sound.
+
+| Condition | Linux (Wayland) | Linux (X11) | Windows |
+|---|---|---|---|
+| A window is focused (`on_focused`) | The compositor's window list (`zwlr_foreign_toplevel_manager_v1`). | The window manager's active window. | The foreground window. |
+| A window is maximized (`on_maximized`) | The window list. | The window manager's maximized state. | A maximized window. |
+| Full screen or covering window (`on_fullscreen`) | The window list, and a compositor that stops answering the wallpaper's frame requests (see [A covered output (Wayland)](#a-covered-output-wayland)). | A full-screen window, or one the X server reports as hiding the wallpaper entirely. | The shell reports a full-screen application (Direct3D full screen or presentation mode) and the window in front covers the monitor. A full-screen window that is not in front is not seen. |
+| Another application plays sound (`on_audio`) | A playback stream of the PulseAudio server (PipeWire serves one too) that is neither paused nor muted. | The same. | An audio session whose level meter moves. |
+| On battery (`on_battery`) | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. | The same. | The power source. |
+| Power-saving mode (`on_power_saver`) | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. | The same. | Battery saver or energy saver. |
+
+Three more conditions have no action to choose:
+
+| Condition | What it does | Linux (Wayland) | Linux (X11) | Windows |
 |---|---|---|---|---|
-| No input for `wallpaper.idle_pause_s` seconds | The compositor reports it (`ext-idle-notify-v1`). | The X server's idle time (MIT-SCREEN-SAVER), checked every 2 seconds. | The last input time, checked every 2 seconds. | `wallpaper.idle_pause_s = 0` |
-| On battery | No mains or USB supply is online and the computer has a battery (`/sys/class/power_supply`). A desktop is never on battery. Checked every 10 seconds. | The same. | The power source. | `wallpaper.pause_on_battery = false` |
-| Power-saving mode | The platform profile is `low-power` (`/sys/firmware/acpi/platform_profile`), on computers that have one. Checked every 10 seconds. | The same. | Battery saver or energy saver. | `wallpaper.pause_on_power_saver = false` |
-| A full-screen application, or a window that covers the output | The compositor stops answering the wallpaper's frame requests for that output (see [A covered output (Wayland)](#a-covered-output-wayland)). | A window that hides a monitor: the X server reports it as fully obscured. | The shell reports a full-screen application (Direct3D full screen or presentation mode) and the window in front covers the monitor. A full-screen window that is not in front is not seen. | `wallpaper.pause_on_fullscreen = false` |
-| The session is locked | Through idleness: a program cannot see another program's lock, and a locked desktop is idle. | Not observed; a locked desktop is idle. | The session lock. | always on |
-| The display is off | Not observed; a compositor that sends no frames to an output that is off lets the wallpaper pause as for a covered output (see [A covered output (Wayland)](#a-covered-output-wayland)). | Not observed. | The display state. | always on |
+| No input for `wallpaper.idle_pause_s` seconds | `stop` | The compositor reports it (`ext-idle-notify-v1`). | The X server's idle time (MIT-SCREEN-SAVER). | The last input time. |
+| The session is locked | `pause` | Through idleness: a program cannot see another program's lock. | Not observed; a locked desktop is idle. | The session lock. |
+| The display is off | `pause` | Not observed; a compositor that sends no frames to an output that is off makes it count as covered. | Not observed. | The display state. |
 
-A covered output stops drawing on its own: the other outputs keep their rate, and the wallpaper pauses as a whole (the log line `presentation paused`) only when every output is covered. An output that shows again is drawn at once.
+### Windows and outputs
 
-A wallpaper that starts while one of these holds draws its first frame and then pauses. It resumes when the condition ends:
-on Wayland at once for input and otherwise at the next check (every 10 seconds); on X11 at the next check (every 2 seconds
-for input, every 10 seconds for power); on Windows at the next check (every 2 seconds).
+A focused, maximized or full-screen window belongs to the output it is on. With `wallpaper.per_monitor`, only that output's
+picture changes and the others keep drawing; without it, a window on any output changes all of them. Silence always
+applies to the whole wallpaper.
 
-Idleness, battery and the power-saving mode also free the GPU memory, since they last; the other pauses keep it, so the
-wallpaper is back on the next frame. Resuming from a pause that freed it rebuilds the GPU state, which takes a fraction of a
-second (the last frame stays on screen meanwhile). A software renderer (the CPU drawing the picture where there is no
-graphics driver) keeps its GPU state through every pause: its memory is ordinary process memory that freeing hardly
-gives back, so freeing it would only add a rebuild on the CPU at each resume.
+Maximized means the window system's maximized state. A window snapped to half the screen, or one a tiling compositor only
+widens to the whole output, is not maximized.
+
+On Wayland the window list names no workspace, so on each output only the window focused there last counts, until the
+focus goes to no window at all, as on an empty workspace. A compositor without the window list, such as KDE Plasma, gives
+`on_focused` and `on_maximized` no effect (the wallpaper says so in a `warning:` line), and `on_fullscreen` then relies on
+the frame requests alone.
+
+### Other applications' sound
+
+A sound has to last a second to count, and two seconds of silence end it, so a short notification does not count and the
+gap between two tracks does not bring the wallpaper's sound back. Desktop event sounds are ignored. On Linux, a program
+that keeps a playback stream open while silent counts as playing.
+
+### Timing
+
+A wallpaper that starts while a condition holds draws its first frame and then pauses, except on an output that is already
+covered. Linux reports changes of windows and sound as they happen, and Windows changes of power. The rest is read at
+intervals: idleness every 2 seconds on X11 and Windows, power every 10 seconds on Linux, and on Windows sound twice a
+second and windows every 2 seconds, or twice a second while `on_focused` or `on_maximized` does anything.
+
+### GPU memory
+
+`stop` releases the renderer of its output, and once every output is stopped the GPU context goes too. Drawing again
+rebuilds them, which takes a fraction of a second, with the last frame on screen meanwhile. On X11 that frame stays only
+if the window keeps its contents, which depends on the window manager. A software renderer (the CPU drawing the picture
+where there is no graphics driver) keeps its GPU state: its memory is ordinary process memory that freeing hardly gives
+back, so freeing it would only add a rebuild on the CPU at each return.
 
 On Linux the power-saving mode is only seen where the kernel exposes an ACPI platform profile. The profile a power daemon
 shows on the desktop's bus (`power-saver`) is not read, because that needs a D-Bus connection the wallpaper does not have.
 
 ## Slower on battery
 
-With `wallpaper.pause_on_battery` or `wallpaper.pause_on_power_saver` turned off, a wallpaper that keeps drawing on battery
-or in the power-saving mode presents at most `frame.battery_fps` frames per second (30 by default, never above
+With `wallpaper.on_battery` or `wallpaper.on_power_saver` set to `"keep"` or `"mute"`, a wallpaper that keeps drawing on
+battery or in the power-saving mode presents at most `frame.battery_fps` frames per second (30 by default, never above
 `frame.max_fps`; `0` keeps `frame.max_fps`). The game keeps its rate and the animation stays smooth.
 
-On mains it goes back to `frame.max_fps`: at the next check on Wayland and X11 (every 10 seconds), at once on Windows. While the pause for a condition is on, the wallpaper does not draw at all in it, so the lower rate is
-only seen with the pause turned off.
+On mains it goes back to `frame.max_fps`: at the next check on Wayland and X11 (every 10 seconds), at once on Windows.
 
 ## While it is paused
 
@@ -215,7 +260,7 @@ What the mouse costs and where it differs:
 - X11: the window takes clicks where it is the topmost window; a desktop icon manager that draws above it gets them
   first.
 - Windows: while it draws, the wallpaper listens to the raw input of every mouse and keyboard through the window
-  system (the keys are ignored, but each event wakes it), and to nothing while it is paused; it prints the rate of those
+  system (the keys are ignored, but each event wakes it), and to nothing while no output is drawn; it prints the rate of those
   events every 10 seconds. A click on a desktop icon also reaches the game, and Explorer's selection rectangle runs while
   the camera turns, because the wallpaper cannot tell an icon from the empty desktop. This part has not been verified on
   Windows.
@@ -226,11 +271,11 @@ A Wayland program is not told that another window covers its output. A composito
 requests within a refresh; one that does not (a full-screen window, or any window that fills the output, covers it) answers
 about once a second or not at all.
 
-The wallpaper notices an answer that takes 0.4 seconds or more and pauses as for the other conditions. While paused it
+The wallpaper notices an answer that takes 0.4 seconds or more and takes the `on_fullscreen` action. While paused it
 keeps asking, with an empty commit that draws nothing, and draws again as soon as the compositor answers promptly: within
 a frame of the window going away. A compositor that never answers a covered surface gets one draw every 5 seconds.
 
-`wallpaper.pause_on_fullscreen = false` keeps drawing under the window (the compositor still answers once a second, so
+`wallpaper.on_fullscreen = "keep"` keeps drawing under the window (the compositor still answers once a second, so
 that costs about a dozen times the wakeups).
 
 ### Background priority

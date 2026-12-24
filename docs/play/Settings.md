@@ -75,9 +75,8 @@ The running game applies most edits when you save. Both the window and the wallp
 `graphics.post_aa`, `frame.latency`, `frame.max_fps`, `frame.battery_fps`, `display.resolution`, `display.fit`,
 `modern.smooth_transitions`, `modern.smooth_lighting`, `modern.smooth_camera`, `modern.secondary_physics` and the keys
 of `[controls]` and `[drag]` that the frontend reads. The window also applies `frame.present_mode`, `modern.interpolation`,
-`window.fullscreen`, `window.clip`, `window.fix_position` and `window.topmost`; the wallpaper also applies
-`wallpaper.pause_on_battery`, `wallpaper.pause_on_power_saver` and `wallpaper.pause_on_fullscreen`. The speed and the
-frame caps apply only with modern pacing. Every other key, `display.ui_scale` and `wallpaper.idle_pause_s` among
+`window.fullscreen`, `window.clip`, `window.fix_position` and `window.topmost`; the wallpaper also applies the
+`wallpaper.on_*` keys and `wallpaper.per_monitor`. The speed and the frame caps apply only with modern pacing. Every other key, `display.ui_scale` and `wallpaper.idle_pause_s` among
 them, takes effect at the next launch and is marked `(restart required)` in the generated file.
 `openosaka config explain KEY` shows `live` or `restart` for any settings file, including files without these
 comments.
@@ -346,10 +345,14 @@ These improve on the original and change only how the game is presented, not the
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
 | `wallpaper.output` | wallpaper | `all` | The outputs the wallpaper covers: `all`, one output name or several separated by commas (`DP-1,HDMI-A-1`); a comma in a name is written `\,`. A listed output that is not connected is skipped with a warning, and the others are covered. |
+| `wallpaper.on_focused` | wallpaper | `"keep"` | While another window is focused: `"keep"` runs on, `"mute"` silences, `"pause"` freezes the picture, `"stop"` also frees GPU memory. The game always goes on. See [When it pauses](Wallpaper.md#when-it-pauses). |
+| `wallpaper.on_maximized` | wallpaper | `"pause"` | The action while a window is maximized, one of the four above. |
+| `wallpaper.on_fullscreen` | wallpaper | `"pause"` | The action while another application is full screen or a window covers the output. |
+| `wallpaper.on_audio` | wallpaper | `"mute"` | The action while another application plays sound. |
+| `wallpaper.per_monitor` | wallpaper | `true` | A focused, maximized or full-screen window affects only the picture of its own output; `false` affects every output. Muting is always for all of them. |
+| `wallpaper.on_battery` | wallpaper | `"stop"` | The action while the computer runs on battery. |
+| `wallpaper.on_power_saver` | wallpaper | `"stop"` | The action while the system's power-saving mode is on. |
 | `wallpaper.idle_pause_s` | wallpaper | `300` | Seconds without input before it stops drawing and frees its GPU memory; `0` never. |
-| `wallpaper.pause_on_battery` | wallpaper | `true` | Stop drawing and free GPU memory while on battery. |
-| `wallpaper.pause_on_power_saver` | wallpaper | `true` | Stop drawing and free GPU memory while the system's power-saving mode is on. |
-| `wallpaper.pause_on_fullscreen` | wallpaper | `true` | Stop drawing while another application is full screen or a window covers the output. |
 
 ### `[controls]`
 

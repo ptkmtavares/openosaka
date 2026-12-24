@@ -22,9 +22,13 @@ openosaka-scene.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+pulseaudio.workspace = true
 smithay-client-toolkit.workspace = true
 wayland-backend.workspace = true
 x11rb.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 winit.workspace = true

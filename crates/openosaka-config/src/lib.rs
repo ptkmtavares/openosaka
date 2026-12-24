@@ -59,9 +59,9 @@ pub use paths::{
 pub use presets::is_machine_key;
 pub use scope::{Address, Scope, locate};
 pub use sections::{
-    AudioSettings, ColorSettings, ControlSettings, DebugSettings, DragSettings, FrameSettings, GameSettings,
-    GraphicsSettings, InterfaceSettings, MENU_NAVIGATION_KEYS, WallpaperSettings, WindowSettings, bindings_may_share,
-    output_names, output_spec,
+    AudioSettings, ColorSettings, ConditionAction, ControlSettings, DebugSettings, DragSettings, FrameSettings,
+    GameSettings, GraphicsSettings, InterfaceSettings, MENU_NAVIGATION_KEYS, WallpaperSettings, WindowSettings,
+    bindings_may_share, output_names, output_spec,
 };
 pub use settings::{Overrides, Settings, defined_keys, parse};
 pub use write::{Change, Publication, Rejection, SettingsWriteError};
@@ -461,19 +461,24 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_pause_conditions_default_on_and_each_opts_out() {
-        let d = Settings::default();
-        assert!(d.wallpaper.pause_on_battery && d.wallpaper.pause_on_power_saver && d.wallpaper.pause_on_fullscreen);
-        let s = parsed("[wallpaper]\npause_on_battery = false\n");
-        assert!(!s.wallpaper.pause_on_battery && s.wallpaper.pause_on_power_saver && s.wallpaper.pause_on_fullscreen);
-        let s = parsed("[wallpaper]\npause_on_power_saver = false\n");
-        assert!(s.wallpaper.pause_on_battery && !s.wallpaper.pause_on_power_saver && s.wallpaper.pause_on_fullscreen);
-        let s = parsed("[wallpaper]\npause_on_fullscreen = false\n");
-        assert!(s.wallpaper.pause_on_battery && s.wallpaper.pause_on_power_saver && !s.wallpaper.pause_on_fullscreen);
-        assert!(
-            refused("[wallpaper]\npause_on_battery = 1\n")
-                .starts_with("`wallpaper.pause_on_battery` must be true or false")
+    fn wallpaper_conditions_have_their_defaults_and_take_one_of_four_actions() {
+        use ConditionAction::{Keep, Mute, Pause, Stop};
+        let wallpaper = |text: &str| parsed(text).wallpaper;
+        let actions = |w: &WallpaperSettings| {
+            [w.on_focused, w.on_maximized, w.on_fullscreen, w.on_audio, w.on_battery, w.on_power_saver]
+        };
+        assert_eq!(actions(&wallpaper("")), [Keep, Pause, Pause, Mute, Stop, Stop]);
+        assert!(wallpaper("").per_monitor && !wallpaper("[wallpaper]\nper_monitor = false\n").per_monitor);
+        for (text, action) in [("keep", Keep), ("mute", Mute), ("pause", Pause), ("stop", Stop)] {
+            let set = wallpaper(&format!("[wallpaper]\non_maximized = \"{text}\"\n"));
+            assert_eq!(set.on_maximized, action, "{text}");
+            assert_eq!(set.on_fullscreen, Pause, "{text}: only the named condition changes");
+        }
+        assert_eq!(
+            refused("[wallpaper]\non_battery = \"off\"\n"),
+            "`wallpaper.on_battery` must be \"keep\", \"mute\", \"pause\" or \"stop\" (found \"off\")"
         );
+        assert!(Keep < Mute && Mute < Pause && Pause < Stop, "the strongest action wins");
     }
 
     #[test]

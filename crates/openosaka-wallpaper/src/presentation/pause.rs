@@ -1,32 +1,52 @@
-//! The wallpaper's pause policy, shared by every window system: the conditions an OS can detect, the settings that let a
-//! condition through, and the one reason presentation is paused for. Presentation pauses and the simulation never does;
-//! hidden batching, the background level, mute and the idle audio device follow from the pause through `Shared`.
+//! What the wallpaper does under each condition, shared by every window system: the conditions an OS can detect, the
+//! `wallpaper.on_*` actions of the settings, and what they ask of one output's picture and of the sound. The simulation
+//! never pauses; hidden batching, the background level and the idle audio device follow through `Shared`.
 //!
 //! | Condition | Linux (Wayland) | Linux (X11) | Windows | Setting |
 //! |---|---|---|---|---|
+//! | tray pause | tray | tray | tray | |
 //! | session locked | covered by `Idle`: a client cannot observe another client's lock | not observed; a locked desktop is idle | `WTS_SESSION_LOCK`, shell state 1 | always |
 //! | display off | not observed (a compositor that stops the frame callbacks of an output that is off idles it) | not observed | `GUID_SESSION_DISPLAY_STATUS` | always |
 //! | idle | `ext-idle-notify-v1` | MIT-SCREEN-SAVER idle time | `GetLastInputInfo` | `wallpaper.idle_pause_s` (0 = never) |
-//! | full-screen application | frame callbacks the compositor stops answering (`backend/wayland/cover.rs`: a covering window) | `VisibilityFullyObscured` | shell states 2 to 4, with the window in front covering the monitor | `wallpaper.pause_on_fullscreen` |
-//! | on battery | `/sys/class/power_supply` | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.pause_on_battery` |
-//! | power saver | `/sys/firmware/acpi/platform_profile` | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.pause_on_power_saver` |
+//! | focused window | `wlr-foreign-toplevel-management` | `_NET_ACTIVE_WINDOW` | `GetForegroundWindow` | `wallpaper.on_focused` |
+//! | maximized window | `wlr-foreign-toplevel-management` | `_NET_WM_STATE` | `IsZoomed` | `wallpaper.on_maximized` |
+//! | full screen or covering window | `wlr-foreign-toplevel-management`, and frame callbacks the compositor stops answering (`backend/wayland/cover.rs`) | `_NET_WM_STATE`, `VisibilityFullyObscured` | shell states 2 to 4, with the window in front covering the monitor | `wallpaper.on_fullscreen` |
+//! | another application plays sound | PulseAudio playback streams | PulseAudio playback streams | audio sessions of the render devices | `wallpaper.on_audio` |
+//! | on battery | `/sys/class/power_supply` | `/sys/class/power_supply` | `GUID_ACDC_POWER_SOURCE` | `wallpaper.on_battery` |
+//! | power saver | `/sys/firmware/acpi/platform_profile` | `/sys/firmware/acpi/platform_profile` | battery saver, energy saver | `wallpaper.on_power_saver` |
 //!
-//! A covered output stops drawing while the others go on; the pause (the condition above) holds when every output is
-//! covered. Each output presents once before a pause applies. A lock, blank display or covered output retains its
-//! renderer; idle, battery and power-saver pauses release the GPU resources and rebuild on resume. Software
-//! adapters retain their resources because dropping them does not reliably return the backing process memory.
+//! With several conditions true the strongest action decides the picture, and any of them may ask for silence. Window
+//! conditions belong to the output they happen on (`wallpaper.per_monitor`). Each output presents once before a pause
+//! applies. A paused output keeps its renderer; a stopped one releases it. The GPU context goes when every output
+//! stopped, except on a software adapter, whose memory the allocator may keep anyway.
 
 use std::fmt;
 
-use openosaka_config::Settings;
+use openosaka_config::{ConditionAction, Settings};
 
-/// Why presentation is paused.
+/// What happens to the picture of one output, from the mildest to the strongest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Picture {
+    /// It is drawn.
+    #[default]
+    Run,
+    /// The last frame stays and the renderer stays loaded.
+    Pause,
+    /// The last frame stays and the renderer is released.
+    Stop,
+}
+
+/// Why a picture is frozen or the sound is off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PauseReason {
+    Tray,
     SessionLocked,
     DisplayOff,
     Idle,
     Fullscreen,
+    Maximized,
+    Focused,
+    OtherAudio,
     OnBattery,
     PowerSaver,
 }
@@ -34,35 +54,57 @@ pub(crate) enum PauseReason {
 impl fmt::Display for PauseReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Tray => "paused from the tray",
             Self::SessionLocked => "the session is locked",
             Self::DisplayOff => "the display is off",
             Self::Idle => "the user is idle",
             Self::Fullscreen => "another window covers the output or runs full screen",
+            Self::Maximized => "a window is maximized",
+            Self::Focused => "another window is focused",
+            Self::OtherAudio => "another application is playing sound",
             Self::OnBattery => "the computer runs on battery",
             Self::PowerSaver => "the power-saving mode is on",
         })
     }
 }
 
-impl PauseReason {
-    /// Whether this pause also drops the GPU context and the presenters (the surface keeps its last frame, the next
-    /// present after the pause builds them again). The pauses that last (idleness, battery, the power-saving mode) do:
-    /// the context holds its GPU memory the whole time and rebuilding it costs a fraction of a second once. The ones
-    /// that come and go with what the user does (a full-screen application, a covering window, a lock, a display that
-    /// turns off) keep it, so the wallpaper is back on the next frame. A software adapter (`software`: llvmpipe,
-    /// lavapipe) retains its resources because its GPU memory is process memory that the allocator may keep.
-    pub(crate) fn releases_gpu(self, software: bool) -> bool {
-        !software && matches!(self, Self::Idle | Self::OnBattery | Self::PowerSaver)
+/// What one condition, or several together, ask of an output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Effect {
+    pub picture: Picture,
+    /// Why the picture is not drawn: the first condition that asks for the strongest action.
+    pub reason: Option<PauseReason>,
+    /// The first condition that asks for silence; `None` leaves the sound alone.
+    pub mute: Option<PauseReason>,
+}
+
+impl Effect {
+    /// What `action` asks while the condition of `reason` holds; nothing while it does not.
+    fn of(action: ConditionAction, holds: bool, reason: PauseReason) -> Self {
+        if !holds {
+            return Self::default();
+        }
+        match action {
+            ConditionAction::Keep => Self::default(),
+            ConditionAction::Mute => Self { mute: Some(reason), ..Self::default() },
+            ConditionAction::Pause => Self { picture: Picture::Pause, reason: Some(reason), mute: None },
+            ConditionAction::Stop => Self { picture: Picture::Stop, reason: Some(reason), mute: None },
+        }
+    }
+
+    /// Both at once: the stronger picture action, silence if either asks for it.
+    pub(crate) fn and(self, other: Self) -> Self {
+        let stronger = if other.picture > self.picture { other } else { self };
+        Self { picture: stronger.picture, reason: stronger.reason, mute: self.mute.or(other.mute) }
     }
 }
 
-/// What is currently observed. Each window system fills the fields it can detect and leaves the others `false`.
+/// The conditions a window system observes for the whole session. One it cannot detect stays `false`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Conditions {
     pub locked: bool,
     pub display_off: bool,
     pub idle: bool,
-    pub fullscreen: bool,
     pub on_battery: bool,
     pub power_saver: bool,
 }
@@ -75,47 +117,118 @@ impl Conditions {
     }
 }
 
-/// The conditions the settings let pause the wallpaper. A locked session, a display that is off and idleness have no
-/// switch here: the first two are always on and idleness is `wallpaper.idle_pause_s`, which decides whether the window system
-/// ever reports it.
+/// What other applications' windows do on one output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Windows {
+    pub focused: bool,
+    pub maximized: bool,
+    pub fullscreen: bool,
+}
+
+impl Windows {
+    /// The windows of both.
+    pub(crate) fn merge(self, other: Self) -> Self {
+        Self {
+            focused: self.focused || other.focused,
+            maximized: self.maximized || other.maximized,
+            fullscreen: self.fullscreen || other.fullscreen,
+        }
+    }
+}
+
+/// The actions of the settings. A locked session, a display that is off, idleness and the tray pause have none: they
+/// always freeze the picture, and idleness is timed by `wallpaper.idle_pause_s`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Policy {
-    pub fullscreen: bool,
-    pub on_battery: bool,
-    pub power_saver: bool,
+    pub focused: ConditionAction,
+    pub maximized: ConditionAction,
+    pub fullscreen: ConditionAction,
+    pub audio: ConditionAction,
+    pub battery: ConditionAction,
+    pub power_saver: ConditionAction,
+    pub per_monitor: bool,
 }
 
 impl Policy {
     pub(crate) fn from_settings(settings: &Settings) -> Self {
+        let wallpaper = &settings.wallpaper;
         Self {
-            fullscreen: settings.wallpaper.pause_on_fullscreen,
-            on_battery: settings.wallpaper.pause_on_battery,
-            power_saver: settings.wallpaper.pause_on_power_saver,
+            focused: wallpaper.on_focused,
+            maximized: wallpaper.on_maximized,
+            fullscreen: wallpaper.on_fullscreen,
+            audio: wallpaper.on_audio,
+            battery: wallpaper.on_battery,
+            power_saver: wallpaper.on_power_saver,
+            per_monitor: wallpaper.per_monitor,
         }
     }
 
-    /// The reason presentation is paused, `None` when it runs. With several conditions true the first of this order is
-    /// reported: it only names the pause in the log, every one of them pauses.
-    pub(crate) fn reason(self, now: &Conditions) -> Option<PauseReason> {
+    /// What the conditions of the whole session ask. The tray pause freezes and mutes above every setting.
+    pub(crate) fn session(self, now: &Conditions, other_audio: bool, tray: bool) -> Effect {
+        let tray = if tray {
+            Effect { picture: Picture::Pause, reason: Some(PauseReason::Tray), mute: Some(PauseReason::Tray) }
+        } else {
+            Effect::default()
+        };
         [
-            (now.locked, PauseReason::SessionLocked),
-            (now.display_off, PauseReason::DisplayOff),
-            (now.idle, PauseReason::Idle),
-            (now.fullscreen && self.fullscreen, PauseReason::Fullscreen),
-            (now.on_battery && self.on_battery, PauseReason::OnBattery),
-            (now.power_saver && self.power_saver, PauseReason::PowerSaver),
+            (ConditionAction::Pause, now.locked, PauseReason::SessionLocked),
+            (ConditionAction::Pause, now.display_off, PauseReason::DisplayOff),
+            (ConditionAction::Stop, now.idle, PauseReason::Idle),
+            (self.audio, other_audio, PauseReason::OtherAudio),
+            (self.battery, now.on_battery, PauseReason::OnBattery),
+            (self.power_saver, now.power_saver, PauseReason::PowerSaver),
         ]
         .into_iter()
-        .find_map(|(holds, reason)| holds.then_some(reason))
+        .map(|(action, holds, reason)| Effect::of(action, holds, reason))
+        .fold(tray, Effect::and)
+    }
+
+    /// What the windows ask of the output they are on.
+    pub(crate) fn windows(self, on: Windows) -> Effect {
+        [
+            (self.fullscreen, on.fullscreen, PauseReason::Fullscreen),
+            (self.maximized, on.maximized, PauseReason::Maximized),
+            (self.focused, on.focused, PauseReason::Focused),
+        ]
+        .into_iter()
+        .map(|(action, holds, reason)| Effect::of(action, holds, reason))
+        .fold(Effect::default(), Effect::and)
+    }
+
+    /// What is asked of one output: the `session` effect, and the windows on it (`own`) or, without
+    /// `wallpaper.per_monitor`, on any output (`all`). Silence asked by a window anywhere is for the whole wallpaper.
+    pub(crate) fn output(self, session: Effect, own: Windows, all: Windows) -> Effect {
+        let windows = self.windows(if self.per_monitor { own } else { all });
+        let mute = session.mute.or(self.windows(all).mute);
+        Effect { mute, ..session.and(windows) }
+    }
+
+    /// Whether any window condition does anything, so that a window system has windows to observe.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn needs_windows(self) -> bool {
+        [self.focused, self.maximized, self.fullscreen].iter().any(|&action| action != ConditionAction::Keep)
+    }
+
+    /// Whether focus or maximization does anything: what only a list of windows tells.
+    pub(crate) fn needs_window_list(self) -> bool {
+        self.focused != ConditionAction::Keep || self.maximized != ConditionAction::Keep
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ConditionAction::{Keep, Mute, Pause, Stop};
 
-    const ALL: Policy = Policy { fullscreen: true, on_battery: true, power_saver: true };
-    const NONE: Policy = Policy { fullscreen: false, on_battery: false, power_saver: false };
+    const KEEP: Policy = Policy {
+        focused: Keep,
+        maximized: Keep,
+        fullscreen: Keep,
+        audio: Keep,
+        battery: Keep,
+        power_saver: Keep,
+        per_monitor: true,
+    };
 
     fn only(set: impl FnOnce(&mut Conditions)) -> Conditions {
         let mut conditions = Conditions::default();
@@ -123,93 +236,123 @@ mod tests {
         conditions
     }
 
-    /// Every condition against every policy: the three that have a switch pause only while it is on, the other three
-    /// pause always, and nothing observed means no pause. Every frontend builds its `Conditions` and asks this.
-    #[test]
-    fn each_condition_pauses_unless_its_setting_lets_it_through() {
-        let table: [(Conditions, PauseReason, bool); 6] = [
-            (only(|c| c.locked = true), PauseReason::SessionLocked, false),
-            (only(|c| c.display_off = true), PauseReason::DisplayOff, false),
-            (only(|c| c.idle = true), PauseReason::Idle, false),
-            (only(|c| c.fullscreen = true), PauseReason::Fullscreen, true),
-            (only(|c| c.on_battery = true), PauseReason::OnBattery, true),
-            (only(|c| c.power_saver = true), PauseReason::PowerSaver, true),
-        ];
-        assert_eq!(ALL.reason(&Conditions::default()), None);
-        assert_eq!(NONE.reason(&Conditions::default()), None);
-        for (conditions, reason, switchable) in table {
-            assert_eq!(ALL.reason(&conditions), Some(reason), "{reason:?} with every switch on");
-            let expected = (!switchable).then_some(reason);
-            assert_eq!(NONE.reason(&conditions), expected, "{reason:?} with every switch off");
-        }
+    fn frozen(picture: Picture, reason: PauseReason) -> Effect {
+        Effect { picture, reason: Some(reason), mute: None }
     }
 
-    /// The release table: the pauses that last drop the GPU on a hardware adapter, none does on a software one, and
-    /// the pauses that come and go never do.
+    /// Lock, blank display and idleness act whatever the settings say; idleness also releases the renderer.
     #[test]
-    fn a_pause_releases_the_gpu_only_on_a_hardware_adapter_and_only_when_it_lasts() {
-        let table = [
-            (PauseReason::SessionLocked, false),
-            (PauseReason::DisplayOff, false),
-            (PauseReason::Idle, true),
-            (PauseReason::Fullscreen, false),
-            (PauseReason::OnBattery, true),
-            (PauseReason::PowerSaver, true),
-        ];
-        for (reason, lasts) in table {
-            assert_eq!(reason.releases_gpu(false), lasts, "{reason:?} on a hardware adapter");
-            assert!(!reason.releases_gpu(true), "{reason:?} on a software adapter keeps the context");
-        }
-    }
-
-    #[test]
-    fn a_switch_opens_only_its_own_condition() {
-        let everything = Conditions { fullscreen: true, on_battery: true, power_saver: true, ..Conditions::default() };
-        assert_eq!(Policy { fullscreen: true, ..NONE }.reason(&everything), Some(PauseReason::Fullscreen));
-        assert_eq!(Policy { on_battery: true, ..NONE }.reason(&everything), Some(PauseReason::OnBattery));
-        assert_eq!(Policy { power_saver: true, ..NONE }.reason(&everything), Some(PauseReason::PowerSaver));
-        assert_eq!(NONE.reason(&everything), None);
-    }
-
-    #[test]
-    fn the_always_on_conditions_come_first_in_the_reason() {
-        let all = Conditions {
-            locked: true,
-            display_off: true,
-            idle: true,
-            fullscreen: true,
-            on_battery: true,
-            power_saver: true,
-        };
-        assert_eq!(ALL.reason(&all), Some(PauseReason::SessionLocked));
-        assert_eq!(ALL.reason(&Conditions { locked: false, ..all }), Some(PauseReason::DisplayOff));
-        assert_eq!(ALL.reason(&Conditions { locked: false, display_off: false, ..all }), Some(PauseReason::Idle));
-    }
-
-    #[test]
-    fn each_setting_switches_its_own_condition() {
-        let mut settings = Settings::default();
-        assert_eq!(Policy::from_settings(&settings), ALL);
-        settings.wallpaper.pause_on_battery = false;
-        assert_eq!(Policy::from_settings(&settings), Policy { on_battery: false, ..ALL });
-        settings.wallpaper.pause_on_power_saver = false;
-        assert_eq!(Policy::from_settings(&settings), Policy { on_battery: false, power_saver: false, ..ALL });
-        settings.wallpaper.pause_on_fullscreen = false;
-        assert_eq!(Policy::from_settings(&settings), NONE);
-    }
-
-    /// Power conditions either pause the wallpaper (their pause is on) or, with it turned off, leave it drawing at the
-    /// battery cap; neither idleness nor a covering window saves power.
-    #[test]
-    fn a_power_condition_pauses_the_wallpaper_or_saves_power_while_it_draws() {
-        for (condition, switch) in [
-            (only(|c| c.on_battery = true), Policy { on_battery: false, ..ALL }),
-            (only(|c| c.power_saver = true), Policy { power_saver: false, ..ALL }),
+    fn the_conditions_without_a_setting_always_freeze_the_picture() {
+        for (conditions, expected) in [
+            (only(|c| c.locked = true), frozen(Picture::Pause, PauseReason::SessionLocked)),
+            (only(|c| c.display_off = true), frozen(Picture::Pause, PauseReason::DisplayOff)),
+            (only(|c| c.idle = true), frozen(Picture::Stop, PauseReason::Idle)),
         ] {
-            assert!(condition.saving_power());
-            assert!(ALL.reason(&condition).is_some(), "with its pause on it is paused, whatever the cap");
-            assert_eq!(switch.reason(&condition), None, "with its pause off it draws");
+            assert_eq!(KEEP.session(&conditions, false, false), expected, "{conditions:?}");
         }
-        assert!(!only(|c| c.fullscreen = true).saving_power() && !only(|c| c.idle = true).saving_power());
+        assert_eq!(KEEP.session(&Conditions::default(), false, false), Effect::default());
+    }
+
+    #[test]
+    fn each_action_freezes_or_silences_as_it_says() {
+        for (action, picture, mute) in [
+            (Keep, Picture::Run, false),
+            (Mute, Picture::Run, true),
+            (Pause, Picture::Pause, false),
+            (Stop, Picture::Stop, false),
+        ] {
+            let policy = Policy { battery: action, audio: action, maximized: action, ..KEEP };
+            let battery = policy.session(&only(|c| c.on_battery = true), false, false);
+            let audio = policy.session(&Conditions::default(), true, false);
+            let window = policy.windows(Windows { maximized: true, ..Windows::default() });
+            for (effect, reason) in
+                [(battery, PauseReason::OnBattery), (audio, PauseReason::OtherAudio), (window, PauseReason::Maximized)]
+            {
+                assert_eq!(effect.picture, picture, "{action:?} {reason:?}");
+                assert_eq!(effect.mute, mute.then_some(reason), "{action:?} {reason:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_strongest_action_decides_the_picture_and_silence_adds_up() {
+        let policy = Policy { audio: Mute, maximized: Pause, focused: Stop, ..KEEP };
+        let session = policy.session(&Conditions::default(), true, false);
+        let both = Windows { focused: true, maximized: true, fullscreen: false };
+        let effect = policy.output(session, both, both);
+        assert_eq!(
+            effect,
+            Effect { picture: Picture::Stop, reason: Some(PauseReason::Focused), mute: Some(PauseReason::OtherAudio) }
+        );
+    }
+
+    #[test]
+    fn the_tray_pause_freezes_and_silences_above_every_setting_but_a_stop() {
+        let paused = KEEP.session(&Conditions::default(), false, true);
+        assert_eq!(
+            paused,
+            Effect { picture: Picture::Pause, reason: Some(PauseReason::Tray), mute: Some(PauseReason::Tray) }
+        );
+        let idle = KEEP.session(&only(|c| c.idle = true), false, true);
+        assert_eq!((idle.picture, idle.reason), (Picture::Stop, Some(PauseReason::Idle)));
+        assert_eq!(idle.mute, Some(PauseReason::Tray));
+    }
+
+    #[test]
+    fn a_window_condition_stays_on_its_output_unless_per_monitor_is_off() {
+        let policy = Policy { maximized: Pause, focused: Mute, ..KEEP };
+        let here = Windows { maximized: true, focused: true, fullscreen: false };
+        let all = here.merge(Windows::default());
+        let session = Effect::default();
+        let other = policy.output(session, Windows::default(), all);
+        assert_eq!(other.picture, Picture::Run, "the other output keeps drawing");
+        assert_eq!(other.mute, Some(PauseReason::Focused), "sound is one for every output");
+        assert_eq!(policy.output(session, here, all).picture, Picture::Pause);
+        let shared = Policy { per_monitor: false, ..policy };
+        assert_eq!(shared.output(session, Windows::default(), all).picture, Picture::Pause);
+    }
+
+    #[test]
+    fn a_window_list_is_only_needed_for_focus_and_maximization() {
+        assert!(!KEEP.needs_window_list());
+        assert!(!Policy { fullscreen: Pause, ..KEEP }.needs_window_list());
+        for policy in [Policy { focused: Mute, ..KEEP }, Policy { maximized: Stop, ..KEEP }] {
+            assert!(policy.needs_window_list(), "{policy:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn windows_are_observed_while_a_window_condition_acts() {
+        assert!(!KEEP.needs_windows());
+        for policy in
+            [Policy { fullscreen: Pause, ..KEEP }, Policy { focused: Mute, ..KEEP }, Policy { maximized: Stop, ..KEEP }]
+        {
+            assert!(policy.needs_windows(), "{policy:?}");
+        }
+    }
+
+    #[test]
+    fn each_setting_drives_its_own_action() {
+        let mut settings = Settings::default();
+        settings.wallpaper.on_focused = Stop;
+        settings.wallpaper.on_maximized = Keep;
+        settings.wallpaper.on_fullscreen = Mute;
+        settings.wallpaper.on_audio = Pause;
+        settings.wallpaper.on_battery = Keep;
+        settings.wallpaper.on_power_saver = Mute;
+        settings.wallpaper.per_monitor = false;
+        assert_eq!(
+            Policy::from_settings(&settings),
+            Policy {
+                focused: Stop,
+                maximized: Keep,
+                fullscreen: Mute,
+                audio: Pause,
+                battery: Keep,
+                power_saver: Mute,
+                per_monitor: false,
+            }
+        );
     }
 }

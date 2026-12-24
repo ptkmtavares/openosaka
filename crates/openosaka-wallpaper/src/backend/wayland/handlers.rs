@@ -27,7 +27,7 @@ use smithay_client_toolkit::{
     shell::wlr_layer::{LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
 };
 
-use super::{idle::Idle, pointer::Pointing};
+use super::{idle::Idle, pointer::Pointing, toplevels::Toplevels};
 
 /// What the compositor said since the loop last applied it, in the order it said it.
 pub(super) enum Seen {
@@ -47,6 +47,8 @@ pub(super) enum Seen {
     PointerLost,
     /// Whether the user is idle on every seat.
     Idle(bool),
+    /// The windows of the applications changed.
+    Toplevels,
 }
 
 /// The Wayland side of the wallpaper: its globals and what they need between events.
@@ -61,6 +63,8 @@ pub(super) struct State {
     /// Every seat; only `pointing` asks any of them for a pointer.
     pub(super) seat: SeatState,
     pub(super) idle: Option<Idle>,
+    /// The applications' windows, once a `wallpaper.on_*` window action asks for them.
+    pub(super) toplevels: Option<Toplevels>,
     /// The pointer of one seat; `None` leaves every surface with an empty input region.
     pub(super) pointing: Option<Pointing>,
     pub(super) seen: Vec<Seen>,

@@ -15,7 +15,10 @@ use openosaka_render::{
 use openosaka_runtime::{Frame, pacer::Pacer};
 use openosaka_scene::scene::{PreparedScene, SceneAssets};
 
-use super::stats::Stats;
+use super::{
+    pause::{PauseReason, Picture, Windows},
+    stats::Stats,
+};
 
 /// Delay before retrying a draw that produced no frame (the surface is occluded or no image was acquired in time).
 const RETRY: Duration = Duration::from_millis(100);
@@ -107,6 +110,11 @@ pub(crate) struct Screen<N> {
     shown: Option<(u64, u64)>,
     /// A frame was presented since the output got its window: it holds a picture a pause can leave up.
     drawn: bool,
+    /// What other applications' windows do on this output, as the window system observes them.
+    pub(crate) windows: Windows,
+    /// What the conditions make of the picture, as last applied, and why it is not drawn.
+    picture: Picture,
+    reason: Option<PauseReason>,
 }
 
 impl<N: Native> Screen<N> {
@@ -121,6 +129,40 @@ impl<N: Native> Screen<N> {
             retry_at: None,
             shown: None,
             drawn: false,
+            windows: Windows::default(),
+            picture: Picture::Run,
+            reason: None,
+        }
+    }
+
+    /// The windows on this output; a window that covers it counts as full screen.
+    pub(super) fn occupants(&self) -> Windows {
+        Windows { fullscreen: self.windows.fullscreen || self.native.covered(), ..self.windows }
+    }
+
+    /// The picture as last applied, with why it is not drawn.
+    pub(super) fn picture(&self) -> (Picture, Option<PauseReason>) {
+        (self.picture, self.reason)
+    }
+
+    /// Applies what the conditions ask of the picture: a stop releases the presenter (not on a `software` adapter), a
+    /// return draws the current frame. With `several` outputs each one reports its own changes.
+    pub(super) fn apply(&mut self, picture: Picture, reason: Option<PauseReason>, software: bool, several: bool) {
+        self.reason = reason;
+        if picture == self.picture {
+            return;
+        }
+        self.picture = picture;
+        if several {
+            match reason.filter(|_| picture != Picture::Run) {
+                Some(reason) => println!("output {}: not drawn: {reason}", self.name),
+                None => println!("output {}: drawn again", self.name),
+            }
+        }
+        match picture {
+            Picture::Run => self.invalidate(),
+            Picture::Stop if !software => self.release(),
+            Picture::Stop | Picture::Pause => {}
         }
     }
 
@@ -175,24 +217,25 @@ impl<N: Native> Screen<N> {
     }
 
     /// Presents `frame` when the output is due one, and says what it waits for next. `now` is the time of the loop's
-    /// turn, the same for every output, so that outputs under one cap stay due together. A covered output is left
-    /// undrawn while `skip_covered` (`wallpaper.pause_on_fullscreen`).
+    /// turn, the same for every output, so that outputs under one cap stay due together. An output that is not drawn
+    /// only asks a cover to tell when it goes.
     pub(super) fn serve(
         &mut self,
         renderer: &mut Renderer<'_, '_>,
         frame: Option<&Frame<'_>>,
         now: Instant,
-        skip_covered: bool,
     ) -> Result<Next, String> {
+        if self.picture != Picture::Run {
+            if self.native.covered() {
+                self.native.probe();
+            }
+            return Ok(Next::Window);
+        }
         if !self.native.ready() {
             return Ok(Next::Window);
         }
         if let Some(at) = self.held_until(now) {
             return Ok(Next::At(at));
-        }
-        if self.native.covered() && skip_covered {
-            self.native.probe();
-            return Ok(Next::Window);
         }
         let size = self.native.size();
         if size.0 == 0 || size.1 == 0 {

@@ -1,8 +1,9 @@
 //! The X11 wallpaper, for a session that has no Wayland compositor: one borderless winit window per selected monitor,
 //! typed `_NET_WM_WINDOW_TYPE_DESKTOP`, asked to stay below every other window and, unless the control bindings use the
-//! mouse, transparent to the pointer. The window manager can treat it as the desktop background. Modules: `idle` (the X
-//! server's idle clock), `monitors` (RandR: the monitors and their changes). Drawing, the frame cap and the pause are
-//! `crate::presentation`; the event loop is `winit_loop`.
+//! mouse, transparent to the pointer. The window manager can treat it as the desktop background. Modules: `clients` (the
+//! applications' windows), `idle` (the X server's idle clock), `monitors` (RandR: the monitors and their changes).
+//! Drawing, the frame cap and the pause are `crate::presentation`; the event loop is `winit_loop`.
+mod clients;
 mod idle;
 mod monitors;
 
@@ -24,6 +25,7 @@ use winit::{
 };
 
 use self::{
+    clients::Clients,
     idle::Idle,
     monitors::{Monitor, Notice, Randr},
 };
@@ -32,7 +34,7 @@ use super::{
     winit_loop::{self, Proxy, UserEvent, WindowOutput, WindowPresentation, WindowSystem},
 };
 use crate::cli::Run;
-use crate::presentation::{Event, Observers, mouse, mouse_banner, selection::Selection};
+use crate::presentation::{Event, Observers, mouse, mouse_banner, pause::Windows, selection::Selection};
 
 /// How often idleness is read, for which the X server sends no event; the only wake-up of the X11 wallpaper's own
 /// while presentation is paused.
@@ -40,6 +42,9 @@ const IDLE_POLL: Duration = Duration::from_secs(2);
 
 /// How long the monitor layout stays unchanged before it is read: one plug makes several RandR events.
 const LAYOUT_SETTLE: Duration = Duration::from_millis(250);
+
+/// How long the applications' windows stay unchanged before they are read: a window being dragged moves all the time.
+const WINDOWS_SETTLE: Duration = Duration::from_millis(100);
 
 /// The title and the `WM_CLASS` of the wallpaper windows, which a window manager rule can match.
 const WINDOW_NAME: &str = "openosaka-wallpaper";
@@ -62,7 +67,7 @@ pub(super) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
         }
         let power = Some(run.sysfs_root.clone().map_or_else(Power::system, Power::at));
         winit_loop::run(run, input, event_loop, &proxy, Observers { mouse, power }, |display| {
-            X11::new(run, display, randr, interactive)
+            X11::new(run, display, randr, proxy.clone(), interactive)
         })
     })
 }
@@ -81,10 +86,20 @@ struct X11 {
     layout_due: Option<Instant>,
     /// The monitors the outputs were made for.
     monitors: Vec<Monitor>,
+    /// Wakes the loop for the window thread started on demand.
+    proxy: Proxy<Notice>,
+    /// The applications' windows, watched once a `wallpaper.on_*` window action asks for them.
+    clients: Option<Arc<Clients>>,
+    /// The server refused to say what the windows do; not asked again.
+    clients_refused: bool,
+    /// When the windows are read next: set by a change, `None` while nothing changed.
+    windows_due: Option<Instant>,
+    /// What the windows do on each monitor, kept to read without allocating.
+    windows: Vec<Windows>,
 }
 
 impl X11 {
-    fn new(run: &Run, display: OwnedDisplayHandle, randr: Arc<Randr>, interactive: bool) -> Self {
+    fn new(run: &Run, display: OwnedDisplayHandle, randr: Arc<Randr>, proxy: Proxy<Notice>, interactive: bool) -> Self {
         let idle_after = (run.settings.wallpaper.idle_pause_s > 0)
             .then(|| Duration::from_secs(u64::from(run.settings.wallpaper.idle_pause_s)));
         let idle = idle_after.and_then(|after| match Idle::connect() {
@@ -103,6 +118,45 @@ impl X11 {
             idle_due: Instant::now(),
             layout_due: None,
             monitors: Vec::new(),
+            proxy,
+            clients: None,
+            clients_refused: false,
+            windows_due: None,
+            windows: Vec::new(),
+        }
+    }
+
+    /// Starts watching the applications' windows once an action asks for them, and writes what they do to the outputs
+    /// when they changed.
+    fn observe_windows(&mut self, presentation: &mut WindowPresentation<'_, '_, Monitor>, now: Instant) {
+        let wanted = presentation.policy().needs_windows();
+        if wanted && self.clients.is_none() && !self.clients_refused {
+            let started = Clients::connect().map(Arc::new).and_then(|clients| {
+                clients.follow(self.proxy.clone())?;
+                Ok(clients)
+            });
+            match started {
+                Ok(clients) => {
+                    self.clients = Some(clients);
+                    self.windows_due = Some(now);
+                }
+                Err(error) => {
+                    self.clients_refused = true;
+                    openosaka_runtime::warning!(
+                        "startup",
+                        "wallpaper.on_focused, on_maximized and on_fullscreen see less: {error}"
+                    );
+                }
+            }
+        }
+        if self.windows_due.is_none_or(|due| now < due) {
+            return;
+        }
+        self.windows_due = None;
+        let Some(clients) = &self.clients else { return };
+        clients.read(&self.monitors, &mut self.windows);
+        for (screen, windows) in presentation.screens().iter_mut().zip(&self.windows) {
+            screen.windows = *windows;
         }
     }
 
@@ -124,6 +178,7 @@ impl X11 {
             presentation.add(monitor.name.clone(), output);
         }
         self.monitors = monitors;
+        self.windows_due = self.clients.as_ref().map(|_| Instant::now());
         Ok(())
     }
 
@@ -225,13 +280,20 @@ impl WindowSystem for X11 {
             self.layout_due = None;
             self.rescan(event_loop, presentation)?;
         }
+        self.observe_windows(presentation, now);
         // Also the wake-up that notices a signal.
         let signal_due = self.idle.is_none().then(|| now + IDLE_POLL);
-        Ok([self.idle.as_ref().map(|_| self.idle_due), signal_due, self.layout_due].into_iter().flatten().min())
+        let idle_due = self.idle.as_ref().map(|_| self.idle_due);
+        Ok([idle_due, signal_due, self.layout_due, self.windows_due].into_iter().flatten().min())
     }
 
-    fn notice(&mut self, Notice::Monitors: Notice, _presentation: &mut WindowPresentation<'_, '_, Monitor>) {
-        self.layout_due = Some(Instant::now() + LAYOUT_SETTLE);
+    fn notice(&mut self, notice: Notice, _presentation: &mut WindowPresentation<'_, '_, Monitor>) {
+        match notice {
+            Notice::Monitors => self.layout_due = Some(Instant::now() + LAYOUT_SETTLE),
+            Notice::Windows => {
+                self.windows_due.get_or_insert(Instant::now() + WINDOWS_SETTLE);
+            }
+        }
     }
 
     fn window_event(

@@ -2,14 +2,15 @@
 //! frame once the compositor answers its `wl_surface.frame` callback, and a callback that goes unanswered says a window
 //! covers it. The loop blocks in `poll(2)` on the Wayland socket and a wake socket. Modules: `handlers` (the globals and
 //! protocol events), `output` (a surface and its scale), `pointer`, `idle` (`ext-idle-notify-v1`), `cover` (covered or
-//! shown, from the callbacks), `surface` (the raw handles the renderer takes). Drawing, the frame cap and the pause are
-//! `crate::presentation`.
+//! shown, from the callbacks), `toplevels` (the applications' windows), `surface` (the raw handles the renderer takes).
+//! Drawing, the frame cap and the pause are `crate::presentation`.
 mod cover;
 mod handlers;
 mod idle;
 mod output;
 mod pointer;
 mod surface;
+mod toplevels;
 
 use std::{
     error::Error,
@@ -45,6 +46,7 @@ use self::{
     output::Output,
     pointer::{Pointing, button_of},
     surface::Display,
+    toplevels::Toplevels,
 };
 use super::unix;
 use crate::cli::Run;
@@ -99,6 +101,7 @@ pub(super) fn run(run: &Run, connection: Connection) -> Result<bool, Box<dyn Err
                 wake: &wake,
                 inbox: &inbox,
                 selection: Selection::new(run.settings.wallpaper.output.as_deref(), |wanted, name| wanted == name),
+                windows_refused: false,
                 presentation,
             }
             .run()
@@ -123,6 +126,7 @@ fn bind(globals: &GlobalList, qh: &QueueHandle<State>, run: &Run) -> Result<Stat
         viewporter: globals.bind::<WpViewporter, _, _>(qh, 1..=1, ()).ok(),
         seat: SeatState::new(globals, qh),
         idle: None,
+        toplevels: None,
         pointing: pointer_bound.then(|| Pointing::bind(globals, qh)).flatten(),
         seen: Vec::new(),
     })
@@ -139,6 +143,8 @@ struct Session<'r, 'a, 's> {
     wake: &'r unix::Wake,
     inbox: &'r Inbox,
     selection: Selection,
+    /// The compositor lacks the window list; it was said once.
+    windows_refused: bool,
     presentation: Presentation<'a, 's, Output>,
 }
 
@@ -152,6 +158,7 @@ impl Session<'_, '_, '_> {
             for event in events {
                 self.presentation.handle(event);
             }
+            self.observe_windows();
             if unix::stopped() {
                 println!("stopping on signal");
                 self.presentation.handle(Event::Stop { switch: false });
@@ -221,11 +228,40 @@ impl Session<'_, '_, '_> {
     fn apply_seen(&mut self) -> Result<(), Box<dyn Error>> {
         // Taken and put back, so that the list keeps its capacity: a frame callback arrives with every present.
         let mut seen = std::mem::take(&mut self.state.seen);
+        let mut windows_changed = false;
         for event in seen.drain(..) {
+            windows_changed |= matches!(event, Seen::Toplevels);
             self.apply(event)?;
         }
         self.state.seen = seen;
+        // Once the whole batch is in: a focus that moves deactivates one window before it activates the next.
+        if windows_changed && let Some(toplevels) = &mut self.state.toplevels {
+            toplevels.tracker.settle();
+        }
         Ok(())
+    }
+
+    /// Binds the window list once an action asks for it, and writes what the windows do to the outputs.
+    fn observe_windows(&mut self) {
+        let policy = self.presentation.policy();
+        if policy.needs_windows() && self.state.toplevels.is_none() && !self.windows_refused {
+            let qh = self.queue.handle();
+            self.state.toplevels = Toplevels::bind(self.globals, &qh);
+            if self.state.toplevels.is_none() {
+                self.windows_refused = true;
+                if policy.needs_window_list() {
+                    openosaka_runtime::warning!(
+                        "startup",
+                        "wallpaper.on_focused and on_maximized have no effect: compositor lacks \
+                         zwlr_foreign_toplevel_manager_v1"
+                    );
+                }
+            }
+        }
+        let Some(toplevels) = &self.state.toplevels else { return };
+        for screen in self.presentation.screens() {
+            screen.windows = toplevels.tracker.windows(&screen.native.wl_output);
+        }
     }
 
     fn apply(&mut self, seen: Seen) -> Result<(), Box<dyn Error>> {
@@ -303,6 +339,8 @@ impl Session<'_, '_, '_> {
                 }
             }
             Seen::Idle(idle) => self.presentation.conditions().idle = idle,
+            // `apply_seen` settles the batch.
+            Seen::Toplevels => {}
         }
         Ok(())
     }

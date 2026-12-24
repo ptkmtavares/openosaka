@@ -29,8 +29,9 @@ stops with an error there. [Supported desktops](Wallpaper.md#supported-desktops)
 
 ## Will the wallpaper slow my computer down?
 
-It stops drawing when you are idle for 300 seconds (the default), when you are on battery or in a power-saving mode, and
-when an application covers it, and it draws again as soon as that ends. Every one of those can be switched off
+It stops drawing when you are idle for 300 seconds, when you are on battery or in a power-saving mode, and when a window
+is maximized, full screen or covering it, and it draws again as soon as that ends. It also goes silent while another
+application plays sound. These are the defaults; each condition can be changed
 ([Wallpaper](Wallpaper.md#when-it-pauses)). `graphics.render_scale` draws a smaller picture on a weak GPU.
 
 ## How do I play the game exactly as the original did?
