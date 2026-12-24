@@ -72,7 +72,7 @@ mod tests {
     use std::sync::LazyLock;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use openosaka_config::{Pacing, Persistence, SaveName, VisualOptions};
+    use openosaka_config::{Persistence, SaveName, VisualOptions};
     use openosaka_content::ContentStore;
     use openosaka_content::native_save::encode_native_save;
     use openosaka_content::save::{ItemKey, ProgressView, SavedItem};
@@ -157,33 +157,7 @@ mod tests {
         visual: VisualOptions,
         persistence: Option<Persistence>,
     ) -> WorldSpec<'a> {
-        WorldSpec {
-            content: content(),
-            seed: Some(seed),
-            world_seconds: None,
-            date: Some(openosaka_sim::Date::FIXED),
-            pacing: Pacing::Modern,
-            visual,
-            resolution: Some(resolution),
-            camera_auto: None,
-            hirahira: None,
-            hidden_content: false,
-            mod_options: Default::default(),
-            menu: false,
-            initialize: false,
-            clip: false,
-            audio: Some(false),
-            volume: 0,
-            mute_when_hidden: true,
-            audio_device: None,
-            headless: true,
-            clicks: vec![],
-            autobuy_ms: None,
-            console: Console::silent(),
-            journal: None,
-            pointer,
-            persistence,
-        }
+        WorldSpec { visual, resolution: Some(resolution), persistence, ..WorldSpec::headless(content(), pointer, seed) }
     }
 
     /// The ending run's world: seed 1791478514, window config 0, the original presentation.

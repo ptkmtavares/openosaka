@@ -3,7 +3,6 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::debug::builtin_entries;
-use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
 use openosaka_sim::registry::Kind;
 
@@ -23,33 +22,7 @@ pub(super) fn spec<'a>(
     seed: u32,
     resolution: u8,
 ) -> WorldSpec<'a> {
-    WorldSpec {
-        content,
-        seed: Some(seed),
-        world_seconds: None,
-        date: Some(openosaka_sim::Date::FIXED),
-        pacing: Pacing::Modern,
-        visual: mode.visual(),
-        resolution: Some(resolution),
-        camera_auto: None,
-        hirahira: None,
-        hidden_content: false,
-        mod_options: Default::default(),
-        menu: false,
-        initialize: false,
-        clip: false,
-        audio: Some(false),
-        volume: 0,
-        mute_when_hidden: true,
-        audio_device: None,
-        headless: true,
-        clicks: vec![],
-        autobuy_ms: None,
-        console: crate::world::Console::silent(),
-        journal: None,
-        pointer,
-        persistence: None,
-    }
+    WorldSpec { visual: mode.visual(), resolution: Some(resolution), ..WorldSpec::headless(content, pointer, seed) }
 }
 
 /// The medium canvas, the one of the transition audit.

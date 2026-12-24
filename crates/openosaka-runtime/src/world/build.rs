@@ -421,6 +421,40 @@ pub struct WorldSpec<'a> {
     pub journal: Option<JournalSpec>,
 }
 
+impl<'a> WorldSpec<'a> {
+    /// A silent, headless world without a profile, audio or journal, on the modern fixed clock and [`Date::FIXED`] with
+    /// the original presentation and the shipped settings: what a session, the audits and the tests start from.
+    pub(crate) fn headless(content: &'a ContentStore, pointer: &'a CameraPointer, seed: u32) -> Self {
+        Self {
+            content,
+            seed: Some(seed),
+            world_seconds: None,
+            date: Some(Date::FIXED),
+            pacing: Pacing::Modern,
+            visual: VisualOptions::original(),
+            resolution: None,
+            camera_auto: None,
+            hirahira: None,
+            hidden_content: false,
+            mod_options: BTreeMap::new(),
+            menu: false,
+            initialize: false,
+            clip: false,
+            audio: Some(false),
+            volume: 0,
+            mute_when_hidden: true,
+            audio_device: None,
+            headless: true,
+            clicks: Vec::new(),
+            autobuy_ms: None,
+            console: Console::silent(),
+            journal: None,
+            pointer,
+            persistence: None,
+        }
+    }
+}
+
 /// The mods of a world.
 #[derive(Debug, Clone)]
 pub struct ModReport<'s> {

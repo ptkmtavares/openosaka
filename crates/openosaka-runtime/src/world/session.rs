@@ -64,7 +64,6 @@ use super::error::WorldError;
 use command::{clip_names, finite, is_clip, known_action, known_item, ranged};
 use error::failed;
 pub use error::{CommandError, Limit, SessionError};
-use openosaka_config::Pacing;
 use openosaka_content::ContentStore;
 use openosaka_sim::{
     Tables,
@@ -171,34 +170,20 @@ impl<'s> Session<'s> {
     ) -> Result<R, SessionError> {
         let pointer = CameraPointer::default();
         let spec = WorldSpec {
-            content,
-            seed: Some(config.seed),
             world_seconds: config.world_seconds,
             date: Some(config.date),
-            pacing: Pacing::Modern,
             visual: config.visual,
             resolution: Some(config.canvas.window_config()),
             camera_auto: config.camera_auto,
             hirahira: config.hirahira,
             hidden_content: config.hidden_content,
             mod_options: config.mod_options.clone(),
-            menu: false,
-            initialize: false,
             clip: config.clip,
-            audio: Some(false),
-            volume: 0,
-            mute_when_hidden: true,
-            audio_device: None,
-            headless: true,
-            clicks: Vec::new(),
-            autobuy_ms: None,
-            console: super::console::Console::silent(),
-            pointer: &pointer,
-            journal: None,
             persistence: match &config.profile {
                 Profile::Fresh => None,
                 Profile::Directory(persistence) => Some(persistence.clone()),
             },
+            ..WorldSpec::headless(content, &pointer, config.seed)
         };
         with_world_replay(spec, config.start_routine.as_deref(), |input| {
             let assets = input.assets;

@@ -1,7 +1,7 @@
 //! The worlds of a run and the natural and forced drivers that play them.
 
 use crate::debug::builtin_entries;
-use openosaka_config::{Pacing, VisualOptions};
+use openosaka_config::VisualOptions;
 use openosaka_sim::action::{Command, Name, Params};
 use openosaka_sim::registry::Kind;
 
@@ -17,33 +17,7 @@ use crate::world::WorldSpec;
 pub(super) fn spec<'a>(cfg: &Cfg<'a>, pointer: &'a CameraPointer, smooth: bool, seed: u32) -> WorldSpec<'a> {
     let mut visual = VisualOptions::original();
     visual.smooth_transitions = smooth;
-    WorldSpec {
-        content: cfg.content,
-        seed: Some(seed),
-        world_seconds: None,
-        date: Some(openosaka_sim::Date::FIXED),
-        pacing: Pacing::Modern,
-        visual,
-        resolution: Some(1),
-        camera_auto: None,
-        hirahira: None,
-        hidden_content: false,
-        mod_options: Default::default(),
-        menu: false,
-        initialize: false,
-        clip: false,
-        audio: Some(false),
-        volume: 0,
-        mute_when_hidden: true,
-        audio_device: None,
-        headless: true,
-        clicks: vec![],
-        autobuy_ms: None,
-        console: crate::world::Console::silent(),
-        journal: None,
-        pointer,
-        persistence: None,
-    }
+    WorldSpec { visual, resolution: Some(1), ..WorldSpec::headless(cfg.content, pointer, seed) }
 }
 
 fn list_bones_once(listed: &std::sync::Once, enabled: bool, print: impl FnOnce()) {
