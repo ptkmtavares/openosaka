@@ -119,8 +119,7 @@ pub(super) fn reduce(state: &mut State, action: &Action, out: &mut Vec<Request>)
             }
         }
         Action::Unqueue(index) => {
-            if *index < state.ops.len() {
-                state.ops.remove(*index);
+            if state.ops.try_remove(*index).is_some() {
                 out.push(Request::Unqueue(*index));
             }
         }

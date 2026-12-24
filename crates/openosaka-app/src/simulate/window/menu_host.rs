@@ -493,10 +493,8 @@ impl App<'_, '_> {
                 }
             }
             Request::Unqueue(index) => {
-                if let Some(host) = self.menu.as_mut()
-                    && index < host.ops.len()
-                {
-                    host.ops.remove(index);
+                if let Some(host) = self.menu.as_mut() {
+                    host.ops.try_remove(index);
                 }
             }
             Request::PickFolder { key } => {
