@@ -1,8 +1,4 @@
-#![expect(
-    clippy::explicit_auto_deref,
-    clippy::collapsible_if,
-    reason = "bit-exact source arithmetic: keep the original form"
-)]
+#![expect(clippy::collapsible_if, reason = "bit-exact source arithmetic: keep the original form")]
 use std::cell::Cell;
 use std::collections::HashMap;
 
@@ -50,7 +46,6 @@ fn shadow_slot(name: &str) -> Option<usize> {
 
 struct PoseNode<'a> {
     asset: usize,
-    asset_name: &'a str,
     name: &'a str,
     kind: NodeKind,
     scalars: [f32; 9],
@@ -77,7 +72,6 @@ pub struct PoseState<'a> {
     /// Per asset: first `koshi` / `maruKage` node, resolved once for `update_marukage_shadow`.
     shadow_nodes: Vec<[Option<PoseNodeId>; 2]>,
     node_indices: Vec<HashMap<&'a str, PoseNodeId>>,
-    transform_indices: Vec<HashMap<&'a str, PoseNodeId>>,
 }
 
 impl<'a> PoseState<'a> {
@@ -110,7 +104,7 @@ impl<'a> PoseState<'a> {
         let actor_asset = Self::validate_models(&models, actor)?;
         let mut pose = Self::empty_for_models(&models);
         let mut scene_nodes = pose.push_imported_transforms(&models);
-        let external_root = pose.push_actor_roots(actor_asset, actor, actor_root_scalars)?;
+        let external_root = pose.push_actor_roots(actor_asset, actor_root_scalars)?;
         pose.link_scene_nodes(&models, &mut scene_nodes)?;
         pose.attach_actor(actor_asset, models[actor_asset].2, external_root, osaka_instance_scale)?;
         pose.scene_node_ids = scene_nodes;
@@ -151,7 +145,6 @@ impl<'a> PoseState<'a> {
             global_cache: Vec::new(),
             shadow_nodes: Vec::new(),
             node_indices: Vec::new(),
-            transform_indices: Vec::new(),
         }
     }
 
@@ -166,7 +159,6 @@ impl<'a> PoseState<'a> {
                 let id = self.nodes.len();
                 self.nodes.push(PoseNode {
                     asset: *asset,
-                    asset_name: *asset_name,
                     name: source.name.as_str(),
                     kind: NodeKind::Imported { record_tag },
                     scalars: source.scalars,
@@ -188,12 +180,7 @@ impl<'a> PoseState<'a> {
     }
 
     /// Adds the three actor roots before connecting the imported attachment. Source: SDK getters 471–475.
-    fn push_actor_roots(
-        &mut self,
-        actor_asset: usize,
-        actor: &'a str,
-        actor_root_scalars: [f32; 9],
-    ) -> Result<usize, SceneError> {
+    fn push_actor_roots(&mut self, actor_asset: usize, actor_root_scalars: [f32; 9]) -> Result<usize, SceneError> {
         for name in ["rootTrans", "renderRootMain", "osaka_mdl_root"] {
             if self.transform_nodes[actor_asset].iter().any(|id| self.nodes[*id].name == name) {
                 return Err(contract(format!(
@@ -205,7 +192,6 @@ impl<'a> PoseState<'a> {
         let external_root = self.nodes.len();
         self.nodes.push(PoseNode {
             asset: actor_asset,
-            asset_name: actor,
             name: "osaka_mdl_root",
             kind: NodeKind::ActorRoot,
             scalars: actor_root_scalars,
@@ -221,7 +207,6 @@ impl<'a> PoseState<'a> {
         for name in ["rootTrans", "renderRootMain"] {
             self.nodes.push(PoseNode {
                 asset: actor_asset,
-                asset_name: actor,
                 name,
                 kind: NodeKind::IdentityRoot,
                 scalars: identity_scalars,
@@ -265,7 +250,6 @@ impl<'a> PoseState<'a> {
                         let id = self.nodes.len();
                         self.nodes.push(PoseNode {
                             asset: *asset,
-                            asset_name: self.asset_names[*asset],
                             name: source.name.as_str(),
                             kind: NodeKind::MeshGroup,
                             scalars: identity_scalars,
@@ -335,17 +319,6 @@ impl<'a> PoseState<'a> {
             }
             self.node_indices[node.asset].entry(node.name).or_insert(id);
         }
-        self.transform_indices = self
-            .transform_nodes
-            .iter()
-            .map(|transforms| {
-                let mut map = HashMap::new();
-                for &id in transforms {
-                    map.entry(self.nodes[id].name).or_insert(PoseNodeId(id));
-                }
-                map
-            })
-            .collect();
     }
 
     /// Looks up an imported or synthesized scene node by name.
@@ -393,7 +366,6 @@ impl<'a> PoseState<'a> {
         let id = PoseNodeId(self.nodes.len());
         self.nodes.push(PoseNode {
             asset,
-            asset_name,
             name,
             kind: NodeKind::ActorRoot,
             scalars,
@@ -520,13 +492,7 @@ impl<'a> PoseState<'a> {
 
     /// Replaces all nine TRS scalars without invalidating a consumed same-epoch global.
     pub fn set_scalars(&mut self, id: PoseNodeId, scalars: [f32; 9]) -> Result<(), SceneError> {
-        let node = self.node_mut(id)?;
-        if matches!(node.kind, NodeKind::IdentityRoot | NodeKind::MeshGroup) {
-            return Err(contract(format!(
-                "{}/{}: explicit identity node does not accept scalar writes",
-                node.asset_name, node.name
-            )));
-        }
+        let node = self.writable(id, "scalar writes")?;
         node.scalars = scalars;
         node.local_override = None;
         Ok(())
@@ -534,19 +500,15 @@ impl<'a> PoseState<'a> {
 
     /// Sets one source TRS scalar component, indexed 0 through 8.
     pub fn set_component(&mut self, id: PoseNodeId, component: usize, value: f32) -> Result<(), SceneError> {
-        let node = self.node_mut(id)?;
+        let node = self.node(id)?;
         if component >= node.scalars.len() {
             return Err(contract(format!(
                 "{}/{}: TRS component {component} is outside 0..9",
-                node.asset_name, node.name
+                self.asset_name(node.asset),
+                node.name
             )));
         }
-        if matches!(node.kind, NodeKind::IdentityRoot | NodeKind::MeshGroup) {
-            return Err(contract(format!(
-                "{}/{}: explicit identity node does not accept scalar writes",
-                node.asset_name, node.name
-            )));
-        }
+        let node = self.writable(id, "scalar writes")?;
         node.scalars[component] = value;
         node.local_override = None;
         Ok(())
@@ -554,15 +516,21 @@ impl<'a> PoseState<'a> {
 
     /// Installs an explicit local matrix override, preserving any consumed G for its epoch.
     pub fn set_local_override(&mut self, id: PoseNodeId, matrix: math::Mat4) -> Result<(), SceneError> {
-        let node = self.node_mut(id)?;
+        self.writable(id, "local overrides")?.local_override = Some(matrix);
+        Ok(())
+    }
+
+    /// The node `id` for a write of `what`, which the explicit identity nodes refuse.
+    fn writable(&mut self, id: PoseNodeId, what: &str) -> Result<&mut PoseNode<'a>, SceneError> {
+        let node = self.node(id)?;
         if matches!(node.kind, NodeKind::IdentityRoot | NodeKind::MeshGroup) {
             return Err(contract(format!(
-                "{}/{}: explicit identity node does not accept local overrides",
-                node.asset_name, node.name
+                "{}/{}: explicit identity node does not accept {what}",
+                self.asset_name(node.asset),
+                node.name
             )));
         }
-        node.local_override = Some(matrix);
-        Ok(())
+        self.node_mut(id)
     }
 
     /// Whether `id` currently has a local matrix override (unknown ids have none).
@@ -624,7 +592,8 @@ impl<'a> PoseState<'a> {
     pub fn bind(&self, id: PoseNodeId) -> Result<&math::Mat4, SceneError> {
         let node = self.node(id)?;
         node.bind.as_ref().ok_or_else(|| {
-            contract(format!("{}/{}: HGM transform has no tag-11 bind matrix", node.asset_name, node.name))
+            let asset = self.asset_name(node.asset);
+            contract(format!("{asset}/{}: HGM transform has no tag-11 bind matrix", node.name))
         })
     }
 
@@ -770,6 +739,12 @@ impl<'a> PoseState<'a> {
         Ok(node)
     }
 
+    /// The first imported transform of `asset` named `name`. Transforms precede every synthesized node, so a name that
+    /// resolves to another kind of node names no transform.
+    pub(super) fn find_transform(&self, asset: usize, name: &str) -> Option<PoseNodeId> {
+        self.find_node(asset, name).filter(|&id| self.imported_record_tag(id).is_some())
+    }
+
     pub(super) fn imported_record_tag(&self, node: PoseNodeId) -> Option<u32> {
         match self.nodes[node.index()].kind {
             NodeKind::Imported { record_tag } => Some(record_tag),
@@ -779,12 +754,6 @@ impl<'a> PoseState<'a> {
 
     pub(super) fn asset_name(&self, asset: usize) -> &str {
         self.asset_names.get(asset).copied().unwrap_or("unknown-asset")
-    }
-}
-
-impl PoseState<'_> {
-    pub(super) fn find_transform(&self, asset: usize, name: &str) -> Option<PoseNodeId> {
-        self.transform_indices.get(asset)?.get(name).copied()
     }
 }
 
