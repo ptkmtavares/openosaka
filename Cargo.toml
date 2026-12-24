@@ -177,7 +177,8 @@ opt-level = 1
 opt-level = 3
 # Remove debug symbols (reduces size by 50–70%)
 strip = "symbols"
-# Panic messages and other embedded source paths name the build machine's directories and its user otherwise.
+# Panic messages and other embedded source paths name the build machine's directories and its user otherwise. It covers
+# the Rust code only: the `__FILE__` of the C that dependencies compile (Opus) still holds the cargo registry's path.
 trim-paths = "object"
 # Link-time optimization removes dead code across crates
 lto = "fat"
