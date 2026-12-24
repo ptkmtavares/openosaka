@@ -298,7 +298,7 @@ fn sampled_rotation_error_is_bounded() {
         let g = hga.groups.iter().find(|g| g.name == group).unwrap();
         let period = group_period(hga, group).unwrap();
         // node name -> component -> curve (last control wins, as when the clip is applied)
-        let mut drive: HashMap<&str, [Option<CachedCurve<'_>>; 9]> = HashMap::new();
+        let mut drive: HashMap<&str, [Option<CachedCurve>; 9]> = HashMap::new();
         for name in &g.control_names {
             let c = hga.controls.iter().find(|c| c.name == *name).unwrap();
             if matches!(c.target_type, 4 | 11) && c.component < 9 {

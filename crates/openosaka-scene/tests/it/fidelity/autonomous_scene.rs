@@ -296,37 +296,30 @@ fn run_autonomous_equivalence(profile: &str) {
             "pose" => {
                 let query = f32::from_bits(row[3].parse().unwrap());
                 for clip in &clips {
-                    for (curve_index, curve) in clip.curves().iter().enumerate() {
-                        if curve.name() != row[2] {
-                            continue;
-                        }
-                        let value = curve.sample(query);
-                        for control in clip.controls().iter().filter(|control| control.curve == curve_index) {
-                            let target_index = |node| {
-                                (0..transforms.len())
-                                    .find(|index| {
-                                        pose_template.node_for_transform(osaka_asset, *index).unwrap() == node
-                                    })
-                                    .unwrap_or_else(|| panic!("{} is not an OSAKA model04 transform", control.name))
-                            };
-                            match control.target {
-                                CachedTarget::Scalar { node, component } => {
-                                    let entry = &mut actor_pose[target_index(node)];
-                                    entry.scalars[component] = value;
-                                    entry.written = true;
-                                }
-                                CachedTarget::RenderGate { node } => actor_pose[target_index(node)].gate = value,
-                                CachedTarget::Unsupported {
-                                    target: "osaka_face",
-                                    target_type: TargetKind::Texture,
-                                    component: Channel::TextureSelector,
-                                } => {
-                                    held_texture_selector.insert("osaka_face".to_owned(), value);
-                                }
-                                CachedTarget::Unsupported { target, target_type, component } => panic!(
-                                    "unexpected fixture animation target {target} type {target_type} component {component}"
-                                ),
+                    for control in clip.controls().iter().filter(|control| control.name == row[2]) {
+                        let value = clip.curves()[control.curve].sample(query);
+                        let target_index = |node| {
+                            (0..transforms.len())
+                                .find(|index| pose_template.node_for_transform(osaka_asset, *index).unwrap() == node)
+                                .unwrap_or_else(|| panic!("{} is not an OSAKA model04 transform", control.name))
+                        };
+                        match control.target {
+                            CachedTarget::Scalar { node, component } => {
+                                let entry = &mut actor_pose[target_index(node)];
+                                entry.scalars[component] = value;
+                                entry.written = true;
                             }
+                            CachedTarget::RenderGate { node } => actor_pose[target_index(node)].gate = value,
+                            CachedTarget::Unsupported {
+                                target: "osaka_face",
+                                target_type: TargetKind::Texture,
+                                component: Channel::TextureSelector,
+                            } => {
+                                held_texture_selector.insert("osaka_face".to_owned(), value);
+                            }
+                            CachedTarget::Unsupported { target, target_type, component } => panic!(
+                                "unexpected fixture animation target {target} type {target_type} component {component}"
+                            ),
                         }
                     }
                 }

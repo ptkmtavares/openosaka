@@ -16,7 +16,7 @@ use crate::original::hga::HgaCurve;
 use openosaka_core::curve::CachedCurve;
 
 /// The precomputed curve of an HGA scalar curve: its `(duration, delta, base)` segments in source order.
-pub fn cached_curve<'a>(curve: &HgaCurve<'a>) -> Result<CachedCurve<'a>, SourceError> {
+pub fn cached_curve(curve: &HgaCurve<'_>) -> Result<CachedCurve, SourceError> {
     CachedCurve::from_segments(
         curve.name,
         curve.segments.iter().map(|segment| (segment.duration, segment.delta, segment.base)),

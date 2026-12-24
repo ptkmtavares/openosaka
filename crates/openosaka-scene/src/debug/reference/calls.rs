@@ -278,39 +278,30 @@ impl<'source> SceneState<'source> {
         let mut found_curve = false;
         for animation in &self.animations {
             let clip = &animation.clip;
-            for (curve_index, curve) in clip.curves().iter().enumerate() {
-                if curve.name() != curve_name {
-                    continue;
-                }
+            // A control carries the name of its curve.
+            for control in clip.controls().iter().filter(|control| control.name == curve_name) {
                 found_curve = true;
-                let mut found_control = false;
-                for control in clip.controls().iter().filter(|control| control.curve == curve_index) {
-                    found_control = true;
-                    let value = curve.sample(query);
-                    match control.target {
-                        CachedTarget::Scalar { node, component } => self
-                            .pose
-                            .set_component(node, component, value)
-                            .map_err(|error| contract(format!("{context} control {}: {error}", control.name)))?,
-                        CachedTarget::RenderGate { node } => self
-                            .pose
-                            .set_render_gate(node, value)
-                            .map_err(|error| contract(format!("{context} control {}: {error}", control.name)))?,
-                        CachedTarget::Unsupported {
-                            target: "osaka_face",
-                            target_type: TargetKind::Texture,
-                            component: Channel::TextureSelector,
-                        } => self.face_selector = Some(value),
-                        CachedTarget::Unsupported { target, target_type, component } => {
-                            return Err(contract(format!(
-                                "{context} control {} target {target} type {target_type} component {component}: required animation semantics are unsupported",
-                                control.name
-                            )));
-                        }
+                let value = clip.curves()[control.curve].sample(query);
+                match control.target {
+                    CachedTarget::Scalar { node, component } => self
+                        .pose
+                        .set_component(node, component, value)
+                        .map_err(|error| contract(format!("{context} control {}: {error}", control.name)))?,
+                    CachedTarget::RenderGate { node } => self
+                        .pose
+                        .set_render_gate(node, value)
+                        .map_err(|error| contract(format!("{context} control {}: {error}", control.name)))?,
+                    CachedTarget::Unsupported {
+                        target: "osaka_face",
+                        target_type: TargetKind::Texture,
+                        component: Channel::TextureSelector,
+                    } => self.face_selector = Some(value),
+                    CachedTarget::Unsupported { target, target_type, component } => {
+                        return Err(contract(format!(
+                            "{context} control {} target {target} type {target_type} component {component}: required animation semantics are unsupported",
+                            control.name
+                        )));
                     }
-                }
-                if !found_control {
-                    return Err(contract(format!("{context}: source curve {curve_name} has no target control")));
                 }
             }
         }

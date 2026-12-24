@@ -44,7 +44,7 @@ enum TrackTarget {
 #[derive(Debug)]
 struct TrackChannel {
     target: TrackTarget,
-    curve: CachedCurve<'static>,
+    curve: CachedCurve,
 }
 
 impl GroupTracks {

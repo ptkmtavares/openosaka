@@ -127,7 +127,7 @@ pub(crate) fn convert(doc: &Doc) -> ClipGroup {
 }
 
 pub(crate) struct Curves {
-    pub(crate) tracks: Vec<(String, usize, CachedCurve<'static>)>,
+    pub(crate) tracks: Vec<(String, usize, CachedCurve)>,
 }
 
 impl Curves {
@@ -136,11 +136,9 @@ impl Curves {
             .tracks
             .iter()
             .map(|t| {
-                let curve = CachedCurve::from_segments(
-                    t.curve_name.clone(),
-                    t.segments.iter().map(|s| (s.duration, s.delta, s.base)),
-                )
-                .expect("curve");
+                let curve =
+                    CachedCurve::from_segments(&t.curve_name, t.segments.iter().map(|s| (s.duration, s.delta, s.base)))
+                        .expect("curve");
                 (t.target.clone(), t.component as usize, curve)
             })
             .collect();

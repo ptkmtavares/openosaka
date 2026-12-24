@@ -69,7 +69,7 @@ fn target_kind(target_type: u32, component: u32) -> Option<&'static str> {
 
 /// Exact value of curve `c` at `t` as seen from the segment that *ends* at `t` (the left limit); equals
 /// `sample(t)` wherever the curve is continuous.
-fn left_limit(c: &CachedCurve<'_>, t: f32) -> f32 {
+fn left_limit(c: &CachedCurve, t: f32) -> f32 {
     let exact = c.sample(t);
     let segments = c.segments();
     let before = segments.partition_point(|s| s.start < t);
@@ -79,12 +79,12 @@ fn left_limit(c: &CachedCurve<'_>, t: f32) -> f32 {
 }
 
 /// The nine TRS scalars of one node: driven curves, otherwise the rest value.
-struct Drive<'c, 'a> {
-    curves: [Option<&'c CachedCurve<'a>>; 9],
+struct Drive<'c> {
+    curves: [Option<&'c CachedCurve>; 9],
     rest: Option<[f32; 9]>,
 }
 
-impl Drive<'_, '_> {
+impl Drive<'_> {
     fn comp(&self, i: usize, t: f32, outgoing: bool) -> f32 {
         match self.curves[i] {
             Some(c) if outgoing => left_limit(c, t),
@@ -146,7 +146,7 @@ fn differs(width: usize, out: [f32; 4], incoming: [f32; 4]) -> bool {
 /// interval. An interval whose Euler angles swing by more than `MAX_SWING` rad is always split: slerp takes the short
 /// way round, so multi-turn motion could otherwise match the exact rotation at the probes by aliasing.
 fn refine(
-    drive: &Drive<'_, '_>,
+    drive: &Drive<'_>,
     (ta, qa): (f32, [f32; 4]),
     (tb, qb): (f32, [f32; 4]),
     depth: u32,
@@ -187,9 +187,9 @@ fn refine(
 type Keys = (Vec<f32>, Vec<[f32; 4]>);
 
 /// Returns `None` when no component is driven or an undriven component has no rest value.
-fn path_keys(drive: &Drive<'_, '_>, first: usize, width: usize) -> Result<Option<Keys>> {
+fn path_keys(drive: &Drive<'_>, first: usize, width: usize) -> Result<Option<Keys>> {
     let comps = PATH_COMPONENTS;
-    let driven: Vec<&CachedCurve<'_>> = (first..first + comps).filter_map(|i| drive.curves[i]).collect();
+    let driven: Vec<&CachedCurve> = (first..first + comps).filter_map(|i| drive.curves[i]).collect();
     if driven.is_empty() || (driven.len() < comps && drive.rest.is_none()) {
         return Ok(None);
     }
@@ -345,7 +345,7 @@ pub fn group_to_glb(hga: &Hga<'_>, group: &str, preview_rest: &dyn Fn(&str) -> O
         }
     }
 
-    let mut cached: BTreeMap<usize, CachedCurve<'_>> = BTreeMap::new();
+    let mut cached: BTreeMap<usize, CachedCurve> = BTreeMap::new();
     for (_, comps) in &nodes {
         for &index in comps.iter().flatten() {
             if let std::collections::btree_map::Entry::Vacant(slot) = cached.entry(index) {

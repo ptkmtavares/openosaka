@@ -144,7 +144,7 @@ pub struct CachedControl<'a> {
 pub struct CachedClip<'a> {
     /// Group name as the clip declares it.
     name: &'a str,
-    curves: Vec<CachedCurve<'a>>,
+    curves: Vec<CachedCurve>,
     controls: Vec<CachedControl<'a>>,
 }
 
@@ -213,7 +213,7 @@ impl<'a> CachedClip<'a> {
     }
 
     /// The clip's animation curves.
-    pub fn curves(&self) -> &[CachedCurve<'a>] {
+    pub fn curves(&self) -> &[CachedCurve] {
         &self.curves
     }
 

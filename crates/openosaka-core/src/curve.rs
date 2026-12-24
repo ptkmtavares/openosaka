@@ -1,7 +1,5 @@
 //! Precomputed HGA scalar curves with segment lookup and extrapolation.
 
-use std::borrow::Cow;
-
 use crate::CoreError;
 
 /// One precomputed HGA segment and its cumulative source start time.
@@ -23,28 +21,26 @@ enum Segments {
     Many(Box<[CachedSegment]>),
 }
 
-/// Immutable, precomputed HGA scalar curve. The name is for diagnostics only: borrowed from a clip that outlives the
-/// curve, or owned when the clip is dropped after construction.
+/// Immutable, precomputed HGA scalar curve.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CachedCurve<'a> {
-    name: Cow<'a, str>,
+pub struct CachedCurve {
     segments: Segments,
 }
 
-impl<'a> CachedCurve<'a> {
-    /// Builds a precomputed curve from `(duration, delta, base)` triples in source f32 arithmetic.
+impl CachedCurve {
+    /// Builds a precomputed curve from `(duration, delta, base)` triples in source f32 arithmetic; `name` is the one an
+    /// error reports.
     pub fn from_segments(
-        name: impl Into<Cow<'a, str>>,
+        name: &str,
         source_segments: impl IntoIterator<Item = (f32, f32, f32)>,
     ) -> Result<Self, CoreError> {
-        let name = name.into();
         let mut iter = source_segments.into_iter();
         let Some((duration, delta, base)) = iter.next() else {
-            return Err(CoreError::EmptyCurve { name: name.into_owned() });
+            return Err(CoreError::EmptyCurve { name: name.to_owned() });
         };
         let first = CachedSegment { start: 0.0, duration, delta, base };
         let Some((second_duration, second_delta, second_base)) = iter.next() else {
-            return Ok(Self { name, segments: Segments::Single(first) });
+            return Ok(Self { segments: Segments::Single(first) });
         };
         let (lower, _) = iter.size_hint();
         let mut segments = Vec::with_capacity(lower + 2);
@@ -56,12 +52,7 @@ impl<'a> CachedCurve<'a> {
             segments.push(CachedSegment { start, duration, delta, base });
             start += duration;
         }
-        Ok(Self { name, segments: Segments::Many(segments.into_boxed_slice()) })
-    }
-
-    /// Name the curve was built with, for diagnostics.
-    pub fn name(&self) -> &str {
-        &self.name
+        Ok(Self { segments: Segments::Many(segments.into_boxed_slice()) })
     }
 
     /// Read-only precomputed segments for independent source-comparand checks.
