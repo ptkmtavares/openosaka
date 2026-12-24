@@ -182,6 +182,8 @@ fn joined(sheet: Sheet<'_>) -> Vec<([usize; 3], [Option<usize>; 3])> {
 /// body before the cloth (the inside of a thigh) is not covered by that cloth.
 fn find(body: &BodySkin, sheet: Sheet<'_>) -> Vec<Patch> {
     let mut patches = Vec::new();
+    // Cloth that hangs wholly from pins stays where the body carries it.
+    let loose: Vec<bool> = joinable(sheet).map(|triangle| triangle.iter().any(|&corner| sheet.loose[corner])).collect();
     for vertex in body.covered_vertices() {
         let scale = scale_of(&body.palettes()[usize::from(vertex.dominant())]);
         if scale <= 0.0 {
@@ -199,15 +201,15 @@ fn find(body: &BodySkin, sheet: Sheet<'_>) -> Vec<Patch> {
             .filter_map(|(index, triangle)| Some((ahead(triangle.map(|corner| sheet.positions[corner]))?, index)))
             .filter(|(distance, _)| *distance <= reach)
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        let first = body.bind_triangles().filter_map(ahead).fold(f32::INFINITY, f32::min);
-        if let Some((distance, home)) = nearest.filter(|(distance, _)| *distance < first) {
-            let room = distance * scale;
-            patches.push(Patch { vertex: *vertex, home, now: home, room, at: [0.0; 3], normal, clear: false });
+        let Some((distance, home)) = nearest.filter(|&(_, home)| loose[home]) else { continue };
+        // The body is searched last and only up to the first hit before the cloth: most vertices have no cloth over them,
+        // and the body has many more triangles than a garment.
+        if body.bind_triangles().filter_map(ahead).any(|hit| hit <= distance) {
+            continue;
         }
+        let room = distance * scale;
+        patches.push(Patch { vertex: *vertex, home, now: home, room, at: [0.0; 3], normal, clear: false });
     }
-    // Cloth that hangs wholly from pins stays where the body carries it.
-    let loose: Vec<bool> = joinable(sheet).map(|triangle| triangle.iter().any(|&corner| sheet.loose[corner])).collect();
-    patches.retain(|patch| loose[patch.home]);
     patches
 }
 
