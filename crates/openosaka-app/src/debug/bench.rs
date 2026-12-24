@@ -287,7 +287,7 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: BenchArgs) -> Result<(), B
                     let make_renderer = || render::Renderer::new(size, &setup, gpu_passes);
                     let mut renderer = match measured.memory.as_mut().filter(|_| render && first_repeat) {
                         Some(phases) => Some(memory::load_renderer(phases, session, &make_renderer, release_cycles)?),
-                        None => render.then(&make_renderer).transpose()?,
+                        None => render.then(make_renderer).transpose()?,
                     };
                     if let Some(renderer) = renderer.as_ref() {
                         measured.adapter = Some(renderer.adapter());

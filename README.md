@@ -8,7 +8,7 @@
 
 <br>
 
-![Rust 1.100](https://img.shields.io/badge/Rust-1.100-B81D24?style=flat-square&logo=rust&logoColor=white&labelColor=211C1A)
+![Rust 1.101](https://img.shields.io/badge/Rust-1.101-B81D24?style=flat-square&logo=rust&logoColor=white&labelColor=211C1A)
 ![wgpu, Vulkan, Direct3D 12 and OpenGL](https://img.shields.io/badge/renderer-wgpu%20%C2%B7%20Vulkan%20%2F%20D3D12%20%2F%20OpenGL-5276C2?style=flat-square&labelColor=211C1A)
 ![Linux and Windows wallpaper](https://img.shields.io/badge/wallpaper-Linux%20%2B%20Windows-4E7D5B?style=flat-square&labelColor=211C1A)
 ![Your own copy required](https://img.shields.io/badge/original%20game-bring%20your%20own%20copy-D99B00?style=flat-square&labelColor=211C1A)

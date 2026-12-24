@@ -136,7 +136,7 @@ impl<H: Clone + PartialEq, O: Clone + PartialEq> Tracker<H, O> {
                 toplevel.handle == *handle && !toplevel.current.minimized && toplevel.outputs.contains(output)
             })
         };
-        let focused = self.focused.as_ref().and_then(&on_output).is_some();
+        let focused = self.focused.as_ref().and_then(on_output).is_some();
         let last = self.last.iter().find(|(seen, _)| seen == output).and_then(|(_, handle)| on_output(handle));
         let flags = last.map(|toplevel| toplevel.current).unwrap_or_default();
         Windows { focused, maximized: flags.maximized && !flags.fullscreen, fullscreen: flags.fullscreen }

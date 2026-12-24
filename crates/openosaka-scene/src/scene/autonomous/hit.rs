@@ -58,7 +58,7 @@ impl AutonomousScene<'_> {
                 let rows = geometry.vertex_bytes.chunks_exact(stride).take(geometry.vertex_count as usize);
                 let project = |position: Vec3| {
                     let [x, y, _, w] = math::transform_point4(position, &clip);
-                    (w > 0.0).then(|| [x / w, y / w])
+                    (w > 0.0).then_some([x / w, y / w])
                 };
                 vertices.clear();
                 match layout.weights {

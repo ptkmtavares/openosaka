@@ -701,8 +701,7 @@ fn stats(ui: &mut Ui, style: &Style, balance: u32, owned: usize, total: usize, c
             if i == 0 { style.palette.money } else { style.palette.ink },
         );
         if i == 1 {
-            let fraction =
-                completion.map_or_else(|| if total == 0 { 0.0 } else { owned as f32 / total as f32 }, |v| v / 100.0);
+            let fraction = completion.map_or(if total == 0 { 0.0 } else { owned as f32 / total as f32 }, |v| v / 100.0);
             let bar = Rect::from_min_max(
                 pos2(card.left() + 9.0, card.bottom() - 14.0),
                 pos2(card.right() - 9.0, card.bottom() - 6.0),
