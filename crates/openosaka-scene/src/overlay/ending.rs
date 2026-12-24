@@ -147,6 +147,13 @@ static MASK: LazyLock<GeneratedModel> = LazyLock::new(|| {
     GeneratedModel::new("endingMaskShape", "endingMaskGeometry", "endingMaskShader", [0.0; 4], vertices, &[0, 1, 2, 3])
 });
 
+/// What a shown ending adds, at most, to a frame that already holds one of each model, as `(draws, skin palette rows)`:
+/// the other puffs of smoke and the mask.
+pub(crate) fn extra_demand(catalog: &Catalog<'_>, assets: &SceneAssets) -> (usize, usize) {
+    let Some(smoke) = assets.index_of(catalog.smoke_model()) else { return (0, 0) };
+    ((SMOKE_PUFFS - 1) * assets.demand(smoke).0 + 1, 0)
+}
+
 impl<'source> EndingScene<'source> {
     pub(crate) fn new(
         catalog: &Catalog<'_>,

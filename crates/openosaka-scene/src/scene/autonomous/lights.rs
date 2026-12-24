@@ -210,6 +210,7 @@ mod tests {
             source_asset_count: 1,
             worn_start: 1,
             speeches: false,
+            overlay_demand: (0, 0),
             actor_asset: Some(0),
             effects: Vec::new(),
         }

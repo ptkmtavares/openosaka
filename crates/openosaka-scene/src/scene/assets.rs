@@ -101,6 +101,8 @@ pub struct SceneAssets {
     pub(crate) worn_start: usize,
     /// Whether a speech balloon can be drawn.
     pub(crate) speeches: bool,
+    /// What the shop or the ending (never both) adds to a frame beyond one of each model, as `(draws, palette rows)`.
+    pub(crate) overlay_demand: (usize, usize),
     /// Index of the actor's model in [`assets`](Self::assets), when it is loaded.
     pub(crate) actor_asset: Option<usize>,
     /// The mods' shaders a material of a loaded model or a `screen_effect` rule names, by name.
@@ -477,9 +479,10 @@ impl SceneAssets {
         let TextureLoader { list: textures, index: texture_name_indices, .. } = textures;
         let source_asset_count = source_asset_count.min(assets.len());
         let worn_start = assets.len();
-        Ok(Self {
+        let mut result = Self {
             worn_start,
             speeches: !catalog.speech_textures().is_empty(),
+            overlay_demand: (0, 0),
             assets,
             textures,
             texture_file_indices,
@@ -488,7 +491,11 @@ impl SceneAssets {
             source_asset_count,
             actor_asset: osaka_asset,
             effects: Vec::new(),
-        })
+        };
+        let shop = shop::extra_demand(catalog, &result);
+        let ending = ending::extra_demand(catalog, &result);
+        result.overlay_demand = (shop.0.max(ending.0), shop.1.max(ending.1));
+        Ok(result)
     }
 
     /// Number of stock assets, excluding appended decorations and accessory models.
@@ -519,15 +526,19 @@ impl SceneAssets {
         })
     }
 
-    /// How many draws one frame of these assets can hold: what every model [asks](Self::demand), and the speech balloon
-    /// when the rules declare one. The renderer sizes its constant buffer for it and a presenter its blend plan.
+    /// How many draws one frame of these assets can hold: what every model [asks](Self::demand), what the shop or the
+    /// ending draws again, and the speech balloon when the rules declare one. The renderer sizes its constant buffer for
+    /// it and a presenter its blend plan.
     pub fn draw_capacity(&self) -> usize {
-        (0..self.assets.len()).map(|asset| self.demand(asset).0).sum::<usize>() + usize::from(self.speeches)
+        (0..self.assets.len()).map(|asset| self.demand(asset).0).sum::<usize>()
+            + self.overlay_demand.0
+            + usize::from(self.speeches)
     }
 
-    /// How many skin palette rows one frame of these assets can hold: the bones of every drawn submesh's material.
+    /// How many skin palette rows one frame of these assets can hold: the bones of every drawn submesh's material, and
+    /// those of the shop's candidate.
     pub fn palette_capacity(&self) -> usize {
-        (0..self.assets.len()).map(|asset| self.demand(asset).1).sum()
+        (0..self.assets.len()).map(|asset| self.demand(asset).1).sum::<usize>() + self.overlay_demand.1
     }
 
     /// The `(asset, resources index)` texture record a material binds: its own record, OSAKA's record of the same
@@ -635,6 +646,7 @@ mod tests {
             source_asset_count: 1,
             worn_start: 1,
             speeches: false,
+            overlay_demand: (0, 0),
             actor_asset: None,
             effects: Vec::new(),
         };

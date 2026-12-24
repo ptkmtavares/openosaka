@@ -248,29 +248,19 @@ impl<'source> ShopScene<'source> {
             animate_nodes: mesh_nodes(assets, animate_asset),
             ..ShopWorkspace::default()
         };
-        // The overlay's draws are the TV's, the animate texture's and the dial's, the candidate's and the balloon: the most
-        // the candidate adds is the largest of the item models (an accessory adds a few meshes of OSAKA). A pass writes the
-        // pose of every node of the model it shows, and a box for each of its submeshes.
+        // The overlay draws the TV, the animate texture, the dial and what `extra_demand` adds. A pass writes the pose of
+        // every node of the model it shows, and a box for each of its submeshes.
+        let (extra_draws, palette_rows) = extra_demand(catalog, assets);
         let overlay_draws =
             [tv_asset, animate_asset, dial_asset].iter().map(|&asset| assets.demand(asset).0).sum::<usize>();
+        work.draws.reserve(overlay_draws + extra_draws);
+        work.palette_rows.reserve(palette_rows);
         let mut items = Vec::with_capacity(clips.items.len());
         for (model, clip) in &clips.items {
             let asset = assets.require(model, "item clip")?;
             items.push((*model, clip.name.as_str(), CachedClip::new_supported(clip, pose, asset)?));
         }
-        let receivers = catalog
-            .item_models()
-            .iter()
-            .map(|&(_, model, _)| model)
-            .chain(catalog.bound_accessories().iter().map(|accessory| accessory.model))
-            .filter_map(|model| assets.assets.iter().position(|asset| asset.name == model))
-            .collect::<Vec<_>>();
-        for &asset in &receivers {
-            let (draws, palette_rows) = assets.demand(asset);
-            work.draws.reserve(overlay_draws + draws + 1);
-            work.palette_rows.reserve(palette_rows);
-        }
-        for asset in receivers.into_iter().chain([osaka_asset]) {
+        for asset in candidate_models(catalog, assets).chain([osaka_asset]) {
             work.locals.reserve(assets.assets[asset].model.nodes.len());
             work.pieces.reserve(mesh_nodes(assets, asset).len());
             work.boxes.reserve(assets.demand(asset).0);
@@ -286,6 +276,28 @@ impl<'source> ShopScene<'source> {
         draw::load_balloon();
         Ok(Self { tv_asset, animate_asset, dial_asset, osaka_asset, tv, ending, animate, items, overlay: None, work })
     }
+}
+
+/// The item and bound accessory models the shop can show as its candidate.
+fn candidate_models<'a>(catalog: &'a Catalog<'_>, assets: &'a SceneAssets) -> impl Iterator<Item = usize> + 'a {
+    catalog
+        .item_models()
+        .iter()
+        .map(|&(_, model, _)| model)
+        .chain(catalog.bound_accessories().iter().map(|accessory| accessory.model))
+        .filter_map(|model| assets.index_of(model))
+}
+
+/// What an open shop adds, at most, to a frame that already holds one of each model, as `(draws, skin palette rows)`: the
+/// other dial wheels, the candidate (a second copy of an item or bound accessory, or a few meshes of the actor, which the
+/// shop draws without palettes) and the balloon.
+pub(crate) fn extra_demand(catalog: &Catalog<'_>, assets: &SceneAssets) -> (usize, usize) {
+    let Some(dial) = assets.index_of(catalog.money_dial_model()) else { return (0, 0) };
+    let actor = assets.index_of(catalog.actor_model()).map_or(0, |actor| assets.demand(actor).0);
+    let (candidate, rows) = candidate_models(catalog, assets)
+        .map(|asset| assets.demand(asset))
+        .fold((actor, 0), |(draws, rows), (more_draws, more_rows)| (draws.max(more_draws), rows.max(more_rows)));
+    ((DIAL_WHEELS - 1) * assets.demand(dial).0 + candidate + 1, rows)
 }
 
 #[cfg(test)]
