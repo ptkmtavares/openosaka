@@ -73,12 +73,12 @@ struct SetReceipt {
 }
 
 // Observe the real setter's results; all lifecycle hooks still execute production code.
-struct ObservedWalk<'a> {
-    inner: WalkAction<'a>,
+struct ObservedWalk {
+    inner: WalkAction,
     sets: Rc<RefCell<Vec<SetReceipt>>>,
 }
 
-impl Action for ObservedWalk<'_> {
+impl Action for ObservedWalk {
     fn set(
         &mut self,
         params: &Params,

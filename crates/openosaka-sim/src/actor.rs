@@ -25,70 +25,72 @@ mod wait;
 pub use wait::WaitAction;
 
 /// One OSAKA group's controls resolved against the model04 HGM transform table.
-pub struct GroupTracks<'a> {
-    channels: Vec<TrackChannel<'a>>,
+pub struct GroupTracks {
+    channels: Box<[TrackChannel]>,
     period: f32,
     /// Indices into `channels` of the root transform's components 0, 1, 2, 4 (first match).
     root_channels: [Option<usize>; 4],
 }
 
+/// The property one channel writes. A world holds tens of thousands of channels, hence the narrow fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrackTarget {
-    Transform(usize),
-    HeldTextureSelector(usize),
+    /// A transform's scalar (components 0..=8), render gate (13) or texture selector (14).
+    Transform { node: u32, component: u8 },
+    /// A component-14 property that is not an HGM transform.
+    HeldTextureSelector(u32),
 }
 
 #[derive(Debug)]
-struct TrackChannel<'a> {
+struct TrackChannel {
     target: TrackTarget,
-    component: usize,
-    curve: CachedCurve<'a>,
+    curve: CachedCurve<'static>,
 }
 
-impl GroupTracks<'static> {
+impl GroupTracks {
     /// Resolves a `ClipGroup`'s tracks against `pose`: OSAKA transforms first, then the scene prop
     /// transforms appended by [`ChainPose::with_props`] (e.g. `conga`, `chair`, `doorLocator`),
     /// matched by name and HGM kind (4 plain, 11 bind). Targets absent from the pose are skipped.
-    /// The tracks own their curve names, so the clip may be dropped after construction.
+    /// The tracks borrow nothing, so the clip may be dropped after construction.
     pub fn new(clip: &ClipGroup, pose: &ChainPose<'_>) -> Option<Self> {
         let period = clip.controller_period()?;
-        let root_index = pose.root_index;
-        let mut channels = Vec::new();
+        let root = u32::try_from(pose.root_index).ok()?;
+        let mut channels = Vec::with_capacity(clip.tracks.len());
         for track in &clip.tracks {
             let transform = pose
                 .transforms
                 .iter()
                 .position(|transform| transform.name == track.target && track.target_type == transform.kind);
-            let component = track.component as usize;
-            let target = match component {
-                0..=8 | 13 => transform.map(TrackTarget::Transform),
-                14 => transform.map(TrackTarget::Transform).or_else(|| {
-                    (track.target_type == 3)
-                        .then(|| pose.held_texture_selector.iter().position(|held| held.target == track.target))
-                        .flatten()
-                        .map(TrackTarget::HeldTextureSelector)
-                }),
-                _ => None,
+            let component = match track.component {
+                component @ (0..=8 | 13 | 14) => component as u8,
+                _ => continue,
             };
-            let Some(target) = target else { continue };
-            let curve = CachedCurve::from_segments(
-                track.curve_name.clone(),
-                track.segments.iter().map(|s| (s.duration, s.delta, s.base)),
-            )
-            .ok()?;
-            channels.push(TrackChannel { target, component, curve });
+            let target = match transform {
+                Some(node) => TrackTarget::Transform { node: u32::try_from(node).ok()?, component },
+                None => {
+                    if component != 14 || track.target_type != 3 {
+                        continue;
+                    }
+                    let Some(held) = pose.held_texture_selector.iter().position(|held| held.target == track.target)
+                    else {
+                        continue;
+                    };
+                    TrackTarget::HeldTextureSelector(u32::try_from(held).ok()?)
+                }
+            };
+            // The curve's name is for diagnostics, which the channels have none of.
+            let curve =
+                CachedCurve::from_segments("", track.segments.iter().map(|s| (s.duration, s.delta, s.base))).ok()?;
+            channels.push(TrackChannel { target, curve });
         }
+        let channels = channels.into_boxed_slice();
         let root_channel = |component| {
-            channels.iter().position(|channel: &TrackChannel<'_>| {
-                channel.target == TrackTarget::Transform(root_index) && channel.component == component
-            })
+            channels.iter().position(|channel| channel.target == TrackTarget::Transform { node: root, component })
         };
         let root_channels = [root_channel(0), root_channel(1), root_channel(2), root_channel(4)];
         Some(GroupTracks { channels, period, root_channels })
     }
-}
 
-impl GroupTracks<'_> {
     /// Clip group period in frames.
     pub fn period(&self) -> f32 {
         self.period
@@ -410,7 +412,7 @@ impl<'a> ChainPose<'a> {
     ///
     /// # Errors
     /// Returns an error if a sampled blend angle cannot be normalized.
-    pub fn construct(&mut self, tracks: &GroupTracks<'_>) -> Result<Mat4, ControllerError> {
+    pub fn construct(&mut self, tracks: &GroupTracks) -> Result<Mat4, ControllerError> {
         self.apply(tracks, 0.0, false, 1.0)?;
         Ok(chain_matrix(self.root_chain().into_iter()))
     }
@@ -437,7 +439,7 @@ impl<'a> ChainPose<'a> {
     /// Returns an error if an angular blend cannot be normalized safely.
     pub fn apply(
         &mut self,
-        tracks: &GroupTracks<'_>,
+        tracks: &GroupTracks,
         query: f32,
         additive: bool,
         weight: f32,
@@ -445,36 +447,27 @@ impl<'a> ChainPose<'a> {
         for channel in &tracks.channels {
             let sample = channel.curve.sample(query);
             match channel.target {
-                TrackTarget::Transform(index) if channel.component < 9 || channel.component == 13 => {
-                    let slot = if channel.component == 13 { 9 } else { channel.component };
+                TrackTarget::Transform { node, component: 14 } => {
+                    apply_type14(&mut self.transforms[node as usize].texture_selector, sample, additive, weight);
+                }
+                TrackTarget::Transform { node, component } => {
+                    let index = node as usize;
+                    let component = usize::from(component);
+                    let slot = if component == 13 { 9 } else { component };
                     let transform = &mut self.transforms[index];
-                    let previous = if channel.component == 13 {
-                        transform.render_gate
-                    } else {
-                        transform.scalars[channel.component]
-                    };
-                    let value = blend_scalar(
-                        previous,
-                        &mut self.blend[index],
-                        slot,
-                        sample,
-                        channel.component,
-                        additive,
-                        weight,
-                    )?;
-                    if channel.component == 13 {
+                    let previous = if component == 13 { transform.render_gate } else { transform.scalars[component] };
+                    let value =
+                        blend_scalar(previous, &mut self.blend[index], slot, sample, component, additive, weight)?;
+                    if component == 13 {
                         transform.render_gate = value;
                         self.gate_written[index] = true;
                     } else {
-                        transform.scalars[channel.component] = value;
+                        transform.scalars[component] = value;
                         self.written[index] = true;
                     }
                 }
-                TrackTarget::Transform(index) => {
-                    apply_type14(&mut self.transforms[index].texture_selector, sample, additive, weight);
-                }
                 TrackTarget::HeldTextureSelector(index) => {
-                    apply_type14(&mut self.held_texture_selector[index].value, sample, additive, weight);
+                    apply_type14(&mut self.held_texture_selector[index as usize].value, sample, additive, weight);
                 }
             }
         }
@@ -606,7 +599,7 @@ impl<'a> ActorState<'a> {
 /// Shared clip tail after the cursor step (`00403507..0040375a`).
 fn query_tail(
     clip: &Clip,
-    tracks: &GroupTracks<'_>,
+    tracks: &GroupTracks,
     position: [f32; 3],
     yaw: f32,
     additive: bool,
@@ -680,10 +673,10 @@ fn words(cursor: f32, position: [f32; 3], yaw: f32, stopped: bool, remaining: f3
 }
 
 /// Clip action object (vtable `004e3650`).
-pub struct ClipAction<'a> {
+pub struct ClipAction {
     /// Clip playing this action.
     pub clip: Clip,
-    tracks: GroupTracks<'a>,
+    tracks: GroupTracks,
     stored: Mat4,
     zero_root: bool,
     /// Position `[f32; 3]`.
@@ -692,14 +685,14 @@ pub struct ClipAction<'a> {
     pub yaw: f32,
 }
 
-impl<'a> ClipAction<'a> {
+impl ClipAction {
     /// Constructor `00403040`; `stored` from [`ChainPose::construct`], `zero_root` is byte `+10`.
-    pub fn new(tracks: GroupTracks<'a>, stored: Mat4, zero_root: bool) -> Self {
+    pub fn new(tracks: GroupTracks, stored: Mat4, zero_root: bool) -> Self {
         Self { clip: Clip::new(tracks.period), tracks, stored, zero_root, position: [0.0; 3], yaw: 0.0 }
     }
 }
 
-impl Action for ClipAction<'_> {
+impl Action for ClipAction {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         self.clip.set_params(params)?;
         let continued = params.get(1).and_then(Token::as_text) == Some(tokens::CONTINUE);
@@ -759,15 +752,15 @@ impl Action for ClipAction<'_> {
 /// `+7c/+80` nodes are the constructor's resolved names (`Tables::wrappers`, observed live); `None` when a name
 /// is not an HGM transform of the loaded scene (e.g. the instance element `osaka_mdl_root`): the child's TRS zeroing
 /// still runs, the unmodelled parent only skips the list move.
-pub struct WrapperAction<'a> {
-    clip: ClipAction<'a>,
+pub struct WrapperAction {
+    clip: ClipAction,
     bind: (Option<usize>, Option<usize>),
     at_set: bool,
 }
 
-impl<'a> WrapperAction<'a> {
+impl WrapperAction {
     /// Constructs a wrapper around `clip` with its bind pair and set/retire flag.
-    pub fn new(clip: ClipAction<'a>, bind: (Option<usize>, Option<usize>), at_set: bool) -> Self {
+    pub fn new(clip: ClipAction, bind: (Option<usize>, Option<usize>), at_set: bool) -> Self {
         Self { clip, bind, at_set }
     }
 
@@ -786,7 +779,7 @@ impl<'a> WrapperAction<'a> {
     }
 }
 
-impl Action for WrapperAction<'_> {
+impl Action for WrapperAction {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         self.clip.set(params, actor)?;
         if self.at_set {
@@ -833,16 +826,16 @@ impl Action for WrapperAction<'_> {
 }
 
 /// Walk action object (vtable `004e3674`).
-pub struct WalkAction<'a> {
+pub struct WalkAction {
     /// Walk state.
     pub walk: Walk,
-    tracks: GroupTracks<'a>,
+    tracks: GroupTracks,
     stored: Mat4,
 }
 
-impl<'a> WalkAction<'a> {
+impl WalkAction {
     /// Constructor `004037a0`; `stored` from [`ChainPose::construct`], `rate` is argument5 (`+8c`).
-    pub fn new(tracks: GroupTracks<'a>, stored: Mat4, rate: f32) -> Self {
+    pub fn new(tracks: GroupTracks, stored: Mat4, rate: f32) -> Self {
         let walk = Walk {
             clip: Clip::new(tracks.period),
             position: [0.0; 3],
@@ -857,7 +850,7 @@ impl<'a> WalkAction<'a> {
     }
 }
 
-impl Action for WalkAction<'_> {
+impl Action for WalkAction {
     /// Setter `004039b0`: target X/Z from tokens (Y 0), clip `infinit` (+`continue` from the
     /// third token), stopped cleared, then the clip setter's root capture.
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
@@ -974,11 +967,10 @@ mod tests {
             reparented: Vec::new(),
         };
         let tracks = |sample| GroupTracks {
-            channels: vec![TrackChannel {
-                target: TrackTarget::Transform(0),
-                component: 3,
+            channels: Box::new([TrackChannel {
+                target: TrackTarget::Transform { node: 0, component: 3 },
                 curve: CachedCurve::from_segments("rotation", [(1.0, 0.0, sample)]).unwrap(),
-            }],
+            }]),
             period: 1.0,
             root_channels: [None; 4],
         };
@@ -1048,7 +1040,7 @@ mod tests {
         assert_eq!(pose.roots(), (&[0][..], 1));
         pose.transforms[0].scalars[0] = 42.0;
         let mut actor = ActorState::cold_start(pose);
-        let tracks = GroupTracks { channels: Vec::new(), period: 1.0, root_channels: [None; 4] };
+        let tracks = GroupTracks { channels: Box::default(), period: 1.0, root_channels: [None; 4] };
         let clip = ClipAction::new(tracks, openosaka_core::math::IDENTITY, false);
         let mut wrapper = WrapperAction::new(clip, (Some(3), Some(0)), false);
         assert!(wrapper.retire(&mut actor).is_err());
