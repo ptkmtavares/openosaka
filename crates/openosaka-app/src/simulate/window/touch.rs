@@ -1,6 +1,12 @@
-//! Touch contacts are resolved before they reach the camera or the shop.
+//! Touch contacts are resolved before they reach the camera, the shop or the menu.
+
+use std::time::{Duration, Instant};
 
 use winit::event::TouchPhase;
+
+/// How long one finger stays put before it asks for the menu, as a right click does: longer than a tap, short enough
+/// not to feel stuck.
+const HOLD_FOR_MENU: Duration = Duration::from_millis(500);
 
 /// A contact's first and most recent physical positions.
 #[derive(Clone, Copy)]
@@ -25,6 +31,8 @@ pub(super) struct Touches {
     contacts: [Option<Contact>; 16],
     dragging: bool,
     multi: bool,
+    /// When a single resting finger asks for the menu.
+    menu_due: Option<Instant>,
 }
 
 impl Touches {
@@ -36,7 +44,28 @@ impl Touches {
         *self = Self::default();
     }
 
-    pub(super) fn event(&mut self, id: u64, phase: TouchPhase, position: (f64, f64), scale: f64) -> Gesture {
+    /// When the resting finger asks for the menu, while one still can.
+    pub(super) fn menu_due(&self) -> Option<Instant> {
+        self.menu_due
+    }
+
+    /// Whether the resting finger has been held long enough, once per contact.
+    pub(super) fn take_menu_hold(&mut self, now: Instant) -> bool {
+        let held = self.menu_due.is_some_and(|due| now >= due);
+        if held {
+            self.menu_due = None;
+        }
+        held
+    }
+
+    pub(super) fn event(
+        &mut self,
+        id: u64,
+        phase: TouchPhase,
+        position: (f64, f64),
+        scale: f64,
+        now: Instant,
+    ) -> Gesture {
         let mut result = Gesture::default();
         match phase {
             TouchPhase::Started => {
@@ -60,6 +89,7 @@ impl Touches {
                         result.hold = Some(false);
                     }
                 }
+                self.menu_due = (!self.multi).then(|| now + HOLD_FOR_MENU);
             }
             TouchPhase::Moved => {
                 let previous_distance = self.distance();
@@ -71,6 +101,7 @@ impl Touches {
                         // Eight logical pixels distinguish a drag from finger jitter.
                         if !self.dragging && distance > 8.0 * scale {
                             self.dragging = true;
+                            self.menu_due = None;
                             result.hold = Some(true);
                             result.motion = Some((position.0 - contact.start.0, position.1 - contact.start.1));
                         } else if self.dragging {
@@ -88,6 +119,7 @@ impl Touches {
                 }
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
+                self.menu_due = None;
                 if let Some(slot) = self.contacts.iter_mut().find(|contact| contact.is_some_and(|c| c.id == id)) {
                     let contact = slot.take();
                     if !self.multi && phase == TouchPhase::Ended && !self.dragging {
@@ -128,7 +160,8 @@ mod tests {
     #[test]
     fn tap_drag_and_pinch_do_not_turn_into_each_other() {
         let mut touch = Touches::default();
-        let mut send = |id, phase, x, y| touch.event(id, phase, (x, y), 1.0);
+        let now = Instant::now();
+        let mut send = |id, phase, x, y| touch.event(id, phase, (x, y), 1.0, now);
         send(1, TouchPhase::Started, 20.0, 20.0);
         assert!(send(1, TouchPhase::Ended, 20.0, 20.0).tap.is_some());
         send(1, TouchPhase::Started, 20.0, 20.0);
@@ -149,11 +182,38 @@ mod tests {
     #[test]
     fn repeated_start_does_not_leave_a_phantom_contact() {
         let mut touch = Touches::default();
-        touch.event(1, TouchPhase::Started, (0.0, 0.0), 1.0);
-        touch.event(1, TouchPhase::Started, (1.0, 1.0), 1.0);
-        assert!(touch.event(1, TouchPhase::Ended, (1.0, 1.0), 1.0).tap.is_some());
+        let now = Instant::now();
+        touch.event(1, TouchPhase::Started, (0.0, 0.0), 1.0, now);
+        touch.event(1, TouchPhase::Started, (1.0, 1.0), 1.0, now);
+        assert!(touch.event(1, TouchPhase::Ended, (1.0, 1.0), 1.0, now).tap.is_some());
         assert!(!touch.active());
-        touch.event(2, TouchPhase::Started, (2.0, 2.0), 1.0);
-        assert!(touch.event(2, TouchPhase::Ended, (2.0, 2.0), 1.0).tap.is_some());
+        touch.event(2, TouchPhase::Started, (2.0, 2.0), 1.0, now);
+        assert!(touch.event(2, TouchPhase::Ended, (2.0, 2.0), 1.0, now).tap.is_some());
+    }
+
+    #[test]
+    fn only_one_resting_finger_held_long_enough_asks_for_the_menu() {
+        let now = Instant::now();
+        let later = now + HOLD_FOR_MENU;
+        let started = |moves: &[(u64, TouchPhase, f64)]| {
+            let mut touch = Touches::default();
+            touch.event(1, TouchPhase::Started, (20.0, 20.0), 1.0, now);
+            for &(id, phase, x) in moves {
+                touch.event(id, phase, (x, 20.0), 1.0, now);
+            }
+            touch
+        };
+        let mut resting = started(&[(1, TouchPhase::Moved, 24.0)]);
+        assert!(!resting.take_menu_hold(later - Duration::from_millis(1)), "not yet");
+        assert!(resting.take_menu_hold(later), "jitter is still a rest");
+        assert!(!resting.take_menu_hold(later), "once per contact");
+        for (case, moves) in [
+            ("a drag", &[(1, TouchPhase::Moved, 60.0)][..]),
+            ("a lifted finger", &[(1, TouchPhase::Ended, 20.0)]),
+            ("a second finger", &[(2, TouchPhase::Started, 60.0)]),
+            ("the finger left of a pinch", &[(2, TouchPhase::Started, 60.0), (2, TouchPhase::Ended, 60.0)]),
+        ] {
+            assert!(!started(moves).take_menu_hold(later), "{case}");
+        }
     }
 }

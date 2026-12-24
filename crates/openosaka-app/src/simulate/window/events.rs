@@ -1,6 +1,7 @@
 #[cfg(any(target_os = "linux", windows))]
 use openosaka_desktop::tray::{Action, Tray};
 
+use super::pacing::wake_by;
 use super::{
     ActiveEventLoop, App, ApplicationHandler, ControlFlow, DeviceEvent, DeviceId, ElementState, Event, Instant,
     MouseButton, MouseScrollDelta, PhysicalKey, Region, Wake, WindowEvent, WindowId,
@@ -47,11 +48,18 @@ impl ApplicationHandler<Event> for App<'_, '_> {
         self.finish_startup(event_loop);
     }
 
-    /// Reads the power state when it is due, paces the presentation (`App::pace`), and wakes for the next read.
+    /// Reads the power state when it is due, opens the menu a resting finger asked for, paces the presentation
+    /// (`App::pace`), and wakes for the next of the first two.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.follow_power();
+        if self.touch.take_menu_hold(Instant::now()) && !self.menu_visible() {
+            self.start(Input::Menu);
+        }
         self.pace(event_loop);
         self.wake_for_power(event_loop);
+        if let Some(due) = self.touch.menu_due() {
+            wake_by(event_loop, due);
+        }
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
@@ -618,7 +626,7 @@ impl App<'_, '_> {
         self.redraw_now();
     }
 
-    /// Touch never opens the menu. A tap is committed only after the gesture has ended.
+    /// A tap is committed only after the gesture has ended; a finger that rests opens the menu (`about_to_wait`).
     fn touch_event(&mut self, touch: winit::event::Touch, menu_visible: bool) {
         let Some(window) = self.window.as_ref() else { return };
         let surface: (u32, u32) = window.inner_size().into();
@@ -638,7 +646,8 @@ impl App<'_, '_> {
         {
             return;
         }
-        let gesture = self.touch.event(touch.id, touch.phase, (touch.location.x, touch.location.y), scale);
+        let at = (touch.location.x, touch.location.y);
+        let gesture = self.touch.event(touch.id, touch.phase, at, scale, Instant::now());
         if menu_visible {
             if let Some((start, end)) = gesture.tap
                 && self.canvas_position(start).is_some()

@@ -18,6 +18,15 @@ pub(super) fn configure(options: &Options, shared: &Shared<'_>, interpolate: boo
     (battery, pacer)
 }
 
+/// Keeps the loop from sleeping past `due`.
+pub(super) fn wake_by(event_loop: &ActiveEventLoop, due: Instant) {
+    match event_loop.control_flow() {
+        ControlFlow::Wait => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
+        ControlFlow::WaitUntil(at) if due < at => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
+        ControlFlow::WaitUntil(_) | ControlFlow::Poll => {}
+    }
+}
+
 impl App<'_, '_> {
     /// Reads the power state when its time has come and applies the frame cap it asks for, to the redraw schedule and
     /// to the pass thread (whose cadence follows the cap).
@@ -33,11 +42,8 @@ impl App<'_, '_> {
 
     /// Wakes the loop for the next power read, so a change of the power source is seen without another event.
     pub(super) fn wake_for_power(&self, event_loop: &ActiveEventLoop) {
-        let Some(due) = self.power.battery.as_ref().map(BatteryCap::due) else { return };
-        match event_loop.control_flow() {
-            ControlFlow::Wait => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
-            ControlFlow::WaitUntil(at) if due < at => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
-            ControlFlow::WaitUntil(_) | ControlFlow::Poll => {}
+        if let Some(due) = self.power.battery.as_ref().map(BatteryCap::due) {
+            wake_by(event_loop, due);
         }
     }
 

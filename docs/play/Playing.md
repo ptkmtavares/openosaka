@@ -22,7 +22,7 @@ This is the same as `openosaka play`. Progress is saved automatically ([Saving y
 | Left click on the buy box (`controls.shop_key`) | Buys the open shop offer. |
 | Left drag (`controls.camera_key`) | Orbits the camera across the whole window by default. The cursor shows the rotate arrow. |
 | Mouse wheel (`controls.zoom_key`), or Shift (`controls.shift_key`) and left drag | Adjusts the camera. |
-| Right click (`controls.menu_key`) | Opens the menu. |
+| Right click (`controls.menu_key`), or a finger held still on a touchscreen | Opens the menu. |
 | `Esc` (`controls.exit_key`) | Saves and exits. With the OpenOsaka menu open it goes back instead ([The menu](#the-menu)); the original panel keeps `Esc` as exit. |
 | `F9` (`controls.speed_key`) | Next speed preset, wrapping around; the speed is printed in the terminal. Modern pacing only. |
 | `F12` (`controls.report_key`) | Marks the moment with a screenshot for a [bug report](Troubleshooting.md). |
@@ -53,9 +53,9 @@ On a touchscreen:
 - Drag with one finger to turn the camera.
 - Pinch to zoom.
 - Tap the buy box to purchase.
+- Hold one finger still for half a second to open the menu.
 
-Touch does not open the menu; use the secondary mouse or trackpad click. If a menu is already open, its controls can be
-tapped.
+With a menu open, tap its controls.
 
 ## Buying from the TV shop
 
