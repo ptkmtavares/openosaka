@@ -173,8 +173,10 @@ impl<'a, 's> App<'a, 's> {
                 monitor.name, monitor.size.width, monitor.size.height, monitor.position.x, monitor.position.y
             );
             output.surface.open(window);
+            // Asked for only here: the loop runs this on every turn, and a redraw on each would present the same frame
+            // again at the display's rate.
+            self.presentation.want_redraw();
         }
-        self.presentation.want_redraw();
         Ok(())
     }
 
