@@ -48,8 +48,9 @@ const TYPE7_FRAME_MS: f32 = 16.666666;
 /// presented, the mailbox, and the previous frame of each (and a scene's recycled vectors still name an older one), so a
 /// handful rotate; a buffer past the bound is not kept, it frees with the last frame that holds it.
 const SPARE_OUTPUTS: usize = 8;
-/// Spare output buffers a garment makes when it is built, so that the first frames in flight rotate through them instead of
+/// Spare output buffers a garment makes at its first update, so that the first frames in flight rotate through them instead of
 /// copying the current one ([`writable_output`]): the frames a frontend holds (see [`SPARE_OUTPUTS`]) less the current one.
+/// A garment that is never worn is never updated and keeps its output alone.
 const PREPARED_SPARES: usize = 4;
 
 /// Per-update values that must come from the generated rig and renderer clock.
@@ -200,8 +201,6 @@ impl DynamicCloth {
         let pairs = Self::build_pairs(geometry, material, &vertices, &cloth.groups, count)?;
 
         let output_vertices = Arc::new(vertex_bytes.to_vec());
-        let mut spare_outputs = Vec::with_capacity(SPARE_OUTPUTS);
-        spare_outputs.extend((0..PREPARED_SPARES).map(|_| Arc::new(vertex_bytes.to_vec())));
         let loose = vertices.iter().map(|vertex| vertex.dynamic_weight > 0.0).collect();
         let modern = ModernCloth::new(&vertices, &pairs, geometry.triangles_iter().collect(), profile);
         Ok(Self {
@@ -216,7 +215,7 @@ impl DynamicCloth {
             stride,
             lanes,
             output_vertices,
-            spare_outputs,
+            spare_outputs: Vec::new(),
             previous_colliders: None,
             previous_dynamic: math::IDENTITY,
             initialized: false,
@@ -436,6 +435,10 @@ impl DynamicCloth {
 
         let mut outcome = ClothUpdate { reset: false, temporal_stage_count: 0 };
         if !self.initialized {
+            self.spare_outputs.reserve(SPARE_OUTPUTS);
+            self.spare_outputs.extend(
+                (self.spare_outputs.len()..PREPARED_SPARES).map(|_| Arc::new(Vec::clone(&self.output_vertices))),
+            );
             self.seed_points(frame.palettes);
             self.previous.copy_from_slice(&self.points);
             behave(self, Stage::Settle);
