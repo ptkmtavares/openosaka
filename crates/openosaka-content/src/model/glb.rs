@@ -1,7 +1,9 @@
 //! The GLB container and the bounds-checked reads of its JSON: chunk parsing, accessor elements and fixed-size arrays.
 use crate::{ContentError, Result};
 use openosaka_core::bytes::ByteReader;
+use serde::Deserialize;
 use serde_json::Value;
+use std::fmt::Display;
 
 /// glTF unsigned 16-bit accessor component type.
 pub const UNSIGNED_SHORT: u32 = 5123;
@@ -148,6 +150,17 @@ impl AccessorRequest {
 
 /// Parses a GLB, with `policy` for the chunks after the JSON chunk.
 pub fn parse_glb_chunks_with<'a>(label: &str, bytes: &'a [u8], policy: ChunkPolicy) -> Result<(Value, &'a [u8])> {
+    let (json, bin) = split_glb(label, bytes, policy)?;
+    Ok((parse_json(label, json)?, bin))
+}
+
+/// Deserializes a GLB's JSON chunk, borrowing its strings from the chunk where the target type asks for that.
+pub(crate) fn parse_json<'a, T: Deserialize<'a>>(label: &str, json: &'a [u8]) -> Result<T> {
+    serde_json::from_slice(json).map_err(|e| ContentError::Format(format!("{label}: invalid GLB JSON: {e}")))
+}
+
+/// Splits a GLB into its JSON chunk and its binary chunk (empty without one), checking the container.
+pub(crate) fn split_glb<'a>(label: &str, bytes: &'a [u8], policy: ChunkPolicy) -> Result<(&'a [u8], &'a [u8])> {
     let allow_extra = policy == ChunkPolicy::IgnoreExtra;
     if bytes.len() < JSON_CHUNK_DATA || &bytes[0..4] != b"glTF" {
         return Err(ContentError::Format(format!("{label}: invalid GLB magic")));
@@ -171,9 +184,6 @@ pub fn parse_glb_chunks_with<'a>(label: &str, bytes: &'a [u8], policy: ChunkPoli
         .checked_add(json_len)
         .filter(|&end| end <= bytes.len())
         .ok_or_else(|| ContentError::Format(format!("{label}: JSON chunk exceeds GLB bounds")))?;
-    let json: Value = serde_json::from_slice(&bytes[JSON_CHUNK_DATA..json_end])
-        .map_err(|e| ContentError::Format(format!("{label}: invalid GLB JSON: {e}")))?;
-
     let mut rest = &bytes[json_end..];
     let mut bin = None;
     while !rest.is_empty() {
@@ -198,8 +208,7 @@ pub fn parse_glb_chunks_with<'a>(label: &str, bytes: &'a [u8], policy: ChunkPoli
         }
         rest = &rest[end..];
     }
-    let bin = bin.unwrap_or_default();
-    Ok((json, bin))
+    Ok((&bytes[JSON_CHUNK_DATA..json_end], bin.unwrap_or_default()))
 }
 
 /// Bounds-checked, borrowed elements of a strided glTF accessor.
@@ -270,6 +279,88 @@ pub(super) fn optional_index(label: &str, value: &Value, key: &str) -> Result<Op
         .transpose()
 }
 
+/// Where an accessor's elements lie: its own fields and those of its buffer view, as the document states them.
+pub(crate) struct AccessorSpan {
+    pub(crate) count: usize,
+    pub(crate) view: usize,
+    pub(crate) view_offset: usize,
+    pub(crate) view_len: usize,
+    pub(crate) view_stride: Option<usize>,
+    pub(crate) offset: usize,
+}
+
+/// Refuses an accessor whose `type` or `componentType` is not the requested one.
+pub(crate) fn check_accessor_type(
+    label: impl Display + Copy,
+    accessor_idx: usize,
+    kind: Option<&str>,
+    component: Option<u32>,
+    request: AccessorRequest,
+) -> Result<()> {
+    let kind = kind.ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} missing type")))?;
+    if kind != request.kind.name() {
+        return Err(ContentError::Format(format!(
+            "{label}: accessor {accessor_idx} has type {kind:?}, expected {:?}",
+            request.kind.name()
+        )));
+    }
+    let component = component
+        .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} missing componentType")))?;
+    if component != request.component.code() {
+        return Err(ContentError::Format(format!(
+            "{label}: accessor {accessor_idx} has componentType {component}, expected {}",
+            request.component.code()
+        )));
+    }
+    Ok(())
+}
+
+impl AccessorSpan {
+    /// The elements of this accessor in `bin`, after checking that they lie inside their buffer view and the chunk.
+    /// The accessor's type is [`check_accessor_type`]'s to check.
+    pub(crate) fn elements<'a>(
+        self,
+        label: impl Display + Copy,
+        bin: &'a [u8],
+        accessor_idx: usize,
+        request: AccessorRequest,
+    ) -> Result<AccessorElements<'a>> {
+        let Self { count, view: view_idx, view_offset, view_len, view_stride, offset: acc_offset } = self;
+        let elem_size = request.kind.components() * request.component.width();
+        let view_end = view_offset.checked_add(view_len).filter(|&end| end <= bin.len()).ok_or_else(|| {
+            ContentError::Format(format!(
+                "{label}: bufferView {view_idx} ({view_offset}..+{view_len}) exceeds BIN ({})",
+                bin.len()
+            ))
+        })?;
+        let stride = if request.packed_scalar && request.kind == AccessorType::Scalar {
+            elem_size
+        } else {
+            view_stride.unwrap_or(elem_size)
+        };
+        if stride < elem_size {
+            return Err(ContentError::Format(format!(
+                "{label}: bufferView {view_idx} byteStride {stride} < element size {elem_size}"
+            )));
+        }
+        let start = view_offset
+            .checked_add(acc_offset)
+            .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} offset overflow")))?;
+        if count == 0 {
+            return Ok(AccessorElements { data: bin, start, stride, size: elem_size, count });
+        }
+        (count - 1)
+            .checked_mul(stride)
+            .and_then(|s| s.checked_add(elem_size))
+            .and_then(|s| start.checked_add(s))
+            .filter(|&end| end <= view_end)
+            .ok_or_else(|| {
+                ContentError::Format(format!("{label}: accessor {accessor_idx} span exceeds bufferView {view_idx}"))
+            })?;
+        Ok(AccessorElements { data: bin, start, stride, size: elem_size, count })
+    }
+}
+
 /// Reads a borrowed accessor that must match `request`.
 pub fn read_accessor_elements<'a>(
     label: &str,
@@ -278,33 +369,14 @@ pub fn read_accessor_elements<'a>(
     accessor_idx: usize,
     request: AccessorRequest,
 ) -> Result<AccessorElements<'a>> {
-    let AccessorRequest { kind: expected_kind, component: expected_component, packed_scalar } = request;
     let accessors = json["accessors"]
         .as_array()
         .ok_or_else(|| ContentError::Format(format!("{label}: missing accessors array")))?;
     let acc = accessors
         .get(accessor_idx)
         .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} out of bounds")))?;
-    let kind = acc["type"]
-        .as_str()
-        .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} missing type")))?;
-    if kind != expected_kind.name() {
-        return Err(ContentError::Format(format!(
-            "{label}: accessor {accessor_idx} has type {kind:?}, expected {:?}",
-            expected_kind.name()
-        )));
-    }
-    let comp_type = acc["componentType"]
-        .as_u64()
-        .and_then(|v| u32::try_from(v).ok())
-        .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} missing componentType")))?;
-    if comp_type != expected_component.code() {
-        return Err(ContentError::Format(format!(
-            "{label}: accessor {accessor_idx} has componentType {comp_type}, expected {}",
-            expected_component.code()
-        )));
-    }
-    let elem_size = expected_kind.components() * expected_component.width();
+    let component = acc["componentType"].as_u64().and_then(|v| u32::try_from(v).ok());
+    check_accessor_type(label, accessor_idx, acc["type"].as_str(), component, request)?;
     let count = acc["count"]
         .as_u64()
         .and_then(|v| usize::try_from(v).ok())
@@ -319,44 +391,18 @@ pub fn read_accessor_elements<'a>(
     let view = views
         .get(view_idx)
         .ok_or_else(|| ContentError::Format(format!("{label}: bufferView {view_idx} out of bounds")))?;
-    let view_offset = optional_index(label, view, "byteOffset")?.unwrap_or(0);
-    let view_len = view["byteLength"]
-        .as_u64()
-        .and_then(|v| usize::try_from(v).ok())
-        .ok_or_else(|| ContentError::Format(format!("{label}: bufferView {view_idx} missing byteLength")))?;
-    let view_end = view_offset.checked_add(view_len).filter(|&end| end <= bin.len()).ok_or_else(|| {
-        ContentError::Format(format!(
-            "{label}: bufferView {view_idx} ({view_offset}..+{view_len}) exceeds BIN ({})",
-            bin.len()
-        ))
-    })?;
-    let declared_stride = optional_index(label, view, "byteStride")?;
-    let stride = if packed_scalar && expected_kind == AccessorType::Scalar {
-        elem_size
-    } else {
-        declared_stride.unwrap_or(elem_size)
+    let span = AccessorSpan {
+        count,
+        view: view_idx,
+        view_offset: optional_index(label, view, "byteOffset")?.unwrap_or(0),
+        view_len: view["byteLength"]
+            .as_u64()
+            .and_then(|v| usize::try_from(v).ok())
+            .ok_or_else(|| ContentError::Format(format!("{label}: bufferView {view_idx} missing byteLength")))?,
+        view_stride: optional_index(label, view, "byteStride")?,
+        offset: optional_index(label, acc, "byteOffset")?.unwrap_or(0),
     };
-    if stride < elem_size {
-        return Err(ContentError::Format(format!(
-            "{label}: bufferView {view_idx} byteStride {stride} < element size {elem_size}"
-        )));
-    }
-    let acc_offset = optional_index(label, acc, "byteOffset")?.unwrap_or(0);
-    let start = view_offset
-        .checked_add(acc_offset)
-        .ok_or_else(|| ContentError::Format(format!("{label}: accessor {accessor_idx} offset overflow")))?;
-    if count == 0 {
-        return Ok(AccessorElements { data: bin, start, stride, size: elem_size, count });
-    }
-    (count - 1)
-        .checked_mul(stride)
-        .and_then(|s| s.checked_add(elem_size))
-        .and_then(|s| start.checked_add(s))
-        .filter(|&end| end <= view_end)
-        .ok_or_else(|| {
-            ContentError::Format(format!("{label}: accessor {accessor_idx} span exceeds bufferView {view_idx}"))
-        })?;
-    Ok(AccessorElements { data: bin, start, stride, size: elem_size, count })
+    span.elements(label, bin, accessor_idx, request)
 }
 
 pub(super) fn parse_f32_array<const N: usize>(label: &str, val: &Value) -> Result<[f32; N]> {

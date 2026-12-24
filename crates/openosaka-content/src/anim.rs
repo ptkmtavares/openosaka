@@ -1,7 +1,10 @@
 //! Scalar animation tracks and clip groups decoded from GLB animation data.
 
-use crate::model::{AccessorRequest, AccessorType, ComponentType, parse_glb_chunks, read_accessor_elements};
+use crate::model::{
+    AccessorRequest, AccessorSpan, AccessorType, ChunkPolicy, ComponentType, check_accessor_type, parse_json, split_glb,
+};
 use crate::{ContentError, Result};
+use serde::{Deserialize, Deserializer};
 
 /// Name of the glTF extension containing scalar-track documents.
 const EXTENSION: &str = "OPENOSAKA_scalar_tracks";
@@ -10,11 +13,74 @@ pub(crate) const NODE_TARGET: u32 = 4;
 /// Skin joint target code in the scalar-track extension. Source: HGA control target type.
 pub(crate) const SKIN_JOINT_TARGET: u32 = 11;
 
-fn required_u32(label: &str, value: &serde_json::Value, key: &str) -> Result<u32> {
-    value[key]
-        .as_u64()
-        .and_then(|number| u32::try_from(number).ok())
-        .ok_or_else(|| ContentError::Format(format!("{label}: missing {key}")))
+/// What a clip reads of its GLB's JSON; the preview animation and nodes beside it are skipped, not built.
+#[derive(Deserialize)]
+struct Document<'a> {
+    #[serde(borrow)]
+    accessors: Option<Vec<Accessor<'a>>>,
+    #[serde(rename = "bufferViews")]
+    buffer_views: Option<Vec<BufferView>>,
+    extensions: Option<Extensions>,
+}
+
+#[derive(Deserialize)]
+struct Accessor<'a> {
+    #[serde(rename = "type")]
+    kind: Option<&'a str>,
+    #[serde(rename = "componentType")]
+    component_type: Option<u32>,
+    count: Option<usize>,
+    #[serde(rename = "bufferView")]
+    buffer_view: Option<usize>,
+    #[serde(rename = "byteOffset", default, deserialize_with = "stated")]
+    byte_offset: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct BufferView {
+    #[serde(rename = "byteOffset", default, deserialize_with = "stated")]
+    byte_offset: Option<usize>,
+    #[serde(rename = "byteLength")]
+    byte_length: Option<usize>,
+    #[serde(rename = "byteStride", default, deserialize_with = "stated")]
+    byte_stride: Option<usize>,
+}
+
+/// A key that may be left out but, when written, must hold an integer: `null` is not the same as absent.
+fn stated<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<usize>, D::Error> {
+    usize::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+struct Extensions {
+    #[serde(rename = "OPENOSAKA_scalar_tracks")]
+    scalar_tracks: Option<Group>,
+}
+
+#[derive(Deserialize)]
+struct Group {
+    group: Option<String>,
+    period: Option<f64>,
+    tracks: Option<Vec<Track>>,
+}
+
+#[derive(Deserialize)]
+struct Track {
+    target: Option<Target>,
+    target_type: Option<u32>,
+    component: Option<u32>,
+    curve: Option<String>,
+    mode: Option<u32>,
+    segments: Option<usize>,
+}
+
+/// The single-key object naming what a track animates.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Target {
+    Node(String),
+    Texture(String),
+    Material(String),
 }
 
 /// Node, texture, or material that a scalar track animates.
@@ -90,93 +156,113 @@ impl ClipGroup {
 /// Decodes one clip group from a GLB's `OPENOSAKA_scalar_tracks` extension.
 pub fn decode_glb_anim(group: &str, bytes: &[u8]) -> Result<ClipGroup> {
     let label = format!("anim {group}");
-    let (json, bin) = parse_glb_chunks(&label, bytes)?;
+    let (json, bin) = split_glb(&label, bytes, ChunkPolicy::Strict)?;
+    let document: Document<'_> = parse_json(&label, json)?;
 
-    let ext = json
-        .get("extensions")
-        .and_then(|e| e.get(EXTENSION))
+    let ext = document
+        .extensions
+        .and_then(|extensions| extensions.scalar_tracks)
         .ok_or_else(|| ContentError::Contract(format!("{label}: missing extensions.{EXTENSION}")))?;
 
-    let ext_group =
-        ext["group"].as_str().ok_or_else(|| ContentError::Format(format!("{label}: missing {EXTENSION}.group")))?;
+    let ext_group = ext.group.ok_or_else(|| ContentError::Format(format!("{label}: missing {EXTENSION}.group")))?;
     if ext_group != group {
         return Err(ContentError::Contract(format!("{label}: extension group {ext_group:?} != requested {group:?}")));
     }
 
-    let period = ext["period"]
-        .as_f64()
-        .ok_or_else(|| ContentError::Format(format!("{label}: missing {EXTENSION}.period")))? as f32;
+    let period = ext.period.ok_or_else(|| ContentError::Format(format!("{label}: missing {EXTENSION}.period")))? as f32;
     if !period.is_finite() || period <= 0.0 {
         return Err(ContentError::Contract(format!("{label}: invalid period {period}")));
     }
 
-    let raw_tracks =
-        ext["tracks"].as_array().ok_or_else(|| ContentError::Format(format!("{label}: missing {EXTENSION}.tracks")))?;
+    let raw_tracks = ext.tracks.ok_or_else(|| ContentError::Format(format!("{label}: missing {EXTENSION}.tracks")))?;
     if raw_tracks.is_empty() {
         return Err(ContentError::Contract(format!("{label}: empty tracks list")));
     }
 
     let mut tracks = Vec::with_capacity(raw_tracks.len());
-    for (idx, tr) in raw_tracks.iter().enumerate() {
-        let here = format!("{label} track {idx}");
-        let Some((kind_str, target_val)) =
-            tr["target"].as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next())
-        else {
-            return Err(ContentError::Format(format!("{here}: target must be a single-key object")));
+    for (idx, track) in raw_tracks.into_iter().enumerate() {
+        let here = TrackLabel { clip: &label, index: idx };
+        let missing = |what: &str| ContentError::Format(format!("{here}: missing {what}"));
+        let (target_kind, target) = match track.target.ok_or_else(|| missing("target"))? {
+            Target::Node(name) => (TargetKind::Node, name),
+            Target::Texture(name) => (TargetKind::Texture, name),
+            Target::Material(name) => (TargetKind::Material, name),
         };
-        let target_kind = match kind_str.as_str() {
-            "node" => TargetKind::Node,
-            "texture" => TargetKind::Texture,
-            "material" => TargetKind::Material,
-            other => {
-                return Err(ContentError::Contract(format!("{here}: unsupported target kind {other:?}")));
-            }
-        };
-        let target = target_val
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| ContentError::Format(format!("{here}: invalid target name")))?
-            .to_owned();
-
-        let target_type = required_u32(&here, tr, "target_type")?;
-        let component = required_u32(&here, tr, "component")?;
-        let curve_name = tr["curve"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| ContentError::Format(format!("{here}: missing curve name")))?
-            .to_owned();
-        let mode = required_u32(&here, tr, "mode")?;
+        if target.is_empty() {
+            return Err(ContentError::Format(format!("{here}: invalid target name")));
+        }
+        let target_type = track.target_type.ok_or_else(|| missing("target_type"))?;
+        let component = track.component.ok_or_else(|| missing("component"))?;
+        let curve_name = track.curve.filter(|name| !name.is_empty()).ok_or_else(|| missing("curve name"))?;
+        let mode = track.mode.ok_or_else(|| missing("mode"))?;
         if mode != 0 {
             return Err(ContentError::Contract(format!("{here}: unsupported curve mode {mode}")));
         }
-
-        let seg_acc = tr["segments"]
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .ok_or_else(|| ContentError::Format(format!("{here}: missing segments accessor")))?;
-        let seg_elems = read_accessor_elements(
-            &here,
-            &json,
-            bin,
-            seg_acc,
-            AccessorRequest::new(AccessorType::Vec3, ComponentType::Float),
-        )?;
-        if seg_elems.is_empty() {
+        let accessor = track.segments.ok_or_else(|| missing("segments accessor"))?;
+        let segments =
+            read_segments(document.accessors.as_deref(), document.buffer_views.as_deref(), bin, accessor, here)?;
+        if segments.is_empty() {
             return Err(ContentError::Contract(format!("{here}: curve {curve_name} has no segments")));
-        }
-        let mut segments = Vec::with_capacity(seg_elems.len());
-        for (s_idx, bytes) in seg_elems.iter().enumerate() {
-            let duration = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-            let delta = f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-            let base = f32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
-            if !duration.is_finite() || !delta.is_finite() || !base.is_finite() {
-                return Err(ContentError::Format(format!("{here} segment {s_idx}: non-finite segment scalar")));
-            }
-            segments.push(CurveSegment { duration, delta, base });
         }
 
         tracks.push(ScalarTrack { target, target_kind, target_type, component, curve_name, segments });
     }
 
     Ok(ClipGroup { name: group.to_owned(), period, tracks })
+}
+
+/// Names a track in an error; formatted only when one is returned.
+#[derive(Clone, Copy)]
+struct TrackLabel<'a> {
+    clip: &'a str,
+    index: usize,
+}
+
+impl std::fmt::Display for TrackLabel<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} track {}", self.clip, self.index)
+    }
+}
+
+/// The `(duration, delta, base)` triples of a float `VEC3` accessor.
+fn read_segments(
+    accessors: Option<&[Accessor<'_>]>,
+    views: Option<&[BufferView]>,
+    bin: &[u8],
+    accessor_idx: usize,
+    here: TrackLabel<'_>,
+) -> Result<Vec<CurveSegment>> {
+    let request = AccessorRequest::new(AccessorType::Vec3, ComponentType::Float);
+    let fail = |what: std::fmt::Arguments<'_>| ContentError::Format(format!("{here}: {what}"));
+    let acc = accessors
+        .ok_or_else(|| fail(format_args!("missing accessors array")))?
+        .get(accessor_idx)
+        .ok_or_else(|| fail(format_args!("accessor {accessor_idx} out of bounds")))?;
+    check_accessor_type(here, accessor_idx, acc.kind, acc.component_type, request)?;
+    let count = acc.count.ok_or_else(|| fail(format_args!("accessor {accessor_idx} missing count")))?;
+    let view_idx = acc.buffer_view.ok_or_else(|| fail(format_args!("accessor {accessor_idx} missing bufferView")))?;
+    let view = views
+        .ok_or_else(|| fail(format_args!("missing bufferViews array")))?
+        .get(view_idx)
+        .ok_or_else(|| fail(format_args!("bufferView {view_idx} out of bounds")))?;
+    let span = AccessorSpan {
+        count,
+        view: view_idx,
+        view_offset: view.byte_offset.unwrap_or(0),
+        view_len: view.byte_length.ok_or_else(|| fail(format_args!("bufferView {view_idx} missing byteLength")))?,
+        view_stride: view.byte_stride,
+        offset: acc.byte_offset.unwrap_or(0),
+    };
+    let elements = span.elements(here, bin, accessor_idx, request)?;
+    let mut segments = Vec::with_capacity(elements.len());
+    for (index, bytes) in elements.iter().enumerate() {
+        let duration = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let delta = f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        let base = f32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+        if !duration.is_finite() || !delta.is_finite() || !base.is_finite() {
+            return Err(ContentError::Format(format!("{here} segment {index}: non-finite segment scalar")));
+        }
+        segments.push(CurveSegment { duration, delta, base });
+    }
+    Ok(segments)
 }

@@ -16,7 +16,10 @@ pub use asset::{
     ShaderKind, SubmeshDef, TextureRecord, TransformNode,
 };
 pub(crate) use asset::{ClothLayout, SOURCE_TYPE_SKINNED, cloth_layout};
-pub(crate) use glb::{AccessorRequest, AccessorType, ComponentType, parse_glb_chunks, read_accessor_elements};
+pub(crate) use glb::{
+    AccessorRequest, AccessorSpan, AccessorType, ChunkPolicy, ComponentType, check_accessor_type, parse_glb_chunks,
+    parse_json, split_glb,
+};
 pub use light::{LightDef, MAX_LIGHT_RADIUS, MAX_MODEL_LIGHTS};
 pub(crate) use meshes::MAX_PALETTE_JOINTS;
 
