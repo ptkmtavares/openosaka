@@ -78,7 +78,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `app` | `cli`, `config_cmd`, `doctor`, `report`, `import`, `open` (`openosaka PATH...`: the game, a mod or a saved game by what is in the path), `wizard` (the guided setup: native dialogs choose the folder of the original game and import it), `mods`; `simulate` (headless and window); `cursor`, `menu`, `shape`, `png`, `ppm`; `debug` including the always-parsed `debug/args.rs` |
 | `input` | `router` (which input a key or button is, for the window and the wallpaper), `notches` (wheel fractions), `mouse` (the whole mouse of a surface frontend) |
 | `menu` | `model` (state, actions and rules), `catalog` (what each setting is called and which widget it takes), `view` (egui drawing), `motion` (tweens), `input` (window events and the clipboard), `panel_keys` (the back, peek and search keys), `capture` (waiting for a key binding), `host` (the requests and replies the app answers), `fonts`, `tokens` |
-| `wallpaper` | `run`, `pause`, `throttle`, `presentation`, `linux`, `windows` |
+| `wallpaper` | `run`, `pause`, `throttle`, `presentation`, `presenters`, `linux`, `windows` |
 | `testkit` | `fixtures`, `scratch` |
 | `tidy` | `tests/it/{graph,layout,fixtures,errors,names,scan,support}.rs` |
 
