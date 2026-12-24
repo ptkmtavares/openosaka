@@ -134,6 +134,8 @@ fn drive_passes<'s>(
         let capturing = capture_after.is_some();
         let hidden = !capturing && presentation_hidden(shared.present_due_us(), elapsed_us(clock));
         tell_hidden(world, &mut last_hidden, hidden);
+        let muted = shared.muted();
+        world.set_muted(muted);
         let silent = hidden && !world.audible();
         background.apply(silent);
         if silent {
@@ -141,7 +143,9 @@ fn drive_passes<'s>(
             if due < target {
                 let wait = Duration::from_secs_f64(wait_us(ticks, target, now, speed) / US_PER_SECOND);
                 shared.idle(wait, true, || {
-                    game_speed(shared) == speed && presentation_hidden(shared.present_due_us(), elapsed_us(clock))
+                    game_speed(shared) == speed
+                        && shared.muted() == muted
+                        && presentation_hidden(shared.present_due_us(), elapsed_us(clock))
                 });
                 // A show that ended the sleep gives the level back before the owed updates run.
                 background.apply(presentation_hidden(shared.present_due_us(), elapsed_us(clock)));
@@ -176,7 +180,8 @@ fn drive_passes<'s>(
             if cadenced {
                 // A pause, a menu command, a speed change and the stop wake this sleep; its length is capped for what
                 // nothing tells the thread, a presenter that stopped showing.
-                shared.idle(wait.min(MAX_FRAME_SLEEP), false, || game_speed(shared) == speed);
+                shared
+                    .idle(wait.min(MAX_FRAME_SLEEP), false, || game_speed(shared) == speed && shared.muted() == muted);
             } else {
                 // Sleep to the pass deadline in short slices so stop, pause and speed changes stay responsive.
                 thread::sleep(wait.min(MAX_SLEEP));
@@ -243,6 +248,7 @@ fn drive_directed<'s>(
         let Some(resumed) = shared.apply_pause(session.world_mut(), wake)? else { break };
         let hidden = presentation_hidden(shared.present_due_us(), elapsed_us(clock));
         tell_hidden(session.world_mut(), &mut last_hidden, hidden);
+        session.world_mut().set_muted(shared.muted());
         let speed = game_speed(shared);
         let now = game.us(clock.elapsed(), speed);
         // Paused time is never caught up.

@@ -183,9 +183,7 @@ fn set_mute_when_hidden(world: &mut Autonomous<'_>, on: bool) -> bool {
         return false;
     }
     world.audio.mute_when_hidden = on;
-    if let Some(engine) = &world.audio.engine {
-        engine.set_muted(on && world.audio.hidden.get(), std::time::Instant::now());
-    }
+    world.apply_silence();
     true
 }
 

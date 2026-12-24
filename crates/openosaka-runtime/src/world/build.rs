@@ -314,6 +314,8 @@ impl<'s> WorldInput<'s> {
                 #[cfg(feature = "audio")]
                 hidden: std::cell::Cell::new(false),
                 #[cfg(feature = "audio")]
+                muted: std::cell::Cell::new(false),
+                #[cfg(feature = "audio")]
                 content: self.audio.map(|audio| audio.content),
                 #[cfg(feature = "audio")]
                 mute_when_hidden: self.audio.is_some_and(|audio| audio.mute_when_hidden),

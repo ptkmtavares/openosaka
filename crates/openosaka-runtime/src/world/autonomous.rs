@@ -138,6 +138,9 @@ pub(super) struct Audio<'s> {
     pub(super) paused: std::cell::Cell<bool>,
     #[cfg(feature = "audio")]
     pub(super) hidden: std::cell::Cell<bool>,
+    /// The frontend asks for silence whatever it shows (the wallpaper's `mute` action and tray pause).
+    #[cfg(feature = "audio")]
+    pub(super) muted: std::cell::Cell<bool>,
     /// The content the ending track is decoded from.
     #[cfg(feature = "audio")]
     pub(super) content: Option<&'s openosaka_content::ContentStore>,
@@ -311,14 +314,37 @@ impl Autonomous<'_> {
     #[cfg(feature = "audio")]
     pub fn set_hidden(&self, hidden: bool) {
         self.audio.hidden.set(hidden);
-        if let (true, Some(audio)) = (self.audio.mute_when_hidden, &self.audio.engine) {
-            audio.set_muted(hidden, std::time::Instant::now());
-        }
+        self.apply_silence();
     }
 
     /// Without the `audio` feature there is nothing to mute.
     #[cfg(not(feature = "audio"))]
     pub fn set_hidden(&self, _hidden: bool) {}
+
+    /// Silences the game, shown or not, until called with `false`; cues that come due meanwhile are not played later.
+    #[cfg(feature = "audio")]
+    pub fn set_muted(&self, muted: bool) {
+        if self.audio.muted.replace(muted) != muted {
+            self.apply_silence();
+        }
+    }
+
+    /// Without the `audio` feature there is nothing to mute.
+    #[cfg(not(feature = "audio"))]
+    pub fn set_muted(&self, _muted: bool) {}
+
+    /// Whether the engine is to be muted: asked for, or hidden under `audio.mute_when_hidden`.
+    #[cfg(feature = "audio")]
+    pub(super) fn silenced(&self) -> bool {
+        self.audio.muted.get() || (self.audio.mute_when_hidden && self.audio.hidden.get())
+    }
+
+    #[cfg(feature = "audio")]
+    pub(super) fn apply_silence(&self) {
+        if let Some(audio) = &self.audio.engine {
+            audio.set_muted(self.silenced(), std::time::Instant::now());
+        }
+    }
 
     /// Lets the audio engine wind its output down once nothing has played for a while (it pauses its stream, then closes
     /// its device); called after every pass, and while the game is paused for as long as the answer says. Returns how
@@ -504,7 +530,7 @@ impl Autonomous<'_> {
             let engine = setup.open_on(self.audio.device.as_deref())?;
             let now = std::time::Instant::now();
             engine.set_paused(self.audio.paused.get(), now);
-            engine.set_muted(self.audio.mute_when_hidden && self.audio.hidden.get(), now);
+            engine.set_muted(self.silenced(), now);
             self.audio.engine = Some(engine);
             self.audio.deferred = None;
         }

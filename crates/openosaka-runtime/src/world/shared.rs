@@ -182,6 +182,8 @@ pub struct Shared<'s> {
     /// Microseconds between two frames the presenter shows at most (its frame cap): see [`Shared::set_present_interval`].
     /// `0` = no cap.
     present_interval_us: AtomicU64,
+    /// The presenter asks for silence: see [`Shared::set_muted`].
+    muted: AtomicBool,
     /// The pass thread sleeps in [`Shared::idle`] as a hidden-presentation sleep: a presenter that shows again must wake it.
     hidden_waiting: AtomicBool,
     /// What the event loop and the pass thread hand each other: pause requests, menu commands and the menu values.
@@ -237,6 +239,7 @@ impl<'s> Shared<'s> {
             fatal: AtomicBool::new(false),
             present_due_us: AtomicU64::new(0),
             present_interval_us: AtomicU64::new(0),
+            muted: AtomicBool::new(false),
             hidden_waiting: AtomicBool::new(false),
             control: Mutex::new(PauseControl {
                 desired: initially_paused,
@@ -290,6 +293,17 @@ impl<'s> Shared<'s> {
     pub fn set_present_interval(&self, interval: Option<Duration>) {
         let us = interval.map_or(0, |interval| u64::try_from(interval.as_micros()).unwrap_or(u64::MAX));
         self.present_interval_us.store(us, Ordering::Relaxed);
+    }
+
+    /// The presenter asks the pass thread to silence the game, or to let it be heard again, whether or not it is shown.
+    pub fn set_muted(&self, muted: bool) {
+        if self.muted.swap(muted, Ordering::AcqRel) != muted {
+            self.wake_pass();
+        }
+    }
+
+    pub(super) fn muted(&self) -> bool {
+        self.muted.load(Ordering::Acquire)
     }
 
     /// The value last given to [`Shared::set_present_interval`], in microseconds.
