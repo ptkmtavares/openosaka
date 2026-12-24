@@ -1040,7 +1040,7 @@ mod tests {
     }
 
     /// The first texture upload flushes the queue about every `UPLOAD_BATCH_BYTES`, so the host-visible staging copies it
-    /// holds when `SceneResources::new` returns are one batch, not the whole 22.5 MiB catalogue.
+    /// holds when `SceneResources::new` returns are at most one batch, not every texture it uploads.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
     fn the_first_texture_upload_does_not_stage_the_whole_catalogue() {
@@ -1069,14 +1069,16 @@ mod tests {
             context.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             let staged = unpolled - live_bytes(&context.device);
             eprintln!("STAGING held when the upload returned: {:.2} MiB", staged as f64 / (1 << 20) as f64);
+            // Interface textures wait for a draw that names them.
             let catalogue: usize = assets
                 .textures
                 .iter()
+                .filter(|texture| !texture.ui)
                 .map(|texture| texture.image.decode(openosaka_content::TextureLevels::Base).unwrap().base_rgba().len())
                 .sum();
-            assert!(catalogue > 3 * crate::resources::UPLOAD_BATCH_BYTES, "the catalogue spans several batches");
+            assert!(catalogue > crate::resources::UPLOAD_BATCH_BYTES, "it spans more than one batch");
             assert!(
-                staged <= 2 * crate::resources::UPLOAD_BATCH_BYTES as u64,
+                staged <= crate::resources::UPLOAD_BATCH_BYTES as u64,
                 "{staged} bytes of {catalogue} were still staged after the upload"
             );
             drop(resources);
@@ -1111,23 +1113,27 @@ mod tests {
                 (context, resources)
             };
             let (first_context, first) = build();
-            let first_pixels: Vec<Vec<u8>> = assets
+            let first_pixels: Vec<Option<Vec<u8>>> = assets
                 .textures
                 .iter()
                 .zip(&first.textures)
                 .map(|(named, texture)| {
-                    level_readback(
-                        &first_context.device,
-                        &first_context.queue,
-                        texture.texture(),
-                        0,
-                        (named.image.width, named.image.height),
-                    )
+                    texture.as_ref().map(|texture| {
+                        level_readback(
+                            &first_context.device,
+                            &first_context.queue,
+                            texture.texture(),
+                            0,
+                            (named.image.width, named.image.height),
+                        )
+                    })
                 })
                 .collect();
             drop((first, first_context));
             let (second_context, second) = build();
             for ((named, texture), before) in assets.textures.iter().zip(&second.textures).zip(&first_pixels) {
+                assert_eq!(texture.is_some(), before.is_some(), "{}", named.name);
+                let (Some(texture), Some(before)) = (texture, before) else { continue };
                 let extent = (named.image.width, named.image.height);
                 let after = level_readback(&second_context.device, &second_context.queue, texture.texture(), 0, extent);
                 assert!(&after == before, "{}: the rebuilt texture differs", named.name);
@@ -1152,17 +1158,30 @@ mod tests {
                 )
                 .unwrap();
                 assert_ne!(context.adapter_kind(), crate::AdapterKind::Software, "this test needs a hardware adapter");
-                SceneResources::new(&context.device, &context.queue, context.depth_format, 1, assets, scene, quality)
-                    .unwrap()
-                    .texture_stats()
+                let resources = SceneResources::new(
+                    &context.device,
+                    &context.queue,
+                    context.depth_format,
+                    1,
+                    assets,
+                    scene,
+                    quality,
+                )
+                .unwrap();
+                let candidates = assets
+                    .textures
+                    .iter()
+                    .zip(&resources.textures)
+                    .filter(|(named, uploaded)| uploaded.is_some() && named.image.can_transcode_bc7())
+                    .count();
+                (resources.texture_stats(), candidates)
             };
             for mipmaps in [false, true] {
-                let off = stats(openosaka_config::TextureCompression::Off, mipmaps);
-                let auto = stats(openosaka_config::TextureCompression::Auto, mipmaps);
+                let (off, _) = stats(openosaka_config::TextureCompression::Off, mipmaps);
+                let (auto, candidates) = stats(openosaka_config::TextureCompression::Auto, mipmaps);
                 eprintln!("mipmaps {mipmaps}: off {off:?}, auto {auto:?}");
-                assert_eq!((off.textures, off.compressed), (assets.textures.len(), 0), "off is RGBA8 everywhere");
+                assert_eq!(off.compressed, 0, "off is RGBA8 everywhere");
                 assert_eq!(auto.textures, off.textures);
-                let candidates = assets.textures.iter().filter(|texture| texture.image.can_transcode_bc7()).count();
                 assert!(candidates > 0, "the scene has UASTC textures to compress: {candidates}");
                 assert_eq!(auto.compressed, candidates, "every UASTC texture of whole blocks is BC7, no other one");
                 assert!(auto.bytes < off.bytes, "BC7 is smaller: {} against {}", auto.bytes, off.bytes);

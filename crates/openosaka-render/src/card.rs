@@ -251,11 +251,12 @@ impl CardTexture {
     }
 
     /// Composes `card` into the plate's texture, unless it is on it already.
-    pub(crate) fn show(&mut self, queue: &wgpu::Queue, textures: &[GpuTexture], card: &PreparedCard<'_>) {
+    pub(crate) fn show(&mut self, queue: &wgpu::Queue, textures: &[Option<GpuTexture>], card: &PreparedCard<'_>) {
         if self.shown.as_ref().is_some_and(|(lines, price)| lines == card.lines && *price == card.price) {
             return;
         }
-        let Some(texture) = textures.get(self.texture) else { return };
+        // Not uploaded yet: no draw has named the plate.
+        let Some(Some(texture)) = textures.get(self.texture) else { return };
         let [width, height] = CARD_SIZE;
         queue.write_texture(
             texture.texture().as_image_copy(),

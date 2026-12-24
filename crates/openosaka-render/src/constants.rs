@@ -144,7 +144,8 @@ pub(crate) struct UniformSlots {
     /// Byte offset of each draw's palette window of the scene last packed (the dynamic offset of binding 1, group 1).
     palette_windows: Vec<u32>,
     pub(crate) frame_group: wgpu::BindGroup,
-    pub(crate) groups: Vec<wgpu::BindGroup>,
+    /// Group 0 by texture frame, made when a scene first draws the texture.
+    groups: Vec<Option<wgpu::BindGroup>>,
     /// Where the frame's room shadow data lies in `frame_buffer`, and the group that binds it; `None` without room
     /// shadows.
     shadow: Option<SlotShadow>,
@@ -249,40 +250,6 @@ impl UniformSlots {
             let (frame_buffer, frame_group) = frame_bindings(device, resources, PALETTE_BINDING_ROWS, region)?;
             let shadow =
                 region.map(|region| slot_shadow(device, resources, &frame_buffer, region)).transpose()?.flatten();
-            let draw_binding =
-                NonZeroU64::new(DRAW_BLOCK_BYTES).ok_or_else(|| RenderError("draw block has no size".into()))?;
-            let groups = resources
-                .textures
-                .iter()
-                .map(|texture| {
-                    device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("source texture draw bindings"),
-                        layout: &resources.scene_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                    buffer: &draw_buffer,
-                                    offset: 0,
-                                    size: Some(draw_binding),
-                                }),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::TextureView(&texture.view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: wgpu::BindingResource::Sampler(if texture.edge_clamped {
-                                    &resources.clamp_sampler
-                                } else {
-                                    &resources.sampler
-                                }),
-                            },
-                        ],
-                    })
-                })
-                .collect();
             Ok(Self {
                 resources_id: resources.id,
                 draw_buffer,
@@ -293,7 +260,7 @@ impl UniformSlots {
                 palette_capacity_rows: PALETTE_BINDING_ROWS,
                 palette_windows: Vec::with_capacity(resources.draw_capacity),
                 frame_group,
-                groups,
+                groups: vec![None; resources.textures.len()],
                 shadow,
                 packed_bytes: [0; 2],
                 packed_revision: None,
@@ -349,6 +316,7 @@ impl UniformSlots {
             self.ensure_capacity(device, resources, scene)?;
         }
         if self.packed_revision != Some(revision) {
+            self.bind_textures(device, resources, scene)?;
             self.write_uniforms(resources, scene, extent)?;
             let draws = scene.draws.len() * resources.uniform_stride as usize;
             let end = match (&self.shadow, &resources.shadow) {
@@ -360,6 +328,46 @@ impl UniformSlots {
             };
             self.packed_bytes = [draws, end];
             self.packed_revision = Some(revision);
+        }
+        Ok(())
+    }
+
+    /// Makes the draw bind group of each texture `scene` draws that has none yet.
+    fn bind_textures(
+        &mut self,
+        device: &wgpu::Device,
+        resources: &SceneResources,
+        scene: &PreparedScene<'_, '_>,
+    ) -> Result<(), RenderError> {
+        let draw_binding =
+            NonZeroU64::new(DRAW_BLOCK_BYTES).ok_or_else(|| RenderError("draw block has no size".into()))?;
+        for draw in &scene.draws {
+            let Some(slot @ None) = self.groups.get_mut(draw.texture_frame_id) else { continue };
+            // A draw the room shadows replace has its texture left out: nothing encodes it.
+            let Some(Some(texture)) = resources.textures.get(draw.texture_frame_id) else { continue };
+            *slot = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("source texture draw bindings"),
+                layout: &resources.scene_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.draw_buffer,
+                            offset: 0,
+                            size: Some(draw_binding),
+                        }),
+                    },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&texture.view) },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(if texture.edge_clamped {
+                            &resources.clamp_sampler
+                        } else {
+                            &resources.sampler
+                        }),
+                    },
+                ],
+            }));
         }
         Ok(())
     }

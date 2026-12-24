@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use openosaka_scene::scene::{PreparedDraw, PreparedScene, SceneAssets, ShaderFamily, VertexSource};
+use openosaka_scene::scene::{NamedTexture, PreparedDraw, PreparedScene, SceneAssets, ShaderFamily, VertexSource};
 use wgpu::util::DeviceExt;
 
 use crate::{
@@ -77,7 +77,11 @@ pub(crate) struct SceneResources {
     pub(crate) sampler: wgpu::Sampler,
     /// Linear clamp sampler of the textures marked `edge_clamped`.
     pub(crate) clamp_sampler: wgpu::Sampler,
-    pub(crate) textures: Vec<GpuTexture>,
+    /// By index in the catalogue. An interface texture is uploaded when a draw first names it: the shop's, the ending's
+    /// and the menu's screens are most of the catalogue's pixels and seldom shown.
+    pub(crate) textures: Vec<Option<GpuTexture>>,
+    /// Whether textures that can be are uploaded as BC7.
+    bc7: bool,
     /// The composed card of the TV's name plate, when the scene has one.
     card: Option<CardTexture>,
     pub(crate) geometry_buffers: Vec<Vec<Option<GeometryBuffers>>>,
@@ -237,21 +241,16 @@ impl SceneResources {
         // scene's texture files again.
         for_each_ordered(
             &assets.textures,
-            |texture| prepare_texture(texture, bc7, quality.mipmaps),
+            |texture| (!texture.ui).then(|| prepare_texture(texture, bc7, quality.mipmaps)),
             |index, prepared| {
-                let (name, mipmaps) = (&assets.textures[index].name, quality.mipmaps && !assets.textures[index].ui);
-                let (uploaded, written) = match prepared? {
-                    Prepared::Bc7(blocks) => (
-                        upload_bc7_texture(device, queue, &limits, name, &blocks, mipmaps)?,
-                        uploaded_bytes(&blocks.mips, mipmaps),
-                    ),
-                    Prepared::Rgba(pixels) => (
-                        upload_texture(device, queue, &limits, name, &pixels, mipmaps)?,
-                        uploaded_bytes(&pixels.mips, mipmaps),
-                    ),
+                let Some(prepared) = prepared else {
+                    textures.push(None);
+                    return Ok(());
                 };
-                textures.push(GpuTexture { edge_clamped: assets.textures[index].edge_clamped, ..uploaded });
-                staged += written;
+                let texture = &assets.textures[index];
+                let uploaded = upload_prepared(device, queue, &limits, texture, prepared?, quality.mipmaps)?;
+                staged += uploaded.bytes as usize;
+                textures.push(Some(uploaded));
                 if staged >= UPLOAD_BATCH_BYTES {
                     flush_uploads(device, queue)?;
                     staged = 0;
@@ -287,6 +286,7 @@ impl SceneResources {
             sampler,
             clamp_sampler,
             textures,
+            bc7,
             card: CardTexture::new(assets)?,
             geometry_buffers,
             generated: None,
@@ -310,10 +310,11 @@ impl SceneResources {
 
     /// What the scene's textures occupy on the GPU.
     pub(crate) fn texture_stats(&self) -> SceneTextures {
+        let uploaded = || self.textures.iter().flatten();
         SceneTextures {
-            textures: self.textures.len(),
-            compressed: self.textures.iter().filter(|texture| texture.compressed).count(),
-            bytes: self.textures.iter().map(|texture| texture.bytes).sum(),
+            textures: uploaded().count(),
+            compressed: uploaded().filter(|texture| texture.compressed).count(),
+            bytes: uploaded().map(|texture| texture.bytes).sum(),
         }
     }
 
@@ -326,7 +327,8 @@ impl SceneResources {
         self.shadow_layout.as_ref()
     }
 
-    /// Uploads geometry of draws not seen before (gate changes) and validates them, once per scene revision.
+    /// Uploads the geometry and interface textures of draws not seen before (gate changes) and validates the draws,
+    /// once per scene revision.
     pub(crate) fn prepare_frame(
         &mut self,
         device: &wgpu::Device,
@@ -334,9 +336,6 @@ impl SceneResources {
         assets: &SceneAssets,
         scene: &PreparedScene<'_, '_>,
     ) -> Result<(), RenderError> {
-        if let (Some(card), Some(shown)) = (&mut self.card, &scene.card) {
-            card.show(queue, &self.textures, shown);
-        }
         let revision = (scene.producer_id, scene.revision);
         if self.validated_revision != Some(revision) {
             let room_shadows = self.shadow.is_some();
@@ -357,11 +356,21 @@ impl SceneResources {
                 )?;
                 let buffers = draw_buffers(self.generated.as_ref(), self.speech.as_ref(), &self.geometry_buffers, draw);
                 validate_draw(scene, draw, self.textures.len(), buffers)?;
+                if let Some(slot @ None) = self.textures.get_mut(draw.texture_frame_id)
+                    && let Some(texture) = assets.textures.get(draw.texture_frame_id)
+                {
+                    let prepared = prepare_texture(texture, self.bc7, false)?;
+                    *slot = Some(upload_prepared(device, queue, &device.limits(), texture, prepared, false)?);
+                }
             }
             self.add_pipelines(device, scene)?;
             let set = self.multisampled_pipelines.as_mut().unwrap_or(&mut self.pipelines);
             self.effects.add_pipelines(device, &assets.effects, &scene.draws, &mut set.effects);
             self.validated_revision = Some(revision);
+        }
+        // After the uploads above: the plate's texture is an interface one.
+        if let (Some(card), Some(shown)) = (&mut self.card, &scene.card) {
+            card.show(queue, &self.textures, shown);
         }
         Ok(())
     }
@@ -518,10 +527,22 @@ pub(crate) fn texture_level_count(mips_available: usize, enabled: bool) -> u32 {
     if enabled { u32::try_from(mips_available).unwrap_or(u32::MAX).max(1) } else { 1 }
 }
 
-/// Texel bytes the upload of `levels` (as many as `texture_level_count` keeps) writes.
-fn uploaded_bytes(levels: &[Vec<u8>], mipmaps: bool) -> usize {
-    let kept = texture_level_count(levels.len(), mipmaps) as usize;
-    levels.iter().take(kept).map(Vec::len).sum()
+/// Uploads the decoded pixels of the catalogue's `texture`, with its mip chain when `mipmaps` and it is not an interface
+/// texture.
+fn upload_prepared(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    limits: &wgpu::Limits,
+    texture: &NamedTexture,
+    prepared: Prepared,
+    mipmaps: bool,
+) -> Result<GpuTexture, RenderError> {
+    let mipmaps = mipmaps && !texture.ui;
+    let uploaded = match prepared {
+        Prepared::Bc7(blocks) => upload_bc7_texture(device, queue, limits, &texture.name, &blocks, mipmaps)?,
+        Prepared::Rgba(pixels) => upload_texture(device, queue, limits, &texture.name, &pixels, mipmaps)?,
+    };
+    Ok(GpuTexture { edge_clamped: texture.edge_clamped, ..uploaded })
 }
 
 /// Texture bytes written between queue flushes. Each `write_texture` stages data until submission completes, so

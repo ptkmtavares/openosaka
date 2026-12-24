@@ -68,10 +68,11 @@ fn overlay_resources<'a>(
 }
 
 impl GpuContext {
-    /// Draws `scene` to `presenter`. The first draw builds the shared scene resources from `assets`/`scene`; geometry of
-    /// draws not seen before (gate changes) is uploaded later from `assets`, which must stay the same assets for the
-    /// context's lifetime. The scene is always drawn into the presenter's scene target, which the presenters of the
-    /// same context and content rectangle share: it replaces the frame the others last drew.
+    /// Draws `scene` to `presenter`. The first draw builds the shared scene resources from `assets`/`scene`; the geometry
+    /// of draws not seen before (gate changes) and the interface textures they name are uploaded later from `assets`,
+    /// which must stay the same assets for the context's lifetime. The scene is always drawn into the presenter's scene
+    /// target, which the presenters of the same context and content rectangle share: it replaces the frame the others
+    /// last drew.
     ///
     /// A presenter that draws the 3D view alone (a render scale other than 1, a processed view or a graded interface)
     /// draws only the 3D view into the scene target; the 2D interface (the scene's draws from

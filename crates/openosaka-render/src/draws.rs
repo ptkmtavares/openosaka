@@ -32,7 +32,7 @@ pub(crate) struct DrawBindings<'a> {
     /// Group 1: the frame constants and the palette window.
     pub(crate) frame_group: &'a wgpu::BindGroup,
     /// Group 0 by texture frame: the draw block and the texture.
-    pub(crate) groups: &'a [wgpu::BindGroup],
+    pub(crate) groups: &'a [Option<wgpu::BindGroup>],
     /// Dynamic offset of the palette binding of each draw.
     pub(crate) windows: &'a [u32],
     /// Group 2: the room shadow data of the frame, with `graphics.room_shadows`.
@@ -86,6 +86,7 @@ pub(crate) fn encode_draws<'a>(
         };
         let group = groups
             .get(draw.texture_frame_id)
+            .and_then(Option::as_ref)
             .ok_or_else(|| RenderError(format!("draw {index} has no texture bind group")))?;
         encoder.set_pipeline(pipeline);
         encoder.set_bind_group(0, Some(group), &[dynamic_offset]);
