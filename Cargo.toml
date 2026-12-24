@@ -177,6 +177,8 @@ opt-level = 1
 opt-level = 3
 # Remove debug symbols (reduces size by 50–70%)
 strip = "symbols"
+# Panic messages and other embedded source paths name the build machine's directories and its user otherwise.
+trim-paths = "object"
 # Link-time optimization removes dead code across crates
 lto = "fat"
 # Maximize optimization at the cost of a longer build
