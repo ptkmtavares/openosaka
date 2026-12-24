@@ -107,18 +107,28 @@ impl std::error::Error for ModRulesError {
 
 static BUILTIN: LazyLock<Ruleset> = LazyLock::new(builtin);
 
+fn builtin_files() -> Vec<OwnedFile> {
+    BUILTIN_FILES
+        .iter()
+        .map(|&(name, source)| OwnedFile { owner: None, name: Cow::Borrowed(name), source: Cow::Borrowed(source) })
+        .collect()
+}
+
+/// The ruleset [`assemble`] gives for no mod, at a fraction of its cost: the tables read nothing the files of
+/// functions declare, those files declare no reaction, ambience or marker script, and the world that loads the rules
+/// checks them. A test holds the two equal.
 #[expect(clippy::expect_used, reason = "the embedded files are checked by every run that reads them")]
 fn builtin() -> Ruleset {
-    assemble(&[]).expect("the built-in rules load").0
+    let files = builtin_files();
+    let (tables, touches) = tables::load_files(&sources(&files[FUNCTION_FILES..])).expect("the built-in tables load");
+    tables.check_complete().expect("the built-in tables are complete");
+    Ruleset { tables, files, touches, reaction_events: Vec::new(), loop_sounds: Vec::new() }
 }
 
 /// The ruleset the built-in files and the files of `mods` declare, in that order, checked as a whole: the tables, and
 /// the rules that carry functions, which come with it.
 fn assemble(mods: &[ModRules]) -> Result<(Ruleset, Rules), ScriptError> {
-    let mut files: Vec<OwnedFile> = BUILTIN_FILES
-        .iter()
-        .map(|&(name, source)| OwnedFile { owner: None, name: Cow::Borrowed(name), source: Cow::Borrowed(source) })
-        .collect();
+    let mut files = builtin_files();
     for rules in mods {
         for file in &rules.files {
             files.push(OwnedFile {
@@ -233,5 +243,20 @@ impl Ruleset {
     /// VM stays on the thread that built it.
     pub fn rules(&self) -> Result<Rules, ScriptError> {
         Rules::load_files(&sources(&self.files))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_ruleset_is_what_assembling_every_file_gives() {
+        let (assembled, _) = assemble(&[]).expect("the built-in rules load");
+        let builtin = Ruleset::builtin();
+        assert_eq!(format!("{:?}", builtin.tables), format!("{:?}", assembled.tables));
+        assert_eq!(builtin.touches, assembled.touches);
+        assert_eq!(builtin.reaction_events, assembled.reaction_events);
+        assert_eq!(builtin.loop_sounds, assembled.loop_sounds);
     }
 }
