@@ -6,7 +6,7 @@
 //! nothing the lookup does not, and the volume is made again only when a fixed piece is added, moved or removed.
 
 use std::{
-    sync::mpsc::{Receiver, SendError, SyncSender, TryRecvError, sync_channel},
+    sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel},
     thread::JoinHandle,
     time::Instant,
 };
@@ -74,73 +74,67 @@ pub(crate) struct Placement {
     pub(crate) scale: [f32; 3],
 }
 
-/// The grid's scratch, kept between bakes so a bake allocates nothing: a byte per voxel for each of the grids.
-pub(crate) struct Baker {
-    surface: Vec<u8>,
-    near: Vec<u8>,
-    scratch: Vec<u8>,
-    pub(crate) occlusion: Vec<u8>,
+/// A baked volume.
+struct Bake {
+    /// One byte a voxel of [`VOLUME`], with the volume's width and height as its strides.
+    occlusion: Vec<u8>,
+    /// The voxels along each axis that hold the room.
+    dims: [usize; 3],
+    placement: Placement,
 }
 
-impl Baker {
-    pub(crate) fn new() -> Self {
-        let voxels = VOLUME.iter().product();
-        Self { surface: vec![0; voxels], near: vec![0; voxels], scratch: vec![0; voxels], occlusion: vec![0; voxels] }
+/// Bakes the occlusion of `triangles`, unindexed triangle lists that make one room. No triangles bake a volume that
+/// occludes nothing. The grids it works in go with it: a room is baked again only when a fixed piece changes.
+fn bake(triangles: &[&[[f32; 4]]]) -> Bake {
+    let mut occlusion = vec![0; VOLUME.iter().product()];
+    let Some((low, high)) = bounds(triangles) else {
+        return Bake { occlusion, dims: [1; 3], placement: Placement { origin: [0.0; 3], scale: [0.0; 3] } };
+    };
+    let room = std::array::from_fn::<f32, 3, _>(|axis| high[axis] - low[axis]);
+    let voxel = (0..3).map(|axis| room[axis] / (VOLUME[axis] - 2 * MARGIN) as f32).fold(VOXEL, f32::max);
+    let dims: [usize; 3] =
+        std::array::from_fn(|axis| ((room[axis] / voxel).ceil() as usize + 2 * MARGIN).clamp(1, VOLUME[axis]));
+    let origin = std::array::from_fn::<f32, 3, _>(|axis| low[axis] - MARGIN as f32 * voxel);
+
+    let voxels = dims.iter().product::<usize>();
+    let mut surface = vec![0; voxels];
+    for triangle in triangles.iter().flat_map(|list| list.as_chunks::<3>().0) {
+        mark(&mut surface, dims, origin, voxel, [triangle[0], triangle[1], triangle[2]]);
     }
-
-    /// Bakes the occlusion of `triangles`, unindexed triangle lists that make one room, into [`Self::occlusion`], all
-    /// of the volume, with the volume's width and height as its strides. Returns the voxels along each axis that hold
-    /// the room, and where the volume sits. No triangles bake a volume that occludes nothing.
-    pub(crate) fn bake(&mut self, triangles: &[&[[f32; 4]]]) -> ([usize; 3], Placement) {
-        self.occlusion.fill(0);
-        let Some((low, high)) = bounds(triangles) else {
-            return ([1; 3], Placement { origin: [0.0; 3], scale: [0.0; 3] });
-        };
-        let room = std::array::from_fn::<f32, 3, _>(|axis| high[axis] - low[axis]);
-        let voxel = (0..3).map(|axis| room[axis] / (VOLUME[axis] - 2 * MARGIN) as f32).fold(VOXEL, f32::max);
-        let dims: [usize; 3] =
-            std::array::from_fn(|axis| ((room[axis] / voxel).ceil() as usize + 2 * MARGIN).clamp(1, VOLUME[axis]));
-        let origin = std::array::from_fn::<f32, 3, _>(|axis| low[axis] - MARGIN as f32 * voxel);
-
-        let voxels = dims.iter().product::<usize>();
-        self.surface[..voxels].fill(0);
-        for triangle in triangles.iter().flat_map(|list| list.as_chunks::<3>().0) {
-            mark(&mut self.surface, dims, origin, voxel, [triangle[0], triangle[1], triangle[2]]);
-        }
-        // Three passes of a box dilation mark the voxels with a surface voxel within the rays' reach. A voxel with
-        // none has nothing to hit, so its rays are not cast.
-        dilate(&self.surface[..voxels], &mut self.near[..voxels], dims, 0);
-        dilate(&self.near[..voxels], &mut self.scratch[..voxels], dims, 1);
-        dilate(&self.scratch[..voxels], &mut self.near[..voxels], dims, 2);
-        // A voxel with a surface within the rays' reach is at least `RADIUS` voxels from the grid's edge, so its rays
-        // stay inside the grid and step by a fixed offset in the voxels' order.
-        let strides = [1, dims[0], dims[0] * dims[1]].map(|stride| stride as isize);
-        let steps = DIRECTIONS.map(|ray| (0..3).map(|axis| ray[axis] as isize * strides[axis]).sum::<isize>());
-        let surface = &self.surface;
-        for z in 0..dims[2] {
-            for y in 0..dims[1] {
-                let from = dims[0] * (y + dims[1] * z);
-                let to = VOLUME[0] * (y + VOLUME[1] * z);
-                for x in 0..dims[0] {
-                    if self.near[from + x] == 0 {
-                        continue;
-                    }
-                    let hits = steps
-                        .iter()
-                        .filter(|&&step| {
-                            (1..=RADIUS as isize).any(|reach| {
-                                (from + x).checked_add_signed(reach * step).and_then(|at| surface.get(at)) == Some(&1)
-                            })
-                        })
-                        .count();
-                    let beyond = hits.saturating_sub(FLAT_HITS) as f32 / (DIRECTIONS.len() - FLAT_HITS) as f32;
-                    self.occlusion[to + x] = (beyond * MAX_OCCLUSION * 255.0 + 0.5) as u8;
+    // Three passes of a box dilation mark the voxels with a surface voxel within the rays' reach. A voxel with
+    // none has nothing to hit, so its rays are not cast.
+    let mut near = vec![0; voxels];
+    let mut scratch = vec![0; voxels];
+    dilate(&surface, &mut near, dims, 0);
+    dilate(&near, &mut scratch, dims, 1);
+    dilate(&scratch, &mut near, dims, 2);
+    // A voxel with a surface within the rays' reach is at least `RADIUS` voxels from the grid's edge, so its rays
+    // stay inside the grid and step by a fixed offset in the voxels' order.
+    let strides = [1, dims[0], dims[0] * dims[1]].map(|stride| stride as isize);
+    let steps = DIRECTIONS.map(|ray| (0..3).map(|axis| ray[axis] as isize * strides[axis]).sum::<isize>());
+    for z in 0..dims[2] {
+        for y in 0..dims[1] {
+            let from = dims[0] * (y + dims[1] * z);
+            let to = VOLUME[0] * (y + VOLUME[1] * z);
+            for x in 0..dims[0] {
+                if near[from + x] == 0 {
+                    continue;
                 }
+                let hits = steps
+                    .iter()
+                    .filter(|&&step| {
+                        (1..=RADIUS as isize).any(|reach| {
+                            (from + x).checked_add_signed(reach * step).and_then(|at| surface.get(at)) == Some(&1)
+                        })
+                    })
+                    .count();
+                let beyond = hits.saturating_sub(FLAT_HITS) as f32 / (DIRECTIONS.len() - FLAT_HITS) as f32;
+                occlusion[to + x] = (beyond * MAX_OCCLUSION * 255.0 + 0.5) as u8;
             }
         }
-        let scale = std::array::from_fn(|axis| 1.0 / (VOLUME[axis] as f32 * voxel));
-        (dims, Placement { origin, scale })
     }
+    let scale = std::array::from_fn(|axis| 1.0 / (VOLUME[axis] as f32 * voxel));
+    Bake { occlusion, dims, placement: Placement { origin, scale } }
 }
 
 /// The corners of the box around `triangles`, if there are any.
@@ -206,42 +200,42 @@ fn dilate(from: &[u8], to: &mut [u8], dims: [usize; 3], axis: usize) {
     }
 }
 
-/// A room to bake, with the scratch to bake it in.
+/// A room to bake.
 struct Job {
-    baker: Baker,
     triangles: Vec<[f32; 4]>,
     key: u64,
 }
 
-/// A finished bake, with the scratch it used.
+/// A finished bake of the room `key` identifies.
 struct Baked {
-    baker: Baker,
-    triangles: Vec<[f32; 4]>,
     key: u64,
-    dims: [usize; 3],
-    placement: Placement,
+    bake: Bake,
     milliseconds: f64,
+}
+
+impl Baked {
+    fn of(triangles: &[&[[f32; 4]]], key: u64) -> Self {
+        let start = Instant::now();
+        let bake = bake(triangles);
+        Self { key, bake, milliseconds: start.elapsed().as_secs_f64() * 1000.0 }
+    }
 }
 
 /// The thread that bakes the rooms that change after the first. It lives as long as the volume: dropping the worker
 /// closes its queue, which ends the thread, and waits for it.
 struct Worker {
-    jobs: Option<SyncSender<Box<Job>>>,
+    jobs: Option<SyncSender<Job>>,
     results: Receiver<Baked>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Worker {
     fn start() -> std::io::Result<Self> {
-        let (jobs, queue) = sync_channel::<Box<Job>>(1);
+        let (jobs, queue) = sync_channel::<Job>(1);
         let (sender, results) = sync_channel::<Baked>(1);
         let thread = std::thread::Builder::new().name("room-ambient-occlusion".into()).spawn(move || {
-            for job in queue {
-                let Job { mut baker, triangles, key } = *job;
-                let start = Instant::now();
-                let (dims, placement) = baker.bake(&[&triangles]);
-                let milliseconds = start.elapsed().as_secs_f64() * 1000.0;
-                if sender.send(Baked { baker, triangles, key, dims, placement, milliseconds }).is_err() {
+            for Job { triangles, key } in queue {
+                if sender.send(Baked::of(&[&triangles], key)).is_err() {
                     break;
                 }
             }
@@ -264,9 +258,6 @@ impl Drop for Worker {
 /// the first frame has its occlusion; later ones run on a worker thread, so a piece of furniture that moves does not
 /// hold up a frame, and the old volume serves until the new one is ready.
 pub(crate) struct AmbientVolume {
-    baker: Option<Baker>,
-    /// The triangles of the last job, whose buffer the next one reuses.
-    spare: Vec<[f32; 4]>,
     worker: Option<Worker>,
     in_flight: bool,
     texture: wgpu::Texture,
@@ -297,8 +288,6 @@ impl AmbientVolume {
             view_formats: &[],
         });
         Self {
-            baker: Some(Baker::new()),
-            spare: Vec::new(),
             worker: None,
             in_flight: false,
             view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
@@ -328,7 +317,7 @@ impl AmbientVolume {
         match worker.results.try_recv() {
             Ok(done) => {
                 self.in_flight = false;
-                self.upload(queue, done);
+                self.upload(queue, &done);
                 true
             }
             Err(TryRecvError::Empty) => false,
@@ -347,19 +336,9 @@ impl AmbientVolume {
         if self.in_flight || self.key == Some(key) {
             return;
         }
-        let mut baker = self.baker.take().unwrap_or_else(Baker::new);
         if self.key.is_none() || synchronous {
-            let start = Instant::now();
-            let (dims, placement) = baker.bake(triangles);
-            let milliseconds = start.elapsed().as_secs_f64() * 1000.0;
-            let spare = std::mem::take(&mut self.spare);
-            self.upload(queue, Baked { baker, triangles: spare, key, dims, placement, milliseconds });
+            self.upload(queue, &Baked::of(triangles, key));
             return;
-        }
-        let mut owned = std::mem::take(&mut self.spare);
-        owned.clear();
-        for list in triangles {
-            owned.extend_from_slice(list);
         }
         if self.worker.is_none() {
             match Worker::start() {
@@ -367,8 +346,6 @@ impl AmbientVolume {
                 Err(error) => {
                     tracing::warn!(target: "openosaka::graphics", event = "graphics.room_ambient_occlusion",
                         error = %error, "Room ambient occlusion kept as it was: the thread did not start");
-                    self.baker = Some(baker);
-                    self.spare = owned;
                     return;
                 }
             }
@@ -377,23 +354,17 @@ impl AmbientVolume {
             .worker
             .as_ref()
             .and_then(|worker| worker.jobs.as_ref())
-            .map(|jobs| jobs.send(Box::new(Job { baker, triangles: owned, key })));
+            .map(|jobs| jobs.send(Job { triangles: triangles.concat(), key }));
         match sent {
             Some(Ok(())) => self.in_flight = true,
-            // The worker is gone: keep the scratch, and start another worker at the next change.
-            Some(Err(SendError(job))) => {
-                let job = *job;
-                self.baker = Some(job.baker);
-                self.spare = job.triangles;
-                self.worker = None;
-            }
+            // The worker is gone: start another at the next change.
+            Some(Err(_)) => self.worker = None,
             None => {}
         }
     }
 
-    fn upload(&mut self, queue: &wgpu::Queue, done: Baked) {
-        let Baked { baker, triangles, key, dims, placement, milliseconds } = done;
-        self.spare = triangles;
+    fn upload(&mut self, queue: &wgpu::Queue, done: &Baked) {
+        let Baked { key, bake: Bake { occlusion, dims, placement }, milliseconds } = done;
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.texture,
@@ -401,7 +372,7 @@ impl AmbientVolume {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &baker.occlusion,
+            occlusion,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(VOLUME[0] as u32),
@@ -413,9 +384,8 @@ impl AmbientVolume {
                 depth_or_array_layers: VOLUME[2] as u32,
             },
         );
-        self.baker = Some(baker);
-        self.key = Some(key);
-        self.placement = placement;
+        self.key = Some(*key);
+        self.placement = *placement;
         tracing::debug!(target: "openosaka::graphics", event = "graphics.room_ambient_occlusion",
             voxels = ?dims, bake_ms = milliseconds, "Room ambient occlusion baked");
     }
@@ -450,11 +420,11 @@ mod tests {
     }
 
     /// The baked occlusion nearest to a world position, in unit steps of 255.
-    fn occlusion_at(baker: &Baker, placement: Placement, at: [f32; 3]) -> u8 {
+    fn occlusion_at(Bake { occlusion, placement, .. }: &Bake, at: [f32; 3]) -> u8 {
         let cell: [usize; 3] = std::array::from_fn(|axis| {
             ((at[axis] - placement.origin[axis]) * placement.scale[axis] * VOLUME[axis] as f32) as usize
         });
-        baker.occlusion[cell[0] + VOLUME[0] * (cell[1] + VOLUME[1] * cell[2])]
+        occlusion[cell[0] + VOLUME[0] * (cell[1] + VOLUME[1] * cell[2])]
     }
 
     fn room() -> Vec<[f32; 4]> {
@@ -466,12 +436,11 @@ mod tests {
 
     #[test]
     fn a_corner_is_darker_than_a_wall_and_a_wall_darker_than_the_open_floor() {
-        let mut baker = Baker::new();
-        let (_, placement) = baker.bake(&[&room()]);
+        let baked = bake(&[&room()]);
         // Sampled where a receiver looks: a little off its surface.
-        let corner = occlusion_at(&baker, placement, [10.0, 12.0, 10.0]);
-        let along_wall = occlusion_at(&baker, placement, [200.0, 12.0, 10.0]);
-        let open_floor = occlusion_at(&baker, placement, [200.0, 12.0, 200.0]);
+        let corner = occlusion_at(&baked, [10.0, 12.0, 10.0]);
+        let along_wall = occlusion_at(&baked, [200.0, 12.0, 10.0]);
+        let open_floor = occlusion_at(&baked, [200.0, 12.0, 200.0]);
         assert!(corner > along_wall && along_wall > open_floor, "{corner} {along_wall} {open_floor}");
         assert_eq!(open_floor, 0);
     }
@@ -484,17 +453,15 @@ mod tests {
         triangles.extend(rectangle([180.0, 0.0, 180.0], [180.0, 60.0, 220.0], 0));
         triangles.extend(rectangle([220.0, 0.0, 180.0], [220.0, 60.0, 220.0], 0));
         triangles.extend(rectangle([180.0, 60.0, 180.0], [220.0, 60.0, 220.0], 1));
-        let mut baker = Baker::new();
-        let (_, placement) = baker.bake(&[&triangles]);
-        let foot = occlusion_at(&baker, placement, [170.0, 12.0, 200.0]);
-        let far = occlusion_at(&baker, placement, [60.0, 12.0, 200.0]);
+        let baked = bake(&[&triangles]);
+        let foot = occlusion_at(&baked, [170.0, 12.0, 200.0]);
+        let far = occlusion_at(&baked, [60.0, 12.0, 200.0]);
         assert!(foot > 20 && far == 0, "{foot} {far}");
     }
 
     #[test]
     fn a_room_larger_than_the_volume_still_fits_it() {
-        let mut baker = Baker::new();
-        let (dims, placement) = baker.bake(&[&rectangle([0.0, 0.0, 0.0], [4000.0, 0.0, 4000.0], 1)]);
+        let Bake { dims, placement, .. } = bake(&[&rectangle([0.0, 0.0, 0.0], [4000.0, 0.0, 4000.0], 1)]);
         assert!(dims.iter().zip(VOLUME).all(|(&used, size)| used <= size), "{dims:?}");
         let covered = |axis: usize| 1.0 / placement.scale[axis] - MARGIN as f32 * 2.0 * (4000.0 / VOLUME[axis] as f32);
         assert!(covered(0) >= 4000.0 && covered(2) >= 4000.0, "{placement:?}");
@@ -534,13 +501,5 @@ mod tests {
         assert_ne!(volume.placement(), first);
         assert_eq!(volume.key, Some(2));
         assert!(!volume.in_flight);
-    }
-
-    #[test]
-    fn no_triangles_bake_no_occlusion() {
-        let mut baker = Baker::new();
-        baker.occlusion.fill(9);
-        baker.bake(&[]);
-        assert!(baker.occlusion.iter().all(|&texel| texel == 0));
     }
 }
