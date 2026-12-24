@@ -79,21 +79,28 @@ impl Thigh {
 
     /// The turn, taken by `share`.
     fn by(&self, share: f32) -> Turn {
-        let (sin, cos) = match share {
-            1.0 => self.whole,
-            _ => (self.angle * share).sin_cos(),
-        };
+        // A thigh in the bell (a girl who stands) turns nothing, whatever the share.
+        let (sin, cos) = if share == 1.0 || self.angle == 0.0 { self.whole } else { (self.angle * share).sin_cos() };
         Turn { hinge: self.hinge, joint: self.joint, sin, cos }
     }
 
-    /// How far `point` moves along `outward` to lie on this thigh, for cloth that hangs on the `outward` side of it: the way
-    /// that is, and zero for cloth clear of the thigh.
-    fn lift(&self, point: Vec3, outward: Vec3) -> Vec3 {
-        let level = |v: Vec3| math::sub(v, math::scale(self.bone, math::dot(v, self.bone)));
-        let off = math::sub(point, self.top);
-        let (to_bone, way) = (math::scale(level(off), -1.0), level(outward));
+    /// `v` less its part along the bone.
+    fn level(&self, v: Vec3) -> Vec3 {
+        math::sub(v, math::scale(self.bone, math::dot(v, self.bone)))
+    }
+
+    /// The way out of this thigh for cloth that hangs on the `outward` side of it, and how much of the hold that side
+    /// takes: none where the cloth runs along the thigh.
+    fn way(&self, outward: Vec3) -> (Vec3, f32) {
+        let way = self.level(outward);
         let steep = math::length(way);
-        let way = math::scale(way, 1.0 / steep.max(f32::EPSILON));
+        (math::scale(way, 1.0 / steep.max(f32::EPSILON)), ramp(steep))
+    }
+
+    /// How far `point` moves along a [`way`](Self::way) to lie on this thigh, and zero for cloth clear of the thigh.
+    fn lift(&self, point: Vec3, (way, steep): (Vec3, f32)) -> Vec3 {
+        let off = math::sub(point, self.top);
+        let to_bone = math::scale(self.level(off), -1.0);
         let ahead = math::dot(to_bone, way);
         // In front of the whole thigh: clear of it.
         if ahead <= -self.radius {
@@ -103,7 +110,7 @@ impl Thigh {
         let round = (self.radius * self.radius - beside * beside).max(0.0).sqrt();
         let tent = ramp((TENT * self.radius - beside) / ((TENT - 1.0) * self.radius));
         // Past the knee, and where the cloth runs along the thigh, it lies on nothing.
-        let on = ramp((self.length + self.radius - math::dot(off, self.bone)) / self.radius) * ramp(steep);
+        let on = ramp((self.length + self.radius - math::dot(off, self.bone)) / self.radius) * steep;
         math::scale(way, (tent * ahead + round).max(0.0) * on)
     }
 }
@@ -161,18 +168,19 @@ impl DynamicCloth {
             let mut hung = math::lerp(by_left.carry(point), by_right.carry(point), side);
             let hangs = math::lerp(by_left.turn(down), by_right.turn(down), side);
             hung[1] -= SAG * width * self.modern.hang[index] * (1.0 - hangs[1].abs()).max(0.0);
-            let outward = math::normalize(math::sub(from, math::scale(down, math::dot(from, down))), f32::EPSILON);
-            let outward = math::lerp(by_left.turn(outward), by_right.turn(outward), side);
             // Cloth lying on a lap does not swing.
             let lifted = (left.angle * (1.0 - side) + right.angle * side) / FRAC_PI_2;
             let lean = math::scale(lean, self.modern.hang[index] * (1.0 - lifted).max(0.0));
             let leaned = math::add(hung, lean);
             let held = below * ramp(FREED * self.modern.hang[index]);
+            let ways = (held != 0.0).then(|| {
+                let outward = math::normalize(math::sub(from, math::scale(down, math::dot(from, down))), f32::EPSILON);
+                let outward = math::lerp(by_left.turn(outward), by_right.turn(outward), side);
+                (left.way(outward), right.way(outward))
+            });
             let onto_thighs = |point: Vec3| {
-                if held == 0.0 {
-                    return [0.0; 3];
-                }
-                let (on_left, on_right) = (left.lift(point, outward), right.lift(point, outward));
+                let Some((way_left, way_right)) = ways else { return [0.0; 3] };
+                let (on_left, on_right) = (left.lift(point, way_left), right.lift(point, way_right));
                 let more = if math::dot(on_left, on_left) > math::dot(on_right, on_right) { on_left } else { on_right };
                 math::scale(more, held)
             };
