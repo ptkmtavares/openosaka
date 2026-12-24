@@ -117,7 +117,7 @@ fn facts(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &'static catalog::Entry, running
         }
         widgets::fact(ui, ctx.style, scope_label(k), FactKind::Plain);
         if model::is_changed(ctx.state, entry) {
-            let default = display_value(k, k.default_value().as_ref());
+            let default = display_value(k, model::default_of(k));
             widgets::fact(ui, ctx.style, &format!("Default: {default}"), FactKind::Changed);
             let r = widgets::controls::link(ui, ctx.style, "Reset", ctx.style.palette.ink);
             ctx.on_click(&r, || Action::Reset(entry.key));

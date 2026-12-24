@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     catalog::Entry,
-    model::Action,
+    model::{self, Action},
     tokens::{self, Face, TypeStyle},
     view::{
         Ctx, events,
@@ -318,7 +318,7 @@ fn stepper(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, k: &Key, enabled: bool
 fn slider_row(ui: &mut Ui, ctx: &mut Ctx<'_>, entry: &Entry, k: &Key, range: (f32, f32), enabled: bool) {
     let current = ctx.value(entry.key);
     let mut number = current.and_then(format::number).map_or(range.0, |n| n as f32);
-    let default = k.default_value().as_ref().and_then(format::number).map_or(range.0, |n| n as f32);
+    let default = model::default_of(k).and_then(format::number).map_or(range.0, |n| n as f32);
     let step = format::slider_step(k);
     // A drag shows its value here and reaches the game when the pointer lets go, not at every tick.
     let held_id = egui::Id::unique(("slider-held", entry.key, ctx.wallpaper));

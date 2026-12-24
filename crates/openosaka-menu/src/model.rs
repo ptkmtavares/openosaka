@@ -15,8 +15,8 @@ pub(crate) use pending::{Pending, pending_items};
 pub(crate) use position::Position;
 pub(crate) use saves::input_error;
 pub(crate) use settings::{
-    availability, binding_label, is_changed, nearest_preset, needs, pending_setting, preset_changes, screen_value,
-    summary, visible_settings, wallpaper_overridable,
+    availability, binding_label, default_of, is_changed, nearest_preset, needs, pending_setting, preset_changes,
+    screen_value, summary, visible_settings, wallpaper_overridable,
 };
 
 use crate::catalog::Group;
@@ -26,7 +26,6 @@ use crate::host::{
 };
 use egui::Id;
 use openosaka_config::SaveName;
-use settings::default_of;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
