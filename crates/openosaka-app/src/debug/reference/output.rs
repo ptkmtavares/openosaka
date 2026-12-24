@@ -204,7 +204,7 @@ pub(super) fn draw_metadata(scene: &PreparedScene<'_, '_>) -> (Vec<u8>, Vec<u8>)
     let _ = writeln!(draws, "ambient\t{:?}", scene.ambient);
     let _ = writeln!(draws, "clear_rgba\t{:?}", scene.clear_rgba);
     let _ = writeln!(draws, "clear_depth\t{}", scene.clear_depth);
-    let cloth_vertices = scene.cloth.as_ref().map_or(0, |cloth| cloth.output_vertices().len());
+    let cloth_vertices = scene.cloths.first().map_or(0, |cloth| cloth.output_vertices().len());
     let _ = writeln!(draws, "cloth_output_bytes\t{cloth_vertices}");
     let _ = writeln!(
         draws,

@@ -370,8 +370,6 @@ pub struct PreparedScene<'scene, 'source> {
     pub screen: Option<PreparedScreen>,
     /// Seconds of game time the mods' shaders read; it starts again at 0 every hour.
     pub shader_seconds: f32,
-    /// The first of `cloths`, kept for callers that handle a single garment.
-    pub cloth: Option<PreparedCloth>,
     /// Deformed vertex output of every dynamic garment; draws select one by `cloth_index`.
     pub cloths: FrameVec<PreparedCloth>,
     /// The card to compose for the TV shop's name plate; `None` when the plate shows no composed card.

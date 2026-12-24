@@ -222,11 +222,6 @@ impl BlendPlan {
         if !from.cloths.iter().zip(&to.cloths).all(|(a, b)| a.blendable(b)) {
             return false;
         }
-        if let (Some(a), Some(b)) = (&from.cloth, &to.cloth)
-            && !a.blendable(b)
-        {
-            return false;
-        }
         let camera_rows = |camera: &CameraMatrices| {
             [
                 composed_rows(RowSource::ViewProjection, &math::IDENTITY, &camera.view, &camera.projection),
@@ -291,29 +286,12 @@ impl BlendPlan {
             out.overlay.clone_from(&to.overlay);
             out.ui.clone_from(&to.ui);
         }
-        // A scene's `cloth` is the first of its `cloths`, one shared buffer: blend it once. Dropping `out.cloth` first
-        // keeps that buffer unshared, so it is reused.
-        let one_buffer = matches!(
-            (&from.cloth, &to.cloth, from.cloths.first(), to.cloths.first()),
-            (Some(a), Some(b), Some(first_a), Some(first_b)) if a.same_output(first_a) && b.same_output(first_b)
-        );
-        if one_buffer {
-            out.cloth = None;
-        } else {
-            match (&from.cloth, &to.cloth) {
-                (Some(a), Some(b)) => a.blend_into(b, t, out.cloth.get_or_insert_with(|| b.clone())),
-                _ => out.cloth.clone_from(&to.cloth),
-            }
-        }
         let cloths = out.cloths.make_mut();
         cloths.truncate(to.cloths.len());
         let kept_cloths = cloths.len();
         cloths.extend_from_slice(&to.cloths[kept_cloths..]);
-        for ((a, b), cloth) in from.cloths.iter().zip(&to.cloths).zip(cloths.iter_mut()) {
+        for ((a, b), cloth) in from.cloths.iter().zip(&to.cloths).zip(cloths) {
             a.blend_into(b, t, cloth);
-        }
-        if one_buffer {
-            out.cloth = out.cloths.first().cloned();
         }
         out.revision = NEXT_BLEND_REVISION.fetch_add(1, Ordering::Relaxed);
         self.written.store(out.revision, Ordering::Relaxed);
@@ -478,7 +456,6 @@ mod tests {
                 screen: None,
                 shader_seconds: 0.0,
                 fade: None,
-                cloth: None,
                 cloths: Vec::new().into(),
                 card: None,
                 overlay: None,

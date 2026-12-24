@@ -639,7 +639,7 @@ fn assert_queue_scene(
         let hgm_vertices = draw.geometry.vertex_bytes.as_slice();
         let consumed_vertices = match draw.vertex_source {
             VertexSource::Model => hgm_vertices,
-            VertexSource::DynamicCloth => scene.cloth.as_ref().unwrap().output_vertices(),
+            VertexSource::DynamicCloth => scene.cloths[0].output_vertices(),
             VertexSource::Speech => panic!("{context}: the original draws no speech balloon"),
         };
         for (kind, bytes, slot) in [
@@ -786,8 +786,8 @@ fn assert_queue_scene(
             let expected_cloth = std::fs::read(fixtures.join(&source[29]))
                 .unwrap_or_else(|error| panic!("{context}: missing assertion-only cloth output: {error}"));
             let actual_cloth = scene
-                .cloth
-                .as_ref()
+                .cloths
+                .first()
                 .unwrap_or_else(|| panic!("{context}: prepared scene omitted its complete cloth output"));
             if let Some(difference) = cloth_vertices_differ(actual_cloth.output_vertices(), &expected_cloth) {
                 panic!("{context} complete cloth bytes: {difference}");

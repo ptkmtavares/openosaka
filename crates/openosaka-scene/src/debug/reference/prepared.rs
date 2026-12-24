@@ -95,7 +95,7 @@ impl<'source> SceneState<'source> {
         self.next_revision =
             self.next_revision.checked_add(1).ok_or(SceneError::Exhausted("prepared scene revision"))?;
         let cloth = if self.cloth_updated { self.cloth.as_ref().map(DynamicCloth::prepared_output) } else { None };
-        let cloths: Vec<PreparedCloth> = cloth.iter().cloned().collect();
+        let cloths: Vec<PreparedCloth> = cloth.into_iter().collect();
         Ok(PreparedScene {
             phase,
             producer_id: self.producer_id,
@@ -116,7 +116,6 @@ impl<'source> SceneState<'source> {
             card: None,
             overlay: None,
             ui: None,
-            cloth,
             cloths: cloths.into(),
         })
     }

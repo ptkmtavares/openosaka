@@ -24,11 +24,6 @@ impl PreparedCloth {
         len == to.output_vertices.len() && len.is_multiple_of(4)
     }
 
-    /// Whether `self` and `other` are the very same shared output buffer (a scene's `cloth` is its first `cloths` entry).
-    pub(crate) fn same_output(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.output_vertices, &other.output_vertices)
-    }
-
     /// Writes into `out` the vertices `t` of the way from `self` to `to`: every 4-byte word that differs is mixed as
     /// an f32 (only positions and normals change between two outputs of one garment), every equal word is kept
     /// exactly. Requires `blendable`. Reuses `out`'s buffer unless it is shared.

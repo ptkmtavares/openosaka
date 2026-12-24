@@ -155,7 +155,7 @@ fn assert_prepared_bits(actual: &PreparedScene<'_, '_>, expected: &PreparedScene
         assert_eq!(light.world_position.map(f32::to_bits), source.world_position.map(f32::to_bits));
         assert_eq!(light.view_position.map(f32::to_bits), source.view_position.map(f32::to_bits));
     }
-    match (&actual.cloth, &expected.cloth) {
+    match (actual.cloths.first(), expected.cloths.first()) {
         (Some(cloth), Some(source)) => assert_eq!(cloth.output_vertices(), source.output_vertices(), "cloth output"),
         (None, None) => {}
         _ => panic!("autonomous/replay cloth presence differs"),

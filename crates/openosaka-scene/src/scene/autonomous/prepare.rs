@@ -67,7 +67,6 @@ impl<'source> AutonomousScene<'source> {
         let mut cloth_buffer = self.cache.cloths.checkout();
         cloth_buffer.make_mut().extend(self.garments.cloths.iter().map(|cloth| cloth.solver.prepared_output()));
         let cloths = self.cache.cloths.finish(cloth_buffer);
-        let cloth = cloths.first().cloned();
         let revision = self.revision;
         Ok(PreparedScene {
             phase: "autonomous",
@@ -89,7 +88,6 @@ impl<'source> AutonomousScene<'source> {
             card,
             overlay,
             ui,
-            cloth,
             cloths,
         })
     }

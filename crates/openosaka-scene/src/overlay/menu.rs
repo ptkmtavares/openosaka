@@ -812,7 +812,6 @@ impl<'source> MenuScene<'source> {
             screen: None,
             shader_seconds: 0.0,
             fade: None,
-            cloth: None,
             cloths: self.pools.cloths.finish(cloths),
             overlay: Some(OverlayCamera { pv_rows: shader_rows(&pv), projection_rows: shader_rows(&projection) }),
             ui: None,
