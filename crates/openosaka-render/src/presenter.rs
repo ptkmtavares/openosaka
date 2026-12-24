@@ -346,16 +346,26 @@ impl Presenter {
     /// # Errors
     /// The surface has no alpha mode that composites with what is behind it, or a pipeline cannot be made.
     pub fn set_cutout(&mut self, cut: Option<Cut<'_>>) -> Result<(), RenderError> {
-        let (cutout, alpha_mode) = match cut {
+        let alpha_mode = match cut {
             Some(cut) => {
                 let alpha_mode = self
                     .see_through
                     .ok_or_else(|| RenderError("the graphics driver cannot show a see-through window".into()))?;
-                (Some(Cutout::new(&self.device, self.config.format, cut)?), alpha_mode)
+                // The pipelines last as long as the window is cut: a resize only moves the hidden area.
+                let mut cutout = match self.cutout.take() {
+                    Some(cutout) => cutout,
+                    None => Cutout::new(&self.device, self.config.format)?,
+                };
+                let hidden = cutout.hide(&self.device, cut);
+                self.cutout = Some(cutout);
+                hidden?;
+                alpha_mode
             }
-            None => (None, wgpu::CompositeAlphaMode::Opaque),
+            None => {
+                self.cutout = None;
+                wgpu::CompositeAlphaMode::Opaque
+            }
         };
-        self.cutout = cutout;
         if self.config.alpha_mode != alpha_mode {
             self.config.alpha_mode = alpha_mode;
             if !self.offscreen && self.width != 0 && self.height != 0 {

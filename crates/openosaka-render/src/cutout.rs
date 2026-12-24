@@ -30,8 +30,8 @@ pub(crate) struct Cutout {
 }
 
 impl Cutout {
-    /// The pipelines and the hidden area of `cut` for a surface of `format`.
-    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat, cut: Cut<'_>) -> Result<Self, RenderError> {
+    /// The pipelines for a surface of `format`, hiding nothing until [`Cutout::hide`].
+    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self, RenderError> {
         with_error_scopes(device, "creating the window cut", || {
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("window cut shader"),
@@ -68,8 +68,15 @@ impl Cutout {
             })];
             let opaque = pipeline("vs_whole", "fs_opaque", wgpu::ColorWrites::ALPHA, &[]);
             let hide = pipeline("vs_hidden", "fs_hidden", wgpu::ColorWrites::ALL, &buffers);
-            Ok(Self { opaque, hide, vertices: hidden_vertices(device, cut.size, cut.visible)? })
+            Ok(Self { opaque, hide, vertices: None })
         })
+    }
+
+    /// Takes the hidden area of `cut`.
+    pub(crate) fn hide(&mut self, device: &wgpu::Device, cut: Cut<'_>) -> Result<(), RenderError> {
+        self.vertices =
+            with_error_scopes(device, "cutting the window", || hidden_vertices(device, cut.size, cut.visible))?;
+        Ok(())
     }
 
     /// Cuts the composed frame in `target`.
