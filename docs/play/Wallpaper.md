@@ -162,7 +162,8 @@ Each `wallpaper.on_*` key takes one of four actions for its condition:
 | `"stop"` | The last frame stays and its GPU memory is freed. | Off once no output is drawn (`audio.mute_when_hidden`). |
 
 The game keeps running under every action, so Osaka's day goes on. When several conditions hold, the strongest picture
-action wins (`stop`, then `pause`), and any one of them set to `mute` silences the sound.
+action wins (`stop`, then `pause`), and any one of them set to `mute` silences the sound. `on_audio` silences with
+`pause` and `stop` too, so the wallpaper never plays over the other application.
 
 | Condition | Linux (Wayland) | Linux (X11) | Windows |
 |---|---|---|---|

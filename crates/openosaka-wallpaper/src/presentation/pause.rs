@@ -174,13 +174,20 @@ impl Policy {
             (ConditionAction::Pause, now.locked, PauseReason::SessionLocked),
             (ConditionAction::Pause, now.display_off, PauseReason::DisplayOff),
             (ConditionAction::Stop, now.idle, PauseReason::Idle),
-            (self.audio, other_audio, PauseReason::OtherAudio),
             (self.battery, now.on_battery, PauseReason::OnBattery),
             (self.power_saver, now.power_saver, PauseReason::PowerSaver),
         ]
         .into_iter()
         .map(|(action, holds, reason)| Effect::of(action, holds, reason))
-        .fold(tray, Effect::and)
+        .fold(tray.and(self.over_other_audio(other_audio)), Effect::and)
+    }
+
+    /// What another application's sound asks. Every action but `keep` silences: a wallpaper that pauses or stops for
+    /// that sound must not go on playing over it, whatever `audio.mute_when_hidden` says.
+    fn over_other_audio(self, playing: bool) -> Effect {
+        let effect = Effect::of(self.audio, playing, PauseReason::OtherAudio);
+        let mute = effect.mute.or(effect.picture.ne(&Picture::Run).then_some(PauseReason::OtherAudio));
+        Effect { mute, ..effect }
     }
 
     /// What the windows ask of the output they are on.
@@ -264,10 +271,10 @@ mod tests {
             let policy = Policy { battery: action, audio: action, maximized: action, ..KEEP };
             let battery = policy.session(&only(|c| c.on_battery = true), false, false);
             let audio = policy.session(&Conditions::default(), true, false);
+            assert_eq!(audio.mute, (action != Keep).then_some(PauseReason::OtherAudio), "{action:?} over sound");
+            assert_eq!(audio.picture, picture, "{action:?} over sound");
             let window = policy.windows(Windows { maximized: true, ..Windows::default() });
-            for (effect, reason) in
-                [(battery, PauseReason::OnBattery), (audio, PauseReason::OtherAudio), (window, PauseReason::Maximized)]
-            {
+            for (effect, reason) in [(battery, PauseReason::OnBattery), (window, PauseReason::Maximized)] {
                 assert_eq!(effect.picture, picture, "{action:?} {reason:?}");
                 assert_eq!(effect.mute, mute.then_some(reason), "{action:?} {reason:?}");
             }
