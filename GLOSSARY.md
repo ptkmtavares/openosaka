@@ -15,6 +15,7 @@
 - **Clip** — A `ClipGroup` of imported animation controls, bound to a model pose as `CachedClip`.
 - **Content layer** — One base or built mod resource root merged by `ContentStore`.
 - **ContentStore** — `openosaka_content::ContentStore`, the read-only view of that base and its selected, fresh mod layers.
+- **Drape** — Where the hips and thighs carry each point of a skirt in the current pose; the modern dress is drawn to it. See [`physics/cloth/drape`](crates/openosaka-scene/src/physics/cloth/drape.rs).
 - **Ending** — `openosaka_sim::ending::EndingScene`, which advances the final scene's phases.
 - **Evidence classes** — `CONFIRMED`, `LIKELY`, `HYPOTHESIS`, and `UNKNOWN`; labels for reverse-engineering evidence, not runtime values.
 - **Frame** — A published `openosaka_runtime::Frame`: a prepared scene plus update and interaction data, optionally paired with a preceding frame for interpolation.

@@ -1,7 +1,7 @@
 //! The stateful type-6 and type-7 dress. `DynamicCloth` holds the state the original and the modern dress share (the source
 //! vertices, the links, the solver points and their history) and the skeleton of an update, which decides what the update
-//! is; `source` holds the stage loop of the original dress, `modern` that of the dress of `secondary_physics`, and `derived`
-//! the links of a cloth that lists none.
+//! is; `source` holds the stage loop of the original dress, `modern` that of the dress of `secondary_physics`, `drape` where
+//! the modern dress belongs in a pose, and `derived` the links of a cloth that lists none.
 use std::sync::Arc;
 
 use openosaka_content::{GeometryDef, MaterialDef, physics::ClothProfile};
@@ -16,6 +16,7 @@ use super::{BONE_INDEX_RECIPROCAL, FNV_OFFSET_BASIS, FNV_PRIME};
 use crate::{SceneError, error::contract};
 
 mod derived;
+mod drape;
 mod modern;
 mod source;
 
@@ -202,7 +203,7 @@ impl DynamicCloth {
         let mut spare_outputs = Vec::with_capacity(SPARE_OUTPUTS);
         spare_outputs.extend((0..PREPARED_SPARES).map(|_| Arc::new(vertex_bytes.to_vec())));
         let loose = vertices.iter().map(|vertex| vertex.dynamic_weight > 0.0).collect();
-        let modern = ModernCloth::new(&vertices, &pairs, profile);
+        let modern = ModernCloth::new(&vertices, &pairs, geometry.triangles_iter().collect(), profile);
         Ok(Self {
             points: vec![[0.0; 3]; count],
             previous: vec![[0.0; 3]; count],
@@ -343,7 +344,7 @@ impl DynamicCloth {
         }
         self.seed_points(palettes);
         if let Some(parents) = parents {
-            self.drape_cold_skirt(parents);
+            self.hang_at_rest(&ClothFrame { palettes, parents, elapsed_ms: 0.0 });
         }
         self.previous.copy_from_slice(&self.points);
         let output = writable_output(&mut self.output_vertices, &mut self.spare_outputs);

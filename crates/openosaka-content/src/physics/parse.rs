@@ -1,8 +1,8 @@
 //! Reading the schema of the design (`extras.openosaka.physics`) from JSON: every number is range-checked and every
 //! unknown key is refused.
-use super::skirt::{SKIRT_SILHOUETTE_HOLD, SKIRT_SKIN, SKIRT_SWING};
+use super::skirt::{SKIRT_DRAPE, SKIRT_SILHOUETTE_HOLD, SKIRT_SKIN, SKIRT_SWING};
 use super::{
-    CapsuleDef, ClothProfile, Cut, Gravity, HAIR_STRANDS, HairDef, MAX_CAPSULES, MAX_CLOTH_PROFILES, MAX_NAME,
+    CapsuleDef, ClothProfile, Cut, Drape, Gravity, HAIR_STRANDS, HairDef, MAX_CAPSULES, MAX_CLOTH_PROFILES, MAX_NAME,
     MAX_VOLUMES, Meets, NodeCapsule, NodePhysics, PhysicsDef, RestSwing, Silhouette, SkinHold, Sleep, Swing, VolumeDef,
 };
 use crate::{ContentError, Result};
@@ -136,6 +136,8 @@ const DRAG: Range = (0.0, 2.0);
 const PASSES: Range = (1.0, 4.0);
 /// Fraction of stiffness or speed retained, from zero to one.
 const SHARE: Range = (0.0, 1.0);
+/// Lean of the hem over the swing's offset.
+const DRAPE_LAG: Range = (0.0, 4.0);
 /// Natural frequency of the swing (radians per update).
 const SWING_FREQUENCY: Range = (0.0, 1.0);
 /// Damping ratio of the swing.
@@ -315,6 +317,7 @@ pub(super) fn parse_profile(value: &Value, label: &str) -> Result<ClothProfile> 
             "compression",
             "retain",
             "gravity",
+            "drape",
             "swing",
             "silhouette",
             "skin",
@@ -343,6 +346,7 @@ pub(super) fn parse_profile(value: &Value, label: &str) -> Result<ClothProfile> 
         compression: field(map, "compression", SHARE, preset.compression, label)?,
         retain: field(map, "retain", SHARE, preset.retain, label)?,
         gravity,
+        drape: optional(map, "drape", preset.drape.unwrap_or(SKIRT_DRAPE), preset.drape, label, parse_drape)?,
         swing: optional(map, "swing", preset.swing.unwrap_or(SKIRT_SWING), preset.swing, label, parse_swing)?,
         silhouette: optional(
             map,
@@ -373,6 +377,15 @@ fn optional<T>(
         Some(Value::Null) => Ok(None),
         Some(value) => parse(value, base, &format!("{label}: {key}")).map(Some),
     }
+}
+
+fn parse_drape(value: &Value, base: Drape, label: &str) -> Result<Drape> {
+    let map = object(value, label)?;
+    only(map, &["hold", "lag"], label)?;
+    Ok(Drape {
+        hold: field(map, "hold", SHARE, base.hold, label)?,
+        lag: field(map, "lag", DRAPE_LAG, base.lag, label)?,
+    })
 }
 
 fn parse_swing(value: &Value, base: Swing, label: &str) -> Result<Swing> {

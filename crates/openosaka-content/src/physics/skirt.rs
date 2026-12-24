@@ -1,6 +1,11 @@
 //! The skirt preset: the numbers the modern dress was tuned with, and the two garment presets built from them.
-use super::{Class, ClothProfile, Gravity, Meets, RestSwing, Silhouette, SkinHold, Sleep, Swing};
+use super::{Class, ClothProfile, Drape, Gravity, Meets, RestSwing, Silhouette, SkinHold, Sleep, Swing};
 
+/// Share of the way to its rest a loose point is drawn in one update: a skirt thrown off by a pose is back in about half a
+/// second, and gravity and the contacts still shape the cloth. Source: modern tuning.
+const SKIRT_HOLD: f32 = 0.15;
+/// Lean of the hem over the swing's offset: the swing is the skirt as a whole, the hem travels farther. Source: modern tuning.
+const SKIRT_LAG: f32 = 2.2;
 /// No speed carries between stages, preventing shaking at contacts. Source: modern tuning.
 const SKIRT_RETAIN: f32 = 0.0;
 /// Natural frequency of the body-driven skirt oscillator, radians per update. Source: modern tuning.
@@ -19,7 +24,7 @@ const SKIRT_DRAG: f32 = 0.5;
 const SKIRT_MOTION_LIMIT: f32 = 2.0;
 /// Maximum distance from the body silhouette, keeping a lying skirt near the body. Source: modern tuning.
 const SKIRT_SILHOUETTE: f32 = 10.0;
-/// Links from the pins to full skin push, avoiding excessive waist clearance. Source: modern tuning.
+/// Links from the pins to the full contact distance of the body shapes, keeping the waist narrow. Source: modern tuning.
 const SKIRT_SKIN_ROWS: f32 = 3.0;
 /// Distance from rigidly carried points below which silhouette search is skipped, in units. Source: modern tuning.
 const SKIRT_RIGID_NEAR: f32 = 18.0;
@@ -51,10 +56,12 @@ const SKIRT_STICK: f32 = 4.0;
 /// Maximum body-shape push in one substep, in units. Source: modern tuning.
 const SKIRT_MAX_PUSH: f32 = 1.5;
 /// Contact-distance reduction near the pins, tapering with the skin share. Source: modern tuning.
-const SKIRT_TIGHTNESS: f32 = 1.0;
-/// Distance outside the body skin, in units, on top of cloth clearance. Source: modern tuning.
+const SKIRT_TIGHTNESS: f32 = 1.1;
+/// Most the cloth is held off the skin it covers, in units. Source: modern tuning.
 const SKIRT_SKIN_OFFSET: f32 = 1.0;
 
+/// Drape of the skirt preset. Source: modern tuning.
+pub(super) const SKIRT_DRAPE: Drape = Drape { hold: SKIRT_HOLD, lag: SKIRT_LAG };
 /// Oscillator parameters of the skirt preset. Source: modern tuning.
 pub(super) const SKIRT_SWING: Swing = Swing {
     frequency: SKIRT_FREQUENCY,
@@ -84,6 +91,7 @@ impl ClothProfile {
             compression: SKIRT_COMPRESSION,
             retain: SKIRT_RETAIN,
             gravity: Gravity::Shared,
+            drape: Some(SKIRT_DRAPE),
             swing: Some(SKIRT_SWING),
             silhouette: Some(SKIRT_SILHOUETTE_HOLD),
             skin: Some(SKIRT_SKIN),
@@ -99,8 +107,16 @@ impl ClothProfile {
         }
     }
 
-    /// A free garment (a ribbon): the skirt's contact and sleep numbers, world gravity, and no swing, tether or skin hold.
+    /// A free garment (a ribbon): the skirt's contact and sleep numbers, world gravity, and no drape, swing, tether or skin hold.
     pub const fn free() -> Self {
-        Self { class: Class::Free, gravity: Gravity::World, swing: None, silhouette: None, skin: None, ..Self::skirt() }
+        Self {
+            class: Class::Free,
+            gravity: Gravity::World,
+            drape: None,
+            swing: None,
+            silhouette: None,
+            skin: None,
+            ..Self::skirt()
+        }
     }
 }

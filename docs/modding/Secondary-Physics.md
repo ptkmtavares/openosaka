@@ -84,6 +84,7 @@ write wins.
 | `compression` | 0 to 1 | 0.05 |
 | `retain` | 0 to 1 | 0 |
 | `gravity` | `"shared"` or `"world"` | `"shared"` |
+| `drape` | object or `null` | see below |
 | `swing` | object or `null` | see below |
 | `silhouette` | a number, an object or `null` | see below |
 | `skin` | object or `null` | see below |
@@ -92,18 +93,31 @@ write wins.
 On a profile, `meets` lists which capsules (by their tag) the garment collides with. `clearance` is the thickness the cloth keeps from a
 surface, `friction` and `stick` set how contacts rub, and `max_push` and `drag` bound how deep a body shape may push a point.
 
-`"free"` is a free garment such as a ribbon: world gravity (`"world"`), and no `swing`, `silhouette` or `skin`. Everything else is the
-skirt's.
+`"free"` is a free garment such as a ribbon: world gravity (`"world"`), and no `drape`, `swing`, `silhouette` or `skin`. Everything
+else is the skirt's.
 
 An object field overrides the preset's block field by field. `null` switches the block off. For a `free` garment, writing one of
-the three blocks switches it on, starting from the skirt's values.
+these four blocks switches it on, starting from the skirt's values.
 
 | Block | Fields (range) | Skirt values |
 |---|---|---|
+| `drape` | `hold` (0 to 1), `lag` (0 to 4) | 0.15, 2.2 |
 | `swing` | `frequency` (0 to 1), `damping` (0 to 4), `carry` (0 to 1), `slack` (0 to 1000), `limit` (0 to 1000), `sharpness` (whole, 0 to 8) | 0.12, 0.7, 0.5, 0.5, 2.0, 2 |
 | `silhouette` | a number is the `distance`; or an object with `distance` (0 to 1000) and `rigid_near` (0 to 1000) | 10, 18 |
-| `skin` | `offset` (0 to 16), `rows` (1 to 16), `tightness` (0 to 16) | 1, 3, 1 |
+| `skin` | `offset` (0 to 16), `rows` (1 to 16), `tightness` (0 to 16) | 1, 3, 1.1 |
 | `sleep` | `motion`, `moved`, `drift` (each 0 to 16), `after` (whole, 0 to 1000), `swing` (`[offset, speed]`, each 0 to 16) | 0.05, 0.02, 0.1, 3, [0.3, 0.02] |
+
+`drape` hangs the garment from the pose: the hips carry it, and a thigh raised more than 20 degrees lifts the part below its hip
+joint, so a skirt lies on the lap when she sits down and falls again when she stands. `hold` is the share of the way to that
+place a point is drawn in one update, and `lag` is how far the hem leans behind her when she moves, as a multiple of the
+`swing`. A garment modelled wider than 40 degrees from the vertical, such as a tutu, hangs at 40 degrees. Set `drape` to `null`
+for a garment that does not follow the legs, such as a cape: it then hangs by gravity, its links and its contacts alone.
+
+`skin` holds the garment outside the body it covers. The game finds that skin once, in the bind pose (the pose the model was
+bound to the bones in): each vertex of the body mesh is tied to the triangle of cloth in front of it, within 20 units, and that
+triangle is kept `offset` units off the vertex, or closer when it was modelled closer. Model the garment around the body in the
+same bind pose: cloth that is inside the body there covers nothing. `rows` and `tightness` let the capsules hold the rows next
+to the pins closer to the body than the rest.
 
 `gravity: "shared"` is the original's gravity plus the force of the leg helpers; `"world"` is the original's constant gravity
 alone. The model has at most 64 profiles. A profile for a material that has no `cloth` is refused.

@@ -314,19 +314,43 @@ impl ColliderWorld {
         Some(self.feasible(target, point, radius))
     }
 
-    /// `target` moved vertically out of the cloth's room bounds, by the top unless `from` is below the volume.
+    /// `target` moved vertically out of the cloth's room bounds, by the top unless `from` is below the volume. A target under a
+    /// volume that `from` stands above (through a thin floor) is on top of it too.
     /// The silhouette tether uses the same compressed surface as the cloth contact pass.
     pub(crate) fn feasible(&self, target: Vec3, from: Vec3, radius: f32) -> Vec3 {
         let mut target = target;
+        self.lay(core::slice::from_mut(&mut target), &[from], &[radius]);
+        target
+    }
+
+    /// Every one of the `targets` made [`feasible`](Self::feasible) for the point `from` and the clearance `radius` of its place.
+    pub(crate) fn lay(&self, targets: &mut [Vec3], from: &[Vec3], radius: &[f32]) {
+        let widest = radius.iter().copied().fold(0.0, f32::max) + self.lengths.skin;
+        let (mut low, mut high) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for target in targets.iter() {
+            low = core::array::from_fn(|axis| low[axis].min(target[axis]));
+            high = core::array::from_fn(|axis| high[axis].max(target[axis]));
+        }
         for volume in self.volumes.iter().filter(|volume| volume.active) {
-            let clearance = radius + self.lengths.skin;
             let [lo, hi] = volume.cloth_world;
-            let [lo, hi] = [lo.map(|v| v - clearance), hi.map(|v| v + clearance)];
-            if (0..3).all(|axis| target[axis] > lo[axis] && target[axis] < hi[axis]) {
-                target[1] = if from[1] <= lo[1] { lo[1] } else { hi[1] };
+            // Nothing over or under it, or everything above it.
+            if [0, 2].into_iter().any(|axis| high[axis] <= lo[axis] - widest || low[axis] >= hi[axis] + widest)
+                || low[1] >= hi[1] + widest
+            {
+                continue;
+            }
+            for ((target, from), radius) in targets.iter_mut().zip(from).zip(radius) {
+                let clearance = radius + self.lengths.skin;
+                let (bottom, top) = (lo[1] - clearance, hi[1] + clearance);
+                let over = [0, 2]
+                    .into_iter()
+                    .all(|axis| target[axis] > lo[axis] - clearance && target[axis] < hi[axis] + clearance);
+                let below = from[1] <= bottom;
+                if over && target[1] < top && (target[1] > bottom || !below) {
+                    target[1] = if below { bottom } else { top };
+                }
             }
         }
-        target
     }
 
     /// A swept surface correction may exceed the candidate search window, so it checks all active room volumes, except those

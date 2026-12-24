@@ -1,10 +1,11 @@
-//! The modern dress of `secondary_physics`: the shared solver over the links of the garment, the skirt as one damped
-//! oscillator in the frame of the body (swing), the silhouette tether, the skin hold and sleep, all against the collider
-//! world. [`DynamicCloth::update_modern`] is the stage loop the scene runs while it has a collider world; the original
-//! dress ([`super::source`]) never reads any of this.
-use openosaka_content::physics::{Class, ClothProfile, Gravity, Silhouette};
-use openosaka_core::math::{self, Mat4, Vec3};
+//! The modern dress of `secondary_physics`: the shared solver over the links of the garment, drawn to the place the pose gives
+//! it ([`super::drape`]), the skirt as one damped oscillator in the frame of the body (swing), the silhouette tether, the skin
+//! hold and sleep, all against the collider world. [`DynamicCloth::update_modern`] is the stage loop the scene runs while it
+//! has a collider world; the original dress ([`super::source`]) never reads any of this.
+use openosaka_content::physics::{ClothProfile, Gravity, Silhouette};
+use openosaka_core::math::{self, Vec3};
 
+use super::drape::{hang, hung};
 use super::{BodyEvent, ClothFrame, ClothUpdate, DynamicCloth, SourceVertex, Stage, TYPE7_SUBSTEPS};
 use crate::SceneError;
 use crate::physics::DEFAULT_FORCE;
@@ -12,9 +13,14 @@ use crate::physics::colliders::{
     BASE_GARMENT_REFERENCE, ColliderWorld, Contact, Garment, GarmentCost, Penetration, Points, Shape, Silhouettes,
     nanos,
 };
-use crate::physics::helper_colliders::{Collider, ColliderParents};
+use crate::physics::cover::Sheet;
+use crate::physics::helper_colliders::{Collider, source_colliders};
 use crate::physics::links::{ClothPair, SEAM_REST_LENGTH};
 use crate::physics::solver::{Link, Motion, Solver};
+
+/// Stages of one update of a garment with a drape. The original needs five to find where the cloth hangs, step by step; a
+/// drape says it, and two are enough to settle the links and the contacts around it. Source: modern tuning.
+const DRAPED_STAGES: usize = 2;
 
 /// Whether the modern dress has come to rest ([`Sleep::motion`](openosaka_content::physics::Sleep::motion) of its profile).
 #[derive(Clone, Copy)]
@@ -60,12 +66,23 @@ pub(super) struct ModernCloth {
     pub(super) sleep: Sleep,
     /// The loose points where this update began, to measure how far the stages moved them.
     start: Vec<Vec3>,
-    /// Where the body carries every loose point rigidly this update (its source skinning with the current palette of the
-    /// dynamic bone): the reference of the tether, which skips the points near it.
-    rigid: Vec<Vec3>,
-    /// Per point, how much of the soft push out of the body's skin it takes: none next to the pins, all from the profile's
-    /// `skin.rows` links on. A point with less than all of it is still held out to the gap its authored pose leaves.
+    /// Where every loose point belongs this update ([`DynamicCloth::find_rest`]): what the drape draws it to, and the reference
+    /// of the tether, which skips the points near it.
+    pub(super) rest: Vec<Vec3>,
+    /// How far down the skirt each point hangs, 0 at the waist to 1 at the hem.
+    pub(super) hang: Vec<f32>,
+    /// How far `rest` leans behind the body at each point this update (units).
+    pub(super) lean: Vec<Vec3>,
+    /// The way to the outside of the thighs for each point a thigh has crossed, zero for the others.
+    pub(super) crossed: Vec<Vec3>,
+    /// Per point, how much of its contact distance the body shapes hold it at: less by the profile's `skin.tightness` next to the
+    /// pins, all of it from `skin.rows` links on.
     pub(super) skin_share: Vec<f32>,
+    /// The bind pose the rest is carried from: `bind`, a garment with a drape turned down where it flares too wide.
+    pub(super) hung: Vec<Vec3>,
+    /// The bind pose of the garment and its triangles: what covers which skin is found from them.
+    bind: Vec<Vec3>,
+    triangles: Vec<[u32; 3]>,
     /// What the modern stages of this garment cost so far (the observation of the collider world).
     pub(super) cost: GarmentCost,
     /// The garment's side of the collider world: its candidates, its pins and its hold on the skin.
@@ -76,9 +93,16 @@ pub(super) struct ModernCloth {
 }
 
 impl ModernCloth {
-    /// The modern state of a garment of `vertices` joined by `pairs`.
-    pub(super) fn new(vertices: &[SourceVertex], pairs: &[ClothPair], profile: &ClothProfile) -> Self {
+    /// The modern state of a garment of `vertices` joined by `pairs`, whose mesh has the `triangles`.
+    pub(super) fn new(
+        vertices: &[SourceVertex],
+        pairs: &[ClothPair],
+        triangles: Vec<[u32; 3]>,
+        profile: &ClothProfile,
+    ) -> Self {
         let count = vertices.len();
+        let (rows, pins) = rows_from_pins(vertices, pairs);
+        let bind: Vec<Vec3> = vertices.iter().map(|vertex| vertex.position).collect();
         Self {
             profile: *profile,
             solver: None,
@@ -86,8 +110,14 @@ impl ModernCloth {
             swing: Swing::default(),
             sleep: Sleep::default(),
             start: vec![[0.0; 3]; count],
-            rigid: vec![[0.0; 3]; count],
-            skin_share: profile.skin.map_or_else(|| vec![1.0; count], |hold| skin_shares(vertices, pairs, hold.rows)),
+            rest: vec![[0.0; 3]; count],
+            hang: hang(&rows),
+            lean: vec![[0.0; 3]; count],
+            crossed: vec![[0.0; 3]; count],
+            skin_share: profile.skin.map_or_else(|| vec![1.0; count], |hold| skin_shares(&rows, hold.rows)),
+            hung: if profile.drape.is_some() { hung(&bind, &pins) } else { bind.clone() },
+            bind,
+            triangles,
             cost: GarmentCost {
                 loose: u32::try_from(vertices.iter().filter(|vertex| vertex.dynamic_weight > 0.0).count())
                     .unwrap_or(u32::MAX),
@@ -120,13 +150,11 @@ impl DynamicCloth {
     ) -> Result<ClothUpdate, SceneError> {
         self.update_with(&frame, body, colliders, emit, |cloth, stage| match stage {
             Stage::Settle => {
-                if !cloth.initialized {
-                    cloth.drape_cold_skirt(frame.parents);
-                }
+                cloth.hang_at_rest(&frame);
                 cloth.settle_modern(world, colliders);
             }
             Stage::Advance { steps, previous } => {
-                cloth.modern_stages(world, steps, force, (previous, colliders), frame.palettes);
+                cloth.modern_stages(world, steps, force, (previous, colliders), &frame);
             }
         })
     }
@@ -139,7 +167,7 @@ impl DynamicCloth {
         steps: usize,
         force: Vec3,
         (previous_colliders, colliders): (&[Collider; 6], &[Collider; 6]),
-        palettes: &[Mat4],
+        frame: &ClothFrame<'_>,
     ) {
         let started = std::time::Instant::now();
         if world.still(self.modern.profile.sleep.motion)
@@ -150,50 +178,47 @@ impl DynamicCloth {
             return;
         }
         self.modern.start.copy_from_slice(&self.points);
-        self.carried_targets(&palettes[self.dynamic_bone]);
         let mut solver = self.modern.solver.take().unwrap_or_else(|| self.build_modern());
         // The skirt is left behind by the body as one damped oscillator; the loose points are shifted by what it moved
         // this update, spread over the stages, and the links and the colliders take it from there.
         let shift = self.advance_swing();
+        let drape = self.modern.profile.drape;
+        let lean = drape.map_or([0.0; 3], |drape| math::scale(self.modern.swing.offset, drape.lag));
+        let (helpers_before, helpers_now) = (helper_shapes(previous_colliders), helper_shapes(colliders));
+        self.find_rest(&frame.palettes[self.dynamic_bone], &frame.parents, thighs(&helpers_now), lean);
+        if drape.is_some() {
+            self.fit_drape(world);
+        }
+        // The gravity of the update is the same however many stages it is spread over.
+        let fall = steps as f32 / TYPE7_SUBSTEPS as f32;
+        let (stages, fall) = if drape.is_some() { (steps.min(DRAPED_STAGES), fall.min(1.0)) } else { (steps, fall) };
+        let stage = 1.0 / stages.max(1) as f32;
         let force = match self.modern.profile.gravity {
             Gravity::Shared => force,
             Gravity::World => DEFAULT_FORCE,
         };
         solver.set_motion(Motion {
-            spring: 0.0,
+            // `hold` of the way over the whole update, in equal shares per stage.
+            spring: drape.map_or(0.0, |drape| 1.0 - (1.0 - drape.hold).powf(stage)),
             retain: self.modern.profile.retain,
-            gravity: math::add(
-                math::scale(force, 1.0 / TYPE7_SUBSTEPS as f32),
-                math::scale(shift, 1.0 / steps.max(1) as f32),
-            ),
+            gravity: math::scale(math::add(math::scale(force, fall), shift), stage),
         });
-        let (helpers_before, helpers_now) = (helper_shapes(previous_colliders), helper_shapes(colliders));
-        let helpers: Option<(&[Shape], &[Shape])> = Some((&helpers_before, &helpers_now));
-        self.modern.garment.begin(
-            world,
-            Contact::of(&self.modern.profile, self.modern.reference),
-            helpers,
-            &self.points,
-            &self.modern.radius,
-            &self.loose,
-            &self.modern.skin_share,
-        );
-        self.modern.garment.fit_skin_padding(&self.modern.rigid, &self.modern.radius);
+        self.meet(world, &helpers_before, &helpers_now);
         self.modern.garment.drag(self.modern.profile.drag * self.pin_speed());
         // The tether's shapes stand still during the stages; only the points move.
         let silhouette = self.modern.profile.silhouette.map(|silhouette| (silhouette, world.silhouettes(&helpers_now)));
-        for step in 0..steps {
+        for step in 0..stages {
             // The last projection must use the pose that will be drawn, including the pins and thigh capsules.
-            let alpha = (step + 1) as f32 / steps as f32;
+            let alpha = (step + 1) as f32 / stages as f32;
             let (points, previous) = (&mut self.points, &mut self.previous);
-            let (radius, rigid, loose) = (&self.modern.radius, &self.modern.rigid, &self.loose);
+            let (radius, rest, loose) = (&self.modern.radius, &self.modern.rest, &self.loose);
             let garment = &mut self.modern.garment;
             let vertices = &self.vertices;
             let (current, before) = (&self.current_baseline, &self.previous_baseline);
             solver.substep(
                 points,
                 previous,
-                &[],
+                rest,
                 |points, _| {
                     for (index, vertex) in vertices.iter().enumerate() {
                         let delta = math::sub(current[index], before[index]);
@@ -203,7 +228,7 @@ impl DynamicCloth {
                 },
                 |points, previous| {
                     if let Some((silhouette, shapes)) = &silhouette {
-                        tether(points, rigid, loose, radius, world, shapes, *silhouette);
+                        tether(points, rest, loose, radius, world, shapes, *silhouette);
                     }
                     garment.project(world, Points { points, previous, radius }, alpha);
                 },
@@ -230,12 +255,46 @@ impl DynamicCloth {
         world.record(elapsed, false);
     }
 
-    /// Where the body carries every loose point rigidly this update: its source skinning with the dynamic bone's palette.
-    fn carried_targets(&mut self, dynamic: &Mat4) {
-        for (index, vertex) in self.vertices.iter().enumerate().filter(|(_, vertex)| vertex.dynamic_weight > 0.0) {
-            let carried = math::scale(math::transform_position(vertex.position, dynamic), vertex.dynamic_weight);
-            self.modern.rigid[index] = math::add(self.current_baseline[index], carried);
+    /// Fits the drape into `world`. The rest of a point inside the furniture or the floor is laid on top, or the cloth on the floor
+    /// around a sitting girl would be drawn through it and creep over it forever. The points a thigh has crossed come back over it,
+    /// where the room lets them: a contact would push the ones past the bone out on the far side, and hold them there against the
+    /// drape.
+    fn fit_drape(&mut self, world: &ColliderWorld) {
+        world.lay(&mut self.modern.rest, &self.points, &self.modern.radius);
+        for (index, &way) in self.modern.crossed.iter().enumerate().filter(|&(_, way)| *way != [0.0; 3]) {
+            if world.allows_surface_push(self.points[index], way, self.modern.radius[index], |_| false) {
+                self.points[index] = math::add(self.points[index], way);
+                self.previous[index] = math::add(self.previous[index], way);
+            }
         }
+    }
+
+    /// Puts every loose point where it belongs in the pose of `frame`: a garment first seen on a sitting girl lies on her lap.
+    pub(super) fn hang_at_rest(&mut self, frame: &ClothFrame<'_>) {
+        // The helpers' force belongs to an update, not to a seed.
+        let helpers = helper_shapes(&source_colliders(frame.parents, &mut [0.0; 3], [false; 2]));
+        self.find_rest(&frame.palettes[self.dynamic_bone], &frame.parents, thighs(&helpers), [0.0; 3]);
+        for ((point, rest), _) in
+            self.points.iter_mut().zip(&self.modern.rest).zip(&self.loose).filter(|(_, loose)| **loose)
+        {
+            *point = *rest;
+        }
+    }
+
+    /// Starts the contacts of an update: finds what the garment can touch in `world`, its helper shapes going from `before` to
+    /// `now`.
+    fn meet(&mut self, world: &ColliderWorld, before: &[Shape], now: &[Shape]) {
+        self.modern.garment.begin(
+            world,
+            Contact::of(&self.modern.profile, self.modern.reference),
+            Some((before, now)),
+            &self.points,
+            &self.modern.radius,
+            &self.loose,
+            &self.modern.skin_share,
+        );
+        let sheet = Sheet { positions: &self.modern.bind, triangles: &self.modern.triangles, loose: &self.loose };
+        self.modern.garment.cover(world, sheet);
     }
 
     /// Whether the dress sleeps this update: everything it depends on was at rest for `sleep.after` updates and still is.
@@ -327,14 +386,15 @@ impl DynamicCloth {
     }
 
     /// The skirt cannot lag farther than the body lets it: what the oscillator holds beyond how far the loose points are
-    /// from where the body carries them (a least-squares fit of their offsets, each weighted as the shift reaches it) plus
-    /// the swing's `slack` is let go, with its speed, or a skirt held against the legs would spring forward when she stops.
+    /// from where they belong without the lean (a least-squares fit of their offsets, each weighted as the shift reaches it)
+    /// plus the swing's `slack` is let go, with its speed, or a skirt held against the legs would spring forward when she stops.
     fn follow_swing(&mut self) {
         let Some(params) = self.modern.profile.swing else { return };
         let (mut sum, mut weights) = ([0.0_f32; 3], 0.0_f32);
-        for ((vertex, point), rigid) in self.vertices.iter().zip(&self.points).zip(&self.modern.rigid) {
+        for (index, (vertex, point)) in self.vertices.iter().zip(&self.points).enumerate() {
             let weight = vertex.dynamic_weight;
-            sum = math::add(sum, math::scale(math::sub(*point, *rigid), weight));
+            let upright = math::sub(self.modern.rest[index], self.modern.lean[index]);
+            sum = math::add(sum, math::scale(math::sub(*point, upright), weight));
             weights += weight * weight;
         }
         if weights <= 0.0 {
@@ -349,72 +409,13 @@ impl DynamicCloth {
         }
     }
 
-    /// Seeds a skirt over the lap when both thighs are already raised. Without the lowering motion, the
-    /// skinned skirt starts behind the knees; local contacts cannot move it to the other side of the thighs.
-    pub(super) fn drape_cold_skirt(&mut self, parents: ColliderParents) {
-        if self.modern.profile.class != Class::Skirt {
-            return;
-        }
-        let direction = |matrix: &Mat4, y| math::normalize(math::transform_normal([0.0, y, 0.0], matrix), f32::EPSILON);
-        let up = direction(&parents.koshi, 1.0);
-        let left = direction(&parents.leg_l1, -1.0);
-        let right = direction(&parents.leg_r1, -1.0);
-        // The pelvis must be more upright than tilted, and each thigh more horizontal than vertical.
-        if up[1] <= up[0].hypot(up[2])
-            || [left, right].iter().any(|leg| leg[1].abs() >= leg[0].hypot(leg[2]))
-            || math::dot(left, right) <= 0.0
-        {
-            return;
-        }
-        let forward = math::normalize([left[0] + right[0], 0.0, left[2] + right[2]], f32::EPSILON);
-        let hip = math::transform_position([0.0; 3], &parents.koshi);
-        let waist = self
-            .points
-            .iter()
-            .zip(&self.loose)
-            .filter(|&(_, &loose)| !loose)
-            .map(|(point, _)| point[1])
-            .fold(f32::INFINITY, f32::min);
-        if !waist.is_finite() {
-            return;
-        }
-        // At least the distance to the front of the skirt: a tighter bend folds the inner fabric over itself.
-        let radius = self
-            .points
-            .iter()
-            .map(|&point| math::dot(math::sub(point, hip), forward))
-            .fold(self.modern.reference, f32::max);
-        // Bend the material's vertical axis into the lap, preserving depth as distance along the arc.
-        for (point, &loose) in self.points.iter_mut().zip(&self.loose) {
-            let depth = waist - point[1];
-            if !loose || depth <= 0.0 {
-                continue;
-            }
-            let angle = (depth / radius).min(std::f32::consts::FRAC_PI_2);
-            let (sin, cos) = angle.sin_cos();
-            let straight = depth - angle * radius;
-            let front = math::dot(math::sub(*point, hip), forward);
-            let advance = (radius - front) * (1.0 - cos) + straight * sin;
-            *point = math::add(*point, math::scale(forward, advance));
-            point[1] = waist - (radius - front) * sin - straight * cos;
-        }
-    }
-
     /// After a cold seed or a reset the garment stands still on the body: the world holds it out, with no speed.
     fn settle_modern(&mut self, world: &mut ColliderWorld, colliders: &[Collider; 6]) {
         self.previous.copy_from_slice(&self.points);
         self.modern.swing = Swing::default();
         self.modern.sleep = Sleep::default();
         let helpers = helper_shapes(colliders);
-        self.modern.garment.begin(
-            world,
-            Contact::of(&self.modern.profile, self.modern.reference),
-            Some((&helpers, &helpers)),
-            &self.points,
-            &self.modern.radius,
-            &self.loose,
-            &self.modern.skin_share,
-        );
+        self.meet(world, &helpers, &helpers);
         self.modern.garment.project(
             world,
             Points { points: &mut self.points, previous: &mut self.previous, radius: &self.modern.radius },
@@ -455,7 +456,7 @@ impl DynamicCloth {
     }
 
     /// The secondary physics starts over (a new collider world): the cost counters restart (what the garment's `loose` count
-    /// says stays), the garment meets the new world as a stranger (its candidates, pins and skin lists are found again) and the
+    /// says stays), the garment meets the new world as a stranger (its candidates, pins and coverage are found again) and the
     /// solver is built again from the links.
     pub(crate) fn restart_modern(&mut self) {
         self.modern.cost = GarmentCost { loose: self.modern.cost.loose, ..GarmentCost::default() };
@@ -512,39 +513,47 @@ fn helpers_moved(before: &[Collider; 6], now: &[Collider; 6], tolerance: f32) ->
     })
 }
 
-/// How much of the push out of the skin of the body each point of the dress takes: the number of links to the nearest pinned
-/// point less one, over `rows` (the skin hold's), from 0 to 1. The rows next to the pins already stand where the animation puts
-/// the waist; the skin is a plane through the vertices around the point, and across the narrow of the waist that plane lies out
-/// beyond the surface, so a push to it there stands the skirt off the body (a waist that looks wide).
-pub(super) fn skin_shares(vertices: &[SourceVertex], pairs: &[ClothPair], rows: f32) -> Vec<f32> {
-    let mut links: Vec<Option<u32>> =
+/// How much of its contact distance the body shapes hold each point of the dress at: its row less one, over `rows` (the skin
+/// hold's), from 0 to 1. The rows next to the pins already stand where the animation puts the waist, and a capsule around the
+/// spine is wider than the waist: a full push there stands the skirt off the body (a waist that looks wide).
+pub(super) fn skin_shares(row_of: &[Option<u32>], rows: f32) -> Vec<f32> {
+    row_of.iter().map(|row| row.map_or(1.0, |row| ((row as f32 - 1.0) / rows).clamp(0.0, 1.0))).collect()
+}
+
+/// What each point hangs from: its row (the number of links to the nearest pinned point) and that pin, `None` where no link
+/// leads
+/// to one.
+fn rows_from_pins(vertices: &[SourceVertex], pairs: &[ClothPair]) -> (Vec<Option<u32>>, Vec<Option<usize>>) {
+    let mut rows: Vec<Option<u32>> =
         vertices.iter().map(|vertex| (vertex.dynamic_weight == 0.0).then_some(0)).collect();
+    let mut pins: Vec<Option<usize>> = rows.iter().enumerate().map(|(index, row)| row.map(|_| index)).collect();
     let mut adjacent = vec![Vec::new(); vertices.len()];
     for pair in pairs {
         adjacent[pair.a].push(pair.b);
         adjacent[pair.b].push(pair.a);
     }
     let mut queue: Vec<(usize, u32)> =
-        links.iter().enumerate().filter_map(|(index, row)| row.map(|row| (index, row))).collect();
+        rows.iter().enumerate().filter_map(|(index, row)| row.map(|row| (index, row))).collect();
     let mut cursor = 0;
     while cursor < queue.len() {
         let (from, row) = queue[cursor];
         for &to in &adjacent[from] {
-            if links[to].is_none() {
-                links[to] = Some(row + 1);
+            if rows[to].is_none() {
+                rows[to] = Some(row + 1);
+                pins[to] = pins[from];
                 queue.push((to, row + 1));
             }
         }
         cursor += 1;
     }
-    links.iter().map(|row| row.map_or(1.0, |row| ((row as f32 - 1.0) / rows).clamp(0.0, 1.0))).collect()
+    (rows, pins)
 }
 
 /// Holds every loose point within `silhouette.distance` of the nearest body shape, before the body and the room have the last
 /// word: the skirt of a lying girl stays beside her instead of falling out onto the mattress.
 fn tether(
     points: &mut [Vec3],
-    rigid: &[Vec3],
+    rest: &[Vec3],
     loose: &[bool],
     radius: &[f32],
     world: &ColliderWorld,
@@ -552,8 +561,8 @@ fn tether(
     silhouette: Silhouette,
 ) {
     for index in (0..points.len()).filter(|&index| loose[index]) {
-        // Cheap first: a point near where the body carries it is near the body.
-        let off = math::sub(points[index], rigid[index]);
+        // Cheap first: a point near where it belongs is near the body.
+        let off = math::sub(points[index], rest[index]);
         if math::dot(off, off) <= silhouette.rigid_near * silhouette.rigid_near {
             continue;
         }
@@ -561,6 +570,11 @@ fn tether(
             points[index] = target;
         }
     }
+}
+
+/// The two thighs of the helper shapes, the left one first.
+fn thighs([left, right, ..]: &[Shape; 6]) -> [Shape; 2] {
+    [*left, *right]
 }
 
 /// The six source helpers as capsules and spheres of the collider world.
@@ -577,7 +591,7 @@ mod tests {
     use super::super::tests::update_without_contacts;
     use super::*;
     use crate::physics::colliders::{ColliderWorld, GarmentCost};
-    use crate::physics::helper_colliders::source_colliders;
+    use crate::physics::helper_colliders::ColliderParents;
     use crate::physics::tests::{cloth_fixture, far_parents, identity_with_x, vertex, vertex_bytes, words};
 
     #[test]
@@ -628,7 +642,8 @@ mod tests {
                 if lap {
                     assert!(forward > 24.0 && height > 0.0, "{case}: hem is not over the thighs");
                 } else {
-                    assert_eq!(points[9], [8.0, -31.0, 0.0], "{case}: skirt does not hang down");
+                    // Lying, the cloth falls toward the ground too.
+                    assert!(forward == 8.0 && height <= -31.0, "{case}: skirt does not hang down: {:?}", points[9]);
                 }
             };
             skirt.initialize_with_pose(&palettes, Some(parents)).unwrap();
@@ -702,10 +717,10 @@ mod tests {
         );
     }
 
-    /// The skirt takes the soft push out of the skin in proportion to its links from the pins: none for the row next to them,
-    /// all from the skin hold's `rows` rows on, and everything that no link reaches.
+    /// The body shapes hold the skirt at a distance that grows with its links from the pins: the least for the row next to them,
+    /// all of it from the skin hold's `rows` rows on, and for everything that no link reaches.
     #[test]
-    fn the_rows_next_to_the_pins_take_none_of_the_soft_skin_push() {
+    fn the_rows_next_to_the_pins_keep_the_least_distance_from_the_body() {
         let vertex = |dynamic_weight| SourceVertex {
             position: [0.0; 3],
             normal: [0.0, 1.0, 0.0],
@@ -723,9 +738,9 @@ mod tests {
         reversed.reverse();
         let expected = [0.0, 0.0, 1.0 / rows, 2.0 / rows, 1.0, 1.0, 1.0];
         for links in [&pairs, &reversed] {
-            let shares = skin_shares(&vertices, links, rows);
+            let shares = skin_shares(&rows_from_pins(&vertices, links).0, rows);
             for (index, (share, expected)) in shares.iter().zip(expected).enumerate() {
-                assert!((share - expected).abs() < 1e-6, "point {index} takes {share} of the push, not {expected}");
+                assert!((share - expected).abs() < 1e-6, "point {index} keeps {share} of the distance, not {expected}");
             }
         }
     }

@@ -13,7 +13,7 @@ use super::volumes::{bounds_of, contains, exit, slide, within};
 use super::{
     Bounds, ColliderWorld, Contact, MAX_SHAPES, MAX_VOLUMES, NO_SHAPE, PAIRS_HINT, Points, ROUNDS, Shape, settle, slots,
 };
-use crate::physics::body_skin::GarmentSkin;
+use crate::physics::cover::{Coverage, Sheet};
 
 /// What a garment's coming stages can touch, found once by [`Garment::begin`]: the shapes (at the start and the end of the
 /// update) and the pairs of a shape and a point within reach of it, and the room volumes near the garment with the points within
@@ -44,11 +44,11 @@ pub(crate) struct Garment {
     /// Static friction of this garment's contacts ([`Contact`]).
     stick: f32,
     friction: f32,
-    /// The hold outside the skin of the body mesh, if this garment has one, and the lists of its points against that skin.
+    /// The hold outside the skin of the body mesh, if this garment has one, and the skin it covers.
     skin: Option<SkinHold>,
-    lists: GarmentSkin,
-    /// Per point: how much of the soft push out of the body it takes (1 where the list is short), see [`SkinHold::tightness`].
-    /// A faded point is still held out to the gap its authored pose leaves ([`Self::fit_skin_padding`]).
+    cover: Coverage,
+    /// Per point: how much of its contact distance the body shapes hold it at (1 where the list is short), see
+    /// [`SkinHold::tightness`].
     share: Vec<f32>,
     /// Bit `slot` set: the body capsule `slot` holds a pinned point of this garment (the capsule inflated by its radius, at the
     /// garment's first update). Found by the first `begin` of a garment that has the pins ([`Contact::pins`]) and kept: `None`
@@ -83,7 +83,7 @@ impl Garment {
             stick: 0.0,
             friction: 0.0,
             skin: None,
-            lists: GarmentSkin::default(),
+            cover: Coverage::default(),
             share: Vec::new(),
             pinned: None,
             settled: 0.0,
@@ -156,8 +156,8 @@ impl Garment {
 
     /// Start of the stages of the garment in this update: finds what they can touch in `world`. `helpers` are the garment's own
     /// shapes at the start and the end of the update (the dress's thigh and hip colliders); `points` are where the loose points
-    /// are now; `share` is per point how much of the push out of the body's skin it takes (1 where the list is short, and for
-    /// all of the hair: see `skin_shares` for the dress). Costs one pass over the points per shape and volume near them; the
+    /// are now; `share` is per point how much of its contact distance the body shapes hold it at (1 where the list is short, and
+    /// for all of the hair: see `skin_shares` for the dress). Costs one pass over the points per shape and volume near them; the
     /// stages then test only the pairs found.
     #[expect(
         clippy::too_many_arguments,
@@ -196,9 +196,6 @@ impl Garment {
             self.pinned = Some(held_by_pins(&world.current[..world.body.len()], points, loose));
         }
         let excluded = self.pinned.map_or(0, |held| held & world.derivable);
-        if let (Some(_), Some(skin)) = (contact.skin, world.skin.as_ref()) {
-            skin.prepare(&mut self.lists, points, loose);
-        }
         let reach = (0..points.len()).filter(|&i| loose[i]).fold(0.0_f32, |reach, i| reach.max(radius[i]));
         let own = world
             .body
@@ -273,11 +270,11 @@ impl Garment {
         }
     }
 
-    /// The solid skin contact may keep some of the authored clearance, even where the soft hold is faded near the
-    /// seam. Do not push a point farther out along the normal than its pose would have carried it.
-    pub(crate) fn fit_skin_padding(&mut self, rigid: &[Vec3], radii: &[f32]) {
-        if let Some(skin) = self.skin {
-            self.lists.fit_padding(rigid, radii, &self.share, skin.offset.max(0.0));
+    /// Brings the skin that the garment `sheet` covers to the pose of this update, if the garment holds outside the skin. Call
+    /// after [`begin`](Self::begin); the first call finds which skin that is.
+    pub(crate) fn cover(&mut self, world: &ColliderWorld, sheet: Sheet<'_>) {
+        if let (Some(_), Some(skin)) = (self.skin, world.skin.as_ref()) {
+            self.cover.prepare(skin, sheet);
         }
     }
 
@@ -303,7 +300,7 @@ impl Garment {
         let Points { points, previous, radius, .. } = set;
         let lengths = world.lengths;
         let shapes = &self.shapes[..self.shapes.partition_point(|&(_, point)| point < points.len())];
-        if shapes.is_empty() && self.volumes.is_empty() && self.skin.is_none() && surface.is_none() {
+        if shapes.is_empty() && self.volumes.is_empty() && self.cover.len() == 0 && surface.is_none() {
             return false;
         }
         if !shapes.is_empty() && self.at_alpha != Some(alpha) {
@@ -411,52 +408,20 @@ impl Garment {
             }
             cursor = end;
         }
-        // The skinned body mesh, after the shapes: a point still inside the skin is brought out along the normal of its
-        // plane, unless the room cuts the push.
+        // The skin after the shapes: the cloth over each vertex is brought straight out of it, as far as the room lets each corner
+        // go. It does not slide along the room: the cloth she sits on would be driven to and fro over the floor.
         if let Some(hold) = self.skin {
-            let count = points.len();
-            for (i, centre, normal, padding) in self.lists.planes().take_while(|&(i, ..)| i < count) {
-                let gap = math::dot(math::sub(points[i], centre), normal);
-                let depth = hold.offset + radius[i] - gap;
-                if depth > lengths.skin_push {
-                    continue;
+            for index in 0..self.cover.len() {
+                let Some(lift) = self.cover.lift(index, points, hold.offset, &lengths) else { continue };
+                for (&corner, &step) in lift.corners.iter().zip(&lift.steps).filter(|&(_, &step)| step > 0.0) {
+                    let push = math::scale(lift.normal, step);
+                    let slid = allowed(corner, points[corner], push, radius[corner]);
+                    dropped += u64::from(slid != push);
+                    let cut = (0..3).filter(|&axis| slid[axis] != push[axis]);
+                    let free = cut.fold(1.0_f32, |free, axis| free.min(slid[axis] / push[axis])).max(0.0);
+                    points[corner] = math::add(points[corner], math::scale(push, free));
+                    settle(points[corner], &mut previous[corner], lift.normal, free * step, self.stick, self.friction);
                 }
-                let share = self.share.get(i).copied().unwrap_or(1.0);
-                // The authored padding is not kept against a room volume: a point squeezed between a thigh and a mattress is
-                // pushed sideways along the mattress by one plane and back by the next (a shake), and the room cuts the rest.
-                let faded = depth * share;
-                let padded = padding + radius[i] - gap;
-                let mut depth = if padded > faded
-                    && !slots(near[i])
-                        .any(|slot| contains(volumes[live[slot]].bounds(cloth), radius[i] + lengths.skin, points[i]))
-                {
-                    padded
-                } else {
-                    faded
-                };
-                if depth <= lengths.skin_deadband {
-                    continue;
-                }
-                let mut push = math::scale(normal, depth);
-                let mut fits = allowed(i, points[i], push, radius[i]) == push;
-                if !fits && depth > faded {
-                    // A blocked clearance is optional; the ordinary body contact can still fit.
-                    depth = faded;
-                    if depth <= lengths.skin_deadband {
-                        dropped += 1;
-                        continue;
-                    }
-                    push = math::scale(normal, depth);
-                    fits = allowed(i, points[i], push, radius[i]) == push;
-                }
-                // The room wins: a push it cuts is dropped, not half done (a point caught between the skin and a surface
-                // would be shoved back and forth).
-                if !fits {
-                    dropped += 1;
-                    continue;
-                }
-                points[i] = math::add(points[i], push);
-                settle(points[i], &mut previous[i], normal, depth, self.stick, self.friction);
                 moved += 1;
             }
         }
@@ -504,25 +469,42 @@ mod tests {
     use super::*;
     use openosaka_content::physics::ClothProfile;
 
-    #[test]
-    fn a_blocked_dress_clearance_does_not_discard_a_body_contact_that_fits() {
-        let surface = [[-10.0, -10.0, -10.0], [10.0, 0.0, 10.0]];
-        for (volumes, start, expected) in
-            [([].as_slice(), 2.0, -1.0), ([surface].as_slice(), 2.0, 0.5), ([surface].as_slice(), 0.5, 0.5)]
-        {
-            let mut world = ColliderWorld::synthetic(&[], volumes, BASE_ACTOR_REFERENCE);
-            let mut garment = Garment::new();
-            let mut points = [[0.0, start, 0.0]];
-            let mut previous = points;
-            let radius = [0.0];
-            let mut contact = Contact::of(&ClothProfile::skirt(), BASE_GARMENT_REFERENCE);
-            contact.skin = Some(SkinHold { offset: 1.0, rows: 1.0, tightness: 0.0 });
-            garment.begin(&world, contact, None, &points, &radius, &[true], &[0.5]);
-            garment.lists = GarmentSkin::single_plane([0.0; 3], [0.0, -1.0, 0.0]);
-            garment.fit_skin_padding(&[[0.0, -1.0, 0.0]], &radius);
+    /// A flat triangle of cloth, 60 units wide and centred on `start`, over a body vertex at the origin that faces up: how high it
+    /// is after `rounds` projections with nothing else around but `volumes`.
+    fn over_the_skin(start: Vec3, volumes: &[Bounds], rounds: usize) -> f32 {
+        let mut world = ColliderWorld::synthetic(&[], volumes, BASE_ACTOR_REFERENCE);
+        let mut garment = Garment::new();
+        let mut points = [[-30.0, 0.0, -15.0], [30.0, 0.0, -15.0], [0.0, 0.0, 30.0]].map(|off| math::add(start, off));
+        let mut previous = points;
+        let radius = [0.0; 3];
+        let mut contact = Contact::of(&ClothProfile::skirt(), BASE_GARMENT_REFERENCE);
+        contact.skin = Some(SkinHold { offset: 1.0, rows: 1.0, tightness: 0.0 });
+        garment.begin(&world, contact, None, &points, &radius, &[true; 3], &[]);
+        garment.cover = Coverage::single([0.0; 3], [0.0, 1.0, 0.0], [0, 1, 2], 10.0);
+        for _ in 0..rounds {
             garment.project(&mut world, Points { points: &mut points, previous: &mut previous, radius: &radius }, 1.0);
-
-            assert_eq!(points[0][1], expected, "start {start}, room: {volumes:?}");
         }
+        points.iter().map(|point| point[1]).sum::<f32>() / 3.0
+    }
+
+    /// Cloth that crossed the body comes back on the side it covers, without being flung there; cloth outside it, or no longer
+    /// over the skin, is left alone, and the room cuts the push.
+    #[test]
+    fn cloth_inside_the_body_comes_out_on_the_side_it_covers() {
+        for (case, start, rounds, expected) in [
+            ("just inside", [0.0, -1.0, 0.0], 4, 1.0),
+            ("through to the far side", [0.0, -12.0, 0.0], 12, 1.0),
+            ("outside", [3.0, 4.0, 0.0], 4, 4.0),
+            ("slid aside", [80.0, -2.0, 0.0], 4, -2.0),
+            ("the far side of the body", [0.0, -40.0, 0.0], 4, -40.0),
+        ] {
+            let found = over_the_skin(start, &[], rounds);
+            assert!((found - expected).abs() < 0.05, "{case}: at {found}, not {expected}");
+        }
+        let first = over_the_skin([0.0, -12.0, 0.0], &[], 1);
+        assert!(first < -8.0, "one projection moves it a little, not the whole way: {first}");
+        let ceiling = [[-50.0, 0.5, -50.0], [50.0, 60.0, 50.0]];
+        let held = over_the_skin([0.0, -2.0, 0.0], &[ceiling], 8);
+        assert!(held > -2.0 && held <= 0.5, "the room wins: {held}");
     }
 }

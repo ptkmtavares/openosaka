@@ -8,6 +8,7 @@
 pub(crate) mod body_skin;
 mod cloth;
 pub(crate) mod colliders;
+mod cover;
 mod hair;
 mod hair_face;
 mod helper_colliders;

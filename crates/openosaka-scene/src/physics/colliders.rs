@@ -52,21 +52,14 @@ const TRAVEL_FRACTION: f32 = fraction(4.0, BASE_ACTOR_REFERENCE);
 /// How far inside a room volume a body push may leave a point before it counts as an intrusion: a push cut at the face ends on
 /// it, up to the rounding of the arithmetic. 0.01 units on the base actor.
 const INTRUDED_SLACK_FRACTION: f32 = fraction(0.01, BASE_ACTOR_REFERENCE);
-/// A point less than this inside the offset is left: the weighted plane moves a little with the neighbours a point keeps, and a
-/// push for every such move would shake a dress at rest. 0.1 units on the base actor.
-const BODY_SKIN_DEADBAND_FRACTION: f32 = fraction(0.1, BASE_ACTOR_REFERENCE);
-/// Deepest inside the skin a point is still brought out from in one substep: deeper than that it is behind the body (dragged
-/// across by its links) and is left, not yanked through it. 12 units on the base actor.
+/// Farthest the skin of the body pushes the cloth over it in one stage. 12 units on the base actor.
 const BODY_SKIN_PUSH_FRACTION: f32 = fraction(12.0, BASE_ACTOR_REFERENCE);
 /// How far under the top face of a room volume a point still counts as resting on it: the cloth caught at the lip of a bed that
 /// a body sits at is lifted onto the top, not thrown over the side face it is nearer to (see `exit`). 3 units on the base actor.
 const SUPPORT_REACH_FRACTION: f32 = fraction(3.0, BASE_ACTOR_REFERENCE);
-/// A body vertex farther than this from a dress point is not one of the point's nearest when they are chosen (`body_skin`). 10
-/// units on the base actor.
-const FIT_REACH_FRACTION: f32 = fraction(10.0, BASE_ACTOR_REFERENCE);
-/// A body vertex farther than this from a dress point does not count for its plane: the point is not at that surface. 6 units on
-/// the base actor.
-const CONTACT_REACH_FRACTION: f32 = fraction(6.0, BASE_ACTOR_REFERENCE);
+/// Farthest off the skin the cloth over a body vertex is looked for in the bind pose, and deepest inside the skin it is still
+/// brought out from (`cover`): the hem of a wide skirt still covers the thigh inside it. 20 units on the base actor.
+const COVER_REACH_FRACTION: f32 = fraction(20.0, BASE_ACTOR_REFERENCE);
 /// Root travel in one update above which a hair strand is carried along rather than dragged: the head walks about a unit per
 /// update, a relocation moves it tens. 6 units on the base actor.
 const CARRY_FRACTION: f32 = fraction(6.0, BASE_ACTOR_REFERENCE);
@@ -89,19 +82,15 @@ pub(crate) struct Lengths {
     /// How far outside a surface a contacted point rests.
     pub(crate) skin: f32,
     /// How far a point can travel in one update, at most.
-    travel: f32,
+    pub(super) travel: f32,
     /// How far inside a volume a body push may leave a point and not be an intrusion.
     intruded_slack: f32,
-    /// The push of the skin hold under which a point is left.
-    skin_deadband: f32,
-    /// The depth of the skin under which a point is pushed out of it.
-    skin_push: f32,
+    /// Farthest the skin pushes the cloth over it in one stage.
+    pub(super) skin_push: f32,
     /// How far under a top face a point rests on it.
     support_reach: f32,
-    /// Reach of the choice of the nearest body vertices.
-    pub(super) fit_reach: f32,
-    /// Reach of the plane of the skin.
-    pub(super) contact_reach: f32,
+    /// Reach of the search for the cloth over a body vertex, on both sides of the skin.
+    pub(super) cover_reach: f32,
     /// Travel of a hair root above which the strand is carried.
     pub(crate) carry: f32,
 }
@@ -113,11 +102,9 @@ impl Lengths {
             skin: SKIN_FRACTION * reference,
             travel: TRAVEL_FRACTION * reference,
             intruded_slack: INTRUDED_SLACK_FRACTION * reference,
-            skin_deadband: BODY_SKIN_DEADBAND_FRACTION * reference,
             skin_push: BODY_SKIN_PUSH_FRACTION * reference,
             support_reach: SUPPORT_REACH_FRACTION * reference,
-            fit_reach: FIT_REACH_FRACTION * reference,
-            contact_reach: CONTACT_REACH_FRACTION * reference,
+            cover_reach: COVER_REACH_FRACTION * reference,
             carry: CARRY_FRACTION * reference,
         }
     }
@@ -326,7 +313,7 @@ pub(crate) struct Points<'a> {
 }
 
 /// The shapes of the world: the body capsules, the room volumes, the skin of the body mesh, and the epoch they were refreshed
-/// at. Nothing here belongs to one garment: each garment keeps its own candidates, contact settings and skin lists in a
+/// at. Nothing here belongs to one garment: each garment keeps its own candidates, contact settings and coverage in a
 /// [`Garment`], which reads the world to begin an update and counts its contacts into it.
 pub(crate) struct ColliderWorld {
     nodes: Vec<PoseNodeId>,
@@ -344,7 +331,7 @@ pub(crate) struct ColliderWorld {
     /// Bit `slot` set: the body capsule `slot` has [`BodyShape::pins`].
     derivable: u32,
     stats: SecondaryStats,
-    /// The skinned body mesh the garments with a skin hold are held outside of (their lists are theirs: [`Garment`]).
+    /// The skinned body mesh the garments with a skin hold are held outside of (what each covers is its own: [`Garment`]).
     skin: Option<BodySkin>,
 }
 
@@ -511,11 +498,9 @@ mod tests {
             (l.skin, 0.1),
             (l.travel, 4.0),
             (l.intruded_slack, 0.01),
-            (l.skin_deadband, 0.1),
             (l.skin_push, 12.0),
             (l.support_reach, 3.0),
-            (l.fit_reach, 10.0),
-            (l.contact_reach, 6.0),
+            (l.cover_reach, 20.0),
             (l.carry, 6.0),
         ] {
             assert!(near(got, old), "{got} is not {old}");

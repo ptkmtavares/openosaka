@@ -104,7 +104,7 @@ pub struct HairDef {
 pub enum Class {
     /// A skirt: today's modern dress.
     Skirt,
-    /// A free garment (a ribbon): world gravity, no swing, no silhouette tether, no skin hold.
+    /// A free garment (a ribbon): world gravity, no drape, no swing, no silhouette tether, no skin hold.
     Free,
 }
 
@@ -134,6 +134,15 @@ pub struct Swing {
     pub sharpness: i32,
 }
 
+/// Hangs a garment from the pose: its loose points are drawn to where the hips and thighs carry them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drape {
+    /// Share of the way to that place a loose point is drawn in one update.
+    pub hold: f32,
+    /// How far the hem leans behind the body, as a share of the swing's offset.
+    pub lag: f32,
+}
+
 /// Holds the loose points within `distance` of the nearest body shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Silhouette {
@@ -143,12 +152,12 @@ pub struct Silhouette {
     pub rigid_near: f32,
 }
 
-/// Holds the garment outside the skinned body mesh.
+/// Holds the garment outside the skinned body mesh: each patch of cloth on the outside of the skin it covers in the bind pose.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SkinHold {
-    /// How far outside the skin a point is held, on top of its clearance (units).
+    /// How far outside the skin the cloth is held at most (units); cloth modelled closer is held closer.
     pub offset: f32,
-    /// How many links from the pins the garment takes to be pushed out of the skin in full.
+    /// How many links from the pins the body shapes hold the garment at their full distance (see `tightness`).
     pub rows: f32,
     /// How much closer to the body than their contact distance the shapes let the points next to the pins (units).
     pub tightness: f32,
@@ -199,6 +208,8 @@ pub struct ClothProfile {
     pub retain: f32,
     /// The force on the loose points.
     pub gravity: Gravity,
+    /// The rest the pose gives it; `None` leaves it to gravity, its links and its contacts.
+    pub drape: Option<Drape>,
     /// The oscillator of the garment as a whole; `None` leaves it to its links.
     pub swing: Option<Swing>,
     /// The tether to the body's silhouette; `None` for none.
@@ -314,6 +325,7 @@ mod tests {
         assert_eq!(parsed, skirt);
         let free = parse_profile(&serde_json::json!({"class": "free"}), "test").expect("free");
         assert_eq!((free.gravity, free.swing, free.silhouette, free.skin), (Gravity::World, None, None, None));
+        assert_eq!(free.drape, None);
         assert_eq!(free, ClothProfile::free());
     }
 
@@ -332,6 +344,7 @@ mod tests {
         refused(cloth(serde_json::json!({"passes": 1.5})), "passes");
         refused(cloth(serde_json::json!({"swing": {"wobble": 1}})), "wobble");
         refused(cloth(serde_json::json!({"skin": {"rows": 0}})), "rows");
+        refused(cloth(serde_json::json!({"drape": {"hold": 1.5}})), "hold");
         refused(PhysicsDef::parse(&serde_json::json!({"capsules": [{"from": "a"}]}), "test"), "to");
         refused(
             PhysicsDef::parse(&serde_json::json!({"capsules": [{"from": "a", "to": "b", "meets": ["x"]}]}), "t"),

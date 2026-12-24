@@ -2,13 +2,8 @@
 //!
 //! The analytic body shapes of [`super::colliders`] are fitted to the median skin, so the hips, the belly and the thighs
 //! swell past them while the actor walks, sits or turns, and a dress held at a shape sinks into the skin. The dress is
-//! therefore also held outside the actual skinned vertices of the body mesh near it: each loose point keeps its [`NEAR`]
-//! nearest body vertices (chosen once, when the dress first needs them), and an update skins only those, in the pose the
-//! drawn body is in. A point is pushed out along the normal of the distance-weighted plane of those vertices (found once per
-//! update, where the point stands when it begins) until it is [`super::colliders`]'s skin offset outside it.
-//! The garment's lists are chosen in its first update's pose and are refitted only if its point count changes.
-//!
-//! No allocation after the fit of a garment: the vertices, their skinned positions and the per-point lists are sized once.
+//! therefore also held outside the actual skinned vertices of the body mesh it covers ([`super::cover`]); this module reads the
+//! mesh and skins its vertices in the pose the drawn body is in.
 use crate::error::contract;
 use openosaka_core::math::{self, Mat4, Vec3};
 
@@ -26,17 +21,12 @@ use crate::{
 const BODY_MATERIAL_TYPE: u32 = 4;
 /// Bone lanes of a type4 vertex.
 const LANES: usize = 4;
-/// Body vertices a point keeps: the nearest ones, a few per bone, when the dress first needs them.
-pub(super) const NEAR: usize = 12;
-/// Of them at most this many on one bone.
-const PER_BONE: u8 = 2;
-/// Marks an unused entry of a point's list.
-const NO_VERTEX: usize = usize::MAX;
 
+/// A vertex of the body mesh in the bind pose.
 #[derive(Clone, Copy)]
-struct SkinVertex {
-    position: Vec3,
-    normal: Vec3,
+pub(super) struct SkinVertex {
+    pub(super) position: Vec3,
+    pub(super) normal: Vec3,
     weights: [f32; LANES],
     /// Slots of the bone table ([`BodySkin::nodes`]).
     bones: [u8; LANES],
@@ -48,8 +38,14 @@ impl SkinVertex {
         self.weights.iter().sum::<f32>() > 0.0
     }
 
+    /// A vertex on the first bone alone (tests).
+    #[cfg(test)]
+    pub(super) fn fixed(position: Vec3, normal: Vec3) -> Self {
+        Self { position, normal, weights: [1.0, 0.0, 0.0, 0.0], bones: [0; LANES] }
+    }
+
     /// The bone slot that carries the vertex the most.
-    fn dominant(&self) -> u8 {
+    pub(super) fn dominant(&self) -> u8 {
         let lane = (0..LANES).fold(0, |best, lane| if self.weights[lane] > self.weights[best] { lane } else { best });
         self.bones[lane]
     }
@@ -73,19 +69,6 @@ pub struct BodyMesh {
     pub triangles: Vec<[u32; 3]>,
     /// Per vertex: whether the dress ignores it (the arms: they are not part of the surface it is held outside of).
     pub ignored: Vec<bool>,
-}
-
-/// What one garment keeps of the skinned body vertices: the lists of its points, found when it first needs them. The garment owns
-/// it ([`super::colliders::Garment`]); [`BodySkin::prepare`] fills it.
-#[derive(Default)]
-pub(super) struct GarmentSkin {
-    /// The vertices some point keeps, and where they are this update (position and normal).
-    chosen: Vec<SkinVertex>,
-    skinned: Vec<(Vec3, Vec3)>,
-    /// Per point: indices into `chosen` ([`NO_VERTEX`] where it keeps fewer than [`NEAR`]).
-    near: Vec<[usize; NEAR]>,
-    /// Only the loose points that can reach skin this update, in point order.
-    planes: Vec<(usize, Vec3, Vec3, f32)>,
 }
 
 /// The skinned body vertices the dress is held outside of.
@@ -240,136 +223,25 @@ impl BodySkin {
         &self.nodes
     }
 
-    /// Makes the `garment` skin ready for an update of `points` (the `loose` ones touch the body): picks each loose point's
-    /// nearest body vertices the first time, or when the garment has a different number of points, then skins them and finds the
-    /// plane of every loose point (a vertex it keeps within the contact reach): once for the update, from where the point stands
-    /// now, not again in every substep. A point that has no plane when the update begins meets no skin in it.
-    pub(super) fn prepare(&self, garment: &mut GarmentSkin, points: &[Vec3], loose: &[bool]) {
-        if garment.near.len() != points.len() {
-            *garment = self.fit(points, loose);
-        }
-        for (skinned, vertex) in garment.skinned.iter_mut().zip(&garment.chosen) {
-            *skinned = skin(&self.palettes, vertex);
-        }
-        let reach = self.lengths.contact_reach;
-        garment.planes.clear();
-        for (index, point) in points.iter().enumerate() {
-            if loose[index]
-                && let Some((centre, normal)) = plane_at(garment, reach, index, *point)
-            {
-                garment.planes.push((index, centre, normal, f32::NEG_INFINITY));
-            }
-        }
+    /// The vertices a garment can cover: those with bone weights that the dress does not ignore.
+    pub(super) fn covered_vertices(&self) -> impl Iterator<Item = &SkinVertex> + '_ {
+        self.all.iter().filter(|vertex| vertex.weighs() && !self.ignored[usize::from(vertex.dominant())])
     }
 
-    fn fit(&self, points: &[Vec3], loose: &[bool]) -> GarmentSkin {
-        let eligible: Vec<_> = self
-            .all
-            .iter()
-            .enumerate()
-            .filter_map(|(index, vertex)| {
-                let bone = vertex.dominant();
-                (vertex.weighs() && !self.ignored[usize::from(bone)])
-                    .then(|| (index, skin(&self.palettes, vertex).0, bone))
-            })
-            .collect();
-        let mut slot_of = vec![NO_VERTEX; self.all.len()];
-        let mut garment = GarmentSkin::default();
-        let mut candidates: Vec<(f32, usize, u8)> = Vec::new();
-        let mut per_bone = vec![0_u8; self.nodes.len()];
-        for (index, point) in points.iter().enumerate() {
-            candidates.clear();
-            if loose[index] {
-                for &(vertex, position, bone) in &eligible {
-                    let away = math::sub(*point, position);
-                    let squared = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
-                    if squared < self.lengths.fit_reach * self.lengths.fit_reach {
-                        candidates.push((squared, vertex, bone));
-                    }
-                }
-                candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-            }
-            // The nearest vertices, at most `PER_BONE` of each bone: the dress rides the bones, so whichever part of the
-            // body a point ends up against, the vertex it meets is one of those it was nearest to on that bone.
-            per_bone.fill(0);
-            let mut list = [NO_VERTEX; NEAR];
-            let mut filled = 0;
-            for &(_, vertex, bone) in &candidates {
-                let bone = usize::from(bone);
-                if filled == NEAR || per_bone[bone] == PER_BONE {
-                    continue;
-                }
-                per_bone[bone] += 1;
-                if slot_of[vertex] == NO_VERTEX {
-                    slot_of[vertex] = garment.chosen.len();
-                    garment.chosen.push(self.all[vertex]);
-                }
-                list[filled] = slot_of[vertex];
-                filled += 1;
-            }
-            garment.near.push(list);
-        }
-        garment.skinned = vec![([0.0; 3], [0.0; 3]); garment.chosen.len()];
-        garment.planes = Vec::with_capacity(points.len());
-        garment
-    }
-}
-
-impl GarmentSkin {
-    /// A synthetic skin plane for testing its projection against the room.
-    #[cfg(test)]
-    pub(super) fn single_plane(centre: Vec3, normal: Vec3) -> Self {
-        Self { planes: vec![(0, centre, normal, f32::NEG_INFINITY)], ..Self::default() }
+    /// The triangles of the mesh in the bind pose.
+    pub(super) fn bind_triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        self.triangles.iter().map(|triangle| triangle.map(|index| self.all[index as usize].position))
     }
 
-    /// The active planes in ascending point order.
-    pub(super) fn planes(&self) -> impl Iterator<Item = (usize, Vec3, Vec3, f32)> + '_ {
-        self.planes.iter().copied()
+    /// The palettes of the bones as of the last [`refresh`](Self::refresh), by the slots of a vertex.
+    pub(super) fn palettes(&self) -> &[Mat4] {
+        &self.palettes
     }
 
-    /// Lets the solid contact keep, where the soft hold is faded (`shares` below 1), the signed space the authored dress leaves
-    /// outside the skin plane in this pose, at most `padding`: never farther out than the pose carries the point. Points without
-    /// a fitted floor keep the plain faded contact.
-    pub(super) fn fit_padding(&mut self, rigid: &[Vec3], radius: &[f32], shares: &[f32], padding: f32) {
-        for (i, centre, normal, floor) in &mut self.planes {
-            *floor = if shares[*i] < 1.0 {
-                (math::dot(math::sub(rigid[*i], *centre), *normal) - radius[*i]).min(padding)
-            } else {
-                f32::NEG_INFINITY
-            };
-        }
+    /// The lengths of the actor.
+    pub(super) fn lengths(&self) -> &Lengths {
+        &self.lengths
     }
-
-    /// Where point `index` of the garment, at `p`, stands against the skin: the unit normal of its plane and the distance of `p`
-    /// outside it (negative inside the body). The plane is the one [`BodySkin::prepare`] found for the point at the start of the
-    /// update (the skin does not move within it): only the distance is taken at `p`. `None` when the point has no plane.
-    #[cfg(test)]
-    pub(super) fn contact(&self, index: usize, p: Vec3) -> Option<(Vec3, f32)> {
-        let (_, centre, normal, _) = self.planes().find(|&(point, ..)| point == index)?;
-        let away = math::sub(p, centre);
-        Some((normal, math::dot(away, normal)))
-    }
-}
-
-/// The plane of point `index` of `garment` at `p`: through the vertices it keeps within `reach` (the contact reach), weighted by
-/// nearness (the nearest vertex alone would jump from plane to plane), as a point on it and its unit normal. `None` when none of
-/// them is within reach.
-fn plane_at(garment: &GarmentSkin, reach: f32, index: usize, p: Vec3) -> Option<(Vec3, Vec3)> {
-    let (mut total, mut centre, mut normal) = (0.0_f32, [0.0; 3], [0.0; 3]);
-    for &entry in garment.near.get(index)?.iter().filter(|&&entry| entry != NO_VERTEX) {
-        let (position, vertex_normal) = garment.skinned[entry];
-        let away = math::sub(p, position);
-        let squared = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
-        if squared < reach * reach {
-            let near = 1.0 - squared.sqrt() / reach;
-            let weight = near * near;
-            total += weight;
-            centre = math::add(centre, math::scale(position, weight));
-            normal = math::add(normal, math::scale(vertex_normal, weight));
-        }
-    }
-    let normal = math::normalize(normal, f32::EPSILON);
-    (total > 0.0 && normal != [0.0; 3]).then(|| (math::scale(centre, 1.0 / total), normal))
 }
 
 /// Calls `visit(position, lanes)` for every weighted vertex of the skinned (type4) submeshes of the actor `osaka` (only those of
@@ -547,9 +419,11 @@ fn fit_radii(
         .collect()
 }
 
-fn skin(palettes: &[Mat4], vertex: &SkinVertex) -> (Vec3, Vec3) {
+/// Where a vertex and its unit normal are under `palettes`.
+pub(super) fn skin(palettes: &[Mat4], vertex: &SkinVertex) -> (Vec3, Vec3) {
     let (mut position, mut normal) = ([0.0; 3], [0.0; 3]);
-    for lane in 0..LANES {
+    // Most vertices hang from one or two bones.
+    for lane in (0..LANES).filter(|&lane| vertex.weights[lane] != 0.0) {
         let palette = &palettes[usize::from(vertex.bones[lane])];
         let weight = vertex.weights[lane];
         position = math::add(position, math::scale(math::transform_position(vertex.position, palette), weight));
@@ -728,26 +602,6 @@ mod tests {
         assert_eq!(positions, [[1.0, 0.0, 0.0]]);
     }
 
-    /// A skin of two clusters of vertices, 100 units apart, on one bone that does not move.
-    fn two_clusters() -> BodySkin {
-        let vertex = |x: f32, y: f32| SkinVertex {
-            position: [x, y, 0.0],
-            normal: [0.0, 0.0, 1.0],
-            weights: [1.0, 0.0, 0.0, 0.0],
-            bones: [0; LANES],
-        };
-        let all: Vec<SkinVertex> =
-            [0.0, 100.0].into_iter().flat_map(|x| (0..6).map(move |y| vertex(x, y as f32))).collect();
-        BodySkin {
-            nodes: vec![PoseNodeId::for_test(0)],
-            palettes: vec![math::IDENTITY],
-            all,
-            triangles: Vec::new(),
-            ignored: vec![false],
-            lengths: Lengths::of(BASE_ACTOR_REFERENCE),
-        }
-    }
-
     /// The skeleton `spine -> shoulder -> arm -> hand -> {finger, thumb}`: a capsule that names the shoulder and the arm leaves out the
     /// skin of the hand, the finger and the thumb too, and nothing above or beside the limb.
     #[test]
@@ -774,75 +628,6 @@ mod tests {
         assert_eq!(vertex.weights, [0.75, 0.25, 0.0, 0.0]);
         assert_eq!(vertex.bones[..2], [9, 7]);
         assert!(vertex.weighs());
-    }
-
-    /// The x of the vertices the points of `garment` keep.
-    fn kept(garment: &GarmentSkin) -> Vec<f32> {
-        garment
-            .near
-            .iter()
-            .flatten()
-            .filter(|&&entry| entry != NO_VERTEX)
-            .map(|&entry| garment.chosen[entry].position[0])
-            .collect()
-    }
-
-    #[test]
-    fn two_garments_of_the_same_size_keep_their_own_nearest_vertices() {
-        let skin = two_clusters();
-        let loose = [true; 3];
-        let (mut one, mut two) = (GarmentSkin::default(), GarmentSkin::default());
-        skin.prepare(&mut one, &[[1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [1.0, 2.0, 1.0]], &loose);
-        skin.prepare(&mut two, &[[99.0, 0.0, 1.0], [99.0, 1.0, 1.0], [99.0, 2.0, 1.0]], &loose);
-        let (first, second) = (kept(&one), kept(&two));
-        assert!(!first.is_empty() && first.iter().all(|&x| x == 0.0), "the first keeps the near cluster: {first:?}");
-        assert!(
-            !second.is_empty() && second.iter().all(|&x| x == 100.0),
-            "the second keeps the far cluster: {second:?}"
-        );
-        // Preparing again fits nothing: the lists stay where they are, and the other garment's with them.
-        skin.prepare(&mut one, &[[1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [1.0, 2.0, 1.0]], &loose);
-        assert_eq!(kept(&two), second);
-    }
-
-    /// The plane of a point is found once, where the point stands when the update begins: the distance is then taken wherever the
-    /// point is in the substeps of the update, against that plane, and a point that began out of reach has none to meet.
-    #[test]
-    fn a_point_meets_the_plane_it_had_when_the_update_began() {
-        let skin = two_clusters();
-        let (near, far) = ([1.0, 2.0, 1.0], [50.0, 2.0, 1.0]);
-        let mut garment = GarmentSkin::default();
-        skin.prepare(&mut garment, &[near, far], &[true; 2]);
-        let stands = |p: Vec3, expected: f32, what: &str| {
-            let (normal, gap) = garment.contact(0, p).expect(what);
-            assert!(
-                normal[0].abs() < 1e-4 && normal[1].abs() < 1e-4 && (normal[2] - 1.0).abs() < 1e-4,
-                "{what}: {normal:?}"
-            );
-            assert!((gap - expected).abs() < 1e-4, "{what}: {gap} against {expected}");
-        };
-        stands(near, 1.0, "outside the plane by its distance");
-        stands([30.0, 9.0, 0.25], 0.25, "the same plane, wherever the point has moved to");
-        stands([1.0, 2.0, -2.0], -2.0, "and inside it by a negative distance");
-        assert_eq!(garment.contact(1, near), None, "no plane for a point that began beyond the reach");
-        assert_eq!(garment.contact(2, near), None, "no point, no plane");
-        assert_eq!(GarmentSkin::default().contact(0, near), None, "no lists, no plane");
-    }
-
-    /// Where the soft hold is faded, the contact floor is the signed room the authored pose leaves outside the plane, at most the
-    /// padding: a pose already inside the plane is not pushed out to it, and a point the hold still owns gets no floor.
-    #[test]
-    fn a_faded_point_keeps_only_the_room_its_authored_pose_leaves() {
-        let skin = two_clusters();
-        let points = [[1.0, 1.0, 1.0], [1.0, 2.0, 1.0], [1.0, 3.0, 1.0]];
-        let mut garment = GarmentSkin::default();
-        skin.prepare(&mut garment, &points, &[true; 3]);
-        let rigid = [[1.0, 1.0, -1.0], [1.0, 2.0, 5.0], [1.0, 3.0, 5.0]];
-        garment.fit_padding(&rigid, &[0.5; 3], &[0.0, 0.0, 1.0], 2.0);
-        let floors: Vec<f32> = garment.planes().map(|(.., floor)| floor).collect();
-        assert!((floors[0] + 1.5).abs() < 1e-4, "inside the plane, the floor stays inside: {floors:?}");
-        assert!((floors[1] - 2.0).abs() < 1e-4, "outside, at most the padding: {floors:?}");
-        assert_eq!(floors[2], f32::NEG_INFINITY, "the hold owns this point");
     }
 
     /// A bone whose segment runs 10 units up the y axis: ten vertices it carries (the most) at distances 1 to 10 from it, one
