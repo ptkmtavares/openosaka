@@ -141,10 +141,7 @@ impl<'source> AutonomousScene<'source> {
         let epoch = self.epoch;
         let view = overlay_view();
         let projection = overlay_projection(overlay.viewport);
-        let camera = OverlayCamera {
-            pv_rows: shader_rows(&math::multiply(&view, &projection)),
-            projection_rows: shader_rows(&projection),
-        };
+        let camera = OverlayCamera::of(overlay.viewport);
         let root = overlay.tv_root;
         let root_translation = translation(root[0], root[1], 0.0);
         // The sprite needs its CLOTHR texture; names absent from the catalog are not drawn.

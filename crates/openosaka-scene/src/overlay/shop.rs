@@ -2,10 +2,9 @@
 //! `TVANIMATETEXTURE` and `MONEYDIAL` pose under the TV root, plus the candidate display of
 //! `00426090`, with its own orthographic camera (100 HGM units per client pixel) after the room.
 use crate::scene::{
-    Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, Mat4,
-    ModelAsset, NodeReference, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedLight, PreparedScene,
-    QueuePass, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, VertexSource, math, primitive,
-    shader_rows,
+    Asset, AutonomousScene, BALLOON_VERTEX_BYTES, CachedClip, ClipGroup, ContentStore, GeneratedModel, IDENTITY_UV,
+    Mat4, ModelAsset, NodeReference, PoseState, PreparedDraw, PreparedLight, PreparedScene, QueuePass, SceneAssets,
+    SceneError, ShaderFamily, TextureLoader, UV_BYTES, UiKind, VertexSource, math, primitive, shader_rows,
 };
 use crate::{Catalog, PreparedCard, ShopCardFace};
 use openosaka_rules::tables::OverlayLightDef;
@@ -159,8 +158,6 @@ const CLOTH_SPRITE_NODE: &str = "clothSpriteImageShape";
 const CLOTH_SHADOW_NODE: &str = "clothShadowShape1";
 /// Parts absent from every captured frame of the non-clothing candidates (`ArrowShape`).
 const ALWAYS_HIDDEN_NODES: [&str; 1] = ["ArrowShape"];
-/// UV transform rows of an untransformed texture.
-const IDENTITY_UV: [[f32; 4]; 2] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
 
 /// Overlay camera rows: `c4..c7` = `V*P` and `c8..c11` = `P` (row-vector memory layout).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -169,6 +166,17 @@ pub struct OverlayCamera {
     pub pv_rows: [[f32; 4]; 4],
     /// Projection rows (`c8..c11`).
     pub projection_rows: [[f32; 4]; 4],
+}
+
+impl OverlayCamera {
+    /// The overlay camera of a canvas of `viewport` UI pixels.
+    pub(crate) fn of(viewport: (u32, u32)) -> Self {
+        let projection = overlay_projection(viewport);
+        Self {
+            pv_rows: shader_rows(&math::multiply(&overlay_view(), &projection)),
+            projection_rows: shader_rows(&projection),
+        }
+    }
 }
 
 /// Shop state of the overlay models attached to a scene.

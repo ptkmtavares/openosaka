@@ -3,7 +3,7 @@ use super::{
     PreparedDraw, PreparedLight, ResolvedSceneQueue, SceneAssets, SceneError, ShaderFamily, SubmeshDef, contract,
     primitive, shader_family, strip_instance_suffix,
 };
-use crate::scene::PreparedModLight;
+use crate::scene::{IDENTITY_UV, PreparedModLight};
 
 /// Sort key of a draw: context slot, secondary pass, depth bucket, queue position, submesh (the draw order of the source
 /// queues).
@@ -279,10 +279,6 @@ struct TextureBinding<'source> {
     uv_rows: [[f32; 4]; 2],
 }
 
-/// Texture-coordinate transform of every queued draw: the identity. Source: CONFIRMED live, all 81 UV owners equal the
-/// `00467e50` constructor defaults (translation 0, angle 0, scale 1).
-const UNIT_UV: [[f32; 4]; 2] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
-
 /// The texture binding of one submesh: its HGM resource, an appearance override of the wardrobe, or `WHITETEX` for a
 /// material without a texture.
 fn texture_binding<'source>(
@@ -308,7 +304,7 @@ fn texture_binding<'source>(
                 assets.assets[asset_index].name, material.name
             ))
         })?;
-        return Ok(TextureBinding { name: None, frame: 0, frame_id: white, uv_rows: UNIT_UV });
+        return Ok(TextureBinding { name: None, frame: 0, frame_id: white, uv_rows: IDENTITY_UV });
     };
     let resource_asset = &assets.assets[resource_asset_index];
     let resource = resource_asset.resources.get(resource_index).ok_or_else(|| {
@@ -330,7 +326,7 @@ fn texture_binding<'source>(
                 resource_asset.name, material.name
             ))
         })?;
-        return Ok(TextureBinding { name: Some(filename), frame: 0, frame_id, uv_rows: UNIT_UV });
+        return Ok(TextureBinding { name: Some(filename), frame: 0, frame_id, uv_rows: IDENTITY_UV });
     }
     let source_texture = resource_asset.model.textures.get(resource_index).ok_or_else(|| {
         contract(format!(
@@ -359,5 +355,10 @@ fn texture_binding<'source>(
             resource_asset.name, material.name, resource.name
         )));
     };
-    Ok(TextureBinding { name: Some(resource.name.as_str()), frame, frame_id: resource.frames[frame], uv_rows: UNIT_UV })
+    Ok(TextureBinding {
+        name: Some(resource.name.as_str()),
+        frame,
+        frame_id: resource.frames[frame],
+        uv_rows: IDENTITY_UV,
+    })
 }

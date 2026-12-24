@@ -39,9 +39,9 @@ pub use autonomous::{AutonomousScene, ClothShape, ClothView};
 pub use frame_vec::FrameVec;
 pub(crate) use frame_vec::{FramePool, IN_FLIGHT};
 pub(crate) use prepared::{
-    BALLOON_VERTEX_BYTES, DRAWS_PER_QUEUED_HINT, GENERATED_VERTEX_STRIDE, GeneratedModel, NEXT_SCENE_PRODUCER_ID,
-    PALETTE_ROWS_PER_QUEUED_HINT, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST, PRIMITIVE_TRIANGLE_STRIP, RetainedUi,
-    SpeechAnchor, UV_BYTES, UiKind, shader_family, shader_rows,
+    BALLOON_VERTEX_BYTES, DRAWS_PER_QUEUED_HINT, GENERATED_VERTEX_STRIDE, GeneratedModel, IDENTITY_UV,
+    NEXT_SCENE_PRODUCER_ID, PALETTE_ROWS_PER_QUEUED_HINT, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
+    PRIMITIVE_TRIANGLE_STRIP, RetainedUi, SpeechAnchor, UV_BYTES, UiKind, shader_family, shader_rows,
 };
 pub use prepared::{
     BlendQueueId, MAX_MOD_LIGHTS, ModLights, PreparedCard, PreparedDraw, PreparedLight, PreparedModLight,

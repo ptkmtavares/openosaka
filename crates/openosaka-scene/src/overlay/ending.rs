@@ -8,9 +8,8 @@ use crate::Catalog;
 use crate::scene::BlendQueueId;
 use crate::scene::{
     AutonomousScene, CachedClip, CameraMatrices, ClipGroup, FAR_PLANE, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
-    OverlayCamera, PRIMITIVE_TRIANGLE_STRIP, PoseState, PreparedDraw, PreparedScene, QUEUE_BUCKET_COUNT, QueuePass,
-    SOURCE_EPSILON, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, VertexSource, contract,
-    depth_bucket, math, shader_rows,
+    OverlayCamera, PoseState, PreparedDraw, PreparedScene, QUEUE_BUCKET_COUNT, QueuePass, SOURCE_EPSILON, SceneAssets,
+    SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, contract, depth_bucket, math,
 };
 use std::sync::LazyLock;
 
@@ -403,10 +402,7 @@ impl<'source> AutonomousScene<'source> {
         let epoch = self.epoch;
         let view = tv_overlay::overlay_view();
         let projection = tv_overlay::overlay_projection(overlay.viewport);
-        let camera = OverlayCamera {
-            pv_rows: shader_rows(&math::multiply(&view, &projection)),
-            projection_rows: shader_rows(&projection),
-        };
+        let camera = OverlayCamera::of(overlay.viewport);
         let mut queued_credits = 0_u64;
 
         // Smoke (main pass): one SMOKE mesh draw per particle under the smoke camera, the camera as it stood when callback
@@ -547,55 +543,19 @@ fn push_mask<'source>(
     queue_sequence: u64,
     draws: &mut Vec<PreparedDraw<'source, 'source>>,
 ) -> Result<(), SceneError> {
-    let model = &*MASK;
     let world = math::IDENTITY;
     let matrix = math::multiply(&math::multiply(&world, view), projection);
     let (_, white) = tv_overlay::texture_index(assets, "WHITETEX")?;
     let pass = if alpha == 1.0 { QueuePass::Primary } else { QueuePass::Secondary };
     draws.push(PreparedDraw {
         queue_sequence,
-        blend_queue_id: None,
-        material_sequence: 0,
         context_slot: 1,
         pass,
         bucket: depth_bucket(view[14], INDICATOR_FAR, INDICATOR_BUCKETS, pass)?,
-        source_mesh_name: &model.mesh.name,
-        source_transform_name: MASK_NODE,
-        asset_index: usize::MAX,
-        mesh_index: 0,
-        submesh_index: 0,
-        geometry_index: 0,
-        material_index: 0,
-        mesh: &model.mesh,
-        submesh: &model.submesh,
-        geometry: &model.geometry,
-        material: &model.material,
-        primitive_type: PRIMITIVE_TRIANGLE_STRIP,
-        first_index: 0,
-        index_count: model.geometry.index_count,
-        vertex_count: MASK_VERTICES as u32,
-        primitive_count: MASK_VERTICES as u32 - 2,
-        vertex_source: VertexSource::Model,
-        cloth_index: None,
-        shader_family: ShaderFamily::OverlayFlat,
-        depth_write: false,
-        texture_resource_name: None,
-        texture_frame: 0,
-        texture_frame_id: white,
-        matrix_register_base: 0,
-        matrix_rows: shader_rows(&matrix),
-        perspective_projection: false,
-        world,
-        palette_rows: 0..0,
         material_rgba: [0.0, 0.0, 0.0, alpha],
-        material_extra: None,
-        source_flags: [0; 3],
-        ambient: [0.0; 4],
-        uv_rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]],
         light_index: 1,
-        object_light_position: [0.0; 4],
         generated: true,
-        balloon_tip: None,
+        ..MASK.draw(MASK_NODE, world, &matrix, white)
     });
     Ok(())
 }

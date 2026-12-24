@@ -5,8 +5,7 @@ use crate::SceneError;
 use crate::camera::CameraMatrices;
 use crate::overlay::shop::{OverlayCamera, UNITS_PER_PIXEL, overlay_projection, overlay_view};
 use crate::scene::{
-    AutonomousScene, BlendQueueId, GENERATED_VERTEX_STRIDE, GeneratedModel, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw,
-    QueuePass, ShaderFamily, SpeechAnchor, VertexSource, shader_rows,
+    AutonomousScene, BlendQueueId, GENERATED_VERTEX_STRIDE, GeneratedModel, PreparedDraw, SpeechAnchor, VertexSource,
 };
 use openosaka_core::math::{self, Mat4};
 use std::sync::LazyLock;
@@ -46,15 +45,6 @@ pub(in crate::scene) fn world(anchor: &SpeechAnchor, viewport: (u32, u32)) -> Ma
     world[13] = bottom * UNITS_PER_PIXEL;
     world[14] = DEPTH;
     world
-}
-
-/// The overlay camera of a canvas of `viewport` UI pixels.
-fn camera(viewport: (u32, u32)) -> OverlayCamera {
-    let projection = overlay_projection(viewport);
-    OverlayCamera {
-        pv_rows: shader_rows(&math::multiply(&overlay_view(), &projection)),
-        projection_rows: shader_rows(&projection),
-    }
 }
 
 /// The balloon that shows.
@@ -113,52 +103,12 @@ impl<'source> AutonomousScene<'source> {
         let anchor = SpeechAnchor { point: [x, y], size: [image.width as f32, image.height as f32] };
         let world = world(&anchor, speech.viewport);
         let matrix = math::multiply(&math::multiply(&world, &overlay_view()), &overlay_projection(speech.viewport));
-        let model = &*QUAD;
         let draw = PreparedDraw {
-            queue_sequence: 0,
             blend_queue_id: Some(BlendQueueId::Speech(speech.frame)),
-            material_sequence: 0,
-            context_slot: 0,
-            pass: QueuePass::Secondary,
-            bucket: 0,
-            source_mesh_name: &model.mesh.name,
-            source_transform_name: "speech",
-            asset_index: usize::MAX,
-            mesh_index: 0,
-            submesh_index: 0,
-            geometry_index: 0,
-            material_index: 0,
-            mesh: &model.mesh,
-            submesh: &model.submesh,
-            geometry: &model.geometry,
-            material: &model.material,
-            primitive_type: PRIMITIVE_TRIANGLE_STRIP,
-            first_index: 0,
-            index_count: model.geometry.index_count,
-            vertex_count: model.geometry.vertex_count,
-            primitive_count: model.geometry.vertex_count - 2,
             vertex_source: VertexSource::Speech,
-            cloth_index: None,
-            shader_family: ShaderFamily::OverlayFlat,
-            depth_write: false,
             texture_resource_name: Some(speech.name),
-            texture_frame: 0,
-            texture_frame_id: speech.frame,
-            matrix_register_base: 0,
-            matrix_rows: shader_rows(&matrix),
-            perspective_projection: false,
-            world,
-            palette_rows: 0..0,
-            material_rgba: model.material.rgba,
-            material_extra: None,
-            source_flags: [0; 3],
-            ambient: [0.0; 4],
-            uv_rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]],
-            light_index: 0,
-            object_light_position: [0.0; 4],
-            generated: false,
-            balloon_tip: None,
+            ..QUAD.draw("speech", world, &matrix, speech.frame)
         };
-        Ok(Some(SpeechDraw { draw, anchor, viewport: speech.viewport, camera: camera(speech.viewport) }))
+        Ok(Some(SpeechDraw { draw, anchor, viewport: speech.viewport, camera: OverlayCamera::of(speech.viewport) }))
     }
 }

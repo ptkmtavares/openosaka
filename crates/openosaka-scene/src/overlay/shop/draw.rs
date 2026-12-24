@@ -2,8 +2,8 @@
 //! speech balloon.
 use super::stage::object_light;
 use super::{
-    BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, PRIMITIVE_TRIANGLE_STRIP, PreparedDraw, QueuePass,
-    SceneAssets, SceneError, ShaderFamily, UV_BYTES, VertexSource, math, primitive, shader_rows,
+    BALLOON_VERTEX_BYTES, GeneratedModel, IDENTITY_UV, Mat4, PreparedDraw, QueuePass, SceneAssets, SceneError,
+    ShaderFamily, UV_BYTES, VertexSource, math, primitive, shader_rows,
 };
 use crate::Catalog;
 use crate::animation::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
@@ -215,54 +215,19 @@ pub(super) fn push_balloon<'source>(
     draws: &mut Vec<PreparedDraw<'source, 'source>>,
     tip: Option<[f32; 2]>,
 ) -> Result<(), SceneError> {
-    let model = &*BALLOON;
     let constants = catalog.overlay_constants();
     let matrix = math::multiply(&math::multiply(&world, view), projection);
     let (_, white) = texture_index(assets, "WHITETEX")?;
     draws.push(PreparedDraw {
         queue_sequence: draws.len() as u64,
-        blend_queue_id: None,
-        material_sequence: 0,
-        context_slot: 0,
         pass: QueuePass::Primary,
-        bucket: 0,
-        source_mesh_name: &model.mesh.name,
-        source_transform_name: "TvBalloon",
-        asset_index: usize::MAX,
-        mesh_index: 0,
-        submesh_index: 0,
-        geometry_index: 0,
-        material_index: 0,
-        mesh: &model.mesh,
-        submesh: &model.submesh,
-        geometry: &model.geometry,
-        material: &model.material,
-        primitive_type: PRIMITIVE_TRIANGLE_STRIP,
-        first_index: 0,
-        index_count: model.geometry.index_count,
-        vertex_count: 3,
-        primitive_count: 1,
-        vertex_source: VertexSource::Model,
-        cloth_index: None,
-        shader_family: ShaderFamily::OverlayFlat,
         depth_write: true,
-        texture_resource_name: None,
-        texture_frame: 0,
-        texture_frame_id: white,
-        matrix_register_base: 0,
-        matrix_rows: shader_rows(&matrix),
-        perspective_projection: false,
-        world,
-        palette_rows: 0..0,
-        material_rgba: model.material.rgba,
-        material_extra: None,
-        source_flags: [0; 3],
         ambient: constants.ambient,
-        uv_rows: IDENTITY_UV,
         light_index: 1,
         object_light_position: object_light(&constants, &world)?,
         generated: true,
         balloon_tip: tip,
+        ..BALLOON.draw("TvBalloon", world, &matrix, white)
     });
     Ok(())
 }

@@ -31,6 +31,9 @@ const GENERATED_VERTEX_MASK: u32 = 0x801;
 pub(super) const BALLOON_VERTICES: usize = 3;
 /// Index of the balloon vertex whose XY follows the speaker (the tip), rewritten at upload.
 const BALLOON_TIP_VERTEX: usize = 2;
+/// The two shader rows of an untransformed texture. Every queued draw of the room has it: CONFIRMED live, all 81 UV
+/// owners equal the `00467e50` constructor defaults (translation 0, angle 0, scale 1).
+pub(crate) const IDENTITY_UV: [[f32; 4]; 2] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
 /// Bytes of the balloon's vertex stream.
 pub(crate) const BALLOON_VERTEX_BYTES: usize = BALLOON_VERTICES * GENERATED_VERTEX_STRIDE as usize;
 
@@ -497,10 +500,7 @@ impl PreparedScene<'_, '_> {
         let layout = to.ui;
         let view = shop::overlay_view();
         let projection = shop::overlay_projection(layout.viewport);
-        let camera = OverlayCamera {
-            pv_rows: shader_rows(&math::multiply(&view, &projection)),
-            projection_rows: shader_rows(&projection),
-        };
+        let camera = OverlayCamera::of(layout.viewport);
         let overlay_matrix = |world: &Mat4| shader_rows(&math::multiply(&math::multiply(world, &view), &projection));
         // The overlay's draws end where the balloon's begins.
         let end = self.draws.len() - usize::from(ui.speech.is_some());
@@ -628,6 +628,64 @@ impl GeneratedModel {
                 texture_name: None,
                 effect: None,
             },
+        }
+    }
+
+    /// A draw of the model's submesh under `world` with the flat program, as the balloons and the ending's mask are
+    /// drawn: blended, unlit, without depth writes, with the texture `texture_frame_id` of `SceneAssets::textures`. A
+    /// caller overrides what differs.
+    pub(crate) fn draw(
+        &'static self,
+        transform_name: &'static str,
+        world: Mat4,
+        matrix: &Mat4,
+        texture_frame_id: usize,
+    ) -> PreparedDraw<'static, 'static> {
+        let vertex_count = self.geometry.vertex_count;
+        PreparedDraw {
+            queue_sequence: 0,
+            blend_queue_id: None,
+            material_sequence: 0,
+            context_slot: 0,
+            pass: QueuePass::Secondary,
+            bucket: 0,
+            source_mesh_name: &self.mesh.name,
+            source_transform_name: transform_name,
+            asset_index: usize::MAX,
+            mesh_index: 0,
+            submesh_index: 0,
+            geometry_index: 0,
+            material_index: 0,
+            mesh: &self.mesh,
+            submesh: &self.submesh,
+            geometry: &self.geometry,
+            material: &self.material,
+            primitive_type: PRIMITIVE_TRIANGLE_STRIP,
+            first_index: 0,
+            index_count: self.geometry.index_count,
+            vertex_count,
+            primitive_count: vertex_count - 2,
+            vertex_source: VertexSource::Model,
+            cloth_index: None,
+            shader_family: ShaderFamily::OverlayFlat,
+            depth_write: false,
+            texture_resource_name: None,
+            texture_frame: 0,
+            texture_frame_id,
+            matrix_register_base: ShaderFamily::OverlayFlat.matrix_register_base(),
+            matrix_rows: shader_rows(matrix),
+            perspective_projection: false,
+            world,
+            palette_rows: 0..0,
+            material_rgba: self.material.rgba,
+            material_extra: None,
+            source_flags: [0; 3],
+            ambient: [0.0; 4],
+            uv_rows: IDENTITY_UV,
+            light_index: 0,
+            object_light_position: [0.0; 4],
+            generated: false,
+            balloon_tip: None,
         }
     }
 }
