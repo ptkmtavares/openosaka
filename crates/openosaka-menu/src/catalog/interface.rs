@@ -6,6 +6,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "display.ui_scale",
         group: Group::Interface,
+        section: Some("Game panels"),
         label: "Interface size",
         about: "Proportional lays the interface out 480 high at any window size. Original uses canvas pixels.",
         options: &[
@@ -18,8 +19,36 @@ pub(super) static ENTRIES: &[Entry] = &[
         confirm: None,
     },
     Entry {
+        key: "color.ui_brightness",
+        group: Group::Interface,
+        section: Some("Game panels"),
+        label: "Interface brightness",
+        about: "Brightness of the menu, the shop card and the credits. 100 leaves them unchanged.",
+        options: &[],
+        basics: false,
+        needs: None,
+        avail: None,
+        confirm: None,
+    },
+    Entry {
+        key: "window.menu",
+        group: Group::Interface,
+        section: Some("This menu"),
+        label: "Menu",
+        about: "What the right click opens. The original panel has its seven settings and no way back here: run `openosaka config set window.menu openosaka` to return.",
+        options: &[
+            Opt { value: "openosaka", label: "OpenOsaka", detail: None },
+            Opt { value: "original", label: "Original panel", detail: None },
+        ],
+        basics: false,
+        needs: None,
+        avail: None,
+        confirm: Some("The right click will open the original panel, which has no way back to this menu."),
+    },
+    Entry {
         key: "interface.menu_theme",
         group: Group::Interface,
+        section: Some("This menu"),
         label: "Menu colours",
         about: "Light by day and dark by night, or always one of them.",
         options: &[
@@ -35,6 +64,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "interface.menu_motion",
         group: Group::Interface,
+        section: Some("This menu"),
         label: "Menu motion",
         about: "Movement in the in-game menu: reduced replaces turns, pops and flights with fades or nothing.",
         options: &[
@@ -49,6 +79,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "interface.menu_dim",
         group: Group::Interface,
+        section: Some("This menu"),
         label: "Dim the room",
         about: "How much the room darkens behind this menu.",
         options: &[],
@@ -60,6 +91,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "interface.text_size",
         group: Group::Interface,
+        section: Some("This menu"),
         label: "Menu text size",
         about: "Smaller or larger text in this menu. Smaller fits more rows; larger shows fewer, and what does not fit ends in an ellipsis.",
         options: &[],
@@ -71,19 +103,9 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "interface.key_hints",
         group: Group::Interface,
+        section: Some("This menu"),
         label: "Key hints",
         about: "The keys at the foot of this menu.",
-        options: &[],
-        basics: false,
-        needs: None,
-        avail: None,
-        confirm: None,
-    },
-    Entry {
-        key: "color.ui_brightness",
-        group: Group::Interface,
-        label: "Interface brightness",
-        about: "Brightness of the menu, the shop card and the credits. 100 leaves them unchanged.",
         options: &[],
         basics: false,
         needs: None,

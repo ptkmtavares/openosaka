@@ -6,6 +6,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "audio.enabled",
         group: Group::Sound,
+        section: None,
         label: "Sound",
         about: "Sound on or off.",
         options: &[],
@@ -17,6 +18,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "audio.volume",
         group: Group::Sound,
+        section: None,
         label: "Volume",
         about: "Master volume.",
         options: &[],
@@ -28,6 +30,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "audio.device",
         group: Group::Sound,
+        section: None,
         label: "Output device",
         about: "Where the sound plays. A device that is gone is replaced by one that works.",
         options: &[Opt { value: "default", label: "Default", detail: None }],
@@ -39,6 +42,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "audio.mute_when_hidden",
         group: Group::Sound,
+        section: None,
         label: "Mute when hidden",
         about: "Silence the game while its window is hidden or the wallpaper is paused. Missed sounds are not played later.",
         options: &[],

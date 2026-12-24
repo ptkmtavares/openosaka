@@ -495,9 +495,18 @@ pub(crate) fn detail_title(ui: &mut Ui, style: &Style, title: &str, caption: &st
 pub(crate) fn section_heading(ui: &mut Ui, style: &Style, text: &str) -> Response {
     heading(ui, style, text, 12.0, 5.0, 0.0)
 }
-/// A section heading inside the settings list, 8 above, 3 below, in line with the rows' labels.
+/// A section heading inside the settings list, 11 above and 4 below, darker than the other small headings and ruled to
+/// the list's edge, so the rows under it read as one family.
 pub(crate) fn list_heading(ui: &mut Ui, style: &Style, text: &str) -> Response {
-    heading(ui, style, text, 8.0, 3.0, 9.0)
+    let p = style.palette;
+    let g = style.galley(ui, text, &tokens::MICRO, p.ink2, f32::INFINITY);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 11.0 + g.size().y + 4.0), Sense::hover());
+    let at = pos2(rect.left() + 9.0, rect.top() + 11.0);
+    let middle = at.y + g.size().y / 2.0;
+    let rule = [pos2(at.x + g.size().x + 7.0, middle), pos2(rect.right() - 8.0, middle)];
+    ui.painter().galley(at, g, p.ink2);
+    ui.painter().line_segment(rule, Stroke::new(tokens::STROKE_THIN, p.line));
+    response
 }
 /// A heading of the settings rail, 8 above (2 for the first), 3 below, 6 in from the left.
 pub(crate) fn rail_heading(ui: &mut Ui, style: &Style, text: &str, first: bool) -> Response {

@@ -6,6 +6,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "paths.content",
         group: Group::Advanced,
+        section: Some("Folders"),
         label: "Content folder",
         about: "The imported game. A relative path starts at the settings file.",
         options: &[],
@@ -17,6 +18,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "paths.mods",
         group: Group::Advanced,
+        section: Some("Folders"),
         label: "Mods folder",
         about: "Where installed mods live.",
         options: &[],
@@ -28,6 +30,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "paths.saves",
         group: Group::Advanced,
+        section: Some("Folders"),
         label: "Saves folder",
         about: "Where your saves live, one folder each.",
         options: &[],
@@ -37,19 +40,9 @@ pub(super) static ENTRIES: &[Entry] = &[
         confirm: None,
     },
     Entry {
-        key: "app.tray",
-        group: Group::Advanced,
-        label: "Tray icon",
-        about: "Show an icon in the system tray.",
-        options: &[],
-        basics: false,
-        needs: None,
-        avail: None,
-        confirm: None,
-    },
-    Entry {
         key: "debug.journal",
         group: Group::Advanced,
+        section: Some("Diagnostics"),
         label: "Record sessions",
         about: "Record each play session so a developer can replay it.",
         options: &[],
@@ -61,6 +54,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "debug.journal_keep",
         group: Group::Advanced,
+        section: Some("Diagnostics"),
         label: "Sessions kept",
         about: "How many of the latest recordings stay.",
         options: &[],
@@ -72,6 +66,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "debug.capture_log",
         group: Group::Advanced,
+        section: Some("Diagnostics"),
         label: "Diagnostic log",
         about: "Write a local log of what the game does at start, for bug reports.",
         options: &[],

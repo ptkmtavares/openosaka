@@ -6,6 +6,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "frame.present_mode",
         group: Group::Motion,
+        section: Some("Frame rate"),
         label: "Vertical sync",
         about: "On never tears. Adaptive tears only when late. Fast lowers latency. Off may tear.",
         options: &[
@@ -22,6 +23,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "frame.latency",
         group: Group::Motion,
+        section: Some("Frame rate"),
         label: "Frames queued",
         about: "Frames the graphics card may prepare ahead. Fewer is more responsive, more is smoother.",
         options: &[],
@@ -33,6 +35,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "frame.max_fps",
         group: Group::Motion,
+        section: Some("Frame rate"),
         label: "Frame cap",
         about: "The most frames drawn per second. 0 is no cap: the game draws as fast as the display allows.",
         options: &[],
@@ -44,6 +47,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "frame.battery_fps",
         group: Group::Motion,
+        section: Some("Frame rate"),
         label: "Frame cap on battery",
         about: "Lower cap on battery or in power-saving mode, never above the frame cap. The game runs at the same speed.",
         options: &[],
@@ -53,8 +57,21 @@ pub(super) static ENTRIES: &[Entry] = &[
         confirm: None,
     },
     Entry {
+        key: "modern.interpolation",
+        group: Group::Motion,
+        section: Some("Smoothness"),
+        label: "In-between frames",
+        about: "Draw the moments between two game updates at the display rate.",
+        options: &[],
+        basics: false,
+        needs: Some(Need { key: "game.pacing", message: "Only with modern pacing.", fix: None }),
+        avail: None,
+        confirm: None,
+    },
+    Entry {
         key: "modern.smooth_transitions",
         group: Group::Motion,
+        section: Some("Smoothness"),
         label: "Smooth animations",
         about: "Blend from one animation into the next instead of snapping.",
         options: &[],
@@ -66,6 +83,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "modern.smooth_lighting",
         group: Group::Motion,
+        section: Some("Smoothness"),
         label: "Smooth lighting",
         about: "Fade the room light when it changes.",
         options: &[],
@@ -77,6 +95,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "modern.smooth_camera",
         group: Group::Motion,
+        section: Some("Smoothness"),
         label: "Smooth camera",
         about: "Glide briefly when you turn or zoom the camera. Off moves it at once.",
         options: &[],
@@ -88,22 +107,12 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "modern.secondary_physics",
         group: Group::Motion,
+        section: Some("Smoothness"),
         label: "Hair and dress physics",
         about: "Hair and dress move and collide with her body, the floor and the furniture. The fan blows her hair.",
         options: &[],
         basics: false,
         needs: None,
-        avail: None,
-        confirm: None,
-    },
-    Entry {
-        key: "modern.interpolation",
-        group: Group::Motion,
-        label: "In-between frames",
-        about: "Draw the moments between two game updates at the display rate.",
-        options: &[],
-        basics: false,
-        needs: Some(Need { key: "game.pacing", message: "Only with modern pacing.", fix: None }),
         avail: None,
         confirm: None,
     },

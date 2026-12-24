@@ -10,10 +10,11 @@ const ACTIONS: &[Opt] = &[
 ];
 
 /// An entry of the page whose value is one of [`ACTIONS`].
-const fn action(key: &'static str, label: &'static str, about: &'static str) -> Entry {
+const fn action(section: Option<&'static str>, key: &'static str, label: &'static str, about: &'static str) -> Entry {
     Entry {
         key,
         group: Group::Wallpaper,
+        section,
         label,
         about,
         options: ACTIONS,
@@ -29,6 +30,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "app.mode",
         group: Group::Wallpaper,
+        section: None,
         label: "Start as",
         about: "What opens when you start OpenOsaka. The tray switches between the two at any time.",
         options: &[
@@ -43,6 +45,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "wallpaper.output",
         group: Group::Wallpaper,
+        section: None,
         label: "Screens",
         about: "The screens the wallpaper covers: all of them, or each one you mark.",
         options: &[Opt { value: "all", label: "All screens", detail: None }],
@@ -51,25 +54,34 @@ pub(super) static ENTRIES: &[Entry] = &[
         avail: None,
         confirm: None,
     },
-    action("wallpaper.on_focused",
+    action(
+        Some("When another app"),
+        "wallpaper.on_focused",
         "Is focused",
         "What the wallpaper does while another app's window has the focus.",
     ),
-    action("wallpaper.on_maximized",
+    action(
+        Some("When another app"),
+        "wallpaper.on_maximized",
         "Is maximized",
         "What the wallpaper does while another app's window is maximized.",
     ),
-    action("wallpaper.on_fullscreen",
+    action(
+        Some("When another app"),
+        "wallpaper.on_fullscreen",
         "Is full screen",
         "What the wallpaper does while another app is full screen or a window covers the screen.",
     ),
-    action("wallpaper.on_audio",
+    action(
+        Some("When another app"),
+        "wallpaper.on_audio",
         "Plays audio",
         "What the wallpaper does while another app plays sound.",
     ),
     Entry {
         key: "wallpaper.per_monitor",
         group: Group::Wallpaper,
+        section: Some("When another app"),
         label: "Apply per screen",
         about: "A window pauses only the screen it is on. Off: it pauses every screen.",
         options: &[],
@@ -78,17 +90,22 @@ pub(super) static ENTRIES: &[Entry] = &[
         avail: None,
         confirm: None,
     },
-    action("wallpaper.on_battery",
+    action(
+        Some("Power and idle"),
+        "wallpaper.on_battery",
         "On battery",
         "What the wallpaper does while the computer runs on battery.",
     ),
-    action("wallpaper.on_power_saver",
+    action(
+        Some("Power and idle"),
+        "wallpaper.on_power_saver",
         "In power saving",
         "What the wallpaper does while the system saves power.",
     ),
     Entry {
         key: "wallpaper.idle_pause_s",
         group: Group::Wallpaper,
+        section: Some("Power and idle"),
         label: "Stop when idle after",
         about: "Stop drawing and free graphics memory after this long without input.",
         options: &[],
@@ -98,16 +115,3 @@ pub(super) static ENTRIES: &[Entry] = &[
         confirm: None,
     },
 ];
-
-/// The heading a wallpaper setting is listed under on its page.
-pub(super) fn section(key: &str) -> Option<&'static str> {
-    match key {
-        "wallpaper.on_focused"
-        | "wallpaper.on_maximized"
-        | "wallpaper.on_fullscreen"
-        | "wallpaper.on_audio"
-        | "wallpaper.per_monitor" => Some("When another app"),
-        "wallpaper.on_battery" | "wallpaper.on_power_saver" | "wallpaper.idle_pause_s" => Some("Power and idle"),
-        _ => None,
-    }
-}

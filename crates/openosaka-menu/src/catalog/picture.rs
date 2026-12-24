@@ -6,6 +6,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "display.resolution",
         group: Group::Picture,
+        section: Some("Frame"),
         label: "Resolution",
         about: "The canvas of the original game.",
         options: &[
@@ -21,6 +22,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "display.fit",
         group: Group::Picture,
+        section: Some("Frame"),
         label: "Fit",
         about: "Bars keep the original shape. The others show more of the room on a wider or taller window; the interface stays centred.",
         options: &[
@@ -37,6 +39,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "color.brightness",
         group: Group::Picture,
+        section: Some("Colour"),
         label: "Brightness",
         about: "Brightness of the room. 100 leaves it unchanged.",
         options: &[],
@@ -48,6 +51,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "color.gamma",
         group: Group::Picture,
+        section: Some("Colour"),
         label: "Gamma",
         about: "Above 1 lightens the mid-tones of the room, below 1 darkens them.",
         options: &[],
@@ -59,6 +63,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "color.contrast",
         group: Group::Picture,
+        section: Some("Colour"),
         label: "Contrast",
         about: "Contrast of the room. 0 is flat grey.",
         options: &[],
@@ -70,6 +75,7 @@ pub(super) static ENTRIES: &[Entry] = &[
     Entry {
         key: "color.saturation",
         group: Group::Picture,
+        section: Some("Colour"),
         label: "Saturation",
         about: "Colour of the room. 0 is black and white.",
         options: &[],

@@ -98,6 +98,8 @@ pub(crate) struct Entry {
     pub(crate) key: &'static str,
     /// Group in the settings rail.
     pub(crate) group: Group,
+    /// The heading it is listed under inside its group's page; `None` where the group needs no heading.
+    pub(crate) section: Option<&'static str>,
     /// Player-facing label.
     pub(crate) label: &'static str,
     /// Player-facing explanation.
@@ -153,11 +155,6 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Entry> {
     .flatten()
 }
 
-/// The heading `key` is listed under inside its group's page, for the groups that are split into sections.
-pub(crate) fn section(key: &str) -> Option<&'static str> {
-    wallpaper::section(key)
-}
-
 /// Looks up presentation data by registry key.
 pub(crate) fn entry(key: &str) -> Option<&'static Entry> {
     entries().find(|entry| entry.key == key)
@@ -198,6 +195,20 @@ mod tests {
         }
         for entry in entries() {
             assert!(key(entry.key).is_some(), "{}", entry.key);
+        }
+    }
+
+    #[test]
+    fn each_section_of_a_group_is_listed_in_one_run() {
+        let mut seen = Vec::new();
+        let mut last = None;
+        for entry in entries() {
+            let here = (entry.group, entry.section);
+            if last != Some(here) {
+                assert!(!seen.contains(&here), "{}: {here:?} is split", entry.key);
+                seen.push(here);
+                last = Some(here);
+            }
         }
     }
 
