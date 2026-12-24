@@ -5,7 +5,7 @@ use openosaka_import::group_to_glb;
 use openosaka_import::original::hga::{Hga, parse_hga};
 use openosaka_import::original::hgm::parse_hgm_with_texture_imports;
 use openosaka_import::source::catalog::PACKS;
-use openosaka_import::source::{SourcePacks, cached_curve, hga_group_period as group_period};
+use openosaka_import::source::{SourcePacks, cached_curve};
 use openosaka_testkit::original;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -254,6 +254,25 @@ fn shared_and_missing_targets_do_not_fail() {
     }
     eprintln!("targets without preview (no rest, not fully driven): {nopreview} of {targets}");
     eprintln!("shared-owner TRS controls: {shared}, controls with no owning model: {missing}");
+}
+
+/// Period of one HGA group: `f32(last.start + last.duration)` shared by its curves (the rule the simulation applies
+/// to the imported clip, `openosaka_sim::controller::group_period`). `None` if the group is missing or its curves
+/// disagree.
+fn group_period(hga: &Hga<'_>, group: &str) -> Option<f32> {
+    let group = hga.groups.iter().find(|candidate| candidate.name == group)?;
+    let mut period = None;
+    for name in &group.control_names {
+        let control = hga.controls.iter().find(|control| control.name == *name)?;
+        let curve = hga.curves.iter().find(|curve| curve.name == control.curve)?;
+        let total = curve.segments.iter().fold(0.0f32, |start, segment| start + segment.duration);
+        match period {
+            None => period = Some(total),
+            Some(existing) if f32::to_bits(existing) == total.to_bits() => {}
+            Some(_) => return None,
+        }
+    }
+    period
 }
 
 #[test]
