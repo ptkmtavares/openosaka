@@ -166,14 +166,6 @@ fn geometry_bounds(geometry: &GeometryDef) -> Result<[f32; 4], SceneError> {
     Ok([half[0].max(half[1]).max(half[2]), centre[0], centre[1], centre[2]])
 }
 
-fn texture_name_indices(textures: &[NamedTexture]) -> HashMap<String, usize> {
-    let mut indices = HashMap::with_capacity(textures.len());
-    for (position, texture) in textures.iter().enumerate() {
-        indices.entry(texture.name.clone()).or_insert(position);
-    }
-    indices
-}
-
 /// Catalog texture name of a source texture filename (`foo.bar.tga` -> `FOO_BAR`).
 pub(super) fn resource_key(filename: &str) -> Result<String, SceneError> {
     let stem = filename
@@ -482,8 +474,7 @@ impl SceneAssets {
             let index = textures.load(&resource_key(filename)?)?;
             texture_file_indices.insert(filename.to_owned(), index);
         }
-        let textures = textures.list;
-        let texture_name_indices = texture_name_indices(&textures);
+        let TextureLoader { list: textures, index: texture_name_indices, .. } = textures;
         let source_asset_count = source_asset_count.min(assets.len());
         let worn_start = assets.len();
         Ok(Self {
