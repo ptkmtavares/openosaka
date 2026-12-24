@@ -17,7 +17,9 @@ use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_core::fs::replace_dir;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, OpenOptions};
+use std::num::NonZero;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The only catalog "model" that is not an HGM (the screensaver has its own format); it is covered by its pack's hash.
 const NOT_HGM: &str = "SCREENSAVER";
@@ -56,23 +58,34 @@ fn texture_logical<'a>(known: &'a BTreeSet<&'static str>) -> impl Fn(&str) -> Op
     }
 }
 
-/// Worker threads of [`par_map`] (our choice).
-const PAR_THREADS: usize = 6;
 /// Header byte holding the pixel depth of a TGA image (Truevision TGA header, offset 16).
 const TGA_PIXEL_DEPTH_AT: usize = 16;
 /// Pixel depth of a TGA with an alpha channel (32 bits: BGRA).
 const TGA_ALPHA_DEPTH: u8 = 32;
 /// Floats per transform record: the nine scalars read into `Transform::scalars` by `original::hgm`.
 const TRANSFORM_SCALARS: usize = 9;
-/// Runs `f` over `items` on up to 6 threads; results come back in input order, so output is deterministic.
+/// Runs `f` over `items` on one thread per core, each taking the next item as soon as it is free (a texture can cost a
+/// hundred times another); results come back in input order, so the output does not depend on the schedule.
 fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let chunk = items.len().div_ceil(PAR_THREADS).max(1);
-    std::thread::scope(|s| {
-        let f = &f;
-        let handles: Vec<_> =
-            items.chunks(chunk).map(|c| s.spawn(move || c.iter().map(f).collect::<Vec<_>>())).collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect()
-    })
+    let workers = std::thread::available_parallelism().map_or(1, NonZero::get).min(items.len());
+    let next = AtomicUsize::new(0);
+    let mut results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else { break done };
+                        done.push((index, f(item)));
+                    }
+                })
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect::<Vec<_>>()
+    });
+    results.sort_unstable_by_key(|&(index, _)| index);
+    results.into_iter().map(|(_, result)| result).collect()
 }
 
 /// Reads `game/rel` once; the returned hash describes exactly the returned bytes.
