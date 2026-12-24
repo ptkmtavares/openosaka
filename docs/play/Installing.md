@@ -12,7 +12,8 @@ original game folder. [Check the installation](#check-the-installation) afterwar
 - **A GPU and driver with Vulkan, Direct3D 12 (Windows) or OpenGL.** OpenOsaka picks the backend by itself; see
   [Settings](Settings.md) to force one.
 - **Linux:** the ALSA library at run time (`libasound2` on Debian and Ubuntu). Sound goes through
-  PulseAudio or ALSA, whichever opens first, so PipeWire works through its PulseAudio layer.
+  PulseAudio or ALSA, whichever opens first, so PipeWire works through its PulseAudio layer. The release archive also
+  needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and later).
 - **Windows:** nothing beyond the graphics driver. Without one (a virtual machine, or the *Microsoft Basic Display
   Adapter*) the game draws on the CPU through Windows' own software renderer, WARP: it works, but slowly. Nothing extra
   to install.
@@ -25,8 +26,8 @@ Download a release archive, or [build from source](#build-from-source) if no arc
 
 When available, each release on the [Releases page](https://github.com/ptkmtavares/openosaka/releases) has an archive for Linux
 x86_64 and one for Windows x86_64, each with a `.sha256` file to verify the download. Unpack it anywhere. It holds
-`openosaka` (the game) and `openosaka-wallpaper` (the optional [wallpaper](Wallpaper.md) program); keep them in the same
-folder. The Windows archive also includes `openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` for desktop use.
+`openosaka` (the game) and `openosaka-wallpaper` (the optional [wallpaper](Wallpaper.md) program, which not every
+[desktop supports](Wallpaper.md#supported-desktops)); keep them in the same folder. The Windows archive also includes `openosaka-launcher.exe` and `openosaka-wallpaper-launcher.exe` for desktop use.
 
 To start the game on Windows 11 24H2 or later, double-click `openosaka.exe` or `openosaka-wallpaper.exe`: no console
 window opens. On earlier versions, double-click `openosaka-launcher.exe` or `openosaka-wallpaper-launcher.exe` for that

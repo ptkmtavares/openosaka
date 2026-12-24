@@ -12,11 +12,21 @@ It runs on these systems. An output is one monitor.
 | Windows | A borderless window per monitor, attached to the shell's wallpaper host behind the desktop icons. |
 
 `openosaka-wallpaper` supports only these; on another system it stops with an error that says so. In a Wayland session
-it never falls back to X11 through Xwayland: on a compositor without layer-shell (GNOME, for one) it stops with an error.
+it never falls back to X11 through Xwayland: on a compositor without layer-shell it stops with an error.
 
 > **Windows status:** desktop attachment depends on the Explorer version. If the wallpaper cannot attach, include the
 > `attach failed` line with its Windows build, shell-window handles and `0x052C` results when reporting it. These shell
 > layouts are undocumented and need verification on the affected Windows desktop.
+
+## Supported desktops
+
+| Desktop | Wallpaper |
+|---|---|
+| GNOME on Wayland, the default of Ubuntu, Fedora Workstation, Debian and RHEL | Not supported yet. GNOME has no layer-shell, so the wallpaper stops with an error. The game in a window works. |
+| Sway, Hyprland, niri, COSMIC and other Wayland compositors with layer-shell | Supported. |
+| KDE Plasma on Wayland | Runs through layer-shell. Not tested: it may hide the desktop icons. |
+| An X11 session (Cinnamon, Xfce, MATE, GNOME on Xorg) | Runs as a desktop-type window. Not tested with a window manager. |
+| Windows | Supported. See the note above about Explorer versions. |
 
 ## Turn it on
 

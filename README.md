@@ -18,7 +18,7 @@
 
 </div>
 
-**OpenOsaka** is a native reimplementation, written in [Rust](https://www.rust-lang.org/), of *Ayumu Kasuga's Mail Order Life* (also known as Tsu-han, Virtual Osaka or Osaka Simulator): the hirahira.net desktop game in which Osaka from *Azumanga Daioh* lives in one small room and buys whatever the TV shop offers her. It plays from content imported once from your own copy of the original game, in a window or as an animated desktop wallpaper on Linux (Wayland with layer-shell, or X11) and Windows.
+**OpenOsaka** is a native reimplementation, written in [Rust](https://www.rust-lang.org/), of *Ayumu Kasuga's Mail Order Life* (also known as Tsu-han, Virtual Osaka or Osaka Simulator): the hirahira.net desktop game in which Osaka from *Azumanga Daioh* lives in one small room and buys whatever the TV shop offers her. It plays from content imported once from your own copy of the original game, in a window or as an animated desktop wallpaper on Linux (Wayland with layer-shell, or X11; not GNOME on Wayland yet) and Windows.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/brand/screenshot-home-dark.png">
@@ -66,7 +66,7 @@ The [documentation](https://ptkmtavares.github.io/openosaka/) covers everything 
 - [Playing](https://ptkmtavares.github.io/openosaka/play/Playing.html): controls, the menu, the TV shop and speed.
 - [Saves](https://ptkmtavares.github.io/openosaka/play/Saves.html): keeping several saves, switching, copying, backing up.
 - [Settings](https://ptkmtavares.github.io/openosaka/play/Settings.html): the settings file, `openosaka config`, every setting.
-- [Wallpaper](https://ptkmtavares.github.io/openosaka/play/Wallpaper.html): running it as a desktop wallpaper, and when it pauses.
+- [Wallpaper](https://ptkmtavares.github.io/openosaka/play/Wallpaper.html): running it as a desktop wallpaper, which desktops support it, and when it pauses.
 - [Troubleshooting](https://ptkmtavares.github.io/openosaka/play/Troubleshooting.html): common problems and how to report a bug.
 - [Questions and answers](https://ptkmtavares.github.io/openosaka/play/FAQ.html): short answers to what people ask first.
 - [Compatibility](https://ptkmtavares.github.io/openosaka/Compatibility.html): what keeps working when you update.

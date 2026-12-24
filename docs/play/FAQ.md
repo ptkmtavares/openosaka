@@ -23,9 +23,9 @@ Windows) or OpenGL. Without a driver on Windows the game draws on the CPU, which
 
 ## Can it be my desktop wallpaper?
 
-Yes, on Linux (Wayland with layer-shell, or X11) and on Windows. On a Wayland desktop without layer-shell, such as
-GNOME, the wallpaper stops with an error. To turn it on, run `openosaka config set app.mode wallpaper` and start
-`openosaka` ([Wallpaper](Wallpaper.md)).
+Yes, on Linux (Wayland with layer-shell, or X11) and on Windows. GNOME on Wayland is not supported yet: the wallpaper
+stops with an error there. [Supported desktops](Wallpaper.md#supported-desktops) lists the others. To turn it on, run
+`openosaka config set app.mode wallpaper` and start `openosaka` ([Wallpaper](Wallpaper.md)).
 
 ## Will the wallpaper slow my computer down?
 
