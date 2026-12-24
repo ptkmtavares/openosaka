@@ -20,6 +20,9 @@
 //!
 //! A strand whose root jumps farther than the world's carry distance (a share of the actor's reference length) in one update (a relocation, a pose cut) is carried along
 //! with it instead of being whipped across the room.
+//!
+//! Hair at rest sleeps: while the head, the body and the air stand still and no guide moves, an update changes nothing and is
+//! skipped ([`ModernHair::sleeps`]).
 use std::cell::OnceCell;
 
 use crate::error::contract;
@@ -83,6 +86,16 @@ const GUST_SHARE: f32 = 0.7;
 /// spread of 2 pi / 7 would put guides 7 apart in step). A modern-only presentation value.
 const GUST_SPREAD: f32 = 1.1;
 
+/// How far a guide's rest position may drift from where the last computed update had it while the hair sleeps (units, a small
+/// part of a pixel at the default camera): the strands stay behind by at most this much and take it up when they wake.
+/// Source: modern tuning.
+const SLEEP_DRIFT: f32 = 0.05;
+/// Largest motion in one update that counts as standing still, of a body shape or a guide (units). Source: modern tuning.
+const SLEEP_MOTION: f32 = 0.01;
+/// Updates at rest before the hair sleeps: a strand that turns back at the end of a swing stands still for one. Source:
+/// modern tuning.
+const SLEEP_AFTER: u32 = 3;
+
 fn midpoint(a: Vec3, b: Vec3) -> Vec3 {
     math::scale(math::add(a, b), 0.5)
 }
@@ -96,6 +109,12 @@ pub(crate) struct ModernHair {
     loose: [bool; GUIDES],
     previous_anchors: Option<[Vec3; ROOTS]>,
     previous_head: Option<Mat4>,
+    /// Updates running that everything the hair depends on was at rest.
+    quiet: u32,
+    /// The farthest a guide moved in the last computed update (units).
+    moved: f32,
+    /// Whether the last update had a collider world: hair that was not drawn has met none.
+    met: bool,
     /// Phase of the gusts, radians.
     gust: f32,
     face: Option<HairFace>,
@@ -170,6 +189,9 @@ impl ModernHair {
             root_of,
             loose,
             previous_head: None,
+            quiet: 0,
+            moved: f32::INFINITY,
+            met: false,
             gust: 0.0,
             face,
             previous_anchors: None,
@@ -200,7 +222,7 @@ impl ModernHair {
     /// One update: the roots move to `anchors`, the free guides integrate and, after each substep, `world` (the body
     /// is drawn) holds them and the segment middles out of the shoulders, arms, torso and the room. `winds` is the air
     /// that moves the free guides in its streams off their rest; together they are no stronger than one full stream.
-    /// Returns how many strands were carried along with a relocating root.
+    /// Hair at rest is left as it is. Returns how many strands were carried along with a relocating root.
     pub(crate) fn step(
         &mut self,
         hair: &mut Hair,
@@ -209,12 +231,17 @@ impl ModernHair {
         winds: &[Wind],
         mut world: Option<&mut ColliderWorld>,
     ) -> usize {
-        let (points, previous) = hair.state_mut();
-        let push = WIND_PUSH * self.reference;
         self.gust = (self.gust + GUST_FREQUENCY) % core::f32::consts::TAU;
+        let calm = winds.iter().all(Wind::is_calm);
+        if self.sleeps(head_world, calm, world.as_deref()) {
+            return 0;
+        }
+        let (points, previous) = hair.state_mut();
+        let start = *points;
+        let push = WIND_PUSH * self.reference;
         for (guide, (rest, kept)) in self.rest.iter_mut().zip(&self.rest_in_head).enumerate() {
             *rest = math::transform_position(*kept, head_world);
-            if self.loose[guide] && winds.iter().any(|wind| !wind.is_calm()) {
+            if self.loose[guide] && !calm {
                 let gust = 1.0 + GUST_SHARE * (self.gust + guide as f32 * GUST_SPREAD).sin();
                 let air = winds
                     .iter()
@@ -374,10 +401,28 @@ impl ModernHair {
         }
         self.previous_anchors = Some(anchors);
         self.previous_head = Some(*head_world);
+        self.moved =
+            points.iter().zip(&start).fold(0.0, |most, (now, was)| most.max(math::length(math::sub(*now, *was))));
         if let Some(world) = world {
             world.count_carried(carried);
         }
         carried
+    }
+
+    /// Whether the hair sleeps this update: the air is `calm`, `world` stands still, no guide moved in the last computed update and
+    /// the head carries every guide to where that update had it, all for [`SLEEP_AFTER`] updates running.
+    fn sleeps(&mut self, head_world: &Mat4, calm: bool, world: Option<&ColliderWorld>) -> bool {
+        let met = core::mem::replace(&mut self.met, world.is_some());
+        let still = calm
+            && met == self.met
+            && self.moved <= SLEEP_MOTION
+            && world.is_none_or(|world| world.still(SLEEP_MOTION))
+            && self.rest_in_head.iter().zip(&self.rest).all(|(kept, rest)| {
+                let drift = math::sub(math::transform_position(*kept, head_world), *rest);
+                math::dot(drift, drift) <= SLEEP_DRIFT * SLEEP_DRIFT
+            });
+        self.quiet = if still { self.quiet.saturating_add(1) } else { 0 };
+        self.quiet > SLEEP_AFTER
     }
 
     /// How far the guides and segment middles of the hair (with the strand's half-width) are inside the room and the body shapes
@@ -671,6 +716,34 @@ mod tests {
         let explicit = StrandClearance::from_radii([4.0; SEGMENTS]);
         let front = FrontContact::new(&points, &explicit.front_offsets, &rest, || pose.as_ref());
         assert_eq!(front.clearance(tip, 4.0, [0.0, 1.0, 0.0]), 4.0);
+    }
+
+    /// Hair at rest is left as it is, and takes up any motion of the head as if it had never slept.
+    #[test]
+    fn resting_hair_sleeps_until_the_head_moves() {
+        use crate::physics::colliders::BASE_ACTOR_REFERENCE;
+
+        let mut rest = [[10.0; 3]; GUIDES];
+        for &(a, b) in &HAIR_TOPOLOGY {
+            rest[b] = math::add(rest[a], [0.0, -4.0, 0.0]);
+        }
+        let mut hair = Hair::new(rest, rest).unwrap();
+        let mut modern =
+            ModernHair::new(&hair, rest, StrandClearance::from_radii([0.2; SEGMENTS]), None, BASE_ACTOR_REFERENCE);
+        let mut turn = |hair: &mut Hair, x: f32, winds: &[Wind]| {
+            let mut head = math::IDENTITY;
+            head[12] = x;
+            let before = *hair.points();
+            modern.step(hair, HAIR_ANCHORS.map(|i| math::add(rest[i], [x, 0.0, 0.0])), &head, winds, None);
+            (modern.quiet > SLEEP_AFTER, before != *hair.points())
+        };
+        let settled = (0..200).map(|_| turn(&mut hair, 0.0, &[])).position(|(asleep, _)| asleep);
+        assert!(settled.is_some_and(|updates| updates < 100), "hair at rest never sleeps");
+        assert_eq!(turn(&mut hair, 0.0, &[]), (true, false), "and then nothing moves");
+        // A creep too small to see is not followed at once, but adds up to a wake.
+        let woke = (1..200).position(|update| !turn(&mut hair, 0.001 * update as f32, &[]).0);
+        assert!(woke.is_some_and(|updates| updates <= 51), "a slow drift never wakes it: {woke:?}");
+        assert_eq!(turn(&mut hair, 2.0, &[]), (false, true), "a step of the head moves it");
     }
 
     #[test]
