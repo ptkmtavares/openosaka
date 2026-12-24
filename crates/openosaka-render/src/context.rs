@@ -19,8 +19,8 @@ use crate::{
     smaa::SmaaLibrary,
 };
 
-/// What the device is optimised for. Only the adapter choice differs: both profiles ask the allocator for small
-/// blocks ([`wgpu::MemoryHints::MemoryUsage`]).
+/// What the device is optimised for. Only the adapter choice differs: both profiles ask the allocator for the same
+/// small blocks (`MEMORY_BLOCK_BYTES`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GpuProfile {
     /// A window the user watches: high-performance adapter.
@@ -685,7 +685,9 @@ impl GpuContext {
             label: Some("osaka shared renderer"),
             required_features,
             required_limits: limits.using_resolution(adapter.limits()),
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            memory_hints: wgpu::MemoryHints::Manual {
+                suballocated_device_memory_block_size: MEMORY_BLOCK_BYTES..MEMORY_BLOCK_BYTES,
+            },
             ..Default::default()
         };
         let (device, queue) = block_on(adapter.request_device(&descriptor)).map_err(|error| {
@@ -867,6 +869,11 @@ impl GpuContext {
         pipeline
     }
 }
+
+/// Bytes of the blocks the GPU allocator takes from the driver and suballocates, the smallest it accepts. With
+/// [`wgpu::MemoryHints::MemoryUsage`] each new block doubles, up to 64 MiB, and much of the last one is held unused. A
+/// larger resource gets memory of its own.
+const MEMORY_BLOCK_BYTES: u64 = 4 << 20;
 
 /// Bytes of one staging-belt chunk. A chunk holds several frames' constants and cloth vertices; larger writes get
 /// their own chunks. Each frame closes its chunks (see [`crate::uploads::Uploads`]), so a few are alive at once.
