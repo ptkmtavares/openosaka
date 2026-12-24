@@ -97,7 +97,7 @@ pub(super) use drivers::{cycles, drive};
 pub(super) use sequence::{drive_script, scripts};
 
 use super::audit::{AuditError, AuditOutput, TransitionAuditOptions};
-use crate::debug::builtin_entries;
+use crate::debug::played_entry;
 use drivers::{forced, merge, natural, parallel};
 use openosaka_content::ContentStore;
 use openosaka_core::math::Mat4;
@@ -459,7 +459,7 @@ struct Scored {
 }
 
 pub(super) fn clip_name(index: Option<usize>) -> &'static str {
-    index.map_or("-", |i| builtin_entries()[i].action)
+    index.map_or("-", |i| played_entry(i).map_or("?", |entry| entry.action))
 }
 
 /// `Pass`: presented ratio <= threshold. `Introduced`: the authoritative pose is within the threshold, the presentation
@@ -745,7 +745,7 @@ mod tests {
     };
     use super::sequence::script_pairs;
     use super::trace::{rel_vec, rot3, unit_scale};
-    use super::{Class, Hist, POSITION_FLOOR, Scored, Script, Verdict, switch_list};
+    use super::{Class, Hist, POSITION_FLOOR, Scored, Script, Verdict, clip_name, switch_list};
 
     #[test]
     fn mode_lists_take_on_and_off_only() {
@@ -755,6 +755,17 @@ mod tests {
             let error = switch_list("modes", bad).unwrap_err().to_string();
             assert!(error.contains("`modes` must list on and/or off"), "{bad:?}: {error}");
         }
+    }
+
+    /// A world of the audit may play the hidden clips, which come after the original layer's entries.
+    #[test]
+    fn every_clip_a_world_can_play_has_a_name() {
+        let tables = crate::debug::builtin_tables();
+        let (base, hidden) = (tables.base_entries(), tables.hidden_entries());
+        assert_eq!(clip_name(None), "-");
+        assert_eq!(clip_name(Some(0)), base[0].action);
+        assert_eq!(clip_name(Some(base.len())), hidden[0].action);
+        assert_eq!(clip_name(Some(base.len() + hidden.len())), "?");
     }
 
     #[test]

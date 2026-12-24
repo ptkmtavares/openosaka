@@ -17,6 +17,12 @@ fn builtin_tables() -> &'static Tables<'static> {
     &TABLES
 }
 
+/// The entry a controller index names in a world of the audits: the original layer's, then the hidden clips.
+fn played_entry(index: usize) -> Option<&'static Entry<'static>> {
+    let tables = builtin_tables();
+    tables.base_entries().iter().chain(tables.hidden_entries()).nth(index)
+}
+
 /// The registry of the original layer under the built-in rules, in registry order.
 fn builtin_entries() -> &'static [Entry<'static>] {
     builtin_tables().base_entries()
