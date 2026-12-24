@@ -132,7 +132,8 @@ impl std::error::Error for CommandQueueError {}
 /// Messages from the pass thread to the event loop.
 #[derive(Debug)]
 pub enum Wake {
-    /// A pass finished; present the newest frame.
+    /// A pass published a frame, or ran for a hidden presenter or a capture; present the newest frame. A shown
+    /// presenter hears nothing of a pass that built none.
     Pass,
     /// The pass thread applied a pause request.
     PauseApplied {
