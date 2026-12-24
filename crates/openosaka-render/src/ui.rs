@@ -62,6 +62,8 @@ struct Grade {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     gain: wgpu::Buffer,
+    /// The brightness, in percent, whose gain `gain` holds.
+    written: Option<u16>,
     layer: Option<Layer>,
 }
 
@@ -146,7 +148,7 @@ impl Grade {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Self { pipeline, layout, gain, layer: None }
+        Self { pipeline, layout, gain, written: None, layer: None }
     }
 
     /// The layer for a target of `size`, made again when the size changed.
@@ -233,10 +235,13 @@ impl UiPass {
         }
         let format = self.format;
         let grade = self.grade.get_or_insert_with(|| Grade::new(device, format));
-        let mut block = [0_u8; GAIN_BYTES as usize];
-        block[..4]
-            .copy_from_slice(&(f32::from(brightness_percent) / f32::from(DEFAULT_BRIGHTNESS_PERCENT)).to_ne_bytes());
-        queue.write_buffer(&grade.gain, 0, &block);
+        if grade.written != Some(brightness_percent) {
+            let mut block = [0_u8; GAIN_BYTES as usize];
+            let gain = f32::from(brightness_percent) / f32::from(DEFAULT_BRIGHTNESS_PERCENT);
+            block[..4].copy_from_slice(&gain.to_ne_bytes());
+            queue.write_buffer(&grade.gain, 0, &block);
+            grade.written = Some(brightness_percent);
+        }
         let (pipeline, layer) = grade.layer(device, format, size);
         draw(&mut self.renderer, encoder, &layer.view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
         let color_attachments = [Some(wgpu::RenderPassColorAttachment {
@@ -246,7 +251,7 @@ impl UiPass {
             ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
         })];
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("menu grade"),
+            label: None,
             color_attachments: &color_attachments,
             depth_stencil_attachment: None,
             timestamp_writes: None,
