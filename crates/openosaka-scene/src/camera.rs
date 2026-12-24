@@ -8,11 +8,9 @@ use openosaka_core::math::{self, Mat4, Vec3};
 mod automatic;
 mod manual;
 mod movers;
-mod queue;
 mod setter;
 
 use movers::candidate_mean;
-pub use queue::CameraProviderQueue;
 pub(crate) use setter::CommittedCamera;
 pub use setter::wait_band_point;
 
@@ -768,24 +766,6 @@ mod tests {
         assert_eq!(updated.scalar.to_bits(), 0x44d8_3512);
         assert_eq!(updated.mean, [0.0; 3]);
         assert_eq!(updated.previous_mean, [0.0; 3]);
-    }
-
-    #[test]
-    fn provider_queue_keeps_prepared_main_matrices_after_later_setter() {
-        let mut controller = CameraController::new(config(), initial());
-        controller.set().unwrap();
-        let mut providers = CameraProviderQueue::with_capacity(1);
-        let queued = providers.prepare_provider(&controller).unwrap();
-
-        controller.update(0.0, CameraInput { wheel: 120, ..CameraInput::default() }, &[]).unwrap();
-        controller.set().unwrap();
-        let latest = controller.provider_matrices().unwrap();
-        let consumed = providers.pop_prepared().unwrap();
-
-        assert_eq!(consumed, queued);
-        assert_ne!(consumed.projection, latest.projection);
-        assert_eq!(consumed.view, latest.view);
-        assert!(providers.is_empty());
     }
 
     #[test]

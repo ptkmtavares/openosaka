@@ -12,7 +12,7 @@ use openosaka_scene::{
     scene::{PreparedScene, QueuePass, SceneAssets, ShaderFamily, VertexSource},
 };
 use openosaka_testkit::Layout;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 const ANCHORS: [usize; 7] = [0, 3, 6, 8, 10, 12, 14];
 const OVERRIDES: [usize; 9] = [0, 1, 3, 4, 6, 8, 10, 12, 14];
@@ -381,7 +381,7 @@ fn v33_inclusive_curves_rig_hair_and_consumed_palettes_match_original_words() {
 #[ignore = "needs local fixtures (OPENOSAKA_RUNTIME)"]
 fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
     use openosaka_scene::camera::{
-        CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraInput, CameraMode, CameraProviderQueue,
+        CameraConfig, CameraController, CameraFsm, CameraInitialState, CameraInput, CameraMode,
     };
     let fixtures = source_fixtures().join("v33");
     let text = std::fs::read_to_string(fixtures.join("camera-inputs.tsv")).unwrap();
@@ -441,7 +441,7 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
     .unwrap();
     let auxiliary_global = math::multiply(&auxiliary_local, &math::IDENTITY);
     let auxiliary_view = math::inverse(&auxiliary_global).unwrap();
-    let mut queue = CameraProviderQueue::with_capacity(1);
+    let mut queue = VecDeque::with_capacity(1);
     let mut completed_updates = 0usize;
     let mut counters = [0usize; 3];
     let mut active_frame = None;
@@ -496,7 +496,8 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
             }
             "provider" => {
                 if row[3] == "main" {
-                    let prepared = queue.prepare_provider(&camera).unwrap();
+                    let prepared = camera.provider_matrices().unwrap();
+                    queue.push_back(prepared);
                     compare(&prepared.view, expected[2], Layout::Matrix4, &context);
                     compare(camera.setter_local().unwrap(), expected[3], Layout::Matrix4, &format!("{context} local"));
                     let global = math::multiply(camera.setter_local().unwrap(), &math::IDENTITY);
@@ -511,7 +512,7 @@ fn v33_camera_controller_and_queued_draws_match_source_trajectory() {
             "draw" => {
                 let frame = row[3].parse::<usize>().unwrap();
                 if active_frame != Some(frame) {
-                    consumed = Some(queue.pop_prepared().expect("main provider precedes actual frame draws"));
+                    consumed = Some(queue.pop_front().expect("main provider precedes actual frame draws"));
                     active_frame = Some(frame);
                 }
                 let matrices = consumed.as_ref().unwrap();
