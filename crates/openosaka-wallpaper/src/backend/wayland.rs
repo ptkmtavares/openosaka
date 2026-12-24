@@ -102,6 +102,7 @@ pub(super) fn run(run: &Run, connection: Connection) -> Result<bool, Box<dyn Err
                 inbox: &inbox,
                 selection: Selection::new(run.settings.wallpaper.output.as_deref(), |wanted, name| wanted == name),
                 windows_refused: false,
+                windows_warned: false,
                 presentation,
             }
             .run()
@@ -145,6 +146,7 @@ struct Session<'r, 'a, 's> {
     selection: Selection,
     /// The compositor lacks the window list; it was said once.
     windows_refused: bool,
+    windows_warned: bool,
     presentation: Presentation<'a, 's, Output>,
 }
 
@@ -247,16 +249,15 @@ impl Session<'_, '_, '_> {
         if policy.needs_windows() && self.state.toplevels.is_none() && !self.windows_refused {
             let qh = self.queue.handle();
             self.state.toplevels = Toplevels::bind(self.globals, &qh);
-            if self.state.toplevels.is_none() {
-                self.windows_refused = true;
-                if policy.needs_window_list() {
-                    openosaka_runtime::warning!(
-                        "startup",
-                        "wallpaper.on_focused and on_maximized have no effect: compositor lacks \
-                         zwlr_foreign_toplevel_manager_v1"
-                    );
-                }
-            }
+            self.windows_refused = self.state.toplevels.is_none();
+        }
+        // Also when a reload is what first asks for the list the compositor does not have.
+        if self.windows_refused && policy.needs_window_list() && !std::mem::replace(&mut self.windows_warned, true) {
+            openosaka_runtime::warning!(
+                "startup",
+                "wallpaper.on_focused and on_maximized have no effect: compositor lacks \
+                 zwlr_foreign_toplevel_manager_v1"
+            );
         }
         let Some(toplevels) = &self.state.toplevels else { return };
         for screen in self.presentation.screens() {
