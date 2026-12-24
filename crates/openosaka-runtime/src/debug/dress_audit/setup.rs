@@ -47,6 +47,9 @@ const UNDERSIDE: f32 = 0.5;
 /// Rest length at or under which a link is a weld of two coincident points, not a real link (world units).
 const WELD_LENGTH: f32 = 0.01;
 
+/// The groups the skirt must hide from every side; the underside belongs to no view of the room.
+const HIPS: [&str; 3] = ["hips: front", "hips: back", "hips: side"];
+
 /// The group of a body-mesh vertex: its bone, the hips and the torso split by where the normal faces (`forward` is the direction
 /// the body faces on the floor in the pose the groups are made in).
 pub(super) fn group_label(bone: &str, normal: V, forward: V) -> String {
@@ -316,6 +319,7 @@ fn setup_of(world: &mut Autonomous<'_>) -> Result<Setup, AuditError> {
         hem,
         mask,
         group_of,
+        hips: groups.iter().map(|group| HIPS.contains(&group.as_str())).collect(),
         groups,
         facts: Facts { text, json },
     })

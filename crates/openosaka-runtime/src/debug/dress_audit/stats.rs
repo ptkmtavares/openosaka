@@ -22,7 +22,7 @@ pub(super) fn stat(mut values: Vec<f32>) -> Stat {
 pub(super) type Metric = (&'static str, fn(&Sample) -> f32);
 
 /// The scalar metrics of a sample the tables aggregate.
-pub(super) const METRICS: [Metric; 27] = [
+pub(super) const METRICS: [Metric; 29] = [
     ("M1 points > 0.5", |s| s.pts_seen as f32),
     ("M1 points > max_push", |s| s.pts_push as f32),
     ("M1 deepest point", |s| s.depth_max),
@@ -37,6 +37,8 @@ pub(super) const METRICS: [Metric; 27] = [
     ("M3 bare %", |s| s.bare_pct),
     ("M3 pierced, of which cloth within 3 of the skin %", |s| s.shallow_pct),
     ("M3 pierced + bare %", |s| s.bad_pct),
+    ("M5 hips in sight %", |s| s.hips_seen),
+    ("M5 pierced vertices in sight", |s| s.pokes_seen as f32),
     ("M4 hem distance mean", |s| s.hem_mean),
     ("M4 hem distance max", |s| s.hem_max),
     ("M4 hem rise (+ = above rigid)", |s| s.hem_rise),

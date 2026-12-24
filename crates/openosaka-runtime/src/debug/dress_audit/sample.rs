@@ -2,6 +2,7 @@
 
 use openosaka_core::math::{length, scale, sub};
 
+use super::exposure::{Body, in_sight};
 use super::geometry::{
     box_of, boxes_meet, hit_ray, nearest_hit, point_segment_distance, segment_triangle_distance, triangle_boxes, unit,
 };
@@ -113,7 +114,14 @@ impl<'a> Observer<'a> {
         let capsules = witness.capsules();
         let mut shapes: Vec<(V, V, f32)> = capsules.iter().map(|c| (c.a, c.b, c.radius)).collect();
         shapes.extend(helpers);
-        let instant = Moment { points: &points, loose: &loose, rigid: &view.rigid, shapes, skin: witness.skin() };
+        let instant = Moment {
+            points: &points,
+            loose: &loose,
+            rigid: &view.rigid,
+            shapes,
+            skin: witness.skin(),
+            body: witness.triangles(),
+        };
         let reach = physics::cloth_pieces(world).get(setup.cloth).map_or(0.0, |piece| piece.reach);
         let solver_depth =
             world.scene.cloth_penetrations().and_then(|found| found.get(setup.cloth).map(|p| p.body)).unwrap_or(0.0);
@@ -209,6 +217,8 @@ fn measure(setup: &Setup, now: &Moment<'_>, runs: &mut [u32], deep: &mut Deep, u
         bad_pct: 0.0,
         shallow_pct: 0.0,
         by_group: vec![[0; 3]; setup.groups.len()],
+        hips_seen: 0.0,
+        pokes_seen: 0,
         hem_mean: 0.0,
         hem_max: 0.0,
         hem_rise: 0.0,
@@ -349,8 +359,10 @@ fn measure(setup: &Setup, now: &Moment<'_>, runs: &mut [u32], deep: &mut Deep, u
     sample.stretch_125 = 100.0 * over_125 as f32 / links;
     sample.stretch_150 = 100.0 * over_150 as f32 / links;
 
-    // M3: the vertices the dress covered at rest.
+    // M3: the vertices the dress covered at rest, and M5: which of the uncovered ones are in sight.
     let mut shallow = 0_u32;
+    let (mut hips, mut hips_seen) = (0_u32, 0_u32);
+    let mut body = None;
     for &v in &setup.mask {
         let (position, normal) = now.skin[v as usize];
         let normal = unit(normal);
@@ -369,10 +381,19 @@ fn measure(setup: &Setup, now: &Moment<'_>, runs: &mut [u32], deep: &mut Deep, u
             _ => sample.bare += 1,
         }
         let group = setup.group_of[v as usize];
+        let hip = group != GROUP_NONE && setup.hips[usize::from(group)];
+        hips += u32::from(hip);
+        if state == 1 || (state == 2 && hip) {
+            let body = body.get_or_insert_with(|| Body::of(now));
+            let seen = in_sight(setup, now, &boxes, body, (position, normal));
+            hips_seen += u32::from(hip && seen);
+            sample.pokes_seen += u32::from(state == 1 && seen);
+        }
         if group != GROUP_NONE {
             sample.by_group[usize::from(group)][state] += 1;
         }
     }
+    sample.hips_seen = 100.0 * hips_seen as f32 / hips.max(1) as f32;
     let total = setup.mask.len().max(1) as f32;
     sample.pierced_pct = 100.0 * sample.pierced as f32 / total;
     sample.bare_pct = 100.0 * sample.bare as f32 / total;

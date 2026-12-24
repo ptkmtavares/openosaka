@@ -215,13 +215,13 @@ pub(super) fn dump(runs: &[RunOut], prefix: &str) -> Vec<(String, String)> {
     let mut files = vec![];
     for mode in Mode::ALL {
         let mut text = String::from(
-            "id\tupdate\tclip\tfrom\tl1_push\tl2_tris\tl2_depth\treach\tbare\tpierced\tm1_push\tm2_tris\tstretch_125\trise\tstill\tjit_mean\n",
+            "id\tupdate\tclip\tfrom\tl1_push\tl2_tris\tl2_depth\treach\tbare\tpierced\tm1_push\tm2_tris\tstretch_125\trise\tstill\tjit_mean\tseen\tpoke\n",
         );
         for sample in runs.iter().filter(|r| r.mode == mode && r.group == Group::Natural).flat_map(|r| r.samples.iter())
         {
             let _ = writeln!(
                 text,
-                "{}\t{}\t{}\t{}\t{}\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}\t{:.3}\t{}\t{:.5}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{:.3}\t{:.3}\t{}\t{:.5}\t{:.3}\t{}",
                 sample.id,
                 sample.update,
                 clip_label(sample.clip),
@@ -237,7 +237,9 @@ pub(super) fn dump(runs: &[RunOut], prefix: &str) -> Vec<(String, String)> {
                 sample.stretch_125,
                 sample.hem_rise,
                 u8::from(sample.still),
-                sample.jit_mean
+                sample.jit_mean,
+                sample.hips_seen,
+                sample.pokes_seen
             );
         }
         if runs.iter().any(|r| r.mode == mode && r.group == Group::Natural) {

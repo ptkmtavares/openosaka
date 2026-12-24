@@ -24,6 +24,9 @@
 //!   group of the body.
 //! - M4 shape: how far the hem (the loose points farthest, in links, from the pins) is from where the body carries it rigidly,
 //!   and the garment reach as the transition audit defines it.
+//! - M5 sight: whether a camera in the room could see skin the skirt should hide: the share of the hips in sight (front, back
+//!   and sides; the underside belongs to nobody's view), and the pierced vertices of M3 in sight. The gate is on it: the audit
+//!   fails for each time `modern` leaves the hips in sight for longer than a fold takes to fall.
 //!
 //! Corpus (that of the transition audit, so the numbers line up): `--seeds` natural seeds (the audit's seed
 //! sequence) stepped `--updates` updates each, sampled every `--every` updates; the natural-sequence
@@ -46,6 +49,7 @@
 //! `--dump prefix` also writes the natural-group samples as `<prefix>.<mode>.tsv`, for comparing two audits.
 
 mod drivers;
+mod exposure;
 mod geometry;
 mod pictures;
 mod report;
@@ -256,6 +260,8 @@ struct Setup {
     /// Per body-mesh vertex: its group (an index into `groups`; `GROUP_NONE` for the vertices outside the mask).
     group_of: Vec<u8>,
     groups: Vec<String>,
+    /// Per group: whether the hips metric M5 counts it.
+    hips: Vec<bool>,
     facts: Facts,
 }
 
@@ -269,6 +275,8 @@ struct Moment<'a> {
     /// `(a, b, radius)` of every row.
     shapes: Vec<(V, V, f32)>,
     skin: &'a [(V, V)],
+    /// The triangles of the body mesh, into `skin`.
+    body: &'a [[u32; 3]],
 }
 
 // ---------------------------------------------------------------- samples
@@ -320,6 +328,9 @@ struct Sample {
     /// The pierced vertices whose cloth is within [`PIERCE_SHALLOW`] under the skin, percent of the mask.
     shallow_pct: f32,
     by_group: Vec<[u32; 3]>,
+    /// M5: the hip vertices in sight, percent of them, and how many pierced vertices of the mask are in sight.
+    hips_seen: f32,
+    pokes_seen: u32,
     /// M4: the hem against where the body carries it, the garment reach, the presented body's distance from the authoritative one.
     hem_mean: f32,
     hem_max: f32,
@@ -445,7 +456,7 @@ pub(super) fn run(content: &ContentStore, options: &DressAuditOptions) -> Result
         files.extend(dump(&runs, prefix));
     }
     eprintln!("[dress-audit] done in {:?}", started.elapsed());
-    Ok(AuditOutput { files, failures: vec![] })
+    Ok(AuditOutput { files, failures: exposure::failures(&cfg, &runs) })
 }
 
 #[cfg(test)]

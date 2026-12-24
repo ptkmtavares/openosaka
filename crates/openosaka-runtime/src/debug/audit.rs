@@ -333,7 +333,7 @@ pub fn transition_audit(content: &ContentStore, options: &TransitionAuditOptions
 }
 
 /// Runs the dress audit (what the eye sees of the modern dress on the presented pose). `Err` only when the audit cannot
-/// run; the dress audit enforces no gate, so [`AuditOutput::failures`] stays empty.
+/// run; every stretch in which the skirt leaves the hips in sight for too long is in [`AuditOutput::failures`].
 pub fn dress_audit(content: &ContentStore, options: &DressAuditOptions) -> Result<AuditOutput, AuditError> {
     super::dress_audit::run(content, options)
 }
