@@ -495,6 +495,10 @@ impl Autonomous<'_> {
 
     #[cfg(feature = "audio")]
     fn set_sound(&mut self, on: bool) -> Result<(), WorldError> {
+        // Sound that was never opened is already off.
+        if !on && self.audio.deferred.is_some() {
+            return Ok(());
+        }
         if on && let Some(mut setup) = self.audio.deferred {
             setup.enabled = true;
             let engine = setup.open_on(self.audio.device.as_deref())?;
