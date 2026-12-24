@@ -654,12 +654,13 @@ fn write_layer(
     if let Some(rel) = files.iter().find(|rel| is_osaka_model(rel))
         && let Ok(bytes) = source.borrow_mut().read(rel)
         && let Ok((route, stem, ext)) = route(rel)
+        && let read = blake3::hash(&bytes)
         && let Ok(produced) = (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside })
     {
         if let Some(model) = produced.first().and_then(|o| decode_glb_model("OSAKA", &o.bytes).ok()) {
             ctx.set_osaka(&model);
         }
-        osaka = Some((rel, produced));
+        osaka = Some((rel, read, produced));
     }
     for rel in &files {
         let bytes = source.borrow_mut().read(rel)?;
@@ -670,7 +671,10 @@ fn write_layer(
             continue;
         }
         let (route, stem, ext) = route(rel)?;
-        let produced = if let Some((_, produced)) = osaka.take_if(|(converted, _)| *converted == rel) {
+        // A file written again since the early read is converted again: the layer must match the hash recorded for it.
+        let produced = if let Some((.., produced)) =
+            osaka.take_if(|(converted, read, _)| *converted == rel && *read == blake3::hash(&bytes))
+        {
             produced
         } else if let Some(model_name) = clip_models.get(rel) {
             let model_path = staging.join(format!("models/{model_name}.glb"));
