@@ -355,8 +355,8 @@ impl<'source> AutonomousScene<'source> {
     }
 
     /// Ending draws for this pass, or `None` while the ending is not presented. The draws are left in the ending's
-    /// [`EndingWorkspace`], which the caller drains.
-    pub(crate) fn ending_frame(&mut self, smoke_camera: CameraMatrices) -> Result<Option<EndingFrame>, SceneError> {
+    /// [`EndingWorkspace`], which the caller drains. `pass_camera` is the main camera of the pass.
+    pub(crate) fn ending_frame(&mut self, pass_camera: CameraMatrices) -> Result<Option<EndingFrame>, SceneError> {
         let catalog = self.catalog;
         let Some(ending) = self.overlays.ending.as_mut() else { return Ok(None) };
         let Some(overlay) = ending.overlay.take() else { return Ok(None) };
@@ -376,7 +376,7 @@ impl<'source> AutonomousScene<'source> {
                 Ok(())
             }
         };
-        let frame = sampled.and_then(|()| self.ending_frame_in(smoke_camera, &overlay, assets, &mut work));
+        let frame = sampled.and_then(|()| self.ending_frame_in(pass_camera, &overlay, assets, &mut work));
         if let Some(ending) = self.overlays.ending.as_mut() {
             ending.overlay = Some(overlay);
             ending.work = work;
@@ -388,7 +388,7 @@ impl<'source> AutonomousScene<'source> {
     /// sampled; `ending_assets` holds the asset indices of the ending's models and its queue state.
     fn ending_frame_in(
         &mut self,
-        smoke_camera: CameraMatrices,
+        pass_camera: CameraMatrices,
         overlay: &EndingOverlay,
         ending_assets: EndingAssets,
         work: &mut EndingWorkspace<'source>,
@@ -409,10 +409,12 @@ impl<'source> AutonomousScene<'source> {
         };
         let mut queued_credits = 0_u64;
 
-        // Smoke (main pass): one SMOKE mesh draw per particle under `smoke_camera`, the camera as it stood when callback one's
-        // scene update queued it (before that update's camera update). `00470f50` queues each into the main
+        // Smoke (main pass): one SMOKE mesh draw per particle under the smoke camera, the camera as it stood when callback
+        // one's scene update queued it (before that update's camera update). `00470f50` queues each into the main
         // context's transparent buckets by its view-space depth, so `prepare` sorts them with the scene draws.
         if !overlay.smoke.is_empty() {
+            let before_update = self.overlays.smoke_camera.and_then(|camera| camera.matrices().ok());
+            let smoke_camera = before_update.unwrap_or(pass_camera);
             let inverse_view = math::inverse(&smoke_camera.view)?;
             let eye = [inverse_view[12], inverse_view[13], inverse_view[14]];
             // Source order: the ending scene update enqueues the smoke (`0041d257`) before the main root (`00453930`),

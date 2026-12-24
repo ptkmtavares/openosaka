@@ -13,6 +13,7 @@ mod setter;
 
 use movers::candidate_mean;
 pub use queue::CameraProviderQueue;
+pub(crate) use setter::CommittedCamera;
 pub use setter::wait_band_point;
 
 /// Overlook countdown and restart value: `O+0x28 = 4000f` (ctor `0040c43c`), copied to `O+0x24` on entry

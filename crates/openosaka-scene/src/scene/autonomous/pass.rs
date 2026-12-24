@@ -26,11 +26,8 @@ impl<'source> AutonomousScene<'source> {
         self.step_secondary(cloth_elapsed_ms, true)?;
         self.current_camera = Some(camera);
         // The ending smoke was queued at callback one's scene update, before that update's camera update
-        // (`0041d257` vs `004599d7`): it keeps the camera committed before it. Without an update it is unchanged.
-        self.overlays.smoke_camera = Some(match self.overlays.pre_update_camera.take() {
-            Some(pre) => pre,
-            None => self.camera.committed_matrices()?,
-        });
+        // (`0041d257` vs `004599d7`): it keeps the camera committed before it. Without an update it is this pass's.
+        self.overlays.smoke_camera = self.overlays.pre_update_camera.take();
         self.apply_shop_clips()?;
         self.apply_ending_clip()?;
         self.revision = revision;

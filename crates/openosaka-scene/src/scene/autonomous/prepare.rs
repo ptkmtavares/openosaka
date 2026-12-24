@@ -29,8 +29,7 @@ impl<'source> AutonomousScene<'source> {
         let mut palette_buffer = self.cache.palette_rows.checkout();
         let palette_rows = palette_buffer.make_mut();
         self.emit_queue(&camera, &light, &view_projection, face_selector, draws, palette_rows)?;
-        let smoke_camera = self.overlays.smoke_camera.unwrap_or(camera);
-        let ending = self.ending_frame(smoke_camera)?;
+        let ending = self.ending_frame(camera)?;
         let ending_main_len = ending.as_ref().map_or(0, |frame| frame.main_len);
         // The ending's smoke is queued into the main context before the main root (`0041d257` vs `00453930`):
         // the scene rows move behind the smoke ordinals, then everything sorts together.

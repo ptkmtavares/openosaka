@@ -2,6 +2,23 @@
 //! the provider matrices read from them, and the saved words of the committed pair.
 use super::{CameraConfig, CameraController, CameraMatrices, CameraPose, Mat4, SceneError, Vec3, contract, math};
 
+/// The committed camera pair with the camera constants of one moment: what its matrices derive from, kept so that they
+/// are only derived if something reads them.
+#[derive(Clone, Copy)]
+pub(crate) struct CommittedCamera {
+    config: CameraConfig,
+    committed: (Vec3, f32),
+}
+
+impl CommittedCamera {
+    /// View and projection of the pair (what a setter run at that moment would have produced).
+    pub(crate) fn matrices(&self) -> Result<CameraMatrices, SceneError> {
+        let pose = pose_for(&self.config, self.committed)?;
+        let view = view_of(&pose.local)?;
+        Ok(CameraMatrices { projection: pose.projection, view })
+    }
+}
+
 impl CameraController {
     /// Apply an explicit pre-controller source setter's scalar and target.
     pub(crate) fn bootstrap(&mut self, scalar: f32, target: Vec3) {
@@ -26,8 +43,7 @@ impl CameraController {
         if !(scalar.is_finite() && x.is_finite() && y.is_finite() && z.is_finite()) {
             return Err(contract(format!("committed camera words {words:08x?} are not finite")));
         }
-        let pose = self
-            .pose_for(committed)
+        let pose = pose_for(&self.config, committed)
             .map_err(|error| contract(format!("committed camera words {words:08x?} derive no setter pose: {error}")))?;
         let view = view_of(&pose.local)
             .map_err(|error| contract(format!("committed camera words {words:08x?} derive no view matrix: {error}")))?;
@@ -39,17 +55,9 @@ impl CameraController {
         Ok(())
     }
 
-    /// The setter `00409d60` and its projection read the committed pair (`A+0x2ac`, `A+0x2b8`).
-    fn pose_for(&self, (target, scalar): (Vec3, f32)) -> Result<CameraPose, SceneError> {
-        let local = setter_local(&self.config, target)?;
-        let projection =
-            math::projection(scalar * self.config.fov_factor, self.config.aspect, self.config.near, self.config.far);
-        Ok(CameraPose { local, projection })
-    }
-
     /// Generate the selected Eye/Target/Up setter pose and projection.
     pub fn set(&mut self) -> Result<(), SceneError> {
-        let pose = self.pose_for(self.committed)?;
+        let pose = pose_for(&self.config, self.committed)?;
         self.pose = Some(pose);
         Ok(())
     }
@@ -57,9 +65,12 @@ impl CameraController {
     /// View and projection of the currently committed pair, without touching the generated setter pose
     /// (what a setter run now would produce): the camera as it stands before the next `update`.
     pub fn committed_matrices(&self) -> Result<CameraMatrices, SceneError> {
-        let pose = self.pose_for(self.committed)?;
-        let view = view_of(&pose.local)?;
-        Ok(CameraMatrices { projection: pose.projection, view })
+        self.committed_camera().matrices()
+    }
+
+    /// The committed pair as it stands now.
+    pub(crate) fn committed_camera(&self) -> CommittedCamera {
+        CommittedCamera { config: self.config, committed: self.committed }
     }
 
     /// Apply the scalar projection callback after its Eye/Target/Up setter.
@@ -88,6 +99,13 @@ impl CameraController {
         let view = view_of(&pose.local)?;
         Ok(CameraMatrices { projection: pose.projection, view })
     }
+}
+
+/// The setter `00409d60` and its projection read the committed pair (`A+0x2ac`, `A+0x2b8`).
+fn pose_for(config: &CameraConfig, (target, scalar): (Vec3, f32)) -> Result<CameraPose, SceneError> {
+    let local = setter_local(config, target)?;
+    let projection = math::projection(scalar * config.fov_factor, config.aspect, config.near, config.far);
+    Ok(CameraPose { local, projection })
 }
 
 /// View matrix of a setter's local pose. The local is multiplied by the identity first, as the source does with the

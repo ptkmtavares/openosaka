@@ -11,6 +11,7 @@ use super::{
     primitive, resolve_pose_node, resolve_time_of_day_gate, shader_family, shader_rows, shop, strip_instance_suffix,
 };
 use crate::Catalog;
+use crate::camera::CommittedCamera;
 use openosaka_rules::tables::FADES;
 
 use crate::physics::wind::Wind;
@@ -281,9 +282,10 @@ pub(super) struct GarmentState {
 pub(crate) struct Overlays<'source> {
     pub(crate) shop: Option<ShopScene<'source>>,
     pub(crate) ending: Option<EndingScene<'source>>,
-    /// Camera of the ending smoke for the current pass and the one captured before the latest camera update.
-    pub(crate) smoke_camera: Option<CameraMatrices>,
-    pub(crate) pre_update_camera: Option<CameraMatrices>,
+    /// Camera of the ending smoke for the current pass, `None` for the pass's own, and the one committed before the
+    /// latest camera update.
+    pub(crate) smoke_camera: Option<CommittedCamera>,
+    pub(crate) pre_update_camera: Option<CommittedCamera>,
 }
 
 pub(crate) struct Gates {
@@ -798,7 +800,7 @@ impl<'source> AutonomousScene<'source> {
         };
         let candidates = if self.camera.state().mode == CameraMode::Initial { &[] } else { candidates };
         // Smoke consumes the camera as of before this update's camera update (`0041d257`).
-        self.overlays.pre_update_camera = self.camera.committed_matrices().ok();
+        self.overlays.pre_update_camera = Some(self.camera.committed_camera());
         self.camera.update(camera_dt, camera_input, candidates)?;
         self.previous_camera_candidate = candidate;
         Ok(())
