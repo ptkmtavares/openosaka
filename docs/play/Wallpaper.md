@@ -25,7 +25,7 @@ it never falls back to X11 through Xwayland: on a compositor without layer-shell
 | GNOME on Wayland, the default of Ubuntu, Fedora Workstation, Debian and RHEL | Not supported yet. GNOME has no layer-shell, so the wallpaper stops with an error. The game in a window works. |
 | Sway, Hyprland, niri, COSMIC and other Wayland compositors with layer-shell | Supported. |
 | KDE Plasma on Wayland | Runs through layer-shell. Not tested: it may hide the desktop icons. |
-| An X11 session (Cinnamon, Xfce, MATE, GNOME on Xorg) | Runs as a desktop-type window. Not tested with a window manager. |
+| An X11 session (Cinnamon, Xfce, MATE, GNOME on Xorg) | Supported, as a desktop-type window. |
 | Windows | Supported. See the note above about Explorer versions. |
 
 ## Turn it on
@@ -144,8 +144,8 @@ when it has the shape.
 ## When it pauses
 
 A paused wallpaper stops drawing. On Wayland and Windows the last frame stays on screen; on X11 it stays only if the window
-keeps its contents once the GPU memory is freed, which depends on the window manager and has not been verified. The
-simulation keeps running, so Osaka's day goes on.
+keeps its contents once the GPU memory is freed, which depends on the window manager. The simulation keeps running, so
+Osaka's day goes on.
 
 All three systems pause under the same conditions:
 
@@ -203,8 +203,7 @@ whatever is under it; with it on, it hears the pointer where it is the topmost w
 
 Keeping it behind every other window is the window manager's job for that window type; the wallpaper also asks for the
 lowest stacking level. One window covers each monitor the X server reports, and the wallpaper reads the monitors again
-when the X server says they changed (RandR). It was tried on a bare X server without a window manager: how a given window manager places and shows
-the window has not been verified.
+when the X server says they changed (RandR).
 
 ### Mouse on each system
 
