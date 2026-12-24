@@ -29,6 +29,8 @@ static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 fn main() {
     // SAFETY: first statement of `main`, before any thread is spawned.
+    unsafe { openosaka_runtime::limit_allocator_arenas() };
+    // SAFETY: still before any thread is spawned.
     #[cfg(all(feature = "audio", target_os = "linux"))]
     unsafe {
         openosaka_runtime::export_pulse_server()

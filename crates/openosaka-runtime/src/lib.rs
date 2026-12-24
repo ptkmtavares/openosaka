@@ -25,6 +25,7 @@
 //! native profile codec), `openosaka-core`, `openosaka-scene`, `openosaka-sim` and `openosaka-config`; `openosaka-audio`
 //! only with the `audio` feature (default); `blake3`, `serde` and `serde_json` for the session journal. Must not depend on
 //! `openosaka-import`, `openosaka-render` or any window, GPU or platform crate.
+mod allocator;
 pub mod background;
 mod build_info;
 pub mod debug;
@@ -36,6 +37,7 @@ pub mod power;
 pub mod saves;
 mod world;
 
+pub use allocator::limit_allocator_arenas;
 pub use build_info::{BuildInfo, build_info};
 #[cfg(all(feature = "audio", target_os = "linux"))]
 pub use openosaka_audio::export_pulse_server;
