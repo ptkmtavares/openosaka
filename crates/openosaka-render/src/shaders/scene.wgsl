@@ -159,6 +159,22 @@ fn pixel_lit(lighting: Lighting) -> PixelLitOutput {
                           lighting.color, u32(lighting.global_multiplier));
 }
 
+// The output of the programs that draw a surface with the lights of mods: `vertex_lit`'s colour, and what
+// `mod_light` reads per pixel.
+struct ModLitOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) diffuse: vec4<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) lit_position: vec3<f32>,
+    @location(3) normal: vec4<f32>,
+    @location(5) color: vec4<f32>,
+}
+
+fn mod_lit(lighting: Lighting) -> ModLitOutput {
+    let lit = vertex_lit(lighting);
+    return ModLitOutput(lit.position, lit.diffuse, lit.uv, lighting.position, lighting.normal, lighting.color);
+}
+
 struct RoomInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -174,6 +190,9 @@ fn room_lighting(input: RoomInput) -> Lighting {
 }
 @vertex fn vs_room_pixel(input: RoomInput) -> PixelLitOutput {
     return pixel_lit(room_lighting(input));
+}
+@vertex fn vs_room_lights(input: RoomInput) -> ModLitOutput {
+    return mod_lit(room_lighting(input));
 }
 
 struct StaticInput {
@@ -193,6 +212,9 @@ fn static_lighting(input: StaticInput) -> Lighting {
 }
 @vertex fn vs_static_pixel(input: StaticInput) -> PixelLitOutput {
     return pixel_lit(static_lighting(input));
+}
+@vertex fn vs_static_lights(input: StaticInput) -> ModLitOutput {
+    return mod_lit(static_lighting(input));
 }
 
 fn palette_position(address: u32, position: vec4<f32>) -> vec3<f32> {
@@ -236,6 +258,9 @@ struct Skin4Input {
 @vertex fn vs_skin4_pixel(input: Skin4Input) -> PixelLitOutput {
     return pixel_lit(skin_vertex(input.position, input.normal, input.weights, input.registers, 4u, input.uv));
 }
+@vertex fn vs_skin4_lights(input: Skin4Input) -> ModLitOutput {
+    return mod_lit(skin_vertex(input.position, input.normal, input.weights, input.registers, 4u, input.uv));
+}
 struct Skin3Input {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -251,6 +276,9 @@ fn skin3_lighting(input: Skin3Input) -> Lighting {
 }
 @vertex fn vs_skin3_pixel(input: Skin3Input) -> PixelLitOutput {
     return pixel_lit(skin3_lighting(input));
+}
+@vertex fn vs_skin3_lights(input: Skin3Input) -> ModLitOutput {
+    return mod_lit(skin3_lighting(input));
 }
 
 struct Skin2Input {
@@ -269,6 +297,9 @@ fn skin2_lighting(input: Skin2Input) -> Lighting {
 @vertex fn vs_skin2_pixel(input: Skin2Input) -> PixelLitOutput {
     return pixel_lit(skin2_lighting(input));
 }
+@vertex fn vs_skin2_lights(input: Skin2Input) -> ModLitOutput {
+    return mod_lit(skin2_lighting(input));
+}
 fn dynamic_lighting(input: StaticInput) -> Lighting {
     return Lighting(raster_position(transform_position(vec4<f32>(input.position, 1.0))), input.uv, input.position,
                     vec4<f32>(input.normal, 1.0), frame.lights[draw.indices.y].world_position.xyz, vec4<f32>(1.0),
@@ -279,6 +310,9 @@ fn dynamic_lighting(input: StaticInput) -> Lighting {
 }
 @vertex fn vs_dynamic_pixel(input: StaticInput) -> PixelLitOutput {
     return pixel_lit(dynamic_lighting(input));
+}
+@vertex fn vs_dynamic_lights(input: StaticInput) -> ModLitOutput {
+    return mod_lit(dynamic_lighting(input));
 }
 // TV shop overlay programs, VS 1.1 bytecode. Source: original vertex shaders at 0x50e050 and 0x513c58.
 // Unlike source_lighting, the light is an unnormalised dp4 with c82 (halved direction, bias 0.5 in w).
@@ -334,13 +368,12 @@ struct FlatInput {
 // What the lights of mods add to the colour of a surface the room's light lights: a half-Lambert towards each light,
 // fading smoothly to nothing at its radius, on the colour of the surface (`texel`, material and vertex colour).
 // Evaluated per pixel: the room's triangles are large.
-fn mod_light(input: PixelLitOutput, texel: vec3<f32>) -> vec3<f32> {
-    let lit = vec4<f32>(input.lit_position, 1.0);
+fn mod_light(lit_position: vec3<f32>, lit_normal: vec3<f32>, color: vec3<f32>, texel: vec3<f32>) -> vec3<f32> {
+    let lit = vec4<f32>(lit_position, 1.0);
     let position = vec3<f32>(dot(draw.lit_to_world[0], lit), dot(draw.lit_to_world[1], lit),
                              dot(draw.lit_to_world[2], lit));
-    let turned = vec3<f32>(dot(draw.lit_to_world[0].xyz, input.normal.xyz),
-                           dot(draw.lit_to_world[1].xyz, input.normal.xyz),
-                           dot(draw.lit_to_world[2].xyz, input.normal.xyz));
+    let turned = vec3<f32>(dot(draw.lit_to_world[0].xyz, lit_normal), dot(draw.lit_to_world[1].xyz, lit_normal),
+                           dot(draw.lit_to_world[2].xyz, lit_normal));
     let normal = turned * inverseSqrt(max(dot(turned, turned), 1e-12));
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < frame.mod_count.x; i++) {
@@ -351,14 +384,22 @@ fn mod_light(input: PixelLitOutput, texel: vec3<f32>) -> vec3<f32> {
         let facing = 0.5 + 0.5 * dot(normal, delta * inverseSqrt(max(distance_squared, 1e-8)));
         sum += light.color.rgb * (reach * reach * facing);
     }
-    let surface = clamp(input.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * draw.material.rgb;
+    let surface = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * draw.material.rgb;
     return texel * surface * sum * frame.raster_origin.z;
 }
 
-// The lights of mods drawn over a draw with additive blending, in the alpha the draw itself has.
-@fragment fn fs_mod_lights(input: PixelLitOutput) -> @location(0) vec4<f32> {
+// `drawn`, the colour the game would draw, with the lights of mods in it. As with the light of the game
+// (`source_diffuse`), light brightens a surface up to its own colour and no further.
+// They are part of the draw's own colour and not a pass over it: a second pass has to test against the depth of the
+// first, and any slack in that test also lights what lies just behind the surface, in bright lines along silhouettes and
+// where two surfaces meet.
+fn with_mod_lights(drawn: vec4<f32>, added: vec3<f32>, texel: vec3<f32>) -> vec4<f32> {
+    let own = texel * clamp(frame.upper_clamp.rgb * draw.material.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(min(drawn.rgb + added, max(drawn.rgb, own * frame.raster_origin.z)), drawn.a);
+}
+
+@fragment fn fs_mod_lights(input: ModLitOutput) -> @location(0) vec4<f32> {
     let texel = __SAMPLE_SOURCE__;
-    let alpha = clamp(min(input.color.a * frame.lights[draw.indices.y].rgba.a, frame.upper_clamp.a) * draw.material.a,
-                      0.0, 1.0);
-    return vec4<f32>(mod_light(input, texel.rgb), texel.a * alpha);
+    return with_mod_lights(texel * input.diffuse,
+                           mod_light(input.lit_position, input.normal.xyz, input.color.rgb, texel.rgb), texel.rgb);
 }

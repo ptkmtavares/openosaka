@@ -134,6 +134,13 @@ fn room_occlusion(p: vec3f, n: vec3f) -> f32 {
     return room_shadowed(input);
 }
 
+// The lights of mods cast no shadow.
+@fragment fn fs_room_shadows_mod_lights(input: PixelLitOutput) -> @location(0) vec4f {
+    let texel = __SAMPLE_SOURCE__;
+    return with_mod_lights(room_shadowed(input),
+                           mod_light(input.lit_position, input.normal.xyz, input.color.rgb, texel.rgb), texel.rgb);
+}
+
 // The lit colour of a surface under the room shadows, which a mod's material effect takes too.
 fn room_shadowed(input: PixelLitOutput) -> vec4f {
     let texel = __SAMPLE_SOURCE__;

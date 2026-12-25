@@ -12,51 +12,17 @@ fn oo_world(lit_position: vec3<f32>) -> vec3<f32> {
                      dot(oo_draw.lit_to_world[2], lit));
 }
 
-struct oo_EffectVertex {
-    @builtin(position) position: vec4<f32>,
-    @location(0) diffuse: vec4<f32>,
-    @location(1) uv: vec2<f32>,
-    @location(2) lit_position: vec3<f32>,
-    @location(3) normal: vec4<f32>,
-    @location(5) color: vec4<f32>,
-}
-
-fn oo_effect_vertex(lighting: oo_Lighting) -> oo_EffectVertex {
-    let lit = oo_vertex_lit(lighting);
-    return oo_EffectVertex(lit.position, lit.diffuse, lit.uv, lighting.position, lighting.normal, lighting.color);
-}
-
 // The effect's input: the colour the game would draw, the lights of mods included, so that what the effect does with it
 // (a `discard`, an alpha) covers their light too.
-fn oo_effect_input(uv: vec2<f32>, color: vec4<f32>, lit: oo_PixelLitOutput, texel: vec3<f32>) -> Effect {
-    let added = clamp(color.rgb + oo_mod_light(lit, texel), vec3<f32>(0.0), vec3<f32>(1.0));
-    let lighted = select(color.rgb, added, oo_frame.mod_count.x > 0u);
-    return Effect(uv, vec4<f32>(lighted, color.a), oo_world(lit.lit_position), oo_frame.effect.x, 1.0);
+fn oo_effect_input(uv: vec2<f32>, color: vec4<f32>, lit_position: vec3<f32>, normal: vec3<f32>, vertex_color: vec3<f32>,
+                   texel: vec3<f32>) -> Effect {
+    let added = oo_with_mod_lights(color, oo_mod_light(lit_position, normal, vertex_color, texel), texel);
+    let lighted = select(color, added, oo_frame.mod_count.x > 0u);
+    return Effect(uv, lighted, oo_world(lit_position), oo_frame.effect.x, 1.0);
 }
 
-@vertex fn oo_vs_room_effect(input: oo_RoomInput) -> oo_EffectVertex {
-    return oo_effect_vertex(oo_room_lighting(input));
-}
-@vertex fn oo_vs_static_effect(input: oo_StaticInput) -> oo_EffectVertex {
-    return oo_effect_vertex(oo_static_lighting(input));
-}
-@vertex fn oo_vs_skin4_effect(input: oo_Skin4Input) -> oo_EffectVertex {
-    return oo_effect_vertex(
-        oo_skin_vertex(input.position, input.normal, input.weights, input.registers, 4u, input.uv));
-}
-@vertex fn oo_vs_skin3_effect(input: oo_Skin3Input) -> oo_EffectVertex {
-    return oo_effect_vertex(oo_skin3_lighting(input));
-}
-@vertex fn oo_vs_skin2_effect(input: oo_Skin2Input) -> oo_EffectVertex {
-    return oo_effect_vertex(oo_skin2_lighting(input));
-}
-@vertex fn oo_vs_dynamic_effect(input: oo_StaticInput) -> oo_EffectVertex {
-    return oo_effect_vertex(oo_dynamic_lighting(input));
-}
-
-@fragment fn oo_fs_effect(input: oo_EffectVertex) -> @location(0) vec4<f32> {
+@fragment fn oo_fs_effect(input: oo_ModLitOutput) -> @location(0) vec4<f32> {
     let texel = __SAMPLE_SOURCE__;
-    let lit = oo_PixelLitOutput(input.position, input.uv, input.lit_position, input.normal, vec3<f32>(0.0), input.color,
-                                0u);
-    return effect(oo_effect_input(input.uv, texel * input.diffuse, lit, texel.rgb));
+    return effect(oo_effect_input(input.uv, texel * input.diffuse, input.lit_position, input.normal.xyz,
+                                  input.color.rgb, texel.rgb));
 }

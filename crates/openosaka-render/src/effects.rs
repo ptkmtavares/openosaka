@@ -426,7 +426,7 @@ mod tests {
 
     use super::*;
     use crate::constants::{DRAW_BLOCK_BYTES, PALETTE_BYTES};
-    use crate::pipelines::{create_scene_pipelines, frame_bind_layout, pipeline_index, scene_bind_layout};
+    use crate::pipelines::{SceneLights, create_scene_pipelines, frame_bind_layout, pipeline_index, scene_bind_layout};
 
     /// The side of the square targets the test draws into.
     const SIDE: u32 = 8;
@@ -488,9 +488,13 @@ mod tests {
         scene_layout: wgpu::BindGroupLayout,
         frame_layout: wgpu::BindGroupLayout,
         draw_group: wgpu::BindGroup,
+        /// The draw with a material of half white.
+        grey_group: wgpu::BindGroup,
         frame_group: wgpu::BindGroup,
         /// The frame with a red light of a mod far in front of the quad.
         lit_group: wgpu::BindGroup,
+        /// The frame with a white light of a mod there, as strong as one gets.
+        glaring_group: wgpu::BindGroup,
         vertices: wgpu::Buffer,
         indices: wgpu::Buffer,
     }
@@ -535,22 +539,27 @@ mod tests {
         );
         let scene_layout = scene_bind_layout(device);
         let frame_layout = frame_bind_layout(device);
-        let block = uniform(&rows(&block));
-        let draw_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &scene_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&white.create_view(&Default::default())),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&create_clamp_sampler(device)),
-                },
-            ],
-        });
+        let draw_group = |block: &[[f32; 4]]| {
+            let constants = uniform(&rows(block));
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &scene_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: constants.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&white.create_view(&Default::default())),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&create_clamp_sampler(device)),
+                    },
+                ],
+            })
+        };
+        let white_group = draw_group(&block);
+        block[4] = [0.5, 0.5, 0.5, 1.0];
+        let grey_group = draw_group(&block);
         let palette = uniform(&vec![0; PALETTE_BYTES as usize]);
         let frame_group = |frame: &[[f32; 4]]| {
             let constants = uniform(&rows(frame));
@@ -568,17 +577,9 @@ mod tests {
         frame[MOD_COUNT_ROW + 1] = [0.0, 0.0, 1000.0, 10_000.0];
         frame[MOD_COUNT_ROW + 2] = [0.2, 0.0, 0.0, 0.0];
         let lit_group = frame_group(&frame);
-        let layout = vertex_layout(0x0803, 32).unwrap();
-        let mut vertices = vec![0u8; 4 * 32];
-        for (vertex, (x, y)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
-            let at = vertex * 32;
-            for (offset, value) in [(layout.position, [x, y, 0.5]), (layout.normal, [0.0, 0.0, 1.0])] {
-                for (axis, value) in value.into_iter().enumerate() {
-                    let start = at + offset + axis * 4;
-                    vertices[start..start + 4].copy_from_slice(&value.to_le_bytes());
-                }
-            }
-        }
+        frame[MOD_COUNT_ROW + 2] = [1.0, 1.0, 1.0, 0.0];
+        let glaring_group = frame_group(&frame);
+        let vertices = static_vertices(&[[-1.0, -1.0, 0.5], [1.0, -1.0, 0.5], [-1.0, 1.0, 0.5], [1.0, 1.0, 0.5]]);
         let buffer = |contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
         };
@@ -586,13 +587,30 @@ mod tests {
         Stage {
             scene_layout,
             frame_layout,
-            draw_group,
+            draw_group: white_group,
+            grey_group,
             frame_group: unlit,
             lit_group,
+            glaring_group,
             vertices: buffer(&vertices, wgpu::BufferUsages::VERTEX),
             indices: buffer(&indices, wgpu::BufferUsages::INDEX),
             context,
         }
+    }
+
+    /// The bytes of static vertices at `positions`, facing the eye.
+    fn static_vertices(positions: &[[f32; 3]]) -> Vec<u8> {
+        let layout = vertex_layout(0x0803, 32).unwrap();
+        let mut vertices = vec![0u8; positions.len() * 32];
+        for (vertex, &position) in vertices.as_chunks_mut::<32>().0.iter_mut().zip(positions) {
+            for (offset, value) in [(layout.position, position), (layout.normal, [0.0, 0.0, 1.0])] {
+                for (axis, value) in value.into_iter().enumerate() {
+                    let start = offset + axis * 4;
+                    vertex[start..start + 4].copy_from_slice(&value.to_le_bytes());
+                }
+            }
+        }
+        vertices
     }
 
     fn texture_descriptor(usage: wgpu::TextureUsages, side: u32) -> wgpu::TextureDescriptor<'static> {
@@ -678,14 +696,57 @@ mod tests {
 
         /// The quad drawn with `pipeline`, in the light of the mod when `lit`.
         fn quad(&self, pipeline: &wgpu::RenderPipeline, lit: bool) -> [u8; 4] {
+            self.strip(pipeline, [&self.draw_group, self.frame(lit)], (&self.vertices, &self.indices, 4))
+        }
+
+        fn frame(&self, lit: bool) -> &wgpu::BindGroup {
+            if lit { &self.lit_group } else { &self.frame_group }
+        }
+
+        /// The triangle strip of a mesh, its vertices, indices and number of them, drawn with the bindings `groups` of the
+        /// draw and the frame.
+        fn strip(
+            &self,
+            pipeline: &wgpu::RenderPipeline,
+            [draw_group, frame_group]: [&wgpu::BindGroup; 2],
+            (vertices, indices, count): (&wgpu::Buffer, &wgpu::Buffer, u32),
+        ) -> [u8; 4] {
             self.pixel(|pass| {
                 pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &self.draw_group, &[0]);
-                pass.set_bind_group(1, if lit { &self.lit_group } else { &self.frame_group }, &[0]);
-                pass.set_vertex_buffer(0, Some(self.vertices.slice(..)));
-                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..4, 0, 0..1);
+                pass.set_bind_group(0, draw_group, &[0]);
+                pass.set_bind_group(1, frame_group, &[0]);
+                pass.set_vertex_buffer(0, Some(vertices.slice(..)));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..count, 0, 0..1);
             })
+        }
+
+        /// One draw of parallel surfaces over the whole target, in the order of `behind`, how far each lies behind the
+        /// first in depth. They lean away from the eye, 0.1 of depth per pixel, as a surface does near its silhouette.
+        fn surfaces(&self, pipeline: &wgpu::RenderPipeline, lit: bool, behind: &[f32]) -> [u8; 4] {
+            let corners: Vec<[f32; 3]> = behind
+                .iter()
+                .flat_map(|behind| {
+                    [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+                        .map(|(x, y)| [x, y, 0.5 + 0.4 * x + behind])
+                })
+                .collect();
+            // Repeated corners join the strips without a triangle between them.
+            let indices: Vec<u16> = (0..behind.len() as u16)
+                .flat_map(|surface| [0, 0, 1, 2, 3, 3].map(|corner| surface * 4 + corner))
+                .collect();
+            let buffer = |contents: &[u8], usage| {
+                let descriptor = wgpu::util::BufferInitDescriptor { label: None, contents, usage };
+                self.context.device.create_buffer_init(&descriptor)
+            };
+            let vertices = buffer(&static_vertices(&corners), wgpu::BufferUsages::VERTEX);
+            let bytes: Vec<u8> = indices.iter().flat_map(|index| index.to_le_bytes()).collect();
+            let count = indices.len() as u32;
+            self.strip(
+                pipeline,
+                [&self.draw_group, self.frame(lit)],
+                (&vertices, &buffer(&bytes, wgpu::BufferUsages::INDEX), count),
+            )
         }
 
         fn target(&self) -> EffectTarget<'_> {
@@ -698,6 +759,38 @@ mod tests {
                 shadow_layout: None,
             }
         }
+    }
+
+    /// A light of a mod lights the surface that shows, once: not the one just behind it, whichever is drawn first. It
+    /// adds to the game's light up to the surface's own colour, as that light does.
+    #[test]
+    fn a_mod_light_lights_only_the_nearest_surface_up_to_its_own_colour() {
+        let stage = stage();
+        let pipelines = create_scene_pipelines(
+            &stage.context.device,
+            stage.context.depth_format,
+            &stage.scene_layout,
+            &stage.frame_layout,
+            0,
+            None,
+            &[1],
+            &[false],
+            SceneLights::Mods,
+        )
+        .remove(0);
+        // Room and static are the first two families, each with depth read and then write.
+        let pipeline = &pipelines[3];
+        // The ambient colour, and the light's 0.2 of red almost undimmed: the surface faces it from a tenth of its reach.
+        let alone = stage.surfaces(pipeline, true, &[0.0]);
+        assert!((98..=102).contains(&alone[0]), "lit once: {alone:?}");
+        assert_eq!(alone[1..], [102, 204, 255], "and only in the light's colour");
+        assert_eq!(stage.surfaces(pipeline, false, &[0.0]), [51, 102, 204, 255], "no light, the game's shading");
+        for behind in [[0.0, 0.01], [0.01, 0.0]] {
+            assert_eq!(stage.surfaces(pipeline, true, &behind), alone, "surfaces drawn in the order {behind:?}");
+        }
+        let grey = [&stage.grey_group, &stage.glaring_group];
+        let glaring = stage.strip(pipeline, grey, (&stage.vertices, &stage.indices, 4));
+        assert!(glaring[..3].iter().all(|channel| (127..=128).contains(channel)), "a grey stays grey: {glaring:?}");
     }
 
     /// A material effect replaces the colour the game would draw, which it is given, and a screen effect the room
@@ -739,6 +832,7 @@ mod tests {
             None,
             &[1],
             &[false],
+            SceneLights::Source,
         )
         .remove(0);
         let drawn = |name: &str, enabled: bool, lit: bool, light_index: usize| {

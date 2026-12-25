@@ -216,7 +216,7 @@ fn scene_program(
 pub(crate) struct PipelineSet {
     /// By [`pipeline_index`]: the source's programs.
     pub(crate) draws: Vec<wgpu::RenderPipeline>,
-    /// By [`light_pipeline_index`]: what the lights of mods add over a lit draw; empty until a scene has one.
+    /// By [`light_pipeline_index`]: the lit draws while a light of a mod shows; empty until a scene has one.
     pub(crate) lights: Vec<wgpu::RenderPipeline>,
     /// By [`effect_pipeline_index`]: the draws of mods' material effects, made when a scene first draws one. Only the
     /// scene pass's set holds any.
@@ -241,9 +241,7 @@ struct Variant<'a> {
     narrow: bool,
     vertex_entry: &'a str,
     fragment_entry: &'a str,
-    blend: wgpu::BlendState,
     depth_write: bool,
-    bias: wgpu::DepthBiasState,
 }
 
 impl SceneProgram<'_> {
@@ -257,7 +255,8 @@ impl SceneProgram<'_> {
         })];
         let color_targets = [Some(wgpu::ColorTargetState {
             format: wgpu::TextureFormat::Rgba8Unorm,
-            blend: Some(variant.blend),
+            // Source: the render-state initializer at 0x00465a93 uses SRCALPHA/INVSRCALPHA blending.
+            blend: Some(SCENE_BLEND),
             write_mask: wgpu::ColorWrites::ALL,
         })];
         let mut descriptor = wgpu::RenderPipelineDescriptor {
@@ -287,7 +286,7 @@ impl SceneProgram<'_> {
                 depth_write_enabled: Some(variant.depth_write),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
-                bias: variant.bias,
+                bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState { count: 1, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
@@ -306,7 +305,16 @@ impl SceneProgram<'_> {
     }
 }
 
-/// Source scene pipelines, with the draw and frame binding layouts used by retained bundles. With room shadows the lit
+/// Which pipelines [`create_scene_pipelines`] makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SceneLights {
+    /// Every family with the source's lighting, by [`pipeline_index`].
+    Source,
+    /// The lit families with the lights of mods in their colour, by [`light_pipeline_index`].
+    Mods,
+}
+
+/// Scene pipelines, with the draw and frame binding layouts used by retained bundles. With room shadows the lit
 /// families evaluate the source's lighting per pixel instead of per vertex. One set per sample count.
 #[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
 pub(crate) fn create_scene_pipelines(
@@ -318,33 +326,39 @@ pub(crate) fn create_scene_pipelines(
     shadow_layout: Option<&wgpu::BindGroupLayout>,
     sample_counts: &[u32],
     topologies: &[bool],
+    lights: SceneLights,
 ) -> Vec<Vec<wgpu::RenderPipeline>> {
     let (layout, shader) = scene_program(device, scene_layout, frame_layout, shadow_layout, mip_bias_milli);
     let program = SceneProgram { device, depth_format, layout, shader, sample_counts };
-    // Source: the render-state initializer at 0x00465a93 uses SRCALPHA/INVSRCALPHA blending.
+    let per_topology = match lights {
+        SceneLights::Source => PIPELINES_PER_TOPOLOGY,
+        SceneLights::Mods => LIGHT_PIPELINES_PER_TOPOLOGY,
+    };
     let mut pipelines: Vec<Vec<wgpu::RenderPipeline>> =
-        sample_counts.iter().map(|_| Vec::with_capacity(PIPELINES_PER_TOPOLOGY * topologies.len())).collect();
+        sample_counts.iter().map(|_| Vec::with_capacity(per_topology * topologies.len())).collect();
     // Source models are strips; content (mod) models may be triangle lists.
     for &list in topologies {
         // Source: the pass table at 0x4715f0 selects depth writes per pass and LESS_EQUAL comparison.
         for (family, narrow, vertex_entry, pixel_entry, name) in FAMILIES {
-            let (vertex_entry, fragment_entry) = match pixel_entry {
-                Some(pixel_entry) if shadow_layout.is_some() => (pixel_entry, "fs_room_shadows"),
-                _ => (vertex_entry, "fs_modulate"),
+            let with_lights;
+            let (vertex_entry, fragment_entry) = match (lights, pixel_entry, shadow_layout) {
+                (SceneLights::Source, Some(pixel_entry), Some(_)) => (pixel_entry, "fs_room_shadows"),
+                (SceneLights::Source, ..) => (vertex_entry, "fs_modulate"),
+                (SceneLights::Mods, Some(pixel_entry), Some(_)) => (pixel_entry, "fs_room_shadows_mod_lights"),
+                (SceneLights::Mods, Some(_), None) => {
+                    with_lights = lights_entry(vertex_entry);
+                    (with_lights.as_str(), "fs_mod_lights")
+                }
+                (SceneLights::Mods, None, _) => continue,
             };
             for depth_write in [false, true] {
-                let label = format!("{name} depth-{}", if depth_write { "write" } else { "read" });
-                let variant = Variant {
-                    label: &label,
-                    list,
-                    family,
-                    narrow,
-                    vertex_entry,
-                    fragment_entry,
-                    blend: SCENE_BLEND,
-                    depth_write,
-                    bias: wgpu::DepthBiasState::default(),
-                };
+                let label = format!(
+                    "{name}{} depth-{}",
+                    if lights == SceneLights::Mods { " mod lights" } else { "" },
+                    if depth_write { "write" } else { "read" }
+                );
+                let variant =
+                    Variant { label: &label, list, family, narrow, vertex_entry, fragment_entry, depth_write };
                 program.push(&variant, pipelines.iter_mut());
             }
         }
@@ -352,42 +366,9 @@ pub(crate) fn create_scene_pipelines(
     pipelines
 }
 
-/// The pipelines of the lights of mods for the lit families, one set per sample count.
-#[expect(clippy::too_many_arguments, reason = "flat parameter list kept on purpose")]
-pub(crate) fn create_light_pipelines(
-    device: &wgpu::Device,
-    depth_format: wgpu::TextureFormat,
-    scene_layout: &wgpu::BindGroupLayout,
-    frame_layout: &wgpu::BindGroupLayout,
-    mip_bias_milli: i32,
-    shadow_layout: Option<&wgpu::BindGroupLayout>,
-    sample_counts: &[u32],
-    topologies: &[bool],
-) -> Vec<Vec<wgpu::RenderPipeline>> {
-    let (layout, shader) = scene_program(device, scene_layout, frame_layout, shadow_layout, mip_bias_milli);
-    let program = SceneProgram { device, depth_format, layout, shader, sample_counts };
-    let mut pipelines: Vec<Vec<wgpu::RenderPipeline>> = sample_counts.iter().map(|_| Vec::new()).collect();
-    for &list in topologies {
-        for (family, narrow, _, pixel_entry, name) in FAMILIES {
-            let Some(vertex_entry) = pixel_entry else { continue };
-            let label = format!("{name} mod lights");
-            let variant = Variant {
-                label: &label,
-                list,
-                family,
-                narrow,
-                vertex_entry,
-                fragment_entry: "fs_mod_lights",
-                blend: LIGHT_BLEND,
-                depth_write: false,
-                // The same positions as the draw's, and a hair towards the eye: a different vertex program may round
-                // differently from the one that wrote the depth.
-                bias: wgpu::DepthBiasState { constant: -1, slope_scale: -1.0, clamp: 0.0 },
-            };
-            program.push(&variant, pipelines.iter_mut());
-        }
-    }
-    pipelines
+/// The vertex program of a lit family that hands `mod_light` its inputs with the source's colour.
+fn lights_entry(vertex_entry: &str) -> String {
+    format!("{vertex_entry}_lights")
 }
 
 /// The pipeline of the screen fade in the scene pass: what the pass drew so far is multiplied by the blend constant.
@@ -649,6 +630,7 @@ const LIT_FAMILIES: usize = {
     }
     lit
 };
+const LIGHT_PIPELINES_PER_TOPOLOGY: usize = LIT_FAMILIES * 2;
 
 /// The source's source-alpha blend applies equally to colour and alpha.
 /// Source: render-state initializer at 0x00465a93.
@@ -658,19 +640,6 @@ const SCENE_BLEND_COMPONENT: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 const SCENE_BLEND: wgpu::BlendState = wgpu::BlendState { color: SCENE_BLEND_COMPONENT, alpha: SCENE_BLEND_COMPONENT };
-/// The lights of mods add to the colour by the draw's alpha and leave the alpha.
-const LIGHT_BLEND: wgpu::BlendState = wgpu::BlendState {
-    color: wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::SrcAlpha,
-        dst_factor: wgpu::BlendFactor::One,
-        operation: wgpu::BlendOperation::Add,
-    },
-    alpha: wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::Zero,
-        dst_factor: wgpu::BlendFactor::One,
-        operation: wgpu::BlendOperation::Add,
-    },
-};
 
 /// The place of the light pipeline of `draw` in [`PipelineSet::lights`]; past the end for a family that has none.
 pub(crate) fn light_pipeline_index(draw: &PreparedDraw<'_, '_>) -> usize {
@@ -681,7 +650,8 @@ pub(crate) fn light_pipeline_index(draw: &PreparedDraw<'_, '_>) -> usize {
     else {
         return usize::MAX;
     };
-    usize::from(draw.primitive_type == TRIANGLE_LIST) * LIT_FAMILIES + family
+    let topology = if draw.primitive_type == TRIANGLE_LIST { LIGHT_PIPELINES_PER_TOPOLOGY } else { 0 };
+    topology + family * 2 + usize::from(draw.depth_write)
 }
 
 /// Effect pipelines of one material effect: each lit family, both topologies, depth read and write.
@@ -720,7 +690,7 @@ impl EffectProgram<'_> {
         let (vertex_entry, fragment_entry) = if self.shadows {
             (format!("oo_{}", pixel_entry?), "oo_fs_effect_shadows")
         } else {
-            (format!("oo_{vertex_entry}_effect"), "oo_fs_effect")
+            (format!("oo_{}", lights_entry(vertex_entry)), "oo_fs_effect")
         };
         let label = format!("{name} mod effect");
         let variant = Variant {
@@ -730,9 +700,7 @@ impl EffectProgram<'_> {
             narrow,
             vertex_entry: &vertex_entry,
             fragment_entry,
-            blend: SCENE_BLEND,
             depth_write: draw.depth_write,
-            bias: wgpu::DepthBiasState::default(),
         };
         let program = SceneProgram {
             device: self.device,
@@ -796,26 +764,19 @@ mod tests {
         let scene = scene_bind_layout(device);
         let frame = frame_bind_layout(device);
         for bias in [0, -250, 500] {
-            let _pipelines = create_scene_pipelines(
-                device,
-                context.depth_format,
-                &scene,
-                &frame,
-                bias,
-                shadow_layout,
-                &[1],
-                &[false, true],
-            );
-            let _lights = create_light_pipelines(
-                device,
-                context.depth_format,
-                &scene,
-                &frame,
-                bias,
-                shadow_layout,
-                &[1],
-                &[false, true],
-            );
+            for lights in [SceneLights::Source, SceneLights::Mods] {
+                let _pipelines = create_scene_pipelines(
+                    device,
+                    context.depth_format,
+                    &scene,
+                    &frame,
+                    bias,
+                    shadow_layout,
+                    &[1],
+                    &[false, true],
+                    lights,
+                );
+            }
             assert_eq!(context.take_uncaptured_error(), None, "scene pipelines with mip bias {bias}");
         }
     }

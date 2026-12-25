@@ -78,7 +78,12 @@ pub(crate) fn encode_draws<'a>(
             .ok_or_else(|| RenderError(format!("draw {index} dynamic offset exceeds wgpu's limit")))?;
         let effect = resources.effects.slot(draw).and_then(|slot| pipelines.effects.get(slot)?.as_ref());
         let pipeline = match effect {
+            // An effect has the lights of mods in the colour it is given.
             Some(pipeline) => pipeline,
+            None if !scene.mod_lights.is_empty() && takes_mod_lights(draw) => pipelines
+                .lights
+                .get(light_pipeline_index(draw))
+                .ok_or_else(|| RenderError(format!("draw {index} has no light pipeline")))?,
             None => pipelines
                 .draws
                 .get(pipeline_index(draw))
@@ -93,16 +98,6 @@ pub(crate) fn encode_draws<'a>(
         encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
         encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
-        // Right after the draw, so what is drawn over it later covers its light as it covers its colour. A material
-        // effect has the light in the colour it is given.
-        if effect.is_none() && !scene.mod_lights.is_empty() && takes_mod_lights(draw) {
-            let lights = pipelines
-                .lights
-                .get(light_pipeline_index(draw))
-                .ok_or_else(|| RenderError(format!("draw {index} has no light pipeline")))?;
-            encoder.set_pipeline(lights);
-            encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
-        }
     }
     Ok(())
 }
@@ -120,7 +115,7 @@ struct DrawShape {
     index_count: u32,
     /// The palette window (dynamic offset of the frame group's palette binding) the draw is drawn with.
     palette_window: u32,
-    /// Whether the draw is followed by the lights of mods.
+    /// Whether the draw has the lights of mods in its colour.
     lit: bool,
     /// The place of the pipeline of its material's effect, if it has one.
     effect: Option<usize>,

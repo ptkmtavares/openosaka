@@ -562,7 +562,8 @@ The model can be anything the room shows: a prop, a room item, a decoration, an 
   with a mesh is scaled with its light, so put the light on an empty child node to dim it without squashing the mesh.
 - It lights the room, her, the items, the props and the decorations: the colour is multiplied by the surface's own, fades
   smoothly to nothing at `radius` [room units](Room-and-Rig.md#the-floor), and is brighter on surfaces that face it. It
-  casts no shadow. The TV shop, the speech balloon and the menu are not lit.
+  adds to the room's own light, and the two together light a surface up to its own colour and no further, so it shows
+  little where the room is already bright. It casts no shadow. The TV shop, the speech balloon and the menu are not lit.
 - At most 8 lights act at once. With more, the strongest do, by brightness times the largest of `color` times `radius`;
   equal ones go by the order of the models and their nodes.
 

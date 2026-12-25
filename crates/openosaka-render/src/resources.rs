@@ -11,7 +11,7 @@ use crate::{
     context::with_error_scopes,
     effects::{EffectTarget, Effects},
     pipelines::{
-        PipelineSet, TRIANGLE_LIST, create_clamp_sampler, create_light_pipelines, create_scene_pipelines, draw_layout,
+        PipelineSet, SceneLights, TRIANGLE_LIST, create_clamp_sampler, create_scene_pipelines, draw_layout,
         frame_bind_layout, scene_bind_layout, vertex_stride,
     },
     shadow::{ShadowPass, shadow_bind_layout},
@@ -185,6 +185,7 @@ impl SceneResources {
             shadow_layout.as_ref(),
             sample_counts,
             &[false],
+            SceneLights::Source,
         )
         .into_iter();
         let draws = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
@@ -393,6 +394,7 @@ impl SceneResources {
                     self.shadow_layout.as_ref(),
                     sample_counts,
                     &[true],
+                    SceneLights::Source,
                 )
             });
             // With the lists new to lit resources, only their light pipelines are missing.
@@ -403,7 +405,7 @@ impl SceneResources {
                 (false, _) => &[],
             };
             let lights = (!topologies.is_empty()).then(|| {
-                create_light_pipelines(
+                create_scene_pipelines(
                     device,
                     self.depth_format,
                     &self.scene_layout,
@@ -412,6 +414,7 @@ impl SceneResources {
                     self.shadow_layout.as_ref(),
                     sample_counts,
                     topologies,
+                    SceneLights::Mods,
                 )
             });
             Ok((lists, lights))
