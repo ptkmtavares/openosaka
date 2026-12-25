@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
       # A prebuilt, checksum-verified binary. The site URL is fixed in book.toml, so the site needs no configure-pages step.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: mdbook@0.5.4
       - name: Build the site
@@ -53,7 +53,7 @@ jobs:
               print("\n".join(f"::error::broken link {b}" for b in bad))
               sys.exit(1)
           EOF
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event_name != 'pull_request'
         with:
           path: target/mdbook
