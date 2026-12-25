@@ -57,9 +57,7 @@ impl GameSource {
 
     /// The whole member `rel` (`/`-separated, relative to the game root); an error when it is missing.
     pub fn read(&self, rel: &str) -> Result<Vec<u8>> {
-        self.read_optional(rel, MAX_MEMBER_BYTES)?.ok_or_else(|| {
-            ImportError::Io(io::Error::new(io::ErrorKind::NotFound, format!("{rel}: not found in the original game")))
-        })
+        self.read_optional(rel, MAX_MEMBER_BYTES)?.ok_or_else(|| ImportError::Incomplete(rel.to_owned()))
     }
 
     /// The member `rel`, or `None` when the game has none; a member over `max` bytes is refused without reading past it.

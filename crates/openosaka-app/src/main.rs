@@ -430,7 +430,8 @@ fn import_command(settings: &SettingsArgs, args: ImportArgs) -> Result<(), AppEr
                 None => return Err(AppError::NotSetUp("no original game folder given; nothing imported".to_owned())),
             }
         }
-        Ok(import::run(&args, settings)?)
+        import::run(&args, settings)?;
+        Ok(())
     }
     #[cfg(not(feature = "import"))]
     {
@@ -491,7 +492,7 @@ fn content_dir(args: &SettingsArgs, settings: &mut Settings, launch: Launch) -> 
     // leaves, a terminal still gets the question below.
     #[cfg(feature = "wizard")]
     if launch == Launch::Bare
-        && let Some(outcome) = wizard::guided(args, None)
+        && let Some(outcome) = wizard::guided(args, None, true)
     {
         match outcome {
             wizard::Outcome::Imported => {
@@ -539,7 +540,7 @@ fn open_command(settings: &SettingsArgs, paths: &[PathBuf]) -> Result<(), AppErr
 fn setup_command(settings: &SettingsArgs) -> Result<(), AppError> {
     #[cfg(feature = "wizard")]
     {
-        match wizard::guided(settings, None) {
+        match wizard::guided(settings, None, false) {
             Some(wizard::Outcome::Imported) => Ok(()),
             Some(wizard::Outcome::Cancelled) => Err(AppError::Declined(
                 "the setup was cancelled and nothing was imported; if no dialog appeared, install `zenity` or run: openosaka import --game <original-game-dir>".into(),

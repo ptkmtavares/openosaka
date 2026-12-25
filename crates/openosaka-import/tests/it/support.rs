@@ -8,7 +8,8 @@ pub(crate) fn base_content() -> PathBuf {
     let key = format!("{} {}", openosaka_testkit::current_exe_key(), original.display());
     openosaka_testkit::cached("import-content", &key, |dir| {
         let game = openosaka_import::GameSource::open(&original).expect("open the original");
-        openosaka_import::import_game(&game, dir).expect("import base content fixture");
+        openosaka_import::import_game(&game, dir, &openosaka_import::Progress::default())
+            .expect("import base content fixture");
     })
 }
 

@@ -79,19 +79,20 @@ content, a bare start opens the guided setup:
    one immediate subfolder; of several such subfolders the first by name is used. A game in a `.zip` must be unpacked
    first.
 3. If the game holds a saved game (`tsu_han.dat`) or settings (`tsu_han.cfg`), a question asks whether to bring them
-   over. **Yes** brings them, **No** starts from scratch and **Cancel** leaves.
-4. A last message says the import takes a minute or two with no progress shown. **OK** starts it and **Cancel** leaves.
-   A message tells you when it is done, and the game starts (after `openosaka setup` or a dropped game, it does not).
+   over. **Yes** brings them and **No** starts from scratch.
+4. The import starts, and a window shows how far it is. **Cancel** stops it and keeps the content you had. When it is
+   done the game starts; after `openosaka setup` or a dropped game, a message says it is done instead.
 
-The dialogs are the system's own. On Windows they use the system's common dialogs. On Linux the file dialogs use the
-XDG desktop portal (most desktops install one; some, such as plain wlroots compositors, have no file chooser) or
-`zenity`, and the messages need `zenity`.
+The dialogs are the system's own. On Windows they use the system's common dialogs and its progress window. On Linux the
+file dialogs use the XDG desktop portal (most desktops install one; some, such as plain wlroots compositors, have no
+file chooser) or `zenity`, and the messages and the progress window need `zenity`.
 
 Without `zenity` on Linux, the setup:
 
 - shows only the folder dialog,
 - says a wrong choice in the dialog's title,
 - brings the save and settings over without asking,
+- shows its progress only in a terminal,
 - shows no message when it is done or when it fails: look at the terminal, or check with `openosaka doctor`.
 
 A dialog that is closed and a dialog that could not appear look the same to the program; if none appears, use the
@@ -104,6 +105,8 @@ Run this once, with the folder of the original game (unpack a `.zip` first):
 ```sh
 openosaka import --game /path/to/original/game
 ```
+
+A bar in the terminal shows how far the import is, and Ctrl+C stops it: the content you had stays.
 
 The importer converts the game into open content (models, textures, sounds) under `<content>/base` and writes the
 [settings file](Settings.md). It also imports your old `tsu_han.dat` save from the game into the [save](Saves.md)

@@ -41,9 +41,9 @@ ogg = "0.9"
 # The PulseAudio wire protocol in pure Rust, already in the graph through cpal. The wallpaper (Linux) lists the server's
 # playback streams with it to tell whether another program is playing sound.
 pulseaudio = { version = "0.3.2", default-features = false }
-# The Windows audio session API (COM): the wallpaper reads it to tell whether another program is playing sound. The
-# version cpal links, so the build has one `windows`.
-windows = { version = "0.62.2", default-features = false, features = ["std", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+# The Windows audio session API (COM), which the wallpaper reads to tell whether another program is playing sound, and the
+# shell's progress dialog, which the guided setup shows. The version cpal links, so the build has one `windows`.
+windows = { version = "0.62.2", default-features = false, features = ["std", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell"] }
 # Dev-only, openosaka-import's tests: generates the hostile mod inputs (truncated, bit-flipped, lying headers) that the
 # format readers must refuse without panicking. `std` is all it needs: no fork, timeout or bit-set machinery.
 proptest = { version = "1", default-features = false, features = ["std"] }

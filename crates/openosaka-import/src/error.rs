@@ -15,6 +15,10 @@ pub enum ImportError {
     Contract(String),
     /// What was chosen as the original game is no folder, or holds no `tsu_han.exe`.
     NotTheGame(PathBuf),
+    /// A file the original game always has is not there; the path is relative to its folder.
+    Incomplete(String),
+    /// Whoever watches the import asked it to stop ([`Progress::cancel`](crate::Progress::cancel)).
+    Cancelled,
     /// A mod (folder, zip or built layer) was rejected; the message is meant for the modder and names the file.
     Mod(String),
 }
@@ -36,6 +40,10 @@ impl fmt::Display for ImportError {
                     path.display()
                 )
             }
+            Self::Incomplete(rel) => {
+                write!(f, "{rel}: not found in the original game. This copy is not complete; choose a complete one")
+            }
+            Self::Cancelled => f.write_str("the import was cancelled"),
             Self::Mod(m) => f.write_str(m),
         }
     }

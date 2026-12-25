@@ -19,6 +19,7 @@ mod model;
 pub mod modpack;
 /// Checked parsers for the original game's file formats (HGM, HGA, TGA, packs, PE resources, the legacy save).
 pub mod original;
+mod progress;
 mod sound;
 pub mod source;
 mod texture;
@@ -31,6 +32,7 @@ pub use game::{ImportOutcome, import_game, is_within, model_names};
 pub use game_source::GameSource;
 pub use manifest::{ContentManifest, CursorEntry, Resource, SourceFile};
 pub use model::model_to_glb;
+pub use progress::Progress;
 pub use sound::encode_opus;
 pub use texture::{
     encode_lossless_r8, encode_lossless_r8_no_mips, encode_lossless_rgba, encode_lossless_rgba_no_mips, encode_texture,

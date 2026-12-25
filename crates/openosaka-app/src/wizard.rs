@@ -8,18 +8,18 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use openosaka_config::cli::SettingsArgs;
-use openosaka_desktop::dialogs::{Answer, Dialogs, Level};
-use openosaka_import::GameSource;
+use openosaka_desktop::dialogs::{Dialogs, Level};
+use openosaka_import::{GameSource, ImportError};
 
 use crate::cli::ImportArgs;
-use crate::import::{self, Carry};
+use crate::import::{self, Bar, Carry};
 
 /// The title of every box of the setup.
 const TITLE: &str = "OpenOsaka setup";
-const WELCOME: &str = "Choose the folder of your original game, the one that has tsu_han.exe.";
+const WELCOME: &str = "OpenOsaka needs your copy of the original game. It reads the game and never changes it.\n\nNext, choose the game's folder, the one that has tsu_han.exe.";
 const PICK_FOLDER: &str = "Folder of the original game (has tsu_han.exe)";
-const IMPORTING: &str = "Ready to convert the game. This takes a minute or two and shows no progress.";
-const DONE: &str = "Done, OpenOsaka is ready.";
+const IMPORTING: &str = "Converting the original game";
+const DONE: &str = "Done. Start OpenOsaka to play.";
 const FAILED_TITLE: &str = "OpenOsaka setup failed";
 
 /// What the setup shows and asks: the desktop's dialogs, or a script in the tests.
@@ -28,15 +28,15 @@ pub(crate) trait Prompts {
     fn has_message_boxes(&self) -> bool;
     /// A question with OK and Cancel: whether OK was pressed.
     fn confirm(&mut self, title: &str, text: &str) -> bool;
-    /// A question with Yes, No and Cancel.
-    fn ask(&mut self, title: &str, text: &str) -> Answer;
+    /// A question with Yes and No: whether the answer is Yes.
+    fn ask(&mut self, title: &str, text: &str) -> bool;
     /// A message with one button.
     fn inform(&mut self, level: Level, title: &str, text: &str);
     /// The folder the user picks; `None` when the dialog is cancelled.
     fn pick_folder(&mut self, title: &str) -> Option<PathBuf>;
 }
 
-impl Prompts for Dialogs {
+impl Prompts for &Dialogs {
     fn has_message_boxes(&self) -> bool {
         Dialogs::has_message_boxes(self)
     }
@@ -45,7 +45,7 @@ impl Prompts for Dialogs {
         Dialogs::confirm(self, title, text)
     }
 
-    fn ask(&mut self, title: &str, text: &str) -> Answer {
+    fn ask(&mut self, title: &str, text: &str) -> bool {
         Dialogs::ask(self, title, text)
     }
 
@@ -70,12 +70,17 @@ pub(crate) enum Outcome {
 }
 
 /// Runs the setup in this desktop session: `None` when there is no graphical session to show dialogs in. `first` is a
-/// game the user already chose (dropped on the icon): the questions about where it is are skipped.
-pub(crate) fn guided(settings_args: &SettingsArgs, first: Option<PathBuf>) -> Option<Outcome> {
-    let mut dialogs = Dialogs::detect()?;
-    Some(run(&mut dialogs, first, |game, carry| {
+/// game the user already chose (dropped on the icon): the questions about where it is are skipped. `starts_game` says
+/// that the game starts right after the setup.
+pub(crate) fn guided(settings_args: &SettingsArgs, first: Option<PathBuf>, starts_game: bool) -> Option<Outcome> {
+    let dialogs = Dialogs::detect()?;
+    let open_bar = || match dialogs.progress(TITLE, IMPORTING) {
+        Some(mut window) => Some(Box::new(move |done| window.show(done)) as Bar<'static>),
+        None => import::terminal_bar(),
+    };
+    Some(run(&mut &dialogs, first, starts_game, |game, carry| {
         let args = ImportArgs { game: Some(game.to_path_buf()), ..ImportArgs::default() };
-        import::run_carrying(&args, settings_args, carry).map(drop)
+        import::run_carrying(&args, settings_args, carry, &open_bar).map(drop)
     }))
 }
 
@@ -105,20 +110,21 @@ pub(crate) fn tell(level: Level, text: &str) -> bool {
 /// What the original game holds besides its content, for the question about bringing it over.
 fn extras_text(save: bool, settings: bool) -> String {
     let what = match (save, settings) {
-        (true, true) => "saved game and its settings",
-        (true, false) => "saved game",
-        _ => "settings",
+        (true, true) => "a saved game and settings. Bring them over?",
+        (true, false) => "a saved game. Bring it over?",
+        _ => "settings. Bring them over?",
     };
-    format!("Bring over the original's {what}?")
+    format!("Your copy of the original game has {what}")
 }
 
 /// The conversation: where the game is (`first` when the user already chose it), whether to bring over its save and
-/// settings, the import, and the result. Without message boxes (a Linux desktop without `zenity`) only the folder
-/// dialog is used: a wrong choice is told in the dialog's title, and the save and settings come over as with
+/// settings, the import, which can be cancelled while it runs, and the result (that it is done is told only when no game
+/// starts after it). Without message boxes (a Linux desktop without `zenity`) only the folder dialog is used: a wrong choice is told in the dialog's title, and the save and settings come over as with
 /// `openosaka import`.
 pub(crate) fn run<P: Prompts>(
     prompts: &mut P,
     first: Option<PathBuf>,
+    starts_game: bool,
     mut import: impl FnMut(&Path, Carry) -> Result<(), Box<dyn Error>>,
 ) -> Outcome {
     let boxes = prompts.has_message_boxes();
@@ -151,23 +157,16 @@ pub(crate) fn run<P: Prompts>(
     // One that is there but cannot be read still gets the question: "No" skips it (the import fails on an unreadable
     // file it was told to bring over).
     let (save, settings) = (source.contains("tsu_han.dat"), source.contains("tsu_han.cfg"));
-    let carry = if boxes && (save || settings) {
-        match prompts.ask(TITLE, &extras_text(save, settings)) {
-            Answer::Yes => Carry::ALL,
-            Answer::No => Carry { save: false, settings: false },
-            Answer::Cancel => return Outcome::Cancelled,
-        }
-    } else {
-        Carry::ALL
-    };
-    if boxes && !prompts.confirm(TITLE, IMPORTING) {
-        return Outcome::Cancelled;
-    }
+    let bring = !boxes || !(save || settings) || prompts.ask(TITLE, &extras_text(save, settings));
+    let carry = Carry { save: bring, settings: bring };
     match import(&game, carry) {
         Ok(()) => {
-            prompts.inform(Level::Info, TITLE, DONE);
+            if !starts_game {
+                prompts.inform(Level::Info, TITLE, DONE);
+            }
             Outcome::Imported
         }
+        Err(error) if matches!(error.downcast_ref(), Some(ImportError::Cancelled)) => Outcome::Cancelled,
         Err(error) => {
             let reason = error.to_string();
             prompts.inform(Level::Error, FAILED_TITLE, &reason);
@@ -184,13 +183,13 @@ mod tests {
 
     use openosaka_testkit::Scratch;
 
-    /// A scripted desktop: the answers and picks it will give, and what it was shown. An OK and Cancel question that
-    /// has no scripted answer is confirmed.
+    /// A scripted desktop: the answers and picks it will give, and what it was shown. A question that has no scripted
+    /// answer is confirmed.
     #[derive(Default)]
     struct Script {
         boxes: bool,
         confirms: VecDeque<bool>,
-        answers: VecDeque<Answer>,
+        answers: VecDeque<bool>,
         folders: VecDeque<Option<PathBuf>>,
         questions: Vec<String>,
         messages: Vec<(Level, String)>,
@@ -207,9 +206,9 @@ mod tests {
             self.confirms.pop_front().unwrap_or(true)
         }
 
-        fn ask(&mut self, _: &str, text: &str) -> Answer {
+        fn ask(&mut self, _: &str, text: &str) -> bool {
             self.questions.push(text.to_owned());
-            self.answers.pop_front().unwrap_or(Answer::Cancel)
+            self.answers.pop_front().unwrap_or(true)
         }
 
         fn inform(&mut self, level: Level, _: &str, text: &str) {
@@ -235,21 +234,21 @@ mod tests {
     }
 
     /// Runs the setup and returns how it ended, what the import was asked to do, and the script.
-    fn converse(script: Script, fail_import: bool) -> (Outcome, Vec<(PathBuf, bool, bool)>, Script) {
-        converse_from(script, None, fail_import)
+    fn converse(script: Script, import_error: Option<ImportError>) -> (Outcome, Vec<(PathBuf, bool, bool)>, Script) {
+        converse_from(script, None, import_error)
     }
 
     /// [`converse`] for a game the user already chose.
     fn converse_from(
         script: Script,
         first: Option<PathBuf>,
-        fail_import: bool,
+        mut import_error: Option<ImportError>,
     ) -> (Outcome, Vec<(PathBuf, bool, bool)>, Script) {
         let mut script = script;
         let mut imports = Vec::new();
-        let outcome = run(&mut script, first, |path, carry| {
+        let outcome = run(&mut script, first, false, |path, carry| {
             imports.push((path.to_path_buf(), carry.save, carry.settings));
-            if fail_import { Err("disk full".into()) } else { Ok(()) }
+            import_error.take().map_or(Ok(()), |error| Err(error.into()))
         });
         (outcome, imports, script)
     }
@@ -265,8 +264,8 @@ mod tests {
         let bare = game(&scratch, "bare", false);
         // (game, answers to the question about the save and settings, expected carry)
         let cases = [
-            (&with_extras, vec![Answer::Yes], (true, true)),
-            (&with_extras, vec![Answer::No], (false, false)),
+            (&with_extras, vec![true], (true, true)),
+            (&with_extras, vec![false], (false, false)),
             // Nothing to bring over: no question about it.
             (&bare, vec![], (true, true)),
         ];
@@ -277,12 +276,12 @@ mod tests {
                 folders: [Some(game.clone())].into(),
                 ..Script::default()
             };
-            let (outcome, imports, script) = converse(script, false);
+            let (outcome, imports, script) = converse(script, None);
             assert_eq!(outcome, Outcome::Imported, "{answers:?}");
             assert_eq!(imports, vec![(game.clone(), carry.0, carry.1)], "{answers:?}");
             assert_eq!(errors(&script), 0, "{answers:?}");
-            // The welcome, the question about the save and settings when there is one, and the go-ahead to import.
-            assert_eq!(script.questions.len(), answers.len() + 2, "{answers:?}");
+            // The welcome, and the question about the save and settings when there is one.
+            assert_eq!(script.questions.len(), answers.len() + 1, "{answers:?}");
         }
     }
 
@@ -299,7 +298,7 @@ mod tests {
                     folders: [Some(scratch.join(wrong)), Some(right.clone())].into(),
                     ..Script::default()
                 };
-                let (outcome, imports, script) = converse(script, false);
+                let (outcome, imports, script) = converse(script, None);
                 assert_eq!(outcome, Outcome::Imported, "{wrong}, boxes {boxes}");
                 assert_eq!(imports.len(), 1, "{wrong}, boxes {boxes}");
                 assert_eq!(script.picker_titles.len(), 2, "{wrong}, boxes {boxes}");
@@ -311,27 +310,12 @@ mod tests {
 
     #[test]
     fn leaving_the_setup_imports_nothing() {
-        let scratch = Scratch::new("wizard-cancel");
-        let with_extras = game(&scratch, "with", true);
-        let cases = [
-            // (boxes, answers to OK and Cancel, answers to Yes, No and Cancel, folders)
-            (true, vec![false], vec![], vec![]),
-            (true, vec![], vec![], vec![None]),
-            (true, vec![true], vec![Answer::Cancel], vec![Some(with_extras.clone())]),
-            (true, vec![true, false], vec![Answer::Yes], vec![Some(with_extras.clone())]),
-            (false, vec![], vec![], vec![None]),
-        ];
-        for (boxes, confirms, answers, folders) in cases {
-            let script = Script {
-                boxes,
-                confirms: confirms.clone().into(),
-                answers: answers.clone().into(),
-                folders: folders.into(),
-                ..Script::default()
-            };
-            let (outcome, imports, _) = converse(script, false);
-            assert_eq!(outcome, Outcome::Cancelled, "boxes {boxes}, {confirms:?}, {answers:?}");
-            assert!(imports.is_empty(), "boxes {boxes}, {confirms:?}, {answers:?}");
+        // (boxes, whether the welcome is confirmed)
+        for (boxes, confirmed) in [(true, false), (true, true), (false, true)] {
+            let script = Script { boxes, confirms: [confirmed].into(), folders: [None].into(), ..Script::default() };
+            let (outcome, imports, _) = converse(script, None);
+            assert_eq!(outcome, Outcome::Cancelled, "boxes {boxes}, confirmed {confirmed}");
+            assert!(imports.is_empty(), "boxes {boxes}, confirmed {confirmed}");
         }
     }
 
@@ -340,7 +324,7 @@ mod tests {
         let scratch = Scratch::new("wizard-no-boxes");
         let with_extras = game(&scratch, "with", true);
         let script = Script { folders: [Some(with_extras.clone())].into(), ..Script::default() };
-        let (outcome, imports, script) = converse(script, false);
+        let (outcome, imports, script) = converse(script, None);
         assert_eq!(outcome, Outcome::Imported);
         assert_eq!(imports, vec![(with_extras, true, true)]);
         assert!(script.questions.is_empty());
@@ -352,39 +336,57 @@ mod tests {
         let game = game(&scratch, "game", false);
         // A folder where the save should be: present, but not a file the import can read.
         std::fs::create_dir_all(game.join("tsu_han.dat")).unwrap();
-        let script = Script {
-            boxes: true,
-            answers: [Answer::No].into(),
-            folders: [Some(game.clone())].into(),
-            ..Script::default()
-        };
-        let (outcome, imports, script) = converse(script, false);
+        let script =
+            Script { boxes: true, answers: [false].into(), folders: [Some(game.clone())].into(), ..Script::default() };
+        let (outcome, imports, script) = converse(script, None);
         assert_eq!(outcome, Outcome::Imported);
         assert_eq!(imports, vec![(game, false, false)], "answering No skips what cannot be read");
-        assert_eq!(script.questions.len(), 3, "the welcome, the save, the go-ahead");
+        assert_eq!(script.questions.len(), 2, "the welcome and the save");
     }
 
     #[test]
     fn a_failed_import_is_told_once_and_returned_as_told() {
         let scratch = Scratch::new("wizard-fail");
         let script = Script { boxes: true, folders: [Some(game(&scratch, "bare", false))].into(), ..Script::default() };
-        let (outcome, imports, script) = converse(script, true);
-        assert_eq!(outcome, Outcome::Failed("disk full".to_owned()));
+        let (outcome, imports, script) = converse(script, Some(ImportError::Encode("disk full".to_owned())));
+        assert_eq!(outcome, Outcome::Failed("encode error: disk full".to_owned()));
         assert_eq!(imports.len(), 1);
         assert_eq!(errors(&script), 1, "told in one box");
         assert!(script.messages.iter().any(|(level, text)| *level == Level::Error && text.contains("disk full")));
     }
 
     #[test]
+    fn cancelling_the_import_leaves_the_setup_without_another_box() {
+        let scratch = Scratch::new("wizard-cancel-import");
+        let script = Script { boxes: true, folders: [Some(game(&scratch, "bare", false))].into(), ..Script::default() };
+        let (outcome, imports, script) = converse(script, Some(ImportError::Cancelled));
+        assert_eq!(outcome, Outcome::Cancelled);
+        assert_eq!(imports.len(), 1);
+        assert!(script.messages.is_empty());
+    }
+
+    #[test]
+    fn the_end_is_told_only_when_no_game_starts_after_it() {
+        let scratch = Scratch::new("wizard-done");
+        let game = game(&scratch, "bare", false);
+        for starts_game in [true, false] {
+            let mut script = Script { boxes: true, ..Script::default() };
+            let outcome = run(&mut script, Some(game.clone()), starts_game, |_, _| Ok(()));
+            assert_eq!(outcome, Outcome::Imported, "starts the game: {starts_game}");
+            assert_eq!(script.messages.is_empty(), starts_game, "starts the game: {starts_game}");
+        }
+    }
+
+    #[test]
     fn a_game_dropped_on_the_icon_skips_the_welcome_and_the_picker() {
         let scratch = Scratch::new("wizard-drop");
         let with_extras = game(&scratch, "with", true);
-        // The questions left: what to bring over, and the go-ahead to import; no dialog picks anything.
-        let script = Script { boxes: true, answers: [Answer::No].into(), ..Script::default() };
-        let (outcome, imports, script) = converse_from(script, Some(with_extras.clone()), false);
+        // The question left: what to bring over; no dialog picks anything.
+        let script = Script { boxes: true, answers: [false].into(), ..Script::default() };
+        let (outcome, imports, script) = converse_from(script, Some(with_extras.clone()), None);
         assert_eq!(outcome, Outcome::Imported);
         assert_eq!(imports, vec![(with_extras, false, false)]);
-        assert_eq!(script.questions.len(), 2);
+        assert_eq!(script.questions.len(), 1);
         assert!(script.picker_titles.is_empty());
     }
 }

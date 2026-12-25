@@ -8,7 +8,7 @@ license.workspace = true
 
 [features]
 # Native file and message dialogs (`dialogs`, on `rfd`): the guided setup of `openosaka-app`.
-dialogs = ["dep:rfd", "dep:raw-window-handle"]
+dialogs = ["dep:rfd", "dep:raw-window-handle", "dep:windows"]
 
 [dependencies]
 notify.workspace = true
@@ -22,6 +22,7 @@ ksni.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tray-icon.workspace = true
+windows = { workspace = true, optional = true }
 
 [lints]
 workspace = true

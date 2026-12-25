@@ -2645,6 +2645,7 @@ dependencies = [
  "rfd",
  "tracing",
  "tray-icon",
+ "windows",
 ]
 
 [[package]]

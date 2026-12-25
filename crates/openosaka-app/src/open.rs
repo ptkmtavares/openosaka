@@ -11,7 +11,7 @@ use openosaka_import::GameSource;
 use zip::ZipArchive;
 
 use crate::cli::ImportArgs;
-use crate::import::{self, Carry, SaveImport};
+use crate::import::{self, SaveImport};
 
 /// What a path handed to the program is. The order is the order they are opened in: a mod needs the game's content, so
 /// the game comes first whatever order a file manager lists a selection in.
@@ -165,7 +165,7 @@ fn open_one(settings: &SettingsArgs, path: &Path, kind: Kind) -> Ended {
 fn open_game(settings: &SettingsArgs, path: &Path) -> Ended {
     #[cfg(feature = "wizard")]
     if crate::wizard::nobody_reads_the_terminal()
-        && let Some(outcome) = crate::wizard::guided(settings, Some(path.to_path_buf()))
+        && let Some(outcome) = crate::wizard::guided(settings, Some(path.to_path_buf()), false)
     {
         return match outcome {
             crate::wizard::Outcome::Imported => Ended::Done(None),
@@ -177,7 +177,7 @@ fn open_game(settings: &SettingsArgs, path: &Path) -> Ended {
     }
     let args = ImportArgs { game: Some(path.to_path_buf()), ..ImportArgs::default() };
     match import::run(&args, settings) {
-        Ok(()) => Ended::Done(Some(format!("{}: the original game was imported", path.display()))),
+        Ok(_) => Ended::Done(Some(format!("{}: the original game was imported", path.display()))),
         Err(error) => Ended::failed(error),
     }
 }
@@ -185,7 +185,7 @@ fn open_game(settings: &SettingsArgs, path: &Path) -> Ended {
 /// A saved game of the original: what became of it is said as it is, not "imported" when the profile kept its own.
 fn open_save(settings: &SettingsArgs, path: &Path) -> Ended {
     let args = ImportArgs { save: Some(path.to_path_buf()), ..ImportArgs::default() };
-    match import::run_carrying(&args, settings, Carry::ALL) {
+    match import::run(&args, settings) {
         Ok(SaveImport::Installed) => Ended::Done(Some(format!("{}: the saved game was imported", path.display()))),
         Ok(SaveImport::Kept) => Ended::Done(Some(format!(
             "{}: not imported, the profile already has a save, which was kept",

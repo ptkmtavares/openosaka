@@ -3,7 +3,7 @@ use crate::support::base_content;
 use openosaka_content::contract::{CARD_TEXTURE, PRICE_GLYPHS_TEXTURE};
 use openosaka_import::source::catalog::PACKS;
 use openosaka_import::source::sound_catalog::{SOUND00, SOUND01};
-use openosaka_import::{ContentManifest, GameSource, import_game, model_names};
+use openosaka_import::{ContentManifest, GameSource, Progress, import_game, model_names};
 use openosaka_testkit::{Scratch, original};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ fn imported() -> (PathBuf, ContentManifest) {
 fn import_is_deterministic() {
     let (base, _) = imported();
     let other = Scratch::new("game-again");
-    import_game(&GameSource::open(&original()).unwrap(), &other).expect("second import");
+    import_game(&GameSource::open(&original()).unwrap(), &other, &Progress::default()).expect("second import");
     let (a, b) = (files_of(&base), files_of(&other.join("base")));
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
     for (name, bytes) in &a {
@@ -121,7 +121,7 @@ fn failed_import_keeps_previous_base() {
     // Leftovers of a killed earlier import (other pids) are cleaned up even when this import fails.
     std::fs::create_dir_all(content.join("base.tmp-1")).unwrap();
     std::fs::create_dir_all(content.join("base.old-2")).unwrap();
-    assert!(import_game(&GameSource::open(&game).unwrap(), &content).is_err());
+    assert!(import_game(&GameSource::open(&game).unwrap(), &content, &Progress::default()).is_err());
     assert_eq!(std::fs::read(content.join("base/marker")).unwrap(), b"previous");
     let mut leftovers: Vec<_> =
         content.read_dir().unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -136,7 +136,7 @@ fn stale_leftovers_are_removed_before_a_successful_import() {
     std::fs::create_dir_all(content.join("base.tmp-1/x")).unwrap();
     std::fs::create_dir_all(content.join("base.old-2")).unwrap();
     std::fs::create_dir_all(content.join("keepme")).unwrap();
-    let outcome = import_game(&GameSource::open(&original()).unwrap(), &content).expect("import");
+    let outcome = import_game(&GameSource::open(&original()).unwrap(), &content, &Progress::default()).expect("import");
     assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
     let mut names: Vec<_> =
         content.read_dir().unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();

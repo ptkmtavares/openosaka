@@ -6,8 +6,10 @@
 use std::{
     collections::BTreeSet,
     error::Error,
-    io,
+    io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
+    sync::mpsc,
+    time::Duration,
 };
 
 use openosaka_config::{
@@ -19,7 +21,7 @@ use openosaka_rules::Ruleset;
 use openosaka_runtime::{persistence::PRIMARY, saves::Saves};
 use openosaka_sim::Tables;
 
-use openosaka_import::GameSource;
+use openosaka_import::{GameSource, ImportOutcome, Progress};
 
 use crate::cli::ImportArgs;
 
@@ -144,6 +146,73 @@ impl Layout {
     }
 }
 
+/// Shows the share of the conversion that is done, from 0 to 1, and says whether to go on.
+pub(crate) type Bar<'a> = Box<dyn FnMut(f32) -> bool + 'a>;
+
+/// How often a [`Bar`] is brought up to date.
+const BAR_INTERVAL: Duration = Duration::from_millis(100);
+/// Characters the bar of a terminal fills.
+const BAR_WIDTH: usize = 30;
+
+/// The line the bar of a terminal writes over itself.
+fn bar_line(percent: usize) -> String {
+    format!("[{:<BAR_WIDTH$}] {percent:3}%", "#".repeat(percent * BAR_WIDTH / 100))
+}
+
+/// The bar on a terminal's standard error: one line, blank again once it is dropped.
+struct TerminalBar {
+    percent: Option<usize>,
+}
+
+impl TerminalBar {
+    fn show(&mut self, done: f32) {
+        let percent = (done * 100.0) as usize;
+        if self.percent.replace(percent) != Some(percent) {
+            // A terminal that went away does not stop the import.
+            let _ = write!(io::stderr(), "\r{}", bar_line(percent));
+        }
+    }
+}
+
+impl Drop for TerminalBar {
+    fn drop(&mut self) {
+        if self.percent.is_some() {
+            // Spaces, because an old Windows console prints the escape that clears a line.
+            let _ = write!(io::stderr(), "\r{:1$}\r", "", bar_line(100).len());
+        }
+    }
+}
+
+/// The bar of an import someone runs in a terminal, which Ctrl+C stops; none when standard error is not one.
+pub(crate) fn terminal_bar() -> Option<Bar<'static>> {
+    let mut bar = io::stderr().is_terminal().then_some(TerminalBar { percent: None })?;
+    Some(Box::new(move |done| {
+        bar.show(done);
+        true
+    }))
+}
+
+/// Converts the game into `content` on another thread, with this one showing how far it is.
+fn convert(source: &GameSource, content: &Path, bar: Option<Bar<'_>>) -> openosaka_import::Result<ImportOutcome> {
+    let progress = Progress::default();
+    let Some(mut bar) = bar else { return openosaka_import::import_game(source, content, &progress) };
+    std::thread::scope(|scope| {
+        let (working, finished) = mpsc::channel::<()>();
+        let progress = &progress;
+        let work = scope.spawn(move || {
+            let _working = working;
+            openosaka_import::import_game(source, content, progress)
+        });
+        // The worker sends nothing: it drops its end when it is done.
+        while finished.recv_timeout(BAR_INTERVAL) == Err(mpsc::RecvTimeoutError::Timeout) {
+            if !bar(progress.fraction()) {
+                progress.cancel();
+            }
+        }
+        work.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// The content and settings half of the import: converts the game into `layout.content` and writes the settings
 /// (`tsu_han.cfg` values for keys not yet defined, plus `content`).
 fn import_game(
@@ -151,11 +220,12 @@ fn import_game(
     layout: &Layout,
     settings: Settings,
     carry: Carry,
+    bar: Option<Bar<'_>>,
     warnings: &mut Vec<String>,
 ) -> Result<(), Box<dyn Error>> {
     tracing::debug!(target: "openosaka::import", event = "import.stage", stage = "content", "Importing content");
     let Layout { settings_path, content } = layout;
-    let outcome = openosaka_import::import_game(source, content)?;
+    let outcome = convert(source, content, bar)?;
     let manifest = outcome.manifest;
     tracing::debug!(target: "openosaka::import", event = "import.content", resources = manifest.resources.len(), "Content imported");
     let mut kinds: Vec<(&str, usize)> = Vec::new();
@@ -241,20 +311,23 @@ pub(crate) enum SaveImport {
     Installed,
 }
 
-pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
-    run_carrying(args, settings_args, Carry::ALL).map(drop)
+/// The import of the command line: brings over everything, with a bar on the terminal, and tells what became of the
+/// saved game.
+pub(crate) fn run(args: &ImportArgs, settings_args: &SettingsArgs) -> Result<SaveImport, Box<dyn Error>> {
+    run_carrying(args, settings_args, Carry::ALL, &terminal_bar)
 }
 
-/// [`run`], bringing over only what `carry` says, and telling what became of the saved game. It works on the tables of
-/// the built-in rules.
+/// [`run`], bringing over only what `carry` says. `open_bar` is called when the conversion starts, and its bar is dropped
+/// when it ends. It works on the tables of the built-in rules.
 pub(crate) fn run_carrying(
     args: &ImportArgs,
     settings_args: &SettingsArgs,
     carry: Carry,
+    open_bar: &dyn Fn() -> Option<Bar<'static>>,
 ) -> Result<SaveImport, Box<dyn Error>> {
     let _span = tracing::info_span!(target: "openosaka::import", "import").entered();
     tracing::debug!(target: "openosaka::import", event = "import.stage", stage = "prepare", "Preparing import");
-    let result = run_carrying_inner(args, settings_args, carry);
+    let result = run_carrying_inner(args, settings_args, carry, open_bar);
     match &result {
         Ok(save) => {
             let save = match save {
@@ -279,6 +352,7 @@ fn run_carrying_inner(
     args: &ImportArgs,
     settings_args: &SettingsArgs,
     carry: Carry,
+    open_bar: &dyn Fn() -> Option<Bar<'static>>,
 ) -> Result<SaveImport, Box<dyn Error>> {
     let tables = Tables::of(Ruleset::builtin());
     if args.game.is_none() && args.save.is_none() {
@@ -352,7 +426,7 @@ fn run_carrying_inner(
     };
 
     if let (Some(source), Some(layout)) = (source, &layout) {
-        import_game(source, layout, settings, carry, &mut warnings)?;
+        import_game(source, layout, settings, carry, open_bar(), &mut warnings)?;
     }
 
     // Install the converted legacy save as the profile's native save.
@@ -399,6 +473,15 @@ mod tests {
         assert!(cfg_values(b"1\n2\n").is_err());
         cfg.extend_from_slice(b"not-a-number\n");
         assert!(cfg_values(&cfg).is_err());
+    }
+
+    #[test]
+    fn the_bar_of_a_terminal_keeps_its_length() {
+        for (percent, filled) in [(0, 0), (50, 15), (99, 29), (100, 30)] {
+            let line = bar_line(percent);
+            assert_eq!(line.matches('#').count(), filled, "{percent}%");
+            assert_eq!(line.len(), bar_line(100).len(), "{percent}%: what was there before is written over");
+        }
     }
 
     #[test]

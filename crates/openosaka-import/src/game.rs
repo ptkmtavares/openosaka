@@ -9,17 +9,15 @@ use crate::source::price_glyphs::price_atlas;
 use crate::source::sound_catalog::{SOUND00, SOUND01};
 use crate::source::{DecodedPack, SourcePacks};
 use crate::{
-    ContentManifest, ContentWriter, ImportError, Result, SourceFile, encode_lossless_rgba_no_mips, encode_opus,
-    encode_texture, group_to_glb, import_ui, model_to_glb,
+    ContentManifest, ContentWriter, ImportError, Progress, Result, SourceFile, encode_lossless_rgba_no_mips,
+    encode_opus, encode_texture, group_to_glb, import_ui, model_to_glb,
 };
 use openosaka_content::contract::{CARD_SIZE, CARD_TEXTURE, PRICE_GLYPHS_TEXTURE};
 use openosaka_content::texture::decode_ktx2_rgba;
 use openosaka_core::fs::replace_dir;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, OpenOptions};
-use std::num::NonZero;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The only catalog "model" that is not an HGM (the screensaver has its own format); it is covered by its pack's hash.
 const NOT_HGM: &str = "SCREENSAVER";
@@ -64,28 +62,20 @@ const TGA_PIXEL_DEPTH_AT: usize = 16;
 const TGA_ALPHA_DEPTH: u8 = 32;
 /// Floats per transform record: the nine scalars read into `Transform::scalars` by `original::hgm`.
 const TRANSFORM_SCALARS: usize = 9;
-/// Runs `f` over `items` on one thread per core, each taking the next item as soon as it is free (a texture can cost a
-/// hundred times another); results come back in input order, so the output does not depend on the schedule.
-fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let workers = std::thread::available_parallelism().map_or(1, NonZero::get).min(items.len());
-    let next = AtomicUsize::new(0);
-    let mut results = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(item) = items.get(index) else { break done };
-                        done.push((index, f(item)));
-                    }
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect::<Vec<_>>()
-    });
-    results.sort_unstable_by_key(|&(index, _)| index);
-    results.into_iter().map(|(_, result)| result).collect()
+
+/// Where the slow stages end, in percent of a whole import, as measured on 2 and on 12 cores: the textures take most of
+/// it, then the sounds. What is not listed takes next to nothing.
+const TEXTURES_END: u32 = 85;
+const ANIMATIONS_END: u32 = 88;
+const SOUNDS_END: u32 = 100;
+
+/// The pixels a TGA says it has (little-endian width and height, offsets 12 and 14): encoding costs by the pixel, and
+/// the file's own size says little because it is compressed.
+fn tga_pixels(tga: &[u8]) -> u64 {
+    match tga.get(12..16) {
+        Some(&[w0, w1, h0, h1]) => u64::from(u16::from_le_bytes([w0, w1])) * u64::from(u16::from_le_bytes([h0, h1])),
+        _ => 0,
+    }
 }
 
 /// Reads `game/rel` once; the returned hash describes exactly the returned bytes.
@@ -180,8 +170,9 @@ fn import_lock(content: &Path) -> Result<fs::File> {
 }
 
 /// Converts the opened game `game` into `<content>/base`, replacing a previous base only once the new one is complete.
-/// `content` must not be (or lie under) the folder the game was opened from: the original is never written.
-pub fn import_game(game: &GameSource, content: &Path) -> Result<ImportOutcome> {
+/// `content` must not be (or lie under) the folder the game was opened from: the original is never written. `progress` says
+/// how far it is and can cancel it, which leaves the previous base as it was.
+pub fn import_game(game: &GameSource, content: &Path, progress: &Progress) -> Result<ImportOutcome> {
     if is_within(content, game.path())? {
         return Err(ImportError::Contract(format!(
             "content directory {} is inside the original game directory {}",
@@ -190,7 +181,7 @@ pub fn import_game(game: &GameSource, content: &Path) -> Result<ImportOutcome> {
         )));
     }
     std::fs::create_dir_all(content)?;
-    import_transaction(content, |tmp| build(game, tmp))
+    import_transaction(content, |tmp| build(game, tmp, progress))
 }
 
 fn import_transaction(content: &Path, build: impl FnOnce(&Path) -> Result<ContentManifest>) -> Result<ImportOutcome> {
@@ -212,22 +203,22 @@ fn import_transaction(content: &Path, build: impl FnOnce(&Path) -> Result<Conten
     result.map(|manifest| ImportOutcome { manifest, warnings })
 }
 
-fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
+fn build(game: &GameSource, out: &Path, progress: &Progress) -> Result<ContentManifest> {
     let mut writer = ContentWriter::new(out)?;
-    let mut source = Vec::new();
 
     let files: Vec<&str> = PACKS.iter().map(|p| p.file).collect();
-    let loaded = par_map(&files, |file| -> Result<(SourceFile, DecodedPack)> {
-        let (hash, bytes) = read_hashed(game, file)?;
-        let pack = DecodedPack::from_encoded(file, bytes).map_err(core_err)?;
-        Ok((hash, pack))
-    });
-    let mut decoded = Vec::with_capacity(files.len());
-    for result in loaded {
-        let (hash, pack) = result?;
-        source.push(hash);
-        decoded.push(pack);
-    }
+    let loaded = progress.par_map(
+        0,
+        &files,
+        |_| 1,
+        |file| {
+            let (hash, bytes) = read_hashed(game, file)?;
+            let pack = DecodedPack::from_encoded(file, bytes).map_err(core_err)?;
+            Ok((hash, pack))
+        },
+    )?;
+    let (hashes, decoded) = loaded.into_iter().unzip();
+    let mut source: Vec<SourceFile> = hashes;
     let packs = SourcePacks { packs: decoded };
 
     // Textures: names must be unique across packs.
@@ -238,7 +229,8 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
     }
     fail_duplicates("texture", seen)?;
     let known: BTreeSet<&'static str> = textures.iter().map(|(_, n)| *n).collect();
-    let encoded = par_map(&textures, |(file, name)| -> Result<Vec<u8>> {
+    let pixels = |(file, name): &(&str, &str)| packs.member(file, name).map_or(0, tga_pixels);
+    let encoded = progress.par_map(TEXTURES_END, &textures, pixels, |(file, name)| {
         let tga = packs.member(file, name).map_err(core_err)?;
         let pixels = decode_tga(tga).map_err(|e| ImportError::Format(format!("{file}/{name}: {e}")))?;
         let has_alpha = tga.get(TGA_PIXEL_DEPTH_AT) == Some(&TGA_ALPHA_DEPTH);
@@ -248,9 +240,9 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
         decode_ktx2_rgba(&bytes)
             .map_err(|e| ImportError::Format(format!("{file}/{name}: the encoded texture does not decode: {e}")))?;
         Ok(bytes)
-    });
+    })?;
     for ((_, name), bytes) in textures.iter().zip(encoded) {
-        writer.put(&format!("textures/{name}"), "ktx2", &bytes?)?;
+        writer.put(&format!("textures/{name}"), "ktx2", &bytes)?;
     }
     let [card_width, card_height] = CARD_SIZE;
     let blank = [255, 255, 255, 0].repeat((card_width * card_height) as usize);
@@ -288,9 +280,9 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
         }
         models.push((name, hgm));
     }
-    let glbs = par_map(&models, |(name, hgm)| model_to_glb(name, hgm, &logical));
+    let glbs = progress.par_map(TEXTURES_END, &models, |_| 1, |(name, hgm)| model_to_glb(name, hgm, &logical))?;
     for ((name, _), glb) in models.iter().zip(glbs) {
-        writer.put(&format!("models/{name}"), "glb", &glb?)?;
+        writer.put(&format!("models/{name}"), "glb", &glb)?;
     }
 
     // Animation groups: names must be unique across members.
@@ -311,9 +303,9 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
     let rest = |name: &str| owners.get(name).copied();
     let groups: Vec<(&crate::original::hga::Hga<'_>, &str)> =
         hgas.iter().flat_map(|h| h.groups.iter().map(move |g| (h, g.name))).collect();
-    let glbs = par_map(&groups, |(hga, group)| group_to_glb(hga, group, &rest));
+    let glbs = progress.par_map(ANIMATIONS_END, &groups, |_| 1, |(hga, group)| group_to_glb(hga, group, &rest))?;
     for ((_, group), glb) in groups.iter().zip(glbs) {
-        writer.put(&format!("anims/{group}"), "glb", &glb?)?;
+        writer.put(&format!("anims/{group}"), "glb", &glb)?;
     }
 
     // Sounds.
@@ -323,9 +315,9 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
         source.push(hash);
         members.extend(crate::source::members_from_pack(pack, bytes).map_err(core_err)?);
     }
-    let opus = par_map(&members, encode_opus);
+    let opus = progress.par_map(SOUNDS_END, &members, |m| m.samples.len() as u64, encode_opus)?;
     for (m, bytes) in members.iter().zip(opus) {
-        writer.put(&format!("sounds/{}", m.name), "opus", &bytes?)?;
+        writer.put(&format!("sounds/{}", m.name), "opus", &bytes)?;
     }
 
     // UI.
@@ -337,6 +329,7 @@ fn build(game: &GameSource, out: &Path) -> Result<ContentManifest> {
     let cursors = import_ui(&exe, &clipper, &mut writer)?;
 
     source.sort_by(|a, b| a.path.cmp(&b.path));
+    progress.check()?;
     writer.finish(source, cursors)
 }
 
@@ -372,7 +365,7 @@ mod tests {
                 })
             });
             ready_rx.recv().unwrap();
-            let competing = import_game(&game, &content);
+            let competing = import_game(&game, &content, &Progress::default());
             let old = fs::read(content.join("base/old"));
             resume_tx.send(()).unwrap();
             assert!(matches!(competing, Err(ImportError::Contract(message)) if message.contains("import writer busy")));
@@ -383,7 +376,7 @@ mod tests {
             assert_eq!(fs::read(content.join("base/second.bin")).unwrap(), b"second");
             assert!(!content.join("base/old").exists());
         });
-        assert!(import_game(&game, &content).is_err());
+        assert!(import_game(&game, &content, &Progress::default()).is_err());
         assert_eq!(fs::read(content.join("base/first.bin")).unwrap(), b"first");
         assert_eq!(fs::read(content.join("base/second.bin")).unwrap(), b"second");
     }
