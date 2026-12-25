@@ -319,6 +319,8 @@ impl BlendPlan {
             }
             screen
         });
+        out.fade = mix_fade(from.fade, to.fade, t);
+        out.card = to.card;
         // Across the hour's wrap the newer time stands.
         out.shader_seconds = if to.shader_seconds < from.shader_seconds {
             to.shader_seconds
@@ -356,11 +358,66 @@ impl BlendPlan {
     }
 }
 
+/// The screen fade between two frames; without one the picture stands as it is, a fade of 1.
+fn mix_fade(from: Option<[f32; 3]>, to: Option<[f32; 3]>, t: f32) -> Option<[f32; 3]> {
+    const PLAIN: [f32; 3] = [1.0; 3];
+    if from.is_none() && to.is_none() {
+        return None;
+    }
+    Some(blend::mix_all(&from.unwrap_or(PLAIN), &to.unwrap_or(PLAIN), t)).filter(|fade| *fade != PLAIN)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{QueuePass, ShaderFamily, VertexSource};
+    use crate::scene::{PreparedCard, QueuePass, ShaderFamily, VertexSource};
     use openosaka_content::model::{GeometryDef, MaterialDef, MeshDef, PrimitiveMode, ShaderKind, SubmeshDef};
+
+    fn frame<'scene, 'source>(draws: Vec<PreparedDraw<'scene, 'source>>) -> PreparedScene<'scene, 'source> {
+        PreparedScene {
+            phase: "test",
+            producer_id: 1,
+            revision: 0,
+            camera: CameraMatrices { view: math::IDENTITY, projection: math::IDENTITY },
+            projection_rows: [[0.0; 4]; 4],
+            pv_rows: [[0.0; 4]; 4],
+            draws: draws.into(),
+            palette_rows: Vec::new().into(),
+            clear_rgba: [0.0; 4],
+            clear_depth: 1.0,
+            ambient: [0.0; 4],
+            lights: Vec::new().into(),
+            mod_lights: Default::default(),
+            screen: None,
+            shader_seconds: 0.0,
+            fade: None,
+            cloths: Vec::new().into(),
+            card: None,
+            overlay: None,
+            ui: None,
+        }
+    }
+
+    #[test]
+    fn a_screen_fade_and_a_shop_card_follow_the_newer_frame() {
+        let lines = ["Card".to_owned()];
+        let mut dark = frame(Vec::new());
+        dark.fade = Some([0.0, 0.5, 1.0]);
+        dark.card = Some(PreparedCard { lines: &lines, price: 300 });
+        let plain = frame(Vec::new());
+        let mut plan = BlendPlan::default();
+        assert!(plan.fit(&dark, &dark));
+        // The storage of the last blended frame is written again and again, as a window does.
+        let mut shown = dark.clone();
+        plan.apply(&dark, &dark, 0.5, &mut shown);
+        assert_eq!((shown.fade, shown.card), (dark.fade, dark.card));
+        assert!(plan.fit(&dark, &plain));
+        plan.apply(&dark, &plain, 0.5, &mut shown);
+        assert_eq!((shown.fade, shown.card), (Some([0.5, 0.75, 1.0]), None));
+        assert!(plan.fit(&plain, &plain));
+        plan.apply(&plain, &plain, 0.5, &mut shown);
+        assert_eq!(shown.fade, None);
+    }
 
     #[test]
     fn reordered_instances_interpolate_from_their_own_previous_positions() {
@@ -438,30 +495,6 @@ mod tests {
         second.queue_sequence = 2;
         second.blend_queue_id = Some(BlendQueueId::Scene(2));
         second.world[12] = 100.0;
-        fn frame<'scene, 'source>(draws: Vec<PreparedDraw<'scene, 'source>>) -> PreparedScene<'scene, 'source> {
-            PreparedScene {
-                phase: "test",
-                producer_id: 1,
-                revision: 0,
-                camera: CameraMatrices { view: math::IDENTITY, projection: math::IDENTITY },
-                projection_rows: [[0.0; 4]; 4],
-                pv_rows: [[0.0; 4]; 4],
-                draws: draws.into(),
-                palette_rows: Vec::new().into(),
-                clear_rgba: [0.0; 4],
-                clear_depth: 1.0,
-                ambient: [0.0; 4],
-                lights: Vec::new().into(),
-                mod_lights: Default::default(),
-                screen: None,
-                shader_seconds: 0.0,
-                fade: None,
-                cloths: Vec::new().into(),
-                card: None,
-                overlay: None,
-                ui: None,
-            }
-        }
         let from = frame(vec![draw.clone(), second.clone()]);
         let mut next_first = draw;
         let mut next_second = second;
