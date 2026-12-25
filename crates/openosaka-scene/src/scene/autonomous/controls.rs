@@ -11,6 +11,11 @@ impl AutonomousScene<'_> {
         self.camera.set_forced(forced);
     }
 
+    /// The framing of a mod's shot, which the camera glides to; `None` lets it go. The ending's override wins over it.
+    pub fn set_camera_shot(&mut self, shot: Option<(Vec3, f32)>) {
+        self.camera.set_shot(shot);
+    }
+
     /// Menu `CameraMode` setter: enables or disables the Automatic camera.
     pub fn set_camera_auto(&mut self, enabled: bool) {
         self.camera.set_auto_enabled(enabled);

@@ -10,11 +10,13 @@ mod glide;
 mod manual;
 mod movers;
 mod setter;
+mod shot;
 
 use glide::Glide;
 use movers::candidate_mean;
 pub(crate) use setter::ShownCamera;
 pub use setter::wait_band_point;
+use shot::ShotMove;
 
 /// Overlook countdown and restart value: `O+0x28 = 4000f` (ctor `0040c43c`), copied to `O+0x24` on entry
 /// (`0040c550`) and on each speed restart (`0040c5e7`).
@@ -326,6 +328,9 @@ pub struct CameraController {
     previous_candidate_count: usize,
     /// B+0x68 override with forced vector B+0x6c and scalar B+0x78, written by the ending scene.
     forced: Option<(Vec3, f32)>,
+    /// The framing of a mod's shot and the move to it.
+    shot: Option<(Vec3, f32)>,
+    shot_move: ShotMove,
     /// O+0x24 countdown.
     overlook_timer: f32,
     /// T+0x24 speed countdown.
@@ -354,6 +359,11 @@ pub struct CameraController {
     glide: Glide,
 }
 
+/// `target` inside the source's box.
+fn clamped(target: Vec3) -> Vec3 {
+    std::array::from_fn(|axis| target[axis].clamp(TARGET_MIN[axis], TARGET_MAX[axis]))
+}
+
 impl CameraController {
     /// Builds a controller with `config` constants, seeded from `initial`.
     pub fn new(config: CameraConfig, initial: CameraInitialState) -> Self {
@@ -369,6 +379,8 @@ impl CameraController {
             candidate_count: 0,
             previous_candidate_count: 0,
             forced: None,
+            shot: None,
+            shot_move: ShotMove::default(),
             overlook_timer: OVERLOOK_TIMER,
             track_speed_timer: SPEED_TIMER_RELOAD,
             track_count_timer: COUNT_TIMER_RELOAD,
@@ -463,6 +475,8 @@ impl CameraController {
             candidate_count: source.candidate_count,
             previous_candidate_count: source.previous_candidate_count,
             forced: None,
+            shot: None,
+            shot_move: ShotMove::default(),
             overlook_timer: source.overlook_timer,
             track_speed_timer: source.track_speed_timer,
             track_count_timer: source.track_count_timer,
@@ -503,6 +517,11 @@ impl CameraController {
         self.forced = forced;
     }
 
+    /// The framing of a mod's shot, which the camera glides to and holds while it is set. The ending's override wins over it.
+    pub fn set_shot(&mut self, shot: Option<(Vec3, f32)>) {
+        self.shot = shot;
+    }
+
     /// Apply one source camera callback (`0040d5f0`): the return timer selects Manual or Automatic, then
     /// the selected container updates from `input` (Manual) or `candidates` (Automatic). `dt` is in milliseconds,
     /// the unit of every timer constant of this controller.
@@ -529,7 +548,7 @@ impl CameraController {
             CameraMode::Manual
         };
         // 0040d64c: the forced byte selects Automatic after the timer logic (which still runs).
-        let mode = if self.forced.is_some() { CameraMode::Automatic } else { mode };
+        let mode = if self.forced.is_some() || self.shot.is_some() { CameraMode::Automatic } else { mode };
         let previous_mode = self.state.mode;
         self.state.mode = mode;
 
@@ -551,6 +570,16 @@ impl CameraController {
         if previous_mode != CameraMode::Automatic {
             self.automatic_enter();
         }
+        // A shot that let go closer than the source's box eases out to it before the source's states take over: their movers
+        // start at full speed. The source's own scalars never leave the box.
+        let way_out = (self.state.scalar < SCALAR_MIN).then_some((self.state.target, SCALAR_MIN));
+        if let (Some((target, scalar)), None) = (self.shot.or(way_out), self.forced) {
+            let shot = (clamped(target), scalar.min(SCALAR_MAX));
+            self.shot_move.advance(&mut self.state.target, &mut self.state.scalar, shot, dt);
+            self.committed = (self.state.target, self.state.scalar);
+            return Ok(());
+        }
+        self.shot_move = ShotMove::default();
         self.previous_candidate_count = self.candidate_count;
         self.previous_target_scalar = self.target_scalar;
         self.target_scalar = AUTO_TARGET;
@@ -560,9 +589,7 @@ impl CameraController {
         // 0040aa40 dispatches the FSM before clamping and committing the outputs.
         self.dispatch(dt)?;
 
-        for (value, (min, max)) in self.state.target.iter_mut().zip(TARGET_MIN.into_iter().zip(TARGET_MAX)) {
-            *value = value.clamp(min, max);
-        }
+        self.state.target = clamped(self.state.target);
         self.state.scalar = self.state.scalar.clamp(SCALAR_MIN, SCALAR_MAX);
         self.committed = (self.state.target, self.state.scalar);
         Ok(())
@@ -749,6 +776,34 @@ mod tests {
         }
         assert!(!update(CameraInput::default()), "it has returned");
         assert!(update(CameraInput { flag: true, wheel: 120, ..CameraInput::default() }), "a wheel notch");
+    }
+
+    /// A shot arrives exactly at the framing it names, closer than the source's box too, without a jump on the way in or out.
+    #[test]
+    fn a_shot_frames_exactly_what_it_names_and_leaves_without_a_jump() {
+        const SHOT: (Vec3, f32) = ([-160.0, 126.0, 110.0], 125.0);
+        let mut controller = CameraController::new(config(), initial());
+        controller.set().unwrap();
+        let mut run = |shot: Option<(Vec3, f32)>, updates: u32| {
+            controller.set_shot(shot);
+            let mut pairs = vec![controller.committed];
+            for _ in 0..updates {
+                controller.update(16.0, CameraInput::default(), &[[10.0, 20.0, 30.0]]).unwrap();
+                pairs.push(controller.committed);
+            }
+            pairs
+        };
+        let widest = |pairs: &[(Vec3, f32)]| {
+            let steps = pairs.windows(2).map(|pair| (pair[1].1 / pair[0].1).ln().abs());
+            steps.fold(0.0, f32::max)
+        };
+
+        let arrival = run(Some(SHOT), 600);
+        assert_eq!(*arrival.last().unwrap(), SHOT);
+        assert!(widest(&arrival) < 0.05, "it eases in: {}", widest(&arrival));
+        let back = run(None, 600);
+        assert!(widest(&back) < 0.05, "it leaves without a jump: {}", widest(&back));
+        assert!(back.last().unwrap().1 >= SCALAR_MIN, "and ends inside the box");
     }
 
     #[test]

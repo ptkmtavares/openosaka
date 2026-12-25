@@ -536,10 +536,11 @@ data:extend {
 }
 ```
 
-- `zoom` goes from 500, close, to 2700, the whole room. `x` and `z` in [room units](Room-and-Rig.md#the-floor) fix the
-  point it looks at; without them it follows her. `y` is the height looked at, 30 by default.
-- The camera glides to the shot and back. It takes effect in command order and does not wait; another `a.shot` replaces
-  it.
+- `zoom` goes from 100, part of a face, to 2700, the whole room. The game's own camera frames 800 and wider. `x` and `z`
+  in [room units](Room-and-Rig.md#the-floor) fix the point it looks at; without them it follows her. `y` is the height
+  looked at, 30 by default.
+- The camera eases to the shot in about two seconds, frames exactly that point, and glides back. It takes effect in
+  command order and does not wait; another `a.shot` replaces it.
 - The player wins: nothing moves while the camera is set to manual, or after a drag or wheel turn until the camera
   returns on its own. The ending scene wins too.
 

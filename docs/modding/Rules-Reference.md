@@ -143,7 +143,7 @@ A framing of the camera that `a.shot` shows for a while. The camera glides to it
 | `x` | number | no | Room X of the point it looks at, with `z`. Without the two it follows her. |
 | `z` | number | no | Room Z of the point it looks at. |
 | `y` | number | no | Height it looks at in room units, above the floor or, when it follows her, above her feet. 30 by default. |
-| `zoom` | number | yes | How wide it frames, from 500 (close) to 2700 (the whole room). |
+| `zoom` | number | yes | How wide it frames, from 100 (part of a face) to 2700 (the whole room). The game's own camera frames 800 and wider. |
 
 ### `option`
 

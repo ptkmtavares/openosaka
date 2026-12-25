@@ -683,7 +683,8 @@ impl Autonomous<'_> {
         self.install_ending()?;
         // A mod's shot gives way to the ending and to the player's own camera.
         let shot = self.scene.camera_is_free().then(|| self.sim.camera_shot()).flatten();
-        self.scene.set_camera_override(self.sim.camera_override().or(shot));
+        self.scene.set_camera_override(self.sim.camera_override());
+        self.scene.set_camera_shot(shot);
         let winds = self.sim.winds().filter(|(_, blowing)| *blowing);
         self.scene.set_winds(winds.map(|(wind, _)| (wind.origin, wind.direction, wind.strength)));
         if !frame.frozen {

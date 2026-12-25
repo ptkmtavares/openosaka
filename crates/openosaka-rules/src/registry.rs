@@ -273,7 +273,12 @@ pub(crate) const KINDS: &[Kind] = &[
                 "Height it looks at in room units, above the floor or, when it follows her, above her feet. 30 by \
                  default.",
             ),
-            field("zoom", Shape::Number, true, "How wide it frames, from 500 (close) to 2700 (the whole room)."),
+            field(
+                "zoom",
+                Shape::Number,
+                true,
+                "How wide it frames, from 100 (part of a face) to 2700 (the whole room). The game's own camera frames 800 and wider.",
+            ),
         ],
     },
     Kind {

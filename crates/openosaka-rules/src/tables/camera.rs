@@ -10,8 +10,9 @@ use mlua::Table;
 const MAX_OFFSET: f64 = 1000.0;
 /// The height a shot that names none looks at: that of her middle, which the game's camera follows.
 const DEFAULT_HEIGHT: f64 = 30.0;
-/// The closest and widest framings: the game's own go from 800 to 2700.
-const ZOOM: [f64; 2] = [500.0, 2700.0];
+/// The closest and widest framings: the game's own go from 800 to 2700. At 100 a picture is about 33 room units high in the
+/// middle of the room, an eye and a mouth.
+const ZOOM: [f64; 2] = [100.0, 2700.0];
 
 /// A framing of the camera.
 #[derive(Debug, Clone, PartialEq)]
