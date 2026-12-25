@@ -2,6 +2,8 @@
 # ALSA: cpal.
 # cmake: the `opus` crate (opusic-sys) builds and statically links the bundled libopus.
 # g++: the `mlua` crate builds the Luau VM that runs the rules from C++ source.
+# libwayland-dev: the file dialogs link libwayland when no window crate, which loads it at run time, is in the build
+# (the feature sets without `window`).
 # mesa-vulkan-drivers: lavapipe, a software Vulkan driver. A hosted runner has no GPU, and a tier-1 test of
 # openosaka-render needs a Vulkan adapter; wgpu finds lavapipe through the Vulkan loader as its software fallback.
 # The release build runs in an AlmaLinux container (dnf, as root): it runs no tests, and its smoke test needs jq.
@@ -10,12 +12,12 @@ description: Install the development packages the OpenOsaka workspace needs on U
 runs:
   using: composite
   steps:
-    - name: Install ALSA, cmake, a C++ compiler and a software Vulkan driver
+    - name: Install ALSA, cmake, a C++ compiler, libwayland and a software Vulkan driver
       shell: bash
       run: |
         if command -v apt-get > /dev/null; then
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++ libasound2-dev pkg-config cmake libvulkan1 mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends g++ libasound2-dev libwayland-dev pkg-config cmake libvulkan1 mesa-vulkan-drivers
         else
           dnf install -y gcc gcc-c++ make cmake alsa-lib-devel pkgconf-pkg-config jq
         fi
