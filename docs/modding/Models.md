@@ -134,7 +134,7 @@ A build reads a glTF file by these rules and refuses a file that breaks them.
 | Sparse accessors | refused. Export without sparse accessors |
 | Skin | one skin per model. A skinned primitive needs a mesh node with `skin` |
 | Nodes | names are kept (a node without one becomes `node<N>`). A node cannot have two parents. A node cycle is refused |
-| Node transforms | a mesh node gets a transform parent (named like the node; the mesh node under it is named `<name>Shape`). A skinned mesh ignores its node's own transform |
+| Node transforms | a mesh node gets a transform parent (named like the node; the mesh node under it is named `<name>Shape`), except one under another node that has no transform of its own: it stays a mesh node, which a clip can neither move nor hide. To animate it, put it under an empty node and animate that one. A skinned mesh ignores its node's own transform |
 | Materials | `baseColorFactor` becomes the colour, `baseColorTexture` the texture (`texCoord` must be 0). A material without a name is called `material<N>`. A primitive without a material gets a white one named `default` |
 | Shader | `extras.openosaka.shader`, else `skinned` when the primitive has `JOINTS_0`, `room` when every primitive has `COLOR_0` and the material has no texture, else `static`. A material used by both skinned and unskinned primitives needs an explicit shader or must be split |
 | Colours | `COLOR_0` is only used by `room` materials |

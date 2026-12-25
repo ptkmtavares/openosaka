@@ -70,7 +70,8 @@ on a primitive from Blender; the converter infers all three.
 | `physics` | object | none | A body capsule, a room volume or the body mesh of this node. See [Secondary Physics](Secondary-Physics.md) |
 | `light` | object | none | A coloured point light at this node: `{ "color": [r, g, b], "radius": R }`, both required and no other key. `color` is three numbers from 0 to 1, `radius` a number above 0 and at most 10000, in room units. See [Lights](Rules.md#lights) |
 
-A node that has a mesh is written as a transform node and a mesh node under it named `<name>Shape`. The capsule of its `physics`
+A node that has a mesh is written as a transform node and a mesh node under it named `<name>Shape`
+([unless it has no transform of its own](Models.md#reading-the-gltf)). The capsule of its `physics`
 stays on the transform (the bone) and `volume` and `body` go to the mesh node. Its `light` stays on the transform, whose
 x scale a clip can animate. An external bone cannot carry `physics` or `light`.
 
