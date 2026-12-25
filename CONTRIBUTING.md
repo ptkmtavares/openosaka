@@ -155,5 +155,6 @@ Dependabot proposes the crate, toolchain and action updates once a month, groupe
 To release, set `version` in `[workspace.package]`, commit, wait for Linux CI to pass on that commit, and push a tag
 `vX.Y.Z` that equals it. `release.yml` checks that the latest CI run for that commit's push to `main` succeeded. If it is
 missing, unfinished or failed, rerun the release workflow after CI succeeds. The release then runs `extended.yml`, builds
-the Linux and Windows x86_64 archives, smoke-tests them, attests their provenance (`gh attestation verify <archive> --repo
-ptkmtavares/openosaka`) and creates a draft GitHub Release; review and publish it by hand.
+the Linux and Windows x86_64 archives and the Linux AppImage (`.github/scripts/appimage.sh`), smoke-tests them, attests
+their provenance (`gh attestation verify <file> --repo ptkmtavares/openosaka`) and creates a draft GitHub Release; review
+and publish it by hand.

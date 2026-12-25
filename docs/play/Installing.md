@@ -12,15 +12,16 @@ original game folder. [Check the installation](#check-the-installation) afterwar
 - **A GPU and driver with Vulkan, Direct3D 12 (Windows) or OpenGL.** OpenOsaka picks the backend by itself; see
   [Settings](Settings.md) to force one.
 - **Linux:** the ALSA library at run time (`libasound2` on Debian and Ubuntu). Sound goes through
-  PulseAudio or ALSA, whichever opens first, so PipeWire works through its PulseAudio layer. The release archive also
-  needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and later).
+  PulseAudio or ALSA, whichever opens first, so PipeWire works through its PulseAudio layer. The release archive and the
+  AppImage also need glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and later).
 - **Windows:** nothing beyond the graphics driver. Without one (a virtual machine, or the *Microsoft Basic Display
   Adapter*) the game draws on the CPU through Windows' own software renderer, WARP: it works, but slowly. Nothing extra
   to install.
 
 ## Get the program
 
-Download a release archive, or [build from source](#build-from-source) if no archive fits your system.
+Download a release archive or, on Linux, [the AppImage](#the-appimage). [Build from source](#build-from-source) if
+neither fits your system.
 
 ### A release archive
 
@@ -44,6 +45,24 @@ data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm644 openosaka.desktop "$data_home/applications/openosaka.desktop"
 install -Dm644 openosaka.png "$data_home/icons/hicolor/256x256/apps/openosaka.png"
 ```
+
+### The AppImage
+
+The AppImage is the Linux archive in one file, with the game and the wallpaper inside. Download the `.AppImage` from the
+[Releases page](https://github.com/ptkmtavares/openosaka/releases), make it executable and start it:
+
+```sh
+chmod +x openosaka-*.AppImage
+./openosaka-*.AppImage
+```
+
+It takes the same commands and options as `openosaka`: where this documentation says `openosaka doctor`, run
+`./openosaka-*.AppImage doctor`. Settings, saves, mods and imported content go to
+[the same folders](#where-things-are-stored) as with the archive, so you can change from one to the other. To run it as the
+wallpaper, set `app.mode` ([Wallpaper](Wallpaper.md)).
+
+It mounts itself with FUSE, which needs the `fusermount` or `fusermount3` program (package `fuse3` on Debian and Ubuntu).
+Without it, `./openosaka-*.AppImage --appimage-extract-and-run` unpacks the files to a temporary folder at each start.
 
 ## Import the original game
 
@@ -141,7 +160,7 @@ a check fails. Then start the game: [Playing](Playing.md).
 
 ## Build from source
 
-Build only when no release archive fits your system.
+Build only when neither a release archive nor the AppImage fits your system.
 
 You need these tools:
 

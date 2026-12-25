@@ -30,8 +30,8 @@ it never falls back to X11 through Xwayland: on a compositor without layer-shell
 
 ## Turn it on
 
-1. Have `openosaka-wallpaper` next to `openosaka`. A release archive has both; from source, build both with
-   `cargo build --release -p openosaka-app -p openosaka-wallpaper`.
+1. Have `openosaka-wallpaper` next to `openosaka`. A release archive and the AppImage have both; from source, build both
+   with `cargo build --release -p openosaka-app -p openosaka-wallpaper`.
 2. Set the mode, in the settings file or with the command:
 
    ```sh

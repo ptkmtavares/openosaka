@@ -120,16 +120,27 @@ jobs:
             cp ../assets/brand/icons/icon-256.png "$name/openosaka.png"
             tar -czf "$name.tar.gz" "$name"
             archive="$name.tar.gz"
+            bash ../.github/scripts/appimage.sh "$name" "$name.AppImage"
+            sha256sum "$name.AppImage" > "$name.AppImage.sha256"
+            cat "$name.AppImage.sha256"
           fi
           sha256sum "$archive" > "$archive.sha256"
           cat "$archive.sha256"
-          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+      # The container has no FUSE, so the file unpacks itself instead of mounting.
+      - name: Smoke test the AppImage
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: bash .github/scripts/smoke.sh "$PWD/dist/openosaka-$GITHUB_REF_NAME-x86_64-unknown-linux-gnu.AppImage" "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.target }}
           path: |
-            dist/${{ env.ARCHIVE }}
-            dist/${{ env.ARCHIVE }}.sha256
+            dist/*.tar.gz
+            dist/*.AppImage
+            dist/*.zip
+            dist/*.sha256
           if-no-files-found: error
 
   draft:
@@ -151,6 +162,7 @@ jobs:
         with:
           subject-path: |
             dist/*.tar.gz
+            dist/*.AppImage
             dist/*.zip
       - name: Create the draft release
         env:
@@ -161,9 +173,9 @@ jobs:
           OpenOsaka does not ship the game. You need your own copy of the original game for the one-time import
           (`openosaka import --game /path/to/original/game`); see the README.
 
-          - Linux x86_64: needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and later), `libasound2` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`.
+          - Linux x86_64: needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and later), `libasound2` and a Vulkan or OpenGL driver. `openosaka-wallpaper` is the optional wallpaper executable; keep it next to `openosaka`. The `.AppImage` holds both in one file: make it executable (`chmod +x`) and run it; it needs FUSE (`fusermount`).
           - Windows x86_64: needs a Vulkan, Direct3D 12 or OpenGL driver; without one the game runs on Windows' software renderer (WARP), slowly.
-          - Verify a download with `sha256sum -c <archive>.sha256`, and its origin with `gh attestation verify <archive> --repo ptkmtavares/openosaka`.
+          - Verify a download with `sha256sum -c <file>.sha256`, and its origin with `gh attestation verify <file> --repo ptkmtavares/openosaka`.
           - OpenOsaka is free software under the GNU GPL, version 3 or later (`LICENSE` in each archive); the source of this release is the source code archive of its tag.
           EOF
           flags=()
