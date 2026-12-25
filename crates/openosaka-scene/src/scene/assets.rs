@@ -526,7 +526,7 @@ impl SceneAssets {
         })
     }
 
-    /// How many draws one frame of these assets can hold: what every model [asks](Self::demand), what the shop or the
+    /// How many draws one frame of these assets can hold: what every model asks, what the shop or the
     /// ending draws again, and the speech balloon when the rules declare one. The renderer sizes its constant buffer for
     /// it and a presenter its blend plan.
     pub fn draw_capacity(&self) -> usize {

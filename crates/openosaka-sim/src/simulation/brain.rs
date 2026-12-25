@@ -49,7 +49,7 @@ pub struct Brain {
     /// Balance credited on wakeup and debited on purchase. Source: actor dword +60, initialized at `0042dcb9`.
     pub balance: crate::Money,
     /// Pending `0045bc40` write to world byte `+14` (`wakeup` 1, `sleep` 0), applied to the
-    /// world clock by [`Simulation::step`]; it selects the tick's night palette.
+    /// world clock by [`Simulation::step`](super::Simulation::step); it selects the tick's night palette.
     pub world_flag_write: Option<bool>,
     /// Saved world seconds `+84`.
     pub(super) saved_seconds: Option<f32>,

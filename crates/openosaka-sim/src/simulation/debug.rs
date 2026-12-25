@@ -13,7 +13,7 @@ use crate::supplier::hour_of_day;
 use openosaka_rules::ScriptError;
 
 impl Simulation<'_> {
-    /// Abandons the running action and the queue ([`Controller::interrupt`]); with root preparation on, the actor then
+    /// Abandons the running action and the queue; with root preparation on, the actor then
     /// chooses its next action as usual.
     pub fn interrupt_action(&mut self) {
         self.controller.interrupt();
@@ -39,7 +39,7 @@ impl Simulation<'_> {
     pub fn set_time_ratio(&mut self, ratio: f32) {
         self.clock.ratio = ratio;
     }
-    /// [`Items::grant`] on the running progression. An accessory granted again comes off.
+    /// Grants an item on the running progression. An accessory granted again comes off.
     pub fn grant_item(&mut self, key: &str) -> bool {
         let known = self.items.grant(key);
         self.sync_accessory_gates();
@@ -68,7 +68,7 @@ impl Simulation<'_> {
         self.shop.open(candidate.key, candidate.price, candidate.is_ending, self.brain.balance.get());
         true
     }
-    /// Lets a waiting offer run out ([`Shop::expire`]); `false` when none is waiting.
+    /// Lets a waiting offer run out; `false` when none is waiting.
     pub fn expire_offer(&mut self) -> bool {
         self.shop.expire()
     }

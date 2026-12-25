@@ -79,7 +79,7 @@ const CACHE_READY: &str = ".ready";
 ///
 /// The key must change whenever the fixture would: callers use [`current_exe_key`] when `build` is code of the test
 /// binary. The directory is immutable: no test may write into it, and nothing removes it while a build of the same
-/// `name` has the same key; one of another key removes it after [`CACHE_RETENTION`].
+/// `name` has the same key; one of another key removes it after a day.
 pub fn cached(name: &str, key: &str, build: impl FnOnce(&Path)) -> PathBuf {
     let root = base().join("cache");
     fs::create_dir_all(&root).unwrap();
