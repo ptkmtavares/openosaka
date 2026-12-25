@@ -2,11 +2,10 @@
 //! here so that no file of the original game is copied into the repository.
 
 use super::author::{blip, manifest, write_project};
-use super::clip::compile_bytes;
+use super::clip::{ProjectNodes, compile_bytes};
 use super::reject;
 use crate::Result;
 use serde_json::{Value, json};
-use std::collections::HashSet;
 use std::path::Path;
 
 /// Where the starter item stands, in room units: clear floor between the TV stand and the bed, outside the part of the
@@ -119,7 +118,7 @@ pub fn init_behavior(content_dir: &Path, mods_dir: &Path, id: &str, directory: &
     let manifest = manifest(id)?;
     let clip = format!("{id}Doze");
     let source: Value = serde_json::from_str(DOZE).map_err(|e| reject(e.to_string()))?;
-    let compiled = compile_bytes(content_dir, mods_dir, &source, &clip, &HashSet::new())?;
+    let compiled = compile_bytes(content_dir, mods_dir, &source, &clip, &ProjectNodes::default())?;
     let rules = format!(
         r#"-- She dozes off on her feet, catches herself and looks around as if nothing had happened.
 data:extend {{

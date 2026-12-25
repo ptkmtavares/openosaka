@@ -3,6 +3,7 @@
 use crate::support::mod_models::{Gl, Prim, convert_glb, ok, skinned};
 use crate::support::modpack::error;
 use openosaka_content::model::ShaderKind;
+use openosaka_content::mods::{validate_prop_model, validate_rigid_model};
 use serde_json::json;
 
 #[test]
@@ -134,4 +135,23 @@ fn node_transforms_become_rest_scalars_and_meshes_get_a_transform_parent() {
     let parent = model.nodes[quad].parent.expect("parent");
     assert_eq!(model.nodes[parent].name, "arm", "no transform was added for an identity mesh node");
     assert_eq!(model.meshes.len(), 1);
+}
+
+#[test]
+fn a_prop_bends_on_joints_of_its_own_and_on_no_others() {
+    let mut gl = Gl::new();
+    let material = gl.material("m");
+    let bones: Vec<usize> = (0..4).map(|i| gl.node(json!({ "name": format!("bone{i}") }))).collect();
+    let skin = gl.skin(&bones);
+    let mesh = skinned(&mut gl, "Body", material, [0.4, 0.3, 0.3, 0.0]);
+    let body = gl.node(json!({ "name": "Body", "mesh": mesh, "skin": skin }));
+    gl.roots = [bones, vec![body]].concat();
+    let mut model = ok(&gl);
+    validate_prop_model(&model).expect("a skin over its own joints");
+    assert!(validate_rigid_model(&model).is_err(), "it is no rigid model");
+
+    // The same skin with a joint left to another model.
+    let joint = model.transforms.iter_mut().find(|node| node.name == "bone1").expect("bone1");
+    joint.bind_tail = None;
+    assert!(validate_prop_model(&model).is_err(), "a joint the model does not bring");
 }

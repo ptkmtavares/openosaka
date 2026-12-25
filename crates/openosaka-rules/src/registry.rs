@@ -608,10 +608,10 @@ pub(crate) const KINDS: &[Kind] = &[
         summary: "A thing of a mod's own in the room that nobody owns, hidden until it is shown: `a.show` and `a.hide` \
                   show and hide it from a script, and a clip does with a render-gate track on its `element`. A shown prop \
                   is drawn wherever its nodes are, so a `wrapper` action can put one of them in her hand. It stays shown \
-                  until something hides it. The model is rigid, joins the models the scene loads and belongs to this \
-                  prop alone, and no other model may have a node with the name of one of its nodes.",
+                  until something hides it. The model is rigid or skinned to joints of its own, joins the models the \
+                  scene loads and belongs to this prop alone, and no other model may have a node with the name of one of its nodes.",
         fields: &[
-            field("model", Shape::Model, true, "The rigid model of the prop."),
+            field("model", Shape::Model, true, "The model of the prop."),
             field(
                 "element",
                 Shape::Text,

@@ -9,6 +9,7 @@ mod examples;
 mod fallback;
 mod hair;
 mod physics;
+mod props;
 
 use std::path::{Path, PathBuf};
 

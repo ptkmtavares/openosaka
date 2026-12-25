@@ -10,7 +10,7 @@ use crate::ruleset::Ruleset;
 use crate::stage::{Operation, Touch};
 use crate::tables::{AccessoryLook, ActionKindDef, ShopCardFace};
 use openosaka_content::contract::validate_shop_model;
-use openosaka_content::mods::validate_rigid_model;
+use openosaka_content::mods::{validate_prop_model, validate_rigid_model};
 use openosaka_content::{
     ClipGroup, ContentStore, MUSIC_MEMBER, Member, ModelAsset, NodeReference, SceneNode, TargetKind,
 };
@@ -31,6 +31,8 @@ pub trait Assets {
     fn model_mod(&self, model: &str) -> Option<&str>;
     /// Why the model `model` cannot be drawn as a rigid model of its own; `None` when it can, or is not held.
     fn rigid_model_problem(&self, model: &str) -> Option<String>;
+    /// Why the model `model` cannot be a prop's; `None` when it can, or is not held.
+    fn prop_model_problem(&self, model: &str) -> Option<String>;
     /// Why the TV shop cannot draw `model` as the model of an item; `None` when it can, or is not held.
     fn shop_model_problem(&self, model: &str) -> Option<String>;
     /// Each transform of the model `model` with the transform above it; empty when the content does not hold it.
@@ -438,7 +440,7 @@ impl Ruleset {
             let mut reject = |what: String| {
                 missing.push(MissingAsset { owner: owner.to_owned(), what: format!("prop `{}`: {what}", prop.name) });
             };
-            if let Some(why) = assets.rigid_model_problem(&prop.model) {
+            if let Some(why) = assets.prop_model_problem(&prop.model) {
                 reject(why);
             }
             if prop.element == ACTOR_ELEMENT || assets.has_node(&prop.element) {
@@ -793,6 +795,11 @@ impl Assets for ContentAssets<'_> {
         validate_rigid_model(&model).err().map(|error| error.to_string())
     }
 
+    fn prop_model_problem(&self, model: &str) -> Option<String> {
+        let model = self.store.load_model(model).ok()?;
+        validate_prop_model(&model).err().map(|error| error.to_string())
+    }
+
     fn shop_model_problem(&self, model: &str) -> Option<String> {
         let model = self.store.load_model(model).ok()?;
         validate_shop_model(&model).err().map(|error| error.to_string())
@@ -868,6 +875,9 @@ mod tests {
             (model == "BROKEN").then_some("toys")
         }
         fn rigid_model_problem(&self, _model: &str) -> Option<String> {
+            None
+        }
+        fn prop_model_problem(&self, _model: &str) -> Option<String> {
             None
         }
         fn shop_model_problem(&self, model: &str) -> Option<String> {

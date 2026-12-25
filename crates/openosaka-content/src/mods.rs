@@ -284,6 +284,34 @@ pub fn validate_rigid_model(model: &ModelAsset) -> Result<()> {
     Ok(())
 }
 
+/// Checks the model of a prop: rigid ([`validate_rigid_model`]), or skinned to joints of its own. A bone of another model
+/// is refused, since the scene resolves the palette of a prop among the nodes of its model.
+pub fn validate_prop_model(model: &ModelAsset) -> Result<()> {
+    if model.transforms.iter().all(|node| node.bind_tail.is_none()) {
+        return validate_rigid_model(model);
+    }
+    crate::contract::validate_model(model)?;
+    if !model.meshes.iter().any(|mesh| !mesh.submeshes.is_empty())
+        || model.physics.is_some()
+        || model.transforms.iter().any(|node| node.name.starts_with(RESERVED_NODE_PREFIX))
+        || model.materials.iter().any(|material| {
+            material.cloth.is_some()
+                || material.shader == ShaderKind::Dynamic
+                || material
+                    .bone_names
+                    .iter()
+                    .any(|bone| !model.transforms.iter().any(|node| &node.name == bone && node.bind_tail.is_some()))
+        })
+    {
+        return Err(ContentError::Contract(format!(
+            "model {} must be nonempty, skinned only to joints of its own, and have no physics or node named \
+             `{RESERVED_NODE_PREFIX}…`",
+            model.name
+        )));
+    }
+    Ok(())
+}
+
 /// Checks that decoration texture records and material bindings belong to its own model namespace.
 ///
 /// `owns` receives the texture key without `textures/` and must verify its layer ownership.

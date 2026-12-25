@@ -6,9 +6,11 @@ use super::lint::ProvidedModels;
 use super::reject;
 use crate::Result;
 use openosaka_content::contract::validate_shop_model;
-use openosaka_content::mods::{RoomDecoration, validate_rigid_model};
+use openosaka_content::mods::{RoomDecoration, validate_prop_model, validate_rigid_model};
 use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, model::decode_glb_model, sound::decode_opus_sound};
-use openosaka_content::{ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile, is_valid_slug};
+use openosaka_content::{
+    ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, ModelAsset, RuleFile, is_valid_slug,
+};
 use openosaka_rules::{Assets, Ruleset, scene_node_names, transform_parents};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -137,6 +139,17 @@ impl<'a> Staged<'a> {
     fn output(&self, logical: &str) -> Option<&str> {
         self.outputs.get(&logical.to_ascii_lowercase()).copied()
     }
+
+    /// The model `name` as the mod converted it, or as the layers below hold it.
+    fn model(&self, name: &str) -> Option<ModelAsset> {
+        match self.output(&format!("models/{name}")) {
+            Some(logical) => {
+                let file = self.staging.join(format!("{logical}.glb"));
+                decode_glb_model(name, &std::fs::read(file).ok()?).ok()
+            }
+            None => self.store.load_model(name).ok(),
+        }
+    }
 }
 
 impl Assets for Staged<'_> {
@@ -185,13 +198,11 @@ impl Assets for Staged<'_> {
     }
 
     fn rigid_model_problem(&self, model: &str) -> Option<String> {
-        let model = if let Some(logical) = self.output(&format!("models/{model}")) {
-            let file = self.staging.join(format!("{logical}.glb"));
-            decode_glb_model(model, &std::fs::read(file).ok()?).ok()?
-        } else {
-            self.store.load_model(model).ok()?
-        };
-        validate_rigid_model(&model).err().map(|error| error.to_string())
+        validate_rigid_model(&self.model(model)?).err().map(|error| error.to_string())
+    }
+
+    fn prop_model_problem(&self, model: &str) -> Option<String> {
+        validate_prop_model(&self.model(model)?).err().map(|error| error.to_string())
     }
 
     fn shop_model_problem(&self, model: &str) -> Option<String> {
@@ -204,13 +215,7 @@ impl Assets for Staged<'_> {
     }
 
     fn transform_parents(&self, model: &str) -> Vec<(String, Option<String>)> {
-        let loaded = if let Some(logical) = self.output(&format!("models/{model}")) {
-            let file = self.staging.join(format!("{logical}.glb"));
-            std::fs::read(file).ok().and_then(|bytes| decode_glb_model(model, &bytes).ok())
-        } else {
-            self.store.load_model(model).ok()
-        };
-        loaded.map(|model| transform_parents(&model)).unwrap_or_default()
+        self.model(model).map(|model| transform_parents(&model)).unwrap_or_default()
     }
 
     fn has_clip_group(&self, group: &str) -> bool {

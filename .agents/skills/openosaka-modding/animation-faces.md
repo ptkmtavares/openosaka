@@ -15,7 +15,9 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
   (`debug preview --script KEY --grant ITEM`); a whole-room frame hides a floating object.
 - For an object nobody buys, declare a [`prop`](../../../docs/modding/Rules.md#props): hidden until `a.show` or a clip's
   `visible` track on its element, and moved into a hand by `wrapper` actions like any room object. Hide it again at the
-  end of the script.
+  end of the script. A character or anything soft is one mesh skinned to joints of its own in the prop's model, bent with
+  rotation tracks, not a chain of rigid parts. At the start of an action its nodes glide from where the last clip left
+  them; a clip that starts elsewhere writes a `visible` track on the moved node, which makes the node start in place.
 - For words or a thought over her head, declare a [`speech`](../../../docs/modding/Rules.md#speech-balloons) image and
   queue `a.say(name, ms)`, and expect it in `world_state`'s `speech`. The image carries the balloon and the text; check
   in a capture that it does not cover her face.

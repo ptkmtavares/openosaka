@@ -478,8 +478,8 @@ data:extend {
 }
 ```
 
-- The model is `models/TAKOPICK.glb`, static like an accessory's: no skin, physics or cloth. One prop owns it, in room
-  units. Its nodes need names no other model has, since clips and wrappers find a node by name.
+- The model is `models/TAKOPICK.glb`: no physics or cloth. One prop owns it, in room units. It is rigid, or skinned to
+  joints of its own, which a clip bends with rotation tracks; a skin to her skeleton is refused. Its nodes need names no other model has, since clips and wrappers find a node by name.
 - `element` is the name of the scene root the model hangs under. It is no node of the model.
 - To put the prop in her hand, give the model a node to move, as the game's items do with `<x>Root` above `<x>Init`
   above `<x>Handling`, and move `<x>Handling` with `wrapper` actions. The move sets its translation and rotation to

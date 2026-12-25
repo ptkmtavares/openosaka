@@ -16,7 +16,7 @@ use super::build::Context;
 use super::install::{LIMITS, ModSource};
 use super::{lint, reject, rules_in};
 use crate::Result;
-use crate::anim::{PLAIN_NODE_TARGET, ROTATION_FIRST};
+use crate::anim::{PLAIN_NODE_TARGET, ROTATION_FIRST, SKIN_JOINT_TARGET};
 use openosaka_content::anim::{ClipGroup, ScalarTrack, TargetKind, decode_glb_anim};
 use openosaka_content::model::glb::parse_glb_chunks;
 use openosaka_content::{ContentStore, MANIFEST_FILE};
@@ -98,9 +98,17 @@ fn project_of(out: &Path) -> Option<&Path> {
     project.join(MANIFEST_FILE).is_file().then_some(project)
 }
 
-/// The node names the mod project in `project` adds to the content: the elements of its props and the nodes of its
-/// models. Its clips can drive them before the mod is installed.
-fn project_nodes(content_dir: &Path, mods_dir: &Path, project: &Path) -> Result<HashSet<String>> {
+/// The nodes a mod project adds to the content.
+#[derive(Default)]
+pub(super) struct ProjectNodes {
+    /// The elements of its props and the nodes of its models.
+    names: HashSet<String>,
+    /// Those that are joints of a skin, which a track drives with another tag than a plain node.
+    joints: HashSet<String>,
+}
+
+/// The nodes the mod project in `project` adds to the content. Its clips can drive them before the mod is installed.
+fn project_nodes(content_dir: &Path, mods_dir: &Path, project: &Path) -> Result<ProjectNodes> {
     let mut source = ModSource::open(project, LIMITS)?;
     let (manifest, _) = source.manifest()?;
     let (opened, _) = open(content_dir, mods_dir)?;
@@ -111,7 +119,7 @@ fn project_nodes(content_dir: &Path, mods_dir: &Path, project: &Path) -> Result<
     let resolution = openosaka_rules::resolve(&others).map_err(|e| reject(e.to_string()))?;
     let store = resolution.content(&others);
     let files = source.files().to_vec();
-    let mut names = HashSet::new();
+    let ProjectNodes { mut names, mut joints } = ProjectNodes::default();
     if let Some(rules) = rules_in::check(&manifest.id, &files, &mut source, store, store)? {
         names.extend(rules.tables().catalog.props.iter().map(|prop| prop.element.clone()));
     }
@@ -126,8 +134,12 @@ fn project_nodes(content_dir: &Path, mods_dir: &Path, project: &Path) -> Result<
         };
         let nodes = json["nodes"].as_array().into_iter().flatten();
         names.extend(nodes.filter_map(|node| node["name"].as_str()).map(str::to_owned));
+        let skins = json["skins"].as_array().into_iter().flatten();
+        let skinned = skins.flat_map(|skin| skin["joints"].as_array().into_iter().flatten());
+        let named = skinned.filter_map(|joint| json["nodes"][usize::try_from(joint.as_u64()?).ok()?]["name"].as_str());
+        joints.extend(named.map(str::to_owned));
     }
-    Ok(names)
+    Ok(ProjectNodes { names, joints })
 }
 
 fn open(content_dir: &Path, mods_dir: &Path) -> Result<(ContentStore, Resolution)> {
@@ -289,7 +301,7 @@ pub fn compile_clip(content_dir: &Path, mods_dir: &Path, file: &Path, out: &Path
     let text = std::fs::read_to_string(file).map_err(|e| shown(e, file))?;
     let source: Value = serde_json::from_str(&text).map_err(|e| reject(format!("{}: {e}", file.display())))?;
     let mut unread = None;
-    let mut added = HashSet::new();
+    let mut added = ProjectNodes::default();
     if let Some(project) = project_of(out) {
         match project_nodes(content_dir, mods_dir, project) {
             Ok(names) => added = names,
@@ -326,7 +338,7 @@ pub(super) fn compile_bytes(
     mods_dir: &Path,
     source: &Value,
     group: &str,
-    added: &HashSet<String>,
+    added: &ProjectNodes,
 ) -> Result<Compiled> {
     let (opened, resolution) = open(content_dir, mods_dir)?;
     let store = resolution.content(&opened);
@@ -348,7 +360,7 @@ fn read_source(
     source: &Value,
     store: &ContentStore,
     context: &Context<'_>,
-    added: &HashSet<String>,
+    added: &ProjectNodes,
     warnings: &mut Vec<String>,
 ) -> std::result::Result<(f32, Vec<Track>), String> {
     let object = source.as_object().ok_or("a clip file is a JSON object")?;
@@ -368,10 +380,12 @@ fn read_source(
         for (target, values) in map(targets, section)? {
             let here = format!("{section}.{target}");
             let tag = match kind {
+                // The project's own skin says what its joints are, also over an older version of the mod that is installed.
+                TargetKind::Node if added.joints.contains(target.as_str()) => SKIN_JOINT_TARGET,
                 TargetKind::Node => match context.record_tag(target).map_err(|e| e.to_string())? {
                     Some(tag) => tag,
                     None => {
-                        if !added.contains(target.as_str()) {
+                        if !added.names.contains(target.as_str()) {
                             warnings.push(format!("no model has a node `{target}`; its curves do nothing"));
                         }
                         PLAIN_NODE_TARGET
