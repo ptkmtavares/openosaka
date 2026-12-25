@@ -1,6 +1,9 @@
 use std::{
     cell::Cell,
-    sync::atomic::Ordering,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -36,6 +39,26 @@ const REDRAW_UNANSWERED: Duration = Duration::from_millis(250);
 /// with room shadows off and 7.8 ms with them on, and every second gave 2.9 ms with both.
 const FRAME_CALLBACK_EVERY: Duration = Duration::from_millis(1000);
 
+/// When a present asks the compositor for a frame callback, which the next redraw then waits for.
+#[derive(Default)]
+struct CallbackRequests {
+    asked_at: Cell<Option<Instant>>,
+}
+
+impl CallbackRequests {
+    /// Whether the present at `now` asks for one: every [`FRAME_CALLBACK_EVERY`], and always while the window is
+    /// `hidden`. A redraw that waits for no callback comes at once and would pass for one of a visible window: a
+    /// compositor may answer a hidden window every 995 ms, just before the next request would be due.
+    fn due(&self, hidden: bool, now: Instant) -> bool {
+        let asks =
+            hidden || self.asked_at.get().is_none_or(|at| now.saturating_duration_since(at) >= FRAME_CALLBACK_EVERY);
+        if asks {
+            self.asked_at.set(Some(now));
+        }
+        asks
+    }
+}
+
 /// Longest time between two queries of the minimized state on X11. The X server sends no event when the window
 /// manager iconifies a window, so presentation notices it by asking, at most this often.
 const MINIMIZED_POLL_EVERY: Duration = Duration::from_millis(100);
@@ -48,6 +71,8 @@ pub(super) struct Visibility {
     minimized_polled: Option<Instant>,
     requested_at: Option<Instant>,
     paused: bool,
+    /// `paused` for the renderer's present hook, which cannot borrow this.
+    hidden: Arc<AtomicBool>,
 }
 
 impl Visibility {
@@ -148,6 +173,7 @@ impl App<'_, '_> {
         update(visibility);
         let hidden = visibility.paused;
         if hidden != paused {
+            visibility.hidden.store(hidden, Ordering::Relaxed);
             self.shared.set_present_due_us(if hidden { u64::MAX } else { 0 });
             if let Some(world) = self.world.as_deref() {
                 world.set_hidden(hidden);
@@ -264,10 +290,10 @@ impl App<'_, '_> {
             // every redraw until a callback that no commit asked for. The coupled pacing keeps presenting at the
             // display rate (its frame rate is the game speed), and a capture needs every present.
             if self.world.is_none() && self.capture.is_none() {
-                let requested_at = Cell::new(None::<Instant>);
+                let callbacks = CallbackRequests::default();
+                let hidden = Arc::clone(&self.pacing.visibility.hidden);
                 presenter.set_pre_present(move || {
-                    if requested_at.get().is_none_or(|at| at.elapsed() >= FRAME_CALLBACK_EVERY) {
-                        requested_at.set(Some(Instant::now()));
+                    if callbacks.due(hidden.load(Ordering::Relaxed), Instant::now()) {
                         notify.pre_present_notify();
                     }
                 });
@@ -551,6 +577,30 @@ mod tests {
         assert!(visibility.paused, "a redraw cannot override native occlusion");
         visibility.set_occluded(false);
         assert!(!visibility.paused, "native uncovering does not need a probe");
+    }
+
+    /// A compositor that answers a hidden window about once a second does not make it look shown between two answers,
+    /// which would turn its sound on for a moment each time.
+    #[test]
+    fn slow_answers_never_show_a_hidden_window() {
+        for answer in [995, 1000, 1995].map(Duration::from_millis) {
+            let mut visibility = Visibility::default();
+            let callbacks = CallbackRequests::default();
+            let mut now = Instant::now();
+            assert!(callbacks.due(visibility.paused, now), "the first present asks");
+            visibility.requested(now);
+            visibility.check(now + REDRAW_UNANSWERED);
+            for _ in 0..5 {
+                now += answer;
+                visibility.received(now);
+                let waits = callbacks.due(visibility.paused, now);
+                visibility.requested(now);
+                if !waits {
+                    visibility.received(now);
+                }
+                assert!(visibility.paused, "answered every {answer:?}");
+            }
+        }
     }
 
     #[test]
