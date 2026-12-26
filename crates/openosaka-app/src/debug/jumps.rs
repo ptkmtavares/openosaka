@@ -108,7 +108,7 @@ type Difference = [f32; TILES * TILES];
 struct Jump {
     /// Its difference to the frame before.
     amount: f32,
-    /// The larger median of its differences before and after.
+    /// What it usually differs by around that update.
     around: f32,
     /// `x, y, width, height` in pixels of the frame.
     rect: [u32; 4],
@@ -275,17 +275,31 @@ fn thumbnail(rgba: &[u8], (width, height): (u32, u32), out: &mut Vec<u16>) {
     }
 }
 
-/// How much every square of a thumbnail of `columns` changed.
-fn difference(before: &[u16], after: &[u16], columns: usize) -> Difference {
+/// How much every square of a thumbnail of `columns` changed, beyond what moved by a point of it: what either picture
+/// has at a point is compared with the darkest and the brightest of the other one around that point. So a thing that
+/// drifts or grows into a still square, and a speech balloon that follows her by whole pixels, change nothing.
+fn difference(whole_before: &[u16], whole_after: &[u16], columns: usize) -> Difference {
     let columns = columns.max(1);
-    let rows = after.len() / columns;
+    let rows = whole_after.len() / columns;
     let mut totals = [0_u32; TILES * TILES];
     let mut sums = [0_u32; TILES * TILES];
-    for (row, (before, after)) in before.chunks_exact(columns).zip(after.chunks_exact(columns)).enumerate() {
+    for (row, (before, after)) in whole_before.chunks_exact(columns).zip(whole_after.chunks_exact(columns)).enumerate()
+    {
         let first = row * TILES / rows * TILES;
-        for (column, (&before, &after)) in before.iter().zip(after).enumerate() {
+        for column in 0..columns {
             let tile = first + column * TILES / columns;
-            totals[tile] += u32::from(before.abs_diff(after));
+            let near = |picture: &[u16]| {
+                let mut span = [u16::MAX, 0];
+                for line in picture.chunks_exact(columns).take(row + 2).skip(row.saturating_sub(1)) {
+                    for &value in &line[column.saturating_sub(1)..(column + 2).min(columns)] {
+                        span = [span[0].min(value), span[1].max(value)];
+                    }
+                }
+                span
+            };
+            let beyond = |value: u16, [low, high]: [u16; 2]| low.saturating_sub(value).max(value.saturating_sub(high));
+            totals[tile] +=
+                u32::from(beyond(after[column], near(whole_before)).max(beyond(before[column], near(whole_after))));
             sums[tile] += 1;
         }
     }
@@ -293,7 +307,8 @@ fn difference(before: &[u16], after: &[u16], columns: usize) -> Difference {
 }
 
 /// The square whose difference at `index` stands out most both from what that square did before and from what it does
-/// after, when one of those `judged` does: the square, the difference and the larger of those two medians. What starts
+/// after, when one of those `judged` does: the square, the difference and what is usual around it: the larger of those two
+/// medians and of [`burst`]. What starts
 /// or stops moving into a square is like one side of it, a pop like neither.
 fn jump_at(
     differences: &VecDeque<Difference>,
@@ -309,7 +324,9 @@ fn jump_at(
         if amount <= FLOOR || !judged(tile) {
             continue;
         }
-        let around = median(differences, before.clone(), tile).max(median(differences, after.clone(), tile));
+        let around = median(differences, before.clone(), tile)
+            .max(median(differences, after.clone(), tile))
+            .max(burst(differences, index, tile));
         let excess = amount - (RATIO * around + FLOOR);
         if excess > most {
             most = excess;
@@ -317,6 +334,22 @@ fn jump_at(
         }
     }
     found
+}
+
+/// How much the square `tile` changes in the updates beside `index` when it goes on for three updates or more: the second
+/// largest difference of the two before and the two after. A thing that is quick to come or go is movement; a pop takes
+/// one update, and one more to undo.
+fn burst(differences: &VecDeque<Difference>, index: usize, tile: usize) -> f32 {
+    let mut largest = [0.0_f32; 2];
+    for place in [index.checked_sub(2), index.checked_sub(1), Some(index + 1), Some(index + 2)].into_iter().flatten() {
+        let amount = differences.get(place).map_or(0.0, |difference| difference[tile]);
+        if amount > largest[0] {
+            largest = [amount, largest[0]];
+        } else if amount > largest[1] {
+            largest[1] = amount;
+        }
+    }
+    largest[1]
 }
 
 /// The median difference of the square `tile` over the updates of `range`, at most [`REACH`]; 0 over none.
@@ -361,12 +394,20 @@ impl<'s> Scenery<'s> {
         }
     }
 
+    /// Whether a script's room light moves far in this one update. A slower fade, the half second it usually takes, is no
+    /// reason for a jump.
+    fn lights_up(&self, now: &Self) -> bool {
+        const STEP: f32 = 0.1;
+        let [before, after] = [self.room_light, now.room_light].map(|light| light.unwrap_or([1.0; 3]));
+        before.iter().zip(after).any(|(before, after)| (before - after).abs() > STEP)
+    }
+
     /// Why the picture of `now` may differ from this one's.
     fn changed(&self, now: &Self) -> Option<&'static str> {
         [
             (self.speech != now.speech, "speech balloon"),
             (self.screen_effect != now.screen_effect, "screen effect"),
-            (self.room_light != now.room_light, "room light"),
+            (self.lights_up(now), "room light"),
             (self.shop != now.shop, "TV shop"),
             (self.ending != now.ending, "ending"),
             (self.clothing != now.clothing, "clothes"),
@@ -632,11 +673,17 @@ mod tests {
     #[test]
     fn a_jump_stands_out_from_the_motion_around_it_and_a_reason_makes_it_a_cut() {
         type Case = (&'static str, fn(&mut Vec<Update>), &'static [(u64, &'static str)]);
-        let cases: [Case; 9] = [
+        let cases: [Case; 11] = [
             ("nothing moves", |_| {}, &[]),
             (
                 "something moving steadily",
-                |updates| updates.iter_mut().enumerate().for_each(|(i, update)| update.bar = i),
+                |updates| updates.iter_mut().enumerate().for_each(|(i, update)| update.bar = 8 + i),
+                &[],
+            ),
+            ("something still that starts to drift", |updates| updates[20..].iter_mut().for_each(|u| u.x = 20), &[]),
+            (
+                "something quick across the picture",
+                |updates| (0..40).for_each(|i| updates[i].x = 5 * i.clamp(20, 31) - 84),
                 &[],
             ),
             ("one update elsewhere", |updates| updates[30].x = 120, &[(31, "jump"), (32, "jump")]),

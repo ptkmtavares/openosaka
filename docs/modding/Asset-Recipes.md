@@ -148,7 +148,8 @@ It takes `--script KEY`, `--action NAME` (with `--duration MS`) or `--scenario F
 ```
 
 - `jump`: a square of the picture changed much more in one update than in the updates around it. `amount` is how much,
-  then how much that square changed around it. `where` is the square: `x, y, width, height` of the pictures.
+  then how much that square changed around it. `where` is the square: `x, y, width, height` of the pictures. A move of
+  fewer than 4 pixels, and one that goes on for three updates or more, is not a jump.
 - `face`: a face that shows for one or two updates only, too short to be read.
 - `cut`: a change that is meant, with its reason: a teleport, a speech balloon, a screen effect, the room light, the TV
   shop, the ending, her clothes, an accessory or an item. These do not count.

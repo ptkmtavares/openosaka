@@ -97,6 +97,10 @@ struct Dev<'a> {
     settings: Settings,
     args: &'a ModDevArgs,
     work: &'a Path,
+    /// The settings file of the window.
+    config: PathBuf,
+    /// The imported content, absolute: a relative one resolves against the player's settings file.
+    content: PathBuf,
     project: Project,
     window: Option<Window>,
 }
@@ -134,7 +138,8 @@ impl Dev<'_> {
         }
         println!("Built mod `{}` in {:.1} s; opening the game", built.id, started.elapsed().as_secs_f32());
         let seed = self.settings.game.seed.unwrap_or(1);
-        let command = play_command(self.settings_args, &built.mods, scene.as_deref(), seed)?;
+        let command =
+            play_command(self.settings_args, &self.config, &self.content, &built.mods, scene.as_deref(), seed)?;
         self.window = None;
         self.window = Some(Window::open(command, built.mods)?);
         Ok(())
@@ -199,19 +204,44 @@ fn scene_file(_: &Settings, _: &SettingsArgs, _: &ModDevArgs, _: &Path) -> Resul
     Ok(None)
 }
 
+/// A copy of the settings file and of the user's presets in `work`: what the player changes in the window's menu goes there
+/// and lasts until the command ends.
+fn settings_copy(settings: &Settings, given: Option<&Path>, work: &Path) -> io::Result<PathBuf> {
+    let directory = work.join("settings");
+    let presets = directory.join(openosaka_config::presets::DIR);
+    fs::create_dir_all(&presets)?;
+    let copy = directory.join("openosaka.toml");
+    let default = || openosaka_config::default_path(openosaka_config::host_env, openosaka_config::IS_WINDOWS);
+    match given.map(Path::to_path_buf).or_else(default).map(fs::read) {
+        Some(Ok(text)) => fs::write(&copy, text)?,
+        // No settings yet: the defaults.
+        Some(Err(error)) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => fs::write(&copy, "")?,
+    }
+    let entries = match fs::read_dir(settings.presets_dir()) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(copy),
+        entries => entries?,
+    };
+    for entry in entries {
+        let path = entry?.path();
+        if let Some(name) = path.file_name().filter(|_| path.is_file()) {
+            fs::copy(&path, presets.join(name))?;
+        }
+    }
+    Ok(copy)
+}
+
 /// `openosaka play` with this run's settings on `mods`, looping `scene` when there is one. Nothing it plays is saved.
 fn play_command(
     settings: &SettingsArgs,
+    config: &Path,
+    content: &Path,
     mods: &Path,
     scene: Option<&Path>,
     seed: u32,
 ) -> Result<Command, Box<dyn Error>> {
     let mut command = Command::new(std::env::current_exe()?);
-    for (flag, path) in [("--config", &settings.config), ("--content", &settings.content)] {
-        if let Some(path) = path {
-            command.arg(flag).arg(path);
-        }
-    }
+    command.arg("--config").arg(config).arg("--content").arg(content);
     if let Some(preset) = &settings.preset {
         command.arg("--preset").arg(preset);
     }
@@ -259,8 +289,10 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: ModDevArgs) -> Result<(), 
     })
     .map_err(|error| format!("cannot watch {}: {error}", folder.display()))?;
     println!("Watching {}; close the window or press Ctrl+C to end", folder.display());
-    let project = Project::new(folder, content, installed, work.0.clone());
-    let mut dev = Dev { settings_args, settings, args: &args, work: &work.0, project, window: None };
+    let config = settings_copy(&settings, settings_args.config.as_deref(), &work.0)
+        .map_err(|error| format!("cannot copy the settings: {error}"))?;
+    let project = Project::new(folder, content.clone(), installed, work.0.clone());
+    let mut dev = Dev { settings_args, settings, args: &args, work: &work.0, config, content, project, window: None };
     let mut changed = true;
     while !interrupt::requested() {
         if let Some(window) = &mut dev.window

@@ -145,8 +145,9 @@ The window stays as it was
 ```
 
 Close the window, or press Ctrl+C, to end. `mod dev` builds in a directory of its own under the system temp directory.
-It copies there the installed mods that your mod `requires`, so your installed mods stay as they are, and nothing is
-saved. Hidden files, editor backups and swap files do not start a build.
+It copies there the installed mods that your mod `requires` and your settings, so what is installed and your settings file
+stay as they are. Nothing the window plays is saved, and what you change in its menu lasts until the command ends. Hidden
+files, editor backups and swap files do not start a build.
 
 To play one thing again and again, name it:
 
