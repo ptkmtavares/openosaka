@@ -18,8 +18,8 @@ replaced meshes do not use.
 
 - A mesh of the patch replaces the mesh of the base model with exactly the same name. Mesh names are the glTF `meshes[].name`
   values, not node names. List the meshes of a model by opening `<content>/base/models/<MODEL>.glb` in a glTF tool.
-- A mesh that the model does not have, a mesh with no primitives, and the same mesh name twice are errors. A patch cannot
-  add meshes.
+- A mesh that the model does not have, a mesh with no primitives, and the same mesh name twice are errors. Only a
+  [rig patch](Rig-Patches.md) of the same mod adds a mesh, which the mesh patch then fills.
 - A patch with no meshes is an error.
 - The new mesh may have another vertex count and another vertex order. A cloth in the new mesh uses the vertex indices of the
   patch itself.
@@ -27,8 +27,9 @@ replaced meshes do not use.
 ## Bones
 
 The bones of the new meshes are linked to the bones of the base model by name. When the base model has its own skeleton
-(as `OSAKA` does), every bone a material of the patch uses must be a joint of that skin, or the build fails naming the
-material and the bone. A patch for a model without a skeleton (a garment) is checked against `OSAKA` instead.
+(as `OSAKA` does), every bone a material of the patch uses must be a joint of that skin, the joints a
+[rig patch](Rig-Patches.md) adds included, or the build fails naming the material and the bone. A patch for a model
+without a skeleton (a garment) is checked against `OSAKA` instead.
 
 ## Materials, geometries and textures
 
@@ -43,8 +44,8 @@ material and the bone. A patch for a model without a skeleton (a garment) is che
 
 ## No physics in a patch
 
-A mesh patch cannot carry `extras.openosaka.light` either: [lights](Rules.md#lights) belong to nodes, which a patch does not
-add.
+A mesh patch cannot carry `extras.openosaka.light` either: [lights](Rules.md#lights) belong to nodes, which a mesh patch does
+not add.
 
 A mesh patch cannot carry `extras.openosaka.physics` (capsules, volumes, body or cloth profile). The physics description
 belongs to the whole model, so a model that needs it must ship `models/<MODEL>.glb`. The build says so in the error.
@@ -55,9 +56,10 @@ bones per vertex, or set `extras.openosaka.influences` to 4 on the primitive. A 
 
 ## Order
 
-Within one layer, the mesh patch is applied before the material patch, so `models/OSAKA.materials.toml` can recolour a material that
-`models/OSAKA.meshes.glb` of the same mod brought in. Across layers, patches apply in load order, and a mod that replaces the
-whole model discards the patches of the layers below it (see [Material Patches](Material-Patches.md), "Layering").
+Within one layer, the [rig patch](Rig-Patches.md) is applied first, then the mesh patch, then the material patch, so
+`models/OSAKA.materials.toml` can recolour a material that `models/OSAKA.meshes.glb` of the same mod brought in. Across
+layers, patches apply in load order, and a mod that replaces the whole model discards the patches of the layers below it
+(see [Material Patches](Material-Patches.md), "Layering").
 
 ## Hair
 

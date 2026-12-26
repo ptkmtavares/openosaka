@@ -24,14 +24,15 @@ You write standard glTF 2.0. `openosaka mod build` reads it, writes the GLB the 
 with the game's own loader and the model contract below. Whatever glTF cannot say goes into `extras.openosaka`, a custom
 property (see [Model Extras](Model-Extras.md) and the [Blender Guide](Blender-Guide.md)).
 
-To change only a few materials or meshes of a model, use a [material patch](Material-Patches.md) or a
-[mesh patch](Mesh-Patches.md) instead of replacing it.
+To change only a few materials, meshes or nodes of a model, use a [material patch](Material-Patches.md), a
+[mesh patch](Mesh-Patches.md) or a [rig patch](Rig-Patches.md) instead of replacing it. A rig patch and a mesh patch
+together put another body on `OSAKA` without shipping the model.
 
 ## Replacing a whole model
 
-- A whole-model file replaces the model of every layer below it, and the material and mesh patches of those layers are
-  discarded with it. Patches in the same mod, or in mods later in `order.txt`, apply on top of it. `openosaka mod list`
-  shows a patch lost this way as a conflict (the mod that replaces the model wins).
+- A whole-model file replaces the model of every layer below it, and the rig, mesh and material patches of those layers
+  are discarded with it. Patches in the same mod, or in mods later in `order.txt`, apply on top of it.
+  `openosaka mod list` shows a patch lost this way as a conflict (the mod that replaces the model wins).
 - Clothes are separate models bound to the skeleton of `OSAKA` by bone name. To change a garment, replace one small model
   such as `models/CLOTH.glb`; `OSAKA` stays as it is.
 - Replacing `models/OSAKA.glb` replaces the whole actor, and the new model must satisfy everything under

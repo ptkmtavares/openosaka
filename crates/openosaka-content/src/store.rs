@@ -5,7 +5,9 @@ use crate::mods::{
     validate_decoration_textures, validate_rigid_model,
 };
 use crate::mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile};
-use crate::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
+use crate::patch::{
+    MaterialPatch, PATCH_SUFFIXES, RigPatch, apply_material_patches, apply_mesh_patch, apply_rig_patch,
+};
 use crate::shader::{MAX_SHADER_BYTES, MAX_SHADERS, ModShader, check_shader_source, is_shader_name};
 use crate::{ClipGroup, ClipMask, ContentError, CursorImage, DecodedTexture, Member, ModInfo, ModelAsset, Result};
 use serde::Deserialize;
@@ -183,10 +185,11 @@ struct Entry {
     layer: usize,
 }
 
-/// One layer's patches of a model (`models/<NAME>.meshes`, `models/<NAME>.materials`), as `(file, ext)`. Unlike
+/// One layer's patches of a model (`models/<NAME>.rig`, `.meshes` and `.materials`), as `(file, ext)`. Unlike
 /// the resources they are not overridden by later layers: every layer's patch applies, in layer order.
 #[derive(Default)]
 struct LayerPatch {
+    rig: Option<(String, String)>,
     meshes: Option<(String, String)>,
     materials: Option<(String, String)>,
 }
@@ -314,13 +317,13 @@ impl ContentStore {
     fn merge(&mut self, layer: usize, manifest: LayerManifest) {
         for ManifestResource { logical, file, ext } in manifest.resources {
             let lower = logical.to_ascii_lowercase();
-            if let Some((model, is_meshes)) = patch_target(&lower) {
+            if let Some((model, suffix)) = patch_target(&lower) {
                 let slot = self.patches.entry(model).or_default().entry(layer).or_default();
                 let found = Some((file.clone(), ext.clone()));
-                if is_meshes {
-                    slot.meshes = found;
-                } else {
-                    slot.materials = found;
+                match suffix {
+                    ".rig" => slot.rig = found,
+                    ".meshes" => slot.meshes = found,
+                    _ => slot.materials = found,
                 }
             }
             let entry = Entry { file, ext, layer };
@@ -457,9 +460,9 @@ impl ContentStore {
         self.entry(logical).map(|(canonical, _)| canonical)
     }
 
-    /// Like [`origin`](Self::origin) for a model, but a mod's `.meshes`/`.materials` patch counts too: the highest layer
-    /// among the file the name resolves to and the patches `load_model` applies on top of it (the patches of the layers
-    /// at or above the provider). [`Origin::Base`] for a model no mod touches.
+    /// Like [`origin`](Self::origin) for a model, but a mod's `.rig`/`.meshes`/`.materials` patch counts too: the
+    /// highest layer among the file the name resolves to and the patches `load_model` applies on top of it (the patches
+    /// of the layers at or above the provider). [`Origin::Base`] for a model no mod touches.
     pub fn model_origin(&self, logical: &str) -> Option<Origin<&str>> {
         let (_, entry) = self.entry(logical)?;
         let patched = self
@@ -603,10 +606,10 @@ impl ContentStore {
         crate::sound::decode_opus_sound(short, &bytes)
     }
 
-    /// The model, with the `<NAME>.meshes.glb` and then the `<NAME>.materials.toml` of every layer from the one
-    /// that provides the model's GLB upward applied in layer order (a later layer that replaces the whole model
-    /// discards the patches of the layers below it; a patch in the providing layer applies on top of its GLB),
-    /// checked against the model contract ([`validate_model`], and the OSAKA scene contract).
+    /// The model, with the `<NAME>.rig.toml`, the `<NAME>.meshes.glb` and then the `<NAME>.materials.toml` of every
+    /// layer from the one that provides the model's GLB upward applied in layer order (a later layer that replaces the
+    /// whole model discards the patches of the layers below it; a patch in the providing layer applies on top of its
+    /// GLB), checked against the model contract ([`validate_model`], and the OSAKA scene contract).
     pub fn load_model(&self, name: &str) -> Result<ModelAsset> {
         let short = short_name(name, "models/");
         let logical = format!("models/{short}");
@@ -631,7 +634,7 @@ impl ContentStore {
         Ok(model)
     }
 
-    /// One layer's meshes patch, then its materials patch; the reason it cannot apply, if any.
+    /// One layer's rig, meshes and materials patches, in that order; the reason one cannot apply, if any.
     fn apply_layer_patch(&self, model: &mut ModelAsset, layer: usize, patch: &LayerPatch) -> Result<()> {
         let read = |(file, ext): &(String, String), expected: &str| -> Result<Vec<u8>> {
             if ext != expected {
@@ -639,6 +642,17 @@ impl ContentStore {
             }
             Ok(std::fs::read(self.roots[layer].join(file))?)
         };
+        let text = |file: &(String, String)| -> Result<String> {
+            let bytes = read(file, "toml")?;
+            String::from_utf8(bytes).map_err(|e| ContentError::Format(format!("{}: {e}", file.0)))
+        };
+        let rig = match &patch.rig {
+            Some(file) => Some(RigPatch::parse(&text(file)?)?),
+            None => None,
+        };
+        if let Some(rig) = &rig {
+            apply_rig_patch(model, rig)?;
+        }
         if let Some(meshes) = &patch.meshes {
             let bytes = read(meshes, "glb")?;
             let patch = crate::model::decode_glb_model(&format!("{}.meshes", model.name), &bytes)?;
@@ -648,10 +662,11 @@ impl ContentStore {
                 self.require_texture(logical)?;
             }
         }
+        if let Some(rig) = &rig {
+            rig.check_filled(model)?;
+        }
         if let Some(materials) = &patch.materials {
-            let bytes = read(materials, "toml")?;
-            let text = String::from_utf8(bytes).map_err(|e| ContentError::Format(format!("{}: {e}", materials.0)))?;
-            let patches = MaterialPatch::parse(&text)?;
+            let patches = MaterialPatch::parse(&text(materials)?)?;
             for logical in patches.iter().filter_map(MaterialPatch::texture_logical) {
                 self.require_texture(logical)?;
             }
@@ -676,15 +691,11 @@ impl ContentStore {
     }
 }
 
-/// `("models/<name>", is_meshes)` when the lowercase logical name is a model patch resource.
-fn patch_target(lower: &str) -> Option<(String, bool)> {
+/// `("models/<name>", suffix)` when the lowercase logical name is a model patch resource.
+fn patch_target(lower: &str) -> Option<(String, &'static str)> {
     let rest = lower.strip_prefix("models/")?;
-    let (model, is_meshes) = match (rest.strip_suffix(".meshes"), rest.strip_suffix(".materials")) {
-        (Some(model), _) => (model, true),
-        (_, Some(model)) => (model, false),
-        _ => return None,
-    };
-    (!model.is_empty()).then(|| (format!("models/{model}"), is_meshes))
+    let (model, suffix) = PATCH_SUFFIXES.into_iter().find_map(|suffix| Some((rest.strip_suffix(suffix)?, suffix)))?;
+    (!model.is_empty()).then(|| (format!("models/{model}"), suffix))
 }
 
 /// One mod layer: everything that must hold for the game to apply `<mods>/.built/<id>`, else why not. The source

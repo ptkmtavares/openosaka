@@ -15,7 +15,7 @@ pub use asset::{
     ClothDef, GeometryDef, MaterialDef, MeshDef, ModelAsset, NO_TEXTURE, NodeReference, PrimitiveMode, SceneNode,
     ShaderKind, SubmeshDef, TextureRecord, TransformNode,
 };
-pub(crate) use asset::{ClothLayout, SOURCE_TYPE_SKINNED, cloth_layout};
+pub(crate) use asset::{ClothLayout, DEFAULT_ATTRIBUTE, MESH_ATTRIBUTE, SOURCE_TYPE_SKINNED, bind_tail, cloth_layout};
 pub(crate) use glb::{
     AccessorRequest, AccessorSpan, AccessorType, ChunkPolicy, ComponentType, check_accessor_type, parse_glb_chunks,
     parse_json, split_glb,

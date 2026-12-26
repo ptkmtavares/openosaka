@@ -9,6 +9,7 @@ mod layers;
 mod manifest;
 mod model_contract;
 mod native_save;
+mod rig;
 mod store;
 mod support;
 mod triangles;

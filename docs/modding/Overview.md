@@ -35,6 +35,7 @@ mod cannot prevent the game from starting.
 |---|---|---|
 | Recolour or retexture a material of a model | `models/<MODEL>.materials.toml` | [Material-Patches](Material-Patches.md) |
 | Swap a few meshes of a model (for example the hair of `OSAKA`) | `models/<MODEL>.meshes.glb` | [Mesh-Patches](Mesh-Patches.md) |
+| Move, hide or add nodes, joints and meshes of a model (for example another body on `OSAKA`) | `models/<MODEL>.rig.toml` | [Rig-Patches](Rig-Patches.md) |
 | Replace a whole model (a garment, a prop, the actor) | `models/<MODEL>.glb` | [Models](Models.md) |
 | Replace a clip or give Osaka an action with its own clip | `anims/<GROUP>.glb`; add an `action` rule for a separate action | [Animate a joint](Asset-Recipes.md#animate-a-joint-and-register-an-action) |
 | Draw a texture, attach it to a material or replace a UI image | `textures/<name>.png`, `ui/<name>.png` (or `.ktx2`) | [Draw a texture](Asset-Recipes.md#draw-a-texture-and-use-it-on-a-model), [Textures and UI](Textures-and-UI.md) |
@@ -81,6 +82,7 @@ static rigid model has been tried in the game; skinned garments and actor animat
 - [Models](Models.md): whole-model replacement, garments, the `OSAKA` actor, glTF rules.
 - [Material-Patches](Material-Patches.md): the `<MODEL>.materials.toml` file.
 - [Mesh-Patches](Mesh-Patches.md): the `<MODEL>.meshes.glb` file.
+- [Rig-Patches](Rig-Patches.md): the `<MODEL>.rig.toml` file.
 - [Animations](Animations.md): glTF animations and the exact-track extension.
 - [Model-Extras](Model-Extras.md): the `extras.openosaka` reference.
 - [Shaders](Shaders.md): WGSL effects on a mod's materials and over the room picture.

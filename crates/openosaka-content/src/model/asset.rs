@@ -25,6 +25,18 @@ pub(crate) const fn cloth_layout(source_type: u32) -> Option<ClothLayout> {
     }
 }
 
+/// Default transform attribute when a GLB does not provide one: the node is drawn (`0` hides it and what is under it).
+/// Source: HGM node attribute.
+pub(crate) const DEFAULT_ATTRIBUTE: u32 = 1;
+/// Scene-node attribute used for a mesh. Source: HGM node attribute.
+pub(crate) const MESH_ATTRIBUTE: u32 = 2;
+
+/// The [`TransformNode::bind_tail`] of an affine inverse bind `matrix` (row-major, points as row vectors): the inverse
+/// of `openosaka_core::math::bind_matrix`.
+pub(crate) const fn bind_tail(m: &[f32; 16]) -> [f32; 12] {
+    [m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13], m[2], m[6], m[10], m[14]]
+}
+
 /// Vertex stride in bytes and influence lanes per vertex of a dynamic source type.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ClothLayout {

@@ -42,7 +42,8 @@ one file.)
 Patches are applied per layer, in load order, starting at the layer that provides the model's GLB:
 
 1. the model as the providing layer ships it (the base, or a mod that replaces the whole model);
-2. for that layer and every layer above it: first its [mesh patch](Mesh-Patches.md), then its material patch.
+2. for that layer and every layer above it: first its [rig patch](Rig-Patches.md), then its
+   [mesh patch](Mesh-Patches.md), then its material patch.
 
 Consequences:
 

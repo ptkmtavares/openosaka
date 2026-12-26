@@ -154,7 +154,8 @@ fn describe_model(text: &mut String, store: &ContentStore, name: &str) -> Result
         text.push('\n');
     }
     text.push_str(
-        "Nodes (bounds of the meshes below, in the model's rest pose; joint: a skin joint; hidden: not drawn at rest):\n",
+        "Nodes (joint: a skin joint; hidden: not drawn at rest; at: rest position relative to the parent; bounds of the \
+         meshes below, in the model's rest pose):\n",
     );
     let tree = Tree::new(&model);
     for &root in &model.roots {
@@ -240,14 +241,18 @@ impl<'a> Tree<'a> {
         let node = &self.model.nodes[index];
         let _ = write!(text, "{:indent$}{}", "", node.name, indent = depth * 2);
         match node.reference {
-            NodeReference::Transform(transform) if self.model.transforms[transform].bind_tail.is_some() => {
-                text.push_str(" [joint]");
+            NodeReference::Transform(transform) => {
+                let transform = &self.model.transforms[transform];
+                if transform.bind_tail.is_some() {
+                    text.push_str(" [joint]");
+                }
+                if transform.attribute == 0 {
+                    text.push_str(" [hidden]");
+                }
+                let [x, y, z, ..] = transform.scalars;
+                let _ = write!(text, "  at [{x:?}, {y:?}, {z:?}]");
             }
-            NodeReference::Transform(_) => {}
             NodeReference::Mesh(_) => text.push_str(" [mesh]"),
-        }
-        if node.attribute == 0 {
-            text.push_str(" [hidden]");
         }
         if let Some((low, high)) = self.bounds[index] {
             let corner = |p: [f32; 3]| format!("{:.1} {:.1} {:.1}", p[0], p[1], p[2]);

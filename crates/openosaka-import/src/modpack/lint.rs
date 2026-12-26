@@ -1,11 +1,12 @@
 //! What `mod build` warns about without refusing: a new resource that nothing names, a clip track on a node that no model
 //! has (both load and then do nothing, which is how a misspelled name shows), a clip that moves a model of the mod on its
-//! own track while it poses her, a removed base item, which ties the saves made with the mod to it, and a sound that
-//! clips or stands out (`levels`).
+//! own track while it poses her, a node a rig patch moves whose position a clip writes, a removed base item, which ties
+//! the saves made with the mod to it, and a sound that clips or stands out (`levels`).
 
 use openosaka_content::anim::{ScalarTrack, decode_glb_anim};
 use openosaka_content::model::{ModelAsset, NodeReference};
 use openosaka_content::mods::RoomDecoration;
+use openosaka_content::patch::PATCH_SUFFIXES;
 use openosaka_content::{ContentStore, TargetKind};
 use openosaka_rules::stage::Operation;
 use openosaka_rules::{Ruleset, node_lookup_name, scene_node_names};
@@ -19,6 +20,8 @@ pub(super) struct ProvidedModels {
     pub nodes: HashMap<String, HashSet<String>>,
     /// Where the parent of each transform of the mod's own models rests (`parent_places`); the actor model is left out.
     pub places: HashMap<String, [f32; 3]>,
+    /// `(rig patch, node)` for every node whose rest position a rig patch of the mod changes.
+    pub moved: Vec<(String, String)>,
     /// The lowercase logical names of the textures their materials use.
     pub textures: HashSet<String>,
     /// `shaders/<name>` of the effects their materials name.
@@ -47,8 +50,49 @@ pub(super) fn warnings(layer: &Layer<'_>) -> Vec<String> {
     let mut warnings = unused(layer, &outputs);
     warnings.extend(dead_tracks(layer, &outputs));
     warnings.extend(carried_tracks(layer, &outputs));
+    warnings.extend(snapping_nodes(layer, &outputs));
     warnings.extend(removed_items(layer));
     warnings.extend(super::levels::warnings(layer, &outputs));
+    warnings
+}
+
+/// Nodes a rig patch moves whose position a clip of the earlier layers writes: the clip puts the node back where its key
+/// says while it plays. A clip the mod replaces does not count. One warning per node, naming the first such clip.
+fn snapping_nodes(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
+    let mut pending: Vec<&(String, String)> = layer.models.moved.iter().collect();
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    let mut clips = layer.store.list_prefix("anims/");
+    clips.sort_unstable();
+    let mut warnings = Vec::new();
+    for logical in clips {
+        if pending.is_empty() {
+            break;
+        }
+        if outputs.iter().any(|output| output.eq_ignore_ascii_case(logical)) {
+            continue;
+        }
+        let Some(clip) = logical.strip_prefix("anims/").and_then(|group| layer.store.load_anim(group).ok()) else {
+            continue;
+        };
+        pending.retain(|(rig, node)| {
+            // Components 0 to 2 are the translation.
+            let writes = clip.tracks.iter().any(|track| {
+                track.target_kind == TargetKind::Node
+                    && track.component < 3
+                    && node_lookup_name(&track.target) == node_lookup_name(node)
+            });
+            if writes {
+                warnings.push(format!(
+                    "mod `{}`: `{rig}` moves `{node}`, whose position `{logical}` animates: the node snaps back to the \
+                     clip's position while such a clip plays",
+                    layer.id
+                ));
+            }
+            !writes
+        });
+    }
     warnings
 }
 
@@ -300,7 +344,7 @@ fn all_nodes(layer: &Layer<'_>) -> HashSet<String> {
 
 fn is_patch(logical: &str) -> bool {
     let lower = logical.to_ascii_lowercase();
-    lower.ends_with(".meshes") || lower.ends_with(".materials")
+    PATCH_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix))
 }
 
 /// ` (did you mean `x`?)` for the candidate closest to `name`, when it is close enough to be a slip of the pen.

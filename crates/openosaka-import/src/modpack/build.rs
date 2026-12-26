@@ -8,7 +8,8 @@
 use super::anim_in::{convert_nodes, has_exact_tracks};
 use super::install::{LIMITS, ModSource};
 use super::levels::CLIPPED_RUN;
-use super::lint::{self, ProvidedModels};
+use super::lint;
+use super::merged::{ends_with_ci, validate_models};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
@@ -16,16 +17,15 @@ use super::{order, reject, rules_in, shader_in, transaction};
 use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
-use openosaka_content::contract::{validate_model, validate_osaka_model, validate_shop_model};
-use openosaka_content::model::{NO_TEXTURE, decode_glb_model};
+use openosaka_content::model::decode_glb_model;
 use openosaka_content::mods::{
     MAX_DECORATION_BYTES, MAX_DECORATIONS, parse_decoration, validate_decoration_clip, validate_decoration_textures,
     validate_rigid_model,
 };
-use openosaka_content::patch::{MaterialPatch, apply_material_patches, apply_mesh_patch};
+use openosaka_content::patch::{MaterialPatch, RigPatch};
 use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
 use openosaka_core::fs::replace_dir;
-use openosaka_rules::{Assets, Ruleset, scene_node_names};
+use openosaka_rules::{Assets, Ruleset};
 use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -69,6 +69,10 @@ pub(super) struct Context<'a> {
     /// The transform names of OSAKA as the mod will see it: the mod's own `models/OSAKA` when it brings one
     /// ([`Context::set_osaka`]), else the base's, loaded on first use.
     osaka: OnceCell<HashSet<String>>,
+    /// The joints the mod's rig patch gives OSAKA, which its garments bind besides those of [`Context::osaka`].
+    rig_joints: HashSet<String>,
+    /// The record tag of every node the mod's rig patches add, for the clips that drive them.
+    rig_nodes: HashMap<String, u32>,
     /// What a converter found wrong in a file without refusing it, for the build's warnings.
     warnings: RefCell<Vec<String>>,
 }
@@ -81,7 +85,23 @@ impl<'a> Context<'a> {
             nodes: OnceCell::new(),
             groups: OnceCell::new(),
             osaka: OnceCell::new(),
+            rig_joints: HashSet::new(),
+            rig_nodes: HashMap::new(),
             warnings: RefCell::default(),
+        }
+    }
+
+    /// Takes in the nodes the mod's rig patch of `model` adds.
+    fn add_rig(&mut self, model: &str, rig: &RigPatch) {
+        let osaka = model.eq_ignore_ascii_case("OSAKA");
+        for joint in rig.joint_names() {
+            if osaka {
+                self.rig_joints.insert(joint.to_owned());
+            }
+            self.rig_nodes.insert(joint.to_owned(), SKIN_JOINT_TARGET);
+        }
+        for mesh in rig.mesh_names() {
+            self.rig_nodes.insert(mesh.to_owned(), PLAIN_NODE_TARGET);
         }
     }
 
@@ -94,7 +114,7 @@ impl<'a> Context<'a> {
                 .map_err(|e| reject(format!("could not load OSAKA to tell a garment from a skeleton: {e}")))?;
             self.set_osaka(&model);
         }
-        Ok(self.osaka.get().is_some_and(|osaka| names.iter().all(|n| osaka.contains(n))))
+        Ok(self.osaka.get().is_some_and(|osaka| names.iter().all(|n| osaka.contains(n) || self.rig_joints.contains(n))))
     }
 
     /// The mod replaces OSAKA: its garments are checked against that skeleton. Only the first call counts.
@@ -138,12 +158,16 @@ impl<'a> Context<'a> {
         Ok(self.nodes.get_or_init(|| catalog))
     }
 
-    /// Record tag (11 for a skin joint, else 4) of the first catalog model with this transform, `None` when no model has
-    /// it. A broken model is skipped, unless the name is found nowhere else: then it might have been the owner.
+    /// Record tag (11 for a skin joint, else 4) of this transform: that of the node a rig patch of the mod adds, else of
+    /// the first catalog model that has it, `None` when none does. A broken model is skipped, unless the name is found
+    /// nowhere else: then it might have been the owner.
     pub(super) fn record_tag(&self, name: &str) -> Result<Option<u32>> {
         // A prop's element is no node of a model; a clip shows and hides the prop through it.
         if self.tables.ruleset().tables().catalog.props.iter().any(|prop| prop.element == name) {
             return Ok(Some(PLAIN_NODE_TARGET));
+        }
+        if let Some(&tag) = self.rig_nodes.get(name) {
+            return Ok(Some(tag));
         }
         let mut broken = None;
         for entry in self.prepare_node_tags()? {
@@ -214,7 +238,7 @@ struct Route {
 
 const ROUTES: &[Route] = &[
     Route { dir: "models", exts: &["glb", "gltf"], convert: model_file },
-    Route { dir: "models", exts: &["toml"], convert: model_materials },
+    Route { dir: "models", exts: &["toml"], convert: model_toml },
     Route { dir: "models", exts: MODEL_COMPANIONS, convert: model_companion },
     Route { dir: "decor", exts: &["toml"], convert: decoration_file },
     Route { dir: rules_in::DIR, exts: &["luau"], convert: rule_file },
@@ -291,10 +315,6 @@ pub(super) fn content_error(e: ContentError) -> ImportError {
     ImportError::Mod(e.to_string())
 }
 
-fn ends_with_ci(text: &str, suffix: &str) -> bool {
-    text.len() >= suffix.len() && text.as_bytes()[text.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
-}
-
 /// Matches a derived source path while accepting any ASCII case for its extension.
 fn source_extension(path: &str, stem: &str, extension: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(actual, ext)| actual == stem && ext.eq_ignore_ascii_case(extension))
@@ -325,6 +345,9 @@ fn model_file(input: Input) -> Result<Vec<Output>> {
     }
     let (folder, name) = input.stem.rsplit_once('/').map_or(("", input.stem.as_str()), |(folder, name)| (folder, name));
     let beside = if folder.is_empty() { format!("{}/", input.dir) } else { format!("{}/{folder}/", input.dir) };
+    if ends_with_ci(&input.stem, ".rig") {
+        return Err(reject("a rig patch is TOML: `<MODEL>.rig.toml`"));
+    }
     let read = |rel: &str| (input.files)(&format!("{beside}{rel}"));
     let model_name = if input.stem.starts_with("openosaka-mod/") { input.stem.as_str() } else { name };
     let converted =
@@ -349,13 +372,19 @@ fn model_companion(_input: Input) -> Result<Vec<Output>> {
     Ok(Vec::new())
 }
 
-/// `models/<M>.materials.toml`: the only TOML a model directory takes.
-fn model_materials(input: Input) -> Result<Vec<Output>> {
-    if !ends_with_ci(&input.stem, ".materials") || input.stem.len() == ".materials".len() {
-        return Err(reject("under models/, only `<MODEL>.materials.toml` is accepted among .toml files"));
+/// `models/<M>.materials.toml` and `models/<M>.rig.toml`: the only TOML a model directory takes.
+fn model_toml(input: Input) -> Result<Vec<Output>> {
+    let of_a_model = |suffix: &str| ends_with_ci(&input.stem, suffix) && input.stem.len() > suffix.len();
+    let text = std::str::from_utf8(&input.bytes).map_err(|_| reject("not UTF-8"));
+    if of_a_model(".materials") {
+        MaterialPatch::parse(text?).map_err(content_error)?;
+    } else if of_a_model(".rig") {
+        RigPatch::parse(text?).map_err(content_error)?;
+    } else {
+        return Err(reject(
+            "under models/, only `<MODEL>.materials.toml` and `<MODEL>.rig.toml` are accepted among .toml files",
+        ));
     }
-    let text = std::str::from_utf8(&input.bytes).map_err(|_| reject("not UTF-8"))?;
-    MaterialPatch::parse(text).map_err(content_error)?;
     Ok(same(input, "toml"))
 }
 
@@ -563,7 +592,7 @@ fn write_layer(
         digest: blake3::Hash,
     }
     let mut writer = ContentWriter::new(staging)?;
-    let ctx = Context::new(store, tables);
+    let mut ctx = Context::new(store, tables);
     let mut sources: Vec<SourceHash> = Vec::new();
     let mut outputs: Vec<(String, &'static str)> = Vec::new();
     let mut taken: HashMap<String, Taken> = HashMap::new();
@@ -637,6 +666,17 @@ fn write_layer(
     }
     shader_in::check_names(id, &files)?;
     let ruleset = rules_in::check(id, &files, source, store, opened)?;
+    // The nodes a rig patch adds are known before a model or a clip that names them is converted. A patch that does not
+    // read is left to the main loop, which reports it against the file.
+    for rel in &files {
+        if let Some(model) = rig_patch_model(rel)
+            && let Ok(bytes) = source.read(rel)
+            && let Ok(text) = std::str::from_utf8(&bytes)
+            && let Ok(rig) = RigPatch::parse(text)
+        {
+            ctx.add_rig(model, &rig);
+        }
+    }
     // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
@@ -797,139 +837,11 @@ fn write_layer(
     Ok(BuildReport { id: id.to_owned(), resources, warnings })
 }
 
-/// The model-level files a mod provides for one model, as logical names.
-#[derive(Default)]
-struct Touched {
-    /// The model's name as the mod spells it.
-    name: String,
-    full: Option<String>,
-    meshes: Option<String>,
-    materials: Option<String>,
-}
-
-/// What another model may take from OSAKA: the bones a garment binds and the texture records a material names.
-struct Osaka {
-    bones: HashSet<String>,
-    textures: HashSet<String>,
-}
-
-impl Osaka {
-    fn of(model: &ModelAsset) -> Self {
-        Self {
-            bones: model.transforms.iter().map(|t| t.name.clone()).collect(),
-            textures: model.textures.iter().map(|record| record.name.clone()).collect(),
-        }
-    }
-}
-
-/// Models the mod replaces or patches, merged the way the runtime merges them (earlier layers first), and checked
-/// against the model contract. A material's texture must be a record of the model or of OSAKA, with an image in the
-/// content, as the game loads it. Garments (models without a skeleton of their own) must only name bones that OSAKA, as
-/// merged by this mod, or the garment itself has.
-fn validate_models(store: &ContentStore, dir: &Path, outputs: &[(String, &'static str)]) -> Result<ProvidedModels> {
-    let mut touched: BTreeMap<String, Touched> = BTreeMap::new();
-    let mut textures: HashSet<String> = HashSet::new();
-    for (logical, _) in outputs {
-        if let Some(texture) = logical.strip_prefix("textures/") {
-            textures.insert(texture.to_ascii_lowercase());
-        }
-        let Some(rest) = logical.strip_prefix("models/") else { continue };
-        let (model, slot): (&str, fn(&mut Touched) -> &mut Option<String>) = if ends_with_ci(rest, ".meshes") {
-            (&rest[..rest.len() - ".meshes".len()], |t| &mut t.meshes)
-        } else if ends_with_ci(rest, ".materials") {
-            (&rest[..rest.len() - ".materials".len()], |t| &mut t.materials)
-        } else {
-            (rest, |t| &mut t.full)
-        };
-        let entry = touched.entry(model.to_ascii_lowercase()).or_default();
-        if entry.name.is_empty() {
-            model.clone_into(&mut entry.name);
-        }
-        *slot(entry) = Some(logical.clone());
-    }
-    let texture_exists = |name: &str| {
-        textures.contains(&name.to_ascii_lowercase()) || store.origin(&format!("textures/{name}")).is_some()
-    };
-
-    let mut provided = ProvidedModels::default();
-    let mut osaka: Option<Osaka> = None;
-    let earlier_osaka = |name: &str| {
-        let model = store.load_model("OSAKA");
-        model.map(|model| Osaka::of(&model)).map_err(|e| reject(format!("models/{name}: could not load OSAKA: {e}")))
-    };
-    let mut keys: Vec<&String> = touched.keys().collect();
-    keys.sort_by_key(|key| key.as_str() != "osaka");
-    for key in keys {
-        let spec = &touched[key];
-        let model = assemble(store, dir, &texture_exists, spec)
-            .map_err(|why| reject(format!("models/{}: {why}", spec.name)))?;
-        provided.nodes.insert(key.clone(), scene_node_names(&model).map(str::to_owned).collect());
-        if key != "osaka" {
-            provided.places.extend(lint::parent_places(&model));
-        }
-        if let Err(error) = validate_shop_model(&model) {
-            provided.shop_problems.insert(key.clone(), error.to_string());
-        }
-        provided.textures.extend(
-            model
-                .textures
-                .iter()
-                .filter_map(|record| record.logical.as_deref())
-                .map(|name| format!("textures/{}", name.to_ascii_lowercase())),
-        );
-        shader_in::check_effects(&spec.name, &model, outputs, store, &mut provided.effects)?;
-        if key == "osaka" {
-            osaka = Some(Osaka::of(&model));
-        }
-        // A decoration owns every texture it names, which the check of its own files proves.
-        let shared = model.materials.iter().filter(|material| material.source_resource != NO_TEXTURE);
-        for material in shared.filter(|_| !key.starts_with("openosaka-mod/")) {
-            let resource = &material.source_resource;
-            let why = match model.textures.iter().find(|record| &record.name == resource) {
-                Some(record) => match record.logical.as_deref() {
-                    Some(image) if image != NO_TEXTURE && !texture_exists(image) => {
-                        format!("`textures/{image}` is missing from the mod and all earlier layers")
-                    }
-                    _ => continue,
-                },
-                None => {
-                    if osaka.is_none() {
-                        osaka = Some(earlier_osaka(&spec.name)?);
-                    }
-                    if osaka.as_ref().is_some_and(|osaka| osaka.textures.contains(resource)) {
-                        continue;
-                    }
-                    "neither the model nor OSAKA has a texture of that name".to_owned()
-                }
-            };
-            return Err(reject(format!(
-                "models/{}: material `{}` names the texture `{resource}`, but {why}; embed the image as its \
-                 `baseColorTexture`, or remove `extras.openosaka.resource`",
-                spec.name, material.name
-            )));
-        }
-        let own_skeleton = model.transforms.iter().any(|t| t.bind_tail.is_some());
-        if own_skeleton || model.materials.iter().all(|m| m.bone_names.is_empty()) {
-            continue;
-        }
-        if osaka.is_none() {
-            osaka = Some(earlier_osaka(&spec.name)?);
-        }
-        let known = osaka.as_ref().map(|osaka| &osaka.bones);
-        for material in &model.materials {
-            let missing = material.bone_names.iter().find(|bone| {
-                !known.is_some_and(|osaka| osaka.contains(bone.as_str()))
-                    && !model.transforms.iter().any(|t| &t.name == *bone)
-            });
-            if let Some(bone) = missing {
-                return Err(reject(format!(
-                    "models/{}: material `{}` uses bone `{bone}`, which is absent from OSAKA and the model itself",
-                    spec.name, material.name
-                )));
-            }
-        }
-    }
-    Ok(provided)
+/// `<M>` when `rel` is `models/<M>.rig.toml`.
+fn rig_patch_model(rel: &str) -> Option<&str> {
+    let (stem, ext) = rel.strip_prefix("models/")?.rsplit_once('.')?;
+    let model = stem.len().checked_sub(".rig".len()).filter(|&at| at > 0)?;
+    (ext.eq_ignore_ascii_case("toml") && ends_with_ci(stem, ".rig")).then(|| &stem[..model])
 }
 
 /// `models/OSAKA.glb|gltf`, the whole actor (not a mesh patch), in any case and folder.
@@ -939,56 +851,6 @@ fn is_osaka_model(rel: &str) -> bool {
         let name = rest.rsplit('/').next().unwrap_or(rest);
         name == "osaka.glb" || name == "osaka.gltf"
     })
-}
-
-/// The model as the runtime would load it with this mod on top, checked against the contract.
-fn assemble(
-    store: &ContentStore,
-    dir: &Path,
-    texture_exists: &dyn Fn(&str) -> bool,
-    spec: &Touched,
-) -> std::result::Result<ModelAsset, String> {
-    let read = |logical: &str, ext: &str| {
-        std::fs::read(dir.join(format!("{logical}.{ext}"))).map_err(|e| format!("{logical}.{ext}: {e}"))
-    };
-    let require = |logical: &str| {
-        if texture_exists(logical) {
-            Ok(())
-        } else {
-            Err(format!("texture `textures/{logical}` is missing from the mod and all earlier layers"))
-        }
-    };
-    let mut model = match &spec.full {
-        Some(logical) => decode_glb_model(&spec.name, &read(logical, "glb")?).map_err(|e| e.to_string())?,
-        None => store.load_model(&spec.name).map_err(|e| match e {
-            ContentError::Missing(_) => {
-                format!("the mod modifies `{}`, which is absent from base content and all earlier mods", spec.name)
-            }
-            other => format!("cannot load the model from earlier layers: {other}"),
-        })?,
-    };
-    if let Some(logical) = &spec.meshes {
-        let patch =
-            decode_glb_model(&format!("{}.meshes", model.name), &read(logical, "glb")?).map_err(|e| e.to_string())?;
-        let known = model.textures.len();
-        apply_mesh_patch(&mut model, &patch).map_err(|e| e.to_string())?;
-        for name in model.textures[known..].iter().filter_map(|record| record.logical.as_deref()) {
-            require(name)?;
-        }
-    }
-    if let Some(logical) = &spec.materials {
-        let text = String::from_utf8(read(logical, "toml")?).map_err(|e| e.to_string())?;
-        let patches = MaterialPatch::parse(&text).map_err(|e| e.to_string())?;
-        for name in patches.iter().filter_map(MaterialPatch::texture_logical) {
-            require(name)?;
-        }
-        apply_material_patches(&mut model, &patches).map_err(|e| e.to_string())?;
-    }
-    validate_model(&model).map_err(|e| e.to_string())?;
-    if spec.name.eq_ignore_ascii_case("OSAKA") {
-        validate_osaka_model(&model).map_err(|e| e.to_string())?;
-    }
-    Ok(model)
 }
 
 #[cfg(test)]

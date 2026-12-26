@@ -10,6 +10,7 @@ mod fallback;
 mod hair;
 mod physics;
 mod props;
+mod rig;
 
 use std::path::{Path, PathBuf};
 

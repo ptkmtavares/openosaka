@@ -4,7 +4,8 @@
 //! The game never converts a mod: it applies a layer only when `build.toml` says the source is unchanged. This module
 //! is the only writer of that state. A mod's files are either already in a format the runtime reads (`models/*.glb`
 //! written by `openosaka-import`, `anims/*.glb` carrying `OPENOSAKA_scalar_tracks`, `textures/*.ktx2`, `ui/*.ktx2`,
-//! `sounds/*.opus`, and the two model patches `models/<M>.materials.toml` and `models/<M>.meshes.glb`) or an input
+//! `sounds/*.opus`, and the model patches `models/<M>.rig.toml`, `models/<M>.meshes.glb` and
+//! `models/<M>.materials.toml`) or an input
 //! format converted here: images (PNG; [`convert_texture`]), sounds (WAV; [`convert_sound`]), glTF animations with
 //! standard TRS channels ([`convert_animation`]) and models (glTF/GLB, whole or as a mesh patch; [`convert_model`]; the
 //! `.bin` and images beside them are read by the model, not converted on their own). Room decorations use
@@ -22,6 +23,7 @@ mod install;
 mod levels;
 mod lint;
 mod list;
+mod merged;
 mod model_in;
 mod order;
 mod profile;

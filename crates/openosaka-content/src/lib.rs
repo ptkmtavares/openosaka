@@ -14,6 +14,7 @@ pub mod mods;
 pub mod native_save;
 pub mod patch;
 pub mod physics;
+mod rig;
 pub mod save;
 /// The WGSL fragment shaders of mods.
 pub mod shader;

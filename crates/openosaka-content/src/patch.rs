@@ -1,10 +1,16 @@
-//! Mod patches over an already decoded [`ModelAsset`]: `models/<NAME>.materials.toml` edits materials by name and
-//! `models/<NAME>.meshes.glb` replaces whole meshes. The scene never sees a patch, only the merged model.
+//! Mod patches over an already decoded [`ModelAsset`]: `models/<NAME>.rig.toml` moves, hides and adds nodes,
+//! `models/<NAME>.meshes.glb` replaces whole meshes and `models/<NAME>.materials.toml` edits materials by name. A layer
+//! applies them in that order. The scene never sees a patch, only the merged model.
 
 use crate::contract::validate_model;
+pub use crate::rig::{RigPatch, apply_rig_patch};
 use crate::{ContentError, GeometryDef, MaterialDef, ModelAsset, Result, SubmeshDef, TextureRecord};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+
+/// The endings that mark a resource under `models/` as a patch of the model before them, lowercase and in the order a
+/// layer applies them: `<MODEL>.rig` (a `.toml`), `<MODEL>.meshes` (a `.glb`) and `<MODEL>.materials` (a `.toml`).
+pub const PATCH_SUFFIXES: [&str; 3] = [".rig", ".meshes", ".materials"];
 
 /// Words for a patch-added texture record; their roles are unknown. Source: HGM texture table.
 const TEXTURE_RECORD_FIELDS: [u32; 6] = [2, 2, 2, 0, 0, 0];
@@ -145,7 +151,7 @@ fn texture_record(model: &mut ModelAsset, logical: &str) -> usize {
 /// geometries, materials and texture records the new submeshes use are brought in and reindexed; a material equal
 /// to one of `base` is reused. What the replaced submeshes alone used (their old geometries and materials) is
 /// dropped. Everything else of `patch` (nodes, transforms, other materials) is ignored; a mesh `base` lacks is an
-/// error, as adding meshes is not supported.
+/// error, as only a rig patch adds meshes ([`apply_rig_patch`]).
 ///
 /// The patch must satisfy [`validate_model`] on its own and its palette bones must be joints of `base` (checked
 /// when `base` carries its own skeleton, see [`validate_model`]); a material of the same name as one still used by
@@ -191,7 +197,7 @@ fn patch_targets(base: &ModelAsset, patch: &ModelAsset, here: &str) -> Result<Ve
     for (patch_index, mesh) in patch.meshes.iter().enumerate() {
         let Some(base_index) = base.meshes.iter().position(|m| m.name == mesh.name) else {
             return Err(ContentError::Contract(format!(
-                "{here}: mesh {} is not a mesh of {}; adding meshes is not supported",
+                "{here}: mesh {} is not a mesh of {}; a new mesh needs a [[mesh]] in the mod's rig patch",
                 mesh.name, base.name
             )));
         };

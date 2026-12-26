@@ -83,18 +83,21 @@ openosaka mod targets --model OSAKA
 The first part lists the materials, one per line: the name a [material patch](Material-Patches.md) takes, its colour, and
 the texture it draws with, its size and its format.
 
-The second part is the node tree. Indentation shows which node is under which, and the names are the ones clips, mesh
-patches and room rules use. A node may be marked:
+The second part is the node tree. Indentation shows which node is under which, and the names are the ones clips, rig and
+mesh patches and room rules use. A node may be marked:
 
 - `[mesh]`: it holds triangles.
 - `[joint]`: it moves a skin.
 - `[hidden]`: it is not drawn at rest.
 
-The two points after a name are the lowest and highest x, y and z of the meshes under that node in the rest pose, skinned
+`at [x, y, z]` is where the node rests relative to its parent: the number a [rig patch](Rig-Patches.md) writes as its
+`position`.
+
+The two points after it are the lowest and highest x, y and z of the meshes under that node in the rest pose, skinned
 meshes in their bind pose. A node with no mesh under it has none. They are in the model's units: rig units for `OSAKA`
 and the garments, room units for the room and its furniture. A prop she picks up, such as `MILK`, is listed where it
-waits in the room. In `OSAKA`, for example, `mimi_nekoMimi  (-1.2 8.4 -0.7) .. (1.2 9.3 -0.1)` says the cat ears sit
-8.4 to 9.3 rig units above her feet.
+waits in the room. In `OSAKA`, for example, the line of `mimi_nekoMimi` ending in `(-1.2 8.4 -0.7) .. (1.2 9.3 -0.1)`
+says the cat ears sit 8.4 to 9.3 rig units above her feet.
 
 To look at the result, [`openosaka debug preview`](Asset-Recipes.md#see-what-a-mod-adds) draws an action, a script, an
 item or her faces with your mods, and `--close head|feet` looks at her head or feet.

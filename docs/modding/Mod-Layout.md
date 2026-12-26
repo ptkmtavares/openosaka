@@ -10,7 +10,7 @@ so `Textures/` is refused: it is not the same as `textures/`.
 my-mod/
   mod.toml                      required, see Mod-Manifest
   README.md  LICENSE  ...       optional documentation at the root, ignored
-  models/                       models, mesh patches, material patches
+  models/                       models and their rig, mesh and material patches
   anims/                        animation clips
   textures/                     textures of models
   ui/                           UI images, cursors, masks
@@ -30,7 +30,8 @@ glTF/GLB.
 |---|---|---|---|
 | `models/` | `<NAME>.glb` or `<NAME>.gltf` | A whole model replacing `models/<NAME>` of the base content, as a runtime GLB. | [Models](Models.md) |
 | `models/` | `<NAME>.meshes.glb` or `<NAME>.meshes.gltf` | A *mesh patch*: only the meshes that change in model `<NAME>`. | [Mesh-Patches](Mesh-Patches.md) |
-| `models/` | `<NAME>.materials.toml` | A *material patch* for model `<NAME>`. It is the only TOML a `models/` folder takes. | [Material-Patches](Material-Patches.md) |
+| `models/` | `<NAME>.rig.toml` | A *rig patch*: nodes of model `<NAME>` moved, hidden or added. | [Rig-Patches](Rig-Patches.md) |
+| `models/` | `<NAME>.materials.toml` | A *material patch* for model `<NAME>`. With the rig patch, the only TOML a `models/` folder takes. | [Material-Patches](Material-Patches.md) |
 | `models/` | `.bin`, `.png`, `.ktx2` | Companion files of a glTF (its buffers and images). They are read by the model that names them and are not resources by themselves. | [Models](Models.md) |
 | `anims/` | `<GROUP>.glb` | The animation clip group `anims/<GROUP>`, with exact tracks. | [Animations](Animations.md) |
 | `textures/` | `<name>.png` or `<name>.ktx2` | A KTX2 texture `textures/<name>`. | [Textures-and-UI](Textures-and-UI.md) |

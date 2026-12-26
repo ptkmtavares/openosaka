@@ -40,6 +40,7 @@
 - [Models](modding/Models.md)
 - [Material patches](modding/Material-Patches.md)
 - [Mesh patches](modding/Mesh-Patches.md)
+- [Rig patches](modding/Rig-Patches.md)
 - [Animations](modding/Animations.md)
 - [Model extras](modding/Model-Extras.md)
 - [Shaders](modding/Shaders.md)

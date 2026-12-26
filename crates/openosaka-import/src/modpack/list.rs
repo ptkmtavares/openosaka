@@ -4,6 +4,7 @@ use super::build::{Installed, installed};
 use super::order;
 use crate::{ContentManifest, Result};
 use openosaka_content::mods::{ModManifest, ModRequirement};
+use openosaka_content::patch::PATCH_SUFFIXES;
 use openosaka_content::{BuildRecord, ContentStore};
 use openosaka_rules::stage::{Operation, Touch};
 use openosaka_rules::tables::OptionDef;
@@ -81,9 +82,10 @@ pub struct ListReport {
     pub warnings: Vec<String>,
 }
 
-/// The model a model-patch resource (`models/X.meshes`, `models/X.materials`) patches, else the resource itself.
+/// The model a model-patch resource (`models/X.rig`, `models/X.meshes`, `models/X.materials`) patches, else the
+/// resource itself.
 fn target(lower: &str) -> String {
-    for suffix in [".meshes", ".materials"] {
+    for suffix in PATCH_SUFFIXES {
         if let Some(model) = lower.strip_suffix(suffix)
             && lower.starts_with("models/")
         {
