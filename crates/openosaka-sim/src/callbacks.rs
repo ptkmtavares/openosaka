@@ -109,9 +109,34 @@ pub enum CallbackEvent {
     Count {
         /// The counter's name.
         key: Arc<str>,
-        /// What it is added.
-        delta: i32,
+        /// What becomes of it.
+        change: CounterChange,
     },
+}
+
+/// What a counter's command does to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CounterChange {
+    /// `a.count` adds, and takes away below zero.
+    Add(i32),
+    /// `a.another` leaves the way it drew.
+    Set(u32),
+}
+
+impl CounterChange {
+    /// The change `command`, a counter's, stands for: its number is added, or set when a second one follows it.
+    pub(crate) fn of(command: &Command) -> Self {
+        let number = command.params.first().map_or(0.0, Token::number);
+        if command.params.get(1).is_some() { Self::Set(number as u32) } else { Self::Add(number as i32) }
+    }
+
+    /// The value a counter that goes up to `max` has after the change.
+    pub(crate) fn after(self, value: u32, max: u32) -> u32 {
+        match self {
+            Self::Add(delta) => value.saturating_add_signed(delta).min(max),
+            Self::Set(value) => value.min(max),
+        }
+    }
 }
 
 impl CallbackEvent {
@@ -136,7 +161,7 @@ impl CallbackEvent {
         } else if let Some(key) = name.gift() {
             Self::Gift { key: Arc::clone(key) }
         } else {
-            Self::Count { key: Arc::clone(name.counter()?), delta: number() as i32 }
+            Self::Count { key: Arc::clone(name.counter()?), change: CounterChange::of(command) }
         })
     }
 }

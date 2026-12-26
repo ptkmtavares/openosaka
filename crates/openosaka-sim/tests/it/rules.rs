@@ -477,6 +477,9 @@ fn another_way_is_never_the_one_before() {
           { type = "script", name = "probe", run = function(a)
             local first = a.another("tuner:way", 3)
             assert(a.another("tuner:way", 3) ~= first) end },
+          { type = "script", name = "back", run = function(a)
+            a.count("tuner:way", -100)
+            assert(a.another("tuner:way", 1) == 1) end },
           { type = "script", name = "one", run = function(a) assert(a.another("tuner:way", 1) == 1) end },
           { type = "script", name = "many", run = function(a) a.another("tuner:way", 9) end },
           { type = "script", name = "half", run = function(a) a.another("tuner:way", 1.5) end },
@@ -494,12 +497,14 @@ fn another_way_is_never_the_one_before() {
         let actor = Actor { facts: Facts { counters: &counters, ..base.facts }, ..base };
         let queued = expand_script("probe", &actor, &mut rng).expect("the script runs");
         for command in &queued {
-            let way = last as i32 + command.params[0].number() as i32;
+            // The way itself, whatever the counter holds when the command is reached.
+            let way = command.params[0].number() as i32;
             assert!((1..=3).contains(&way) && way != last as i32, "{last} -> {way}");
             last = way as u32;
             seen[last as usize] += 1;
         }
         expand_script("one", &actor, &mut rng).expect("one way is always the same");
+        expand_script("back", &actor, &mut rng).expect("a count before it stops at 0");
         for (key, expected) in [("many", "`max` is at least 9"), ("half", "whole number")] {
             let error = expand_script(key, &actor, &mut rng).expect_err("refused").to_string();
             assert!(error.contains(expected), "{error}");

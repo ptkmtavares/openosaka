@@ -39,7 +39,7 @@ A stage of a choice. The first stage, in declaration order, whose `when` returns
 
 ### `choice_record`
 
-A candidate of a stage, scanned in declaration order. A stage has 1 to 32 records, the fixed weights add up to at most 32767, and one record of the original layer has no `when` and a fixed weight.
+A candidate of a stage, scanned in declaration order. A stage has 1 to 128 records, the fixed weights add up to at most 32767, and one record of the original layer has no `when` and a fixed weight.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|

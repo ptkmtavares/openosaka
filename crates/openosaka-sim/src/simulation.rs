@@ -624,8 +624,8 @@ impl<'a> Simulation<'a> {
                 }
                 return;
             }
-            CallbackEvent::Count { key, delta } => {
-                if self.brain.counters.add(key, i64::from(*delta), self.date) {
+            CallbackEvent::Count { key, change } => {
+                if self.brain.counters.change(key, *change, self.date) {
                     self.request_save();
                 }
                 return;

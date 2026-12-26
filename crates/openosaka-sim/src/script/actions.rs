@@ -17,6 +17,7 @@ use crate::action::{
     coordinate_target, walk_commands,
 };
 use crate::actor::valid_face;
+use crate::callbacks::CounterChange;
 use crate::controller::Clip;
 use crate::simulation::{ROOM_LIGHT_MAX, ROOM_LIGHT_MAX_MS, SCREEN_MAX_MS};
 use mlua::state::RawLua;
@@ -198,15 +199,13 @@ impl ActionState<'_> {
         if f64::from(max) < ways {
             return refuse(format!("needs a counter whose `max` is at least {ways}, and this one's is {max}"));
         }
-        let queued: i64 = self
+        let last = self
             .out
             .borrow()
             .iter()
             .filter(|command| command.name.counter().is_some_and(|key| **key == *name))
-            .filter_map(|command| command.params.iter().next())
-            .map(|delta| delta.number() as i64)
-            .sum();
-        let (last, ways) = (i64::from(stored) + queued, ways as i64);
+            .fold(stored, |value, command| CounterChange::of(command).after(value, max));
+        let (last, ways) = (i64::from(last), ways as i64);
         let draw = i64::from(self.rng.borrow_mut().next_u15());
         let way = if ways > 1 && (1..=ways).contains(&last) {
             let way = 1 + draw % (ways - 1);
@@ -214,7 +213,8 @@ impl ActionState<'_> {
         } else {
             1 + draw % ways
         };
-        self.count(name, (way - last) as f64)?;
+        // The way itself, not what to add: another script may change the counter before this command is reached.
+        self.out.borrow_mut().push(Command { name: Name::count(name), params: Params::floats(&[way as f32, 1.0]) });
         Ok(way)
     }
 

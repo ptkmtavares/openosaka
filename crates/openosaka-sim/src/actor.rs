@@ -700,7 +700,8 @@ impl Action for ClipAction {
         self.clip.set_params(params)?;
         let continued = params.get(1).and_then(Token::as_text) == Some(tokens::CONTINUE);
         (self.position, self.yaw) = match params.facing() {
-            Some(facing) if !self.zero_root => {
+            // A clip that goes on where it was keeps the way she faces.
+            Some(facing) if !self.zero_root && !continued => {
                 facing_root(&actor.instance, actor.pose.root_chain().into_iter(), &self.stored, facing)
             }
             _ => setter_root(continued, self.zero_root, &self.stored, actor)?,

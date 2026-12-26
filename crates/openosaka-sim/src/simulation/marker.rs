@@ -3,7 +3,7 @@
 use super::brain::decision;
 use super::{Simulation, SimulationError, World};
 use crate::action::{Command, Name};
-use crate::callbacks::CallbackEvent;
+use crate::callbacks::{CallbackEvent, CounterChange};
 use crate::controller::{ActionWitness, Objects};
 use crate::layer::Layers;
 use crate::predicate::{Circle, command_predicate};
@@ -170,6 +170,7 @@ impl Simulation<'_> {
                 rules: &self.rules,
             };
             let mut commands = std::mem::take(&mut markers.commands);
+            let mut counted = false;
             markers.crossed(index, from, to, |event| {
                 let script = match event {
                     EventDef::Script(script) => script,
@@ -188,7 +189,12 @@ impl Simulation<'_> {
                     &mut commands,
                 )?;
                 for command in &commands {
-                    if let Some(event) = CallbackEvent::of_cue(command) {
+                    if let Some(key) = command.name.counter() {
+                        // At once, for the next event of this update to read.
+                        if !offline {
+                            counted |= self.brain.counters.change(key, CounterChange::of(command), self.date);
+                        }
+                    } else if let Some(event) = CallbackEvent::of_cue(command) {
                         self.actor.callbacks.push(event);
                     } else if command.name.is_audio_event() {
                         if !offline && let Some(events) = &mut self.action_witnesses {
@@ -204,6 +210,9 @@ impl Simulation<'_> {
             })?;
             markers.commands = commands;
             self.marker_scripts = Some(markers);
+            if counted {
+                self.request_save();
+            }
         }
         Ok(())
     }

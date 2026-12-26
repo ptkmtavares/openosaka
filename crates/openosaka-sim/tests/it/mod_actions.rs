@@ -28,9 +28,15 @@ fn the_events_of_an_action_follow_the_action_and_not_its_clip() {
     let ruleset = ruleset(
         r#"data:extend {
         { type = "counter", name = "tako:beats", max = 99 },
+        { type = "counter", name = "tako:way", max = 2 },
         { type = "action", name = "tako:beat", kind = "clip", group = "osakaStand01", zero_root = false,
           events = { { frame = 2, run = function(a) a.count("tako:beats", 1) end },
-                     { frame = 1, run = function(a) a.count("tako:beats", 10) end } } },
+                     { frame = 1, run = function(a) a.count("tako:beats", 10) a.another("tako:way", 2) end },
+                     -- What an event of the same frame counted is there to read.
+                     { frame = 1, run = function(a)
+                       local last = a.count("tako:way")
+                       assert(last ~= 0 and a.another("tako:way", 2) ~= last)
+                     end } } },
         { type = "action", name = "tako:plain", kind = "clip", group = "osakaStand01", zero_root = false },
         { type = "script", name = "tako:three", run = function(a) a.emit("tako:beat", 3) a.emit("tako:plain", 99) end },
         { type = "script", name = "tako:none", run = function(a) a.emit("tako:plain", 99) end },

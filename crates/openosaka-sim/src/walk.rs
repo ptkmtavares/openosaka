@@ -195,8 +195,11 @@ where
     I: IntoIterator<Item = &'a [f32; 9]>,
     I::IntoIter: ExactSizeIterator,
 {
-    let body = transform_position([0.0; 3], &multiply(&chain_matrix(chain), &local_matrix(instance)));
+    let standing = multiply(&chain_matrix(chain), &local_matrix(instance));
+    let body = transform_position([0.0; 3], &standing);
     let heading = match facing {
+        // Her own spot is no direction: she keeps the one she has.
+        Facing::Toward(x, z) if (x - body[0]).hypot(z - body[2]) < 1e-3 => yaw([standing[8], 0.0, standing[10]]),
         Facing::Heading(heading) => heading,
         Facing::Toward(x, z) => yaw([x - body[0], 0.0, z - body[2]]),
     };
@@ -242,6 +245,8 @@ mod tests {
             (Facing::Heading(2.5), 2.5),
             (Facing::Heading(-3.0), -3.0),
             (Facing::Toward(body[0] + 50.0, body[2]), std::f32::consts::FRAC_PI_2),
+            // Her own spot: the way she faced.
+            (Facing::Toward(body[0], body[2]), 0.7 + 0.3),
         ] {
             let (position, yaw) = facing_root(&instance, &before, &stored, facing);
             let root = [position[0], position[1], position[2], 0.0, yaw, 0.0, 1.0, 1.0, 1.0];

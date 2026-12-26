@@ -1,6 +1,7 @@
 //! The durable counters of the mods (`counter`), which `a.count` changes and `f.count` reads. They are part of the
 //! progression the save keeps, not of the routine. Not in the original.
 
+use crate::callbacks::CounterChange;
 use crate::date::Date;
 use openosaka_content::native_save::MAX_COUNTERS;
 use openosaka_content::save::SavedCounter;
@@ -98,14 +99,14 @@ impl Counters {
         self.declared.iter().find(|counter| *counter.record.name == *name).map(|counter| counter.max)
     }
 
-    /// Adds `delta` to the counter `name` on `today`, staying from 0 to its `max`; whether its value changed. An unknown
-    /// name changes nothing.
-    pub(crate) fn add(&mut self, name: &str, delta: i64, today: Date) -> bool {
+    /// Applies `change` to the counter `name` on `today`, which stays from 0 to its `max`; whether its value changed. An
+    /// unknown name changes nothing.
+    pub(crate) fn change(&mut self, name: &str, change: CounterChange, today: Date) -> bool {
         let Some(counter) = self.declared.iter_mut().find(|counter| *counter.record.name == *name) else {
             return false;
         };
         let before = counter.on(today);
-        let after = i64::from(before).saturating_add(delta).clamp(0, i64::from(counter.max)) as u32;
+        let after = change.after(before, counter.max);
         if after == before {
             return false;
         }

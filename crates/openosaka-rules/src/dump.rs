@@ -139,7 +139,7 @@ pub fn diff(before: &[PrototypeView], after: &[PrototypeView], touches: &[Touch]
             .filter(|touch| touch.operation == Operation::Modify && touch.kind == view.kind && touch.name == view.name)
         {
             for field in &touch.fields {
-                let holds_function = view.fields.get(field).is_some_and(|text| text == "<function>");
+                let holds_function = view.fields.get(field).is_some_and(|text| text.contains("<function>"));
                 if holds_function && !functions.iter().any(|(known, _)| known == field) {
                     functions.push((field.clone(), touch.owner.clone()));
                 }

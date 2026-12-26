@@ -172,10 +172,12 @@ impl TimedFrame<'_> {
     pub fn fits(&self, assets: &dyn Assets) -> bool {
         let logical = format!("anims/{}", self.clip);
         assets.canonical_name(&logical) == Some(logical.as_str())
-            && assets
-                .animation(self.clip)
-                .and_then(|clip| clip.controller_period())
-                .is_some_and(|period| f64::from(self.frame) < f64::from(period))
+            && assets.animation(self.clip).and_then(|clip| clip.controller_period()).is_some_and(|period| {
+                // A clip played once ends on its last whole frame before the period. A marker of a clip that
+                // repeats is still reached in the fraction after it, and has always been accepted there.
+                let end = if self.kind == "action" { period.trunc() } else { period };
+                f64::from(self.frame) < f64::from(end)
+            })
     }
 }
 

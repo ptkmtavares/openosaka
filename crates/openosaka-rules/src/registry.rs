@@ -85,7 +85,7 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "choice_record",
         family: Family::Rules,
         moddable: true,
-        summary: "A candidate of a stage, scanned in declaration order. A stage has 1 to 32 records, the fixed \
+        summary: "A candidate of a stage, scanned in declaration order. A stage has 1 to 128 records, the fixed \
                   weights add up to at most 32767, and one record of the original layer has no `when` and a fixed \
                   weight.",
         fields: &[
