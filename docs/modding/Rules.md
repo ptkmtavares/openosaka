@@ -488,7 +488,7 @@ joints. The second form leaves `OSAKA` alone, so two mods with accessories do no
 ```lua
 data:extend {
   { type = "item", name = "dangoPin", class = "accessory", price = 800 },
-  { type = "accessory", name = "dangoPin", bucket = 0, model = "DANGOPIN", joint = "head",
+  { type = "accessory", name = "dangoPin", bucket = 0, model = "DANGOPIN", joint = "headAcce",
     position = { 0.6, 1.2, 0 }, rotation = { 0, 0, -0.4 } },
 }
 ```
@@ -496,8 +496,11 @@ data:extend {
 - The model is `models/DANGOPIN.glb`, a static model without a skin, physics or cloth ([Models](Models.md)). One
   accessory owns it. Author it in rig units, like the rest of what she wears
   ([two scales](Room-and-Rig.md#two-scales)).
-- `joint` is a node of the actor's model, such as `head`, `koshi` or a hand ([node names](Room-and-Rig.md#reading-mod-targets---model)).
+- `joint` is a node of the actor's model, such as `headAcce`, `koshi` or a hand ([node names](Room-and-Rig.md#reading-mod-targets---model)).
   The model follows it in every clip, and is hidden when she is.
+- Hang what she wears on her head or face from `headAcce`, the node that carries the game's own hats. On Osaka it rests
+  exactly on `head`. A mod that replaces her with a character whose head has another size moves and scales `headAcce` to
+  fit, and what hangs from `head` misses that: it floats, at the size of Osaka's head.
 - `position`, `rotation` and `scale` place the model's origin in the joint's axes. Without them the origin sits on the
   joint. In the rest pose the joint axes are not the room's, so check the placement with
   `openosaka debug preview --item dangoPin --out DIR`.

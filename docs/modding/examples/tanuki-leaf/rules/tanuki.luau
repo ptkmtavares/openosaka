@@ -2,7 +2,7 @@
 data:extend {
   -- The leaf: sold by the TV shop, worn on a joint of her head with a model of the mod's own.
   { type = "item", name = "tanukiLeaf", class = "accessory", price = 300 },
-  { type = "accessory", name = "tanukiLeaf", bucket = 0, model = "TANUKILEAF", joint = "head",
+  { type = "accessory", name = "tanukiLeaf", bucket = 0, model = "TANUKILEAF", joint = "headAcce",
     position = { 0, 2.05, 0.6 }, rotation = { 0.3, 0.6, 0 } },
   { type = "shop_card", name = "tanukiLeaf", lines = { "たぬきの", "はっぱ" } },
 

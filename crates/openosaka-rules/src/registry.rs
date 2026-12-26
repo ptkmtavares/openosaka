@@ -374,7 +374,13 @@ pub(crate) const KINDS: &[Kind] = &[
                 false,
                 "A rigid model shown while the accessory is worn. No other accessory or item may use it.",
             ),
-            field("joint", Shape::Text, false, "The node of the actor's model that carries `model`, such as `head`."),
+            field(
+                "joint",
+                Shape::Text,
+                false,
+                "The node of the actor's model that carries `model`, such as `koshi`. For the head it is `headAcce`, \
+                 which a mod with another head fits to it.",
+            ),
             field(
                 "position",
                 Shape::Numbers(3),
