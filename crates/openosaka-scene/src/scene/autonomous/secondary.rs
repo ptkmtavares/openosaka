@@ -39,11 +39,12 @@ impl AutonomousScene<'_> {
                     clearance
                 }
             };
+            let head = (self.osaka_asset, self.hair_state.head);
             let hair = ModernHair::new(
                 &self.hair_state.hair,
                 self.hair_state.hair_rest_in_head,
                 clearance,
-                world.hair_face(&self.pose, self.hair_state.head),
+                world.hair_face(self.assets, &self.pose, head, &mut lines)?,
                 world.reference_length(),
             );
             Some((world, hair))

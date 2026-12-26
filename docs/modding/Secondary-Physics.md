@@ -11,6 +11,7 @@ file, a common 3D format):
 - capsules: the body, a segment between two bones with a radius (a bone is a moving point of the skeleton);
 - volumes: the furniture, the box of a mesh of the model (a mesh is the 3D shape of a part);
 - the body: the skinned mesh a garment is held outside of;
+- the head: the mesh the hair is held outside of;
 - cloth profiles: how one garment behaves.
 
 All lengths are in the world units of the models.
@@ -20,7 +21,8 @@ All lengths are in the world units of the models.
 A model that carries any `physics` block replaces the game's built-in description for its name as a whole (the built-in ones
 are for `OSAKA`, `ROOM`, `KOTATSU` and `CHAIR`). A model without `physics` keeps the built-in one.
 A mod that replaces `OSAKA` and writes `physics` for one capsule therefore loses all the other built-in capsules, the
-volumes and the body mesh. Describe the whole thing, or none of it.
+volumes and the body mesh. Describe the whole thing, or none of it. The [`[physics]` table](Rig-Patches.md#physics) of a rig
+patch is the exception: it replaces only the blocks it names.
 
 A garment with no `physics` is simulated with the default `skirt` profile.
 
@@ -32,8 +34,9 @@ A garment with no `physics` is simulated with the default `skirt` profile.
 | a node (a bone, an empty or a mesh) | `physics.capsule` | a capsule from the bone of this node to the bone `to` |
 | a node with a mesh | `physics.volume` | the box of the node's mesh is a volume of the room |
 | a node with a mesh | `physics.body` | this mesh is the body the garment is held outside of |
+| a node with a mesh | `physics.head` | this mesh is the head the hair is held outside of |
 
-A node's `physics` block accepts only the keys `capsule`, `volume` and `body`. `volume` and `body` on a node without a mesh are
+A node's `physics` block accepts only the keys `capsule`, `volume`, `body` and `head`. The last three on a node without a mesh are
 refused. `physics: {}` is a valid explicit empty description (it replaces the built-in one with nothing).
 
 ### Capsule
@@ -65,6 +68,13 @@ The world as a whole also holds 64 volumes; the base ones are placed first and a
 `physics.body: true` (or `1`) marks the mesh of the node as the body skin. A model has one; a second one is refused. The body
 mesh must have the 64-byte, four-weight vertices of the base body (the converter writes them for a marked mesh of a whole model;
 see [Models](Models.md)). A [mesh patch](Mesh-Patches.md) that replaces the body mesh has to keep that layout.
+
+### Head
+
+`physics.head: true` (or `1`) marks the mesh whose triangles on the `head` joint hold the hair out. Without one the game reads
+those triangles from the body mesh. The hair is pushed along the normals of this mesh, so a face whose normals are bent for an
+even light pushes it the wrong way: give the hair a head of its own with true normals. The mesh works while it is
+hidden, so it can be a plain hull that is never drawn. A model has one; a second one is refused.
 
 ## Cloth profile
 
@@ -150,7 +160,7 @@ vertices). Use `groups` for links the mesh does not give you, such as a brace be
 - a cloth of type 6 whose vertices are not 56 bytes (weigh at most two joints per vertex) or of type 7 whose vertices are not
   60 bytes (three);
 - a body mesh that does not have 64-byte vertices;
-- a capsule, volume or body that names a bone, geometry or mesh the model itself does not have;
+- a capsule, volume, body or head that names a bone, geometry or mesh the model itself does not have;
 - `physics` in a mesh patch (use the whole model).
 
 `mod build` checks the description against its own model. When the game builds the world, it skips a collider that a mod's
@@ -170,7 +180,7 @@ contact for body collisions and keep their full half-width for room collisions. 
 their half-width in both cases. The strand widths cannot be set from glTF.
 
 The loose guides and the middle of each segment also collide with the head. This surface comes from triangles in the
-descriptor's body mesh whose vertices are carried primarily by the `head` joint. The roots stay pinned. If the model
+descriptor's [head mesh](#head), or its body mesh when it names none, whose vertices are carried primarily by the `head` joint. The roots stay pinned. If the model
 has no such skin, the hair still collides with the capsules and room volumes.
 
 A strand whose root is inside a room volume (inflated by the strand's half-width) is not held out of that volume. This is

@@ -11,6 +11,7 @@ mod parse;
 mod skirt;
 mod validate;
 
+pub(crate) use embedded::inherited;
 pub use embedded::{base, effective};
 
 /// Strands (guide pairs, drawn segments) of the actor's hair: the length of `HAIR_TOPOLOGY` in the scene's hair solver.
@@ -229,6 +230,8 @@ pub struct ClothProfile {
 pub struct PhysicsDef {
     /// Name of the mesh that is the body skin the dress is held outside of.
     pub body_mesh: Option<String>,
+    /// Name of the mesh whose triangles on the `head` joint hold the hair out; `None` takes them from `body_mesh`.
+    pub head_mesh: Option<String>,
     /// Body capsules.
     pub capsules: Vec<CapsuleDef>,
     /// Room volumes.
@@ -257,6 +260,8 @@ pub struct NodePhysics {
     pub volume: Option<Cut>,
     /// This node's mesh is the body skin the dress is held outside of.
     pub body: bool,
+    /// This node's mesh is the head surface the hair is held outside of.
+    pub head: bool,
 }
 
 /// The capsule of a node: the descriptor's [`CapsuleDef`] without its `from`, which is the node's own name.
@@ -386,6 +391,39 @@ mod tests {
         refused(serde_json::json!({"hair": {"strand_radii": vec![1.0; 3]}}), "strand_radii");
         let nine = PhysicsDef::parse(&serde_json::json!({"hair": {"strand_radii": vec![1.0; HAIR_STRANDS]}}), "t");
         assert_eq!(nine.expect("nine radii").hair, Some(HairDef { strand_radii: Some([1.0; HAIR_STRANDS]) }));
+    }
+
+    #[test]
+    fn a_patch_replaces_only_the_blocks_it_names() {
+        let base = PhysicsDef {
+            body_mesh: Some("skin".into()),
+            capsules: vec![capsule("a", "b", None, true, true, false)],
+            ..PhysicsDef::default()
+        };
+        let patched = base.clone().patched(&serde_json::json!({"head_mesh": "hull"}), "t").expect("valid");
+        assert_eq!(patched, PhysicsDef { head_mesh: Some("hull".into()), ..base.clone() });
+        let bare = base.clone().patched(&serde_json::json!({"capsules": []}), "t").expect("valid");
+        assert!(bare.capsules.is_empty() && bare.body_mesh == base.body_mesh);
+        let refused = base.patched(&serde_json::json!({"volumes": []}), "t").expect_err("a room's block");
+        assert!(refused.to_string().contains("volumes"), "{refused}");
+    }
+
+    #[test]
+    fn a_patch_over_an_actor_that_lacks_parts_of_the_base_entry_keeps_what_resolves() {
+        let named = &base("OSAKA").expect("OSAKA").capsules[0];
+        let node = |name: &str| crate::SceneNode {
+            name: name.into(),
+            attribute: 4,
+            parent: None,
+            children: Vec::new(),
+            reference: crate::NodeReference::Transform(0),
+        };
+        let mut asset = model("OSAKA", None);
+        asset.nodes = vec![node(&named.from), node(&named.to)];
+        let patch = serde_json::json!({ "hair": {} });
+        let patched = inherited(&asset).patched(&patch, "t").expect("a hair table");
+        assert_eq!((patched.capsules.as_slice(), &patched.body_mesh), (std::slice::from_ref(named), &None));
+        assert!(patched.validate(&asset).is_ok(), "only what the model has is left");
     }
 
     #[test]

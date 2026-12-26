@@ -68,14 +68,14 @@ pub(super) fn physics_of(
                 ignore_skin: capsule.ignore_skin,
             });
         }
-        if node.volume.is_some() || node.body {
+        if node.volume.is_some() || node.body || node.head {
             let mesh = gl_node
                 .get("mesh")
                 .and_then(Value::as_u64)
                 .and_then(|index| usize::try_from(index).ok())
                 .and_then(|index| meshes.get(index))
                 .ok_or_else(|| {
-                    ContentError::Contract(format!("{here}: `volume` and `body` need a node with a mesh"))
+                    ContentError::Contract(format!("{here}: `volume`, `body` and `head` need a node with a mesh"))
                 })?;
             if let Some(cut) = node.volume {
                 for submesh in &mesh.submeshes {
@@ -100,6 +100,11 @@ pub(super) fn physics_of(
             if node.body && def.body_mesh.replace(mesh.name.clone()).is_some() {
                 return Err(ContentError::Contract(format!(
                     "{here}: a second `body` mesh (a model has one body skin)"
+                )));
+            }
+            if node.head && def.head_mesh.replace(mesh.name.clone()).is_some() {
+                return Err(ContentError::Contract(format!(
+                    "{here}: a second `head` mesh (a model has one head surface)"
                 )));
             }
         }

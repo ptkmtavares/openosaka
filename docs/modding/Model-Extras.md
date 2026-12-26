@@ -67,12 +67,12 @@ on a primitive from Blender; the converter infers all three.
 | `rest` | nine numbers | from the node's `matrix` or `translation`/`rotation`/`scale` | The exact rest pose `[tx, ty, tz, rx, ry, rz, sx, sy, sz]`, rotation as Euler angles in radians. It is the value of the components a clip does not animate. A skinned mesh node ignores its own transform |
 | `attribute` | integer | 1 | The node's attribute word in the original game. Mesh nodes are written with 2. `visible` is written as `attribute != 0` by the converter and is not read |
 | `external_bone` | boolean | false | The node is a placeholder for the bone of the same name of `OSAKA`. A skin that only has bones of `OSAKA` makes this automatic (see [Models](Models.md)) |
-| `physics` | object | none | A body capsule, a room volume or the body mesh of this node. See [Secondary Physics](Secondary-Physics.md) |
+| `physics` | object | none | A body capsule, a room volume, the body mesh or the head mesh of this node. See [Secondary Physics](Secondary-Physics.md) |
 | `light` | object | none | A coloured point light at this node: `{ "color": [r, g, b], "radius": R }`, both required and no other key. `color` is three numbers from 0 to 1, `radius` a number above 0 and at most 10000, in room units. See [Lights](Rules.md#lights) |
 
 A node that has a mesh is written as a transform node and a mesh node under it named `<name>Shape`
 ([unless it has no transform of its own](Models.md#reading-the-gltf)). The capsule of its `physics`
-stays on the transform (the bone) and `volume` and `body` go to the mesh node. Its `light` stays on the transform, whose
+stays on the transform (the bone) and `volume`, `body` and `head` go to the mesh node. Its `light` stays on the transform, whose
 x scale a clip can animate. An external bone cannot carry `physics` or `light`.
 
 For GLBs already in the game's format, a transform node without `rest` may use `translation` and `scale`, but must

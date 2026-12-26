@@ -291,8 +291,11 @@ impl Reader<'_, '_> {
                     (out.len() - 1, out.len() - 1)
                 }
             } else {
-                if physics.as_ref().is_some_and(|block| block.get("volume").is_some() || block.get("body").is_some()) {
-                    return Err(reject(format!("{what}: `volume` and `body` of `physics` need a node with a mesh")));
+                let of_mesh = |block: &Value| ["volume", "body", "head"].iter().any(|key| block.get(key).is_some());
+                if physics.as_ref().is_some_and(of_mesh) {
+                    return Err(reject(format!(
+                        "{what}: `volume`, `body` and `head` of `physics` need a node with a mesh"
+                    )));
                 }
                 out.push(NodeOut {
                     name,
@@ -353,7 +356,7 @@ impl Reader<'_, '_> {
 }
 
 /// The `physics` of a node that becomes a transform with a mesh under it: the `capsule` stays on the transform (the bone), the
-/// `volume` and `body` go to the mesh node.
+/// `volume`, `body` and `head` go to the mesh node.
 fn split_physics(physics: Option<Value>) -> (Option<Value>, Option<Value>) {
     let Some(Value::Object(block)) = physics else { return (None, None) };
     if block.is_empty() {

@@ -20,13 +20,14 @@ impl ClothProfile {
 }
 
 impl PhysicsDef {
-    /// Reads the schema of the design (documented in `docs/modding/Secondary-Physics.md`, aggregated per model): `body_mesh`, `capsules`, `volumes`, `cloth`
-    /// (profiles by material name) and `hair`. Every number is range-checked and an unknown key is an error naming it;
+    /// Reads the schema of the design (documented in `docs/modding/Secondary-Physics.md`, aggregated per model): `body_mesh`, `head_mesh`, `capsules`,
+    /// `volumes`, `cloth` (profiles by material name) and `hair`. Every number is range-checked and an unknown key is an error naming it;
     /// `label` names the document in the errors.
     pub fn parse(value: &Value, label: &str) -> Result<Self> {
         let map = object(value, label)?;
-        only(map, &["body_mesh", "capsules", "volumes", "cloth", "hair"], label)?;
+        only(map, &["body_mesh", "head_mesh", "capsules", "volumes", "cloth", "hair"], label)?;
         let body_mesh = map.get("body_mesh").map(|v| string(v, label, "body_mesh")).transpose()?;
+        let head_mesh = map.get("head_mesh").map(|v| string(v, label, "head_mesh")).transpose()?;
         let capsules = list(map, "capsules", label, MAX_CAPSULES)?
             .iter()
             .enumerate()
@@ -58,21 +59,43 @@ impl PhysicsDef {
             }
         };
         let hair = map.get("hair").map(|v| parse_hair(v, &format!("{label}: hair"))).transpose()?;
-        Ok(Self { body_mesh, capsules, volumes, cloth, hair })
+        Ok(Self { body_mesh, head_mesh, capsules, volumes, cloth, hair })
+    }
+
+    /// This descriptor with the blocks `value` names in place of its own: the `[physics]` table of a rig patch, which
+    /// takes `body_mesh`, `head_mesh`, `capsules` and `hair`.
+    pub(crate) fn patched(mut self, value: &Value, label: &str) -> Result<Self> {
+        let map = object(value, label)?;
+        only(map, &["body_mesh", "head_mesh", "capsules", "hair"], label)?;
+        let named = Self::parse(value, label)?;
+        if named.body_mesh.is_some() {
+            self.body_mesh = named.body_mesh;
+        }
+        if named.head_mesh.is_some() {
+            self.head_mesh = named.head_mesh;
+        }
+        if map.contains_key("capsules") {
+            self.capsules = named.capsules;
+        }
+        if named.hair.is_some() {
+            self.hair = named.hair;
+        }
+        Ok(self)
     }
 }
 
 impl NodePhysics {
-    /// Reads `{"capsule": {"to", "radius", "meets", "ignore_skin"}, "volume": .., "body": true}`; `volume` is `"whole"`,
+    /// Reads `{"capsule": {"to", "radius", "meets", "ignore_skin"}, "volume": .., "body": true, "head": true}`; `volume` is `"whole"`,
     /// `{"top": units}` or `{"cut": "whole" | {"top": units}}`. Booleans may be `1`/`0`.
     /// Every number is range-checked and an unknown key is an error naming it; `label` names the node in the errors.
     pub fn parse(value: &Value, label: &str) -> Result<Self> {
         let map = object(value, label)?;
-        only(map, &["capsule", "volume", "body"], label)?;
+        only(map, &["capsule", "volume", "body", "head"], label)?;
         let capsule = map.get("capsule").map(|v| parse_node_capsule(v, &format!("{label}: capsule"))).transpose()?;
         let volume = map.get("volume").map(|v| parse_node_volume(v, &format!("{label}: volume"))).transpose()?;
         let body = map.get("body").map_or(Ok(false), |v| flag(v, label, "body"))?;
-        Ok(Self { capsule, volume, body })
+        let head = map.get("head").map_or(Ok(false), |v| flag(v, label, "head"))?;
+        Ok(Self { capsule, volume, body, head })
     }
 }
 

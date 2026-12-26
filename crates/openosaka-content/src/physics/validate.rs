@@ -25,6 +25,7 @@ impl PhysicsDef {
             .flat_map(|capsule| [&capsule.from, &capsule.to])
             .chain(self.volumes.iter().map(|volume| &volume.geometry))
             .chain(&self.body_mesh)
+            .chain(&self.head_mesh)
             .chain(self.cloth.iter().map(|(material, _)| material))
             .find(|name| name.len() > MAX_NAME);
         if let Some(name) = long {
@@ -53,10 +54,12 @@ impl PhysicsDef {
                 return bad(format!("volume `{}`: the top cut is not a positive length", volume.geometry));
             }
         }
-        if let Some(mesh) = &self.body_mesh
-            && !model.meshes.iter().any(|candidate| &candidate.name == mesh)
-        {
-            return bad(format!("body mesh `{mesh}`: the model has no such mesh"));
+        for (what, mesh) in [("body", &self.body_mesh), ("head", &self.head_mesh)] {
+            if let Some(mesh) = mesh
+                && !model.meshes.iter().any(|candidate| &candidate.name == mesh)
+            {
+                return bad(format!("{what} mesh `{mesh}`: the model has no such mesh"));
+            }
         }
         for (material, _) in &self.cloth {
             if !model.materials.iter().any(|candidate| &candidate.name == material && candidate.cloth.is_some()) {

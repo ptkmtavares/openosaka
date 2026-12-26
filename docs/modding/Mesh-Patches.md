@@ -48,7 +48,9 @@ A mesh patch cannot carry `extras.openosaka.light` either: [lights](Rules.md#lig
 not add.
 
 A mesh patch cannot carry `extras.openosaka.physics` (capsules, volumes, body or cloth profile). The physics description
-belongs to the whole model, so a model that needs it must ship `models/<MODEL>.glb`. The build says so in the error.
+belongs to the whole model. The `[physics]` table of a [rig patch](Rig-Patches.md#physics) sets the body mesh, the head
+mesh, the capsules and the hair; a model that needs volumes or cloth profiles of its own must ship `models/<MODEL>.glb`.
+The build refuses a patch file that carries a description.
 
 A patch that replaces the body mesh of a model must keep the 64-byte, four-weight vertices the body skin reads: weight four
 bones per vertex, or set `extras.openosaka.influences` to 4 on the primitive. A cloth must keep the vertex size of its type

@@ -29,8 +29,14 @@ fn parse_base() -> Result<HashMap<String, PhysicsDef>> {
         .collect()
 }
 
-static NOTHING: PhysicsDef =
-    PhysicsDef { body_mesh: None, capsules: Vec::new(), volumes: Vec::new(), cloth: Vec::new(), hair: None };
+static NOTHING: PhysicsDef = PhysicsDef {
+    body_mesh: None,
+    head_mesh: None,
+    capsules: Vec::new(),
+    volumes: Vec::new(),
+    cloth: Vec::new(),
+    hair: None,
+};
 
 /// The base game's descriptor of the model named `model` (the embedded document), if it has one.
 pub fn base(model: &str) -> Option<&'static PhysicsDef> {
@@ -42,4 +48,22 @@ pub fn base(model: &str) -> Option<&'static PhysicsDef> {
 /// name, else nothing.
 pub fn effective(model: &ModelAsset) -> &PhysicsDef {
     model.physics.as_ref().or_else(|| base(&model.name)).unwrap_or(&NOTHING)
+}
+
+/// [`effective`] as a descriptor `model` can carry as its own. The game skips what the base entry names and an actor of a mod
+/// lacks, but a model's own data has to resolve, so those parts are left out of a base entry.
+pub(crate) fn inherited(model: &ModelAsset) -> PhysicsDef {
+    if let Some(own) = &model.physics {
+        return own.clone();
+    }
+    let mut def = effective(model).clone();
+    let mesh = |name: &String| model.meshes.iter().any(|mesh| &mesh.name == name);
+    let node = |name: &String| model.nodes.iter().any(|node| &node.name == name);
+    def.body_mesh = def.body_mesh.filter(mesh);
+    def.head_mesh = def.head_mesh.filter(mesh);
+    def.capsules.retain(|capsule| node(&capsule.from) && node(&capsule.to));
+    def.volumes.retain(|volume| model.geometries.iter().any(|geometry| geometry.name == volume.geometry));
+    def.cloth
+        .retain(|(name, _)| model.materials.iter().any(|material| &material.name == name && material.cloth.is_some()));
+    def
 }

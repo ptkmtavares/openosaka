@@ -7,6 +7,7 @@
 use crate::anim::{NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::model::{DEFAULT_ATTRIBUTE, MESH_ATTRIBUTE, bind_tail};
 use crate::mods::RESERVED_NODE_PREFIX;
+use crate::physics::{self, PhysicsDef};
 use crate::{ContentError, MeshDef, ModelAsset, NodeReference, Result, SceneNode, TransformNode};
 use openosaka_core::math::{self, Mat4};
 use serde::Deserialize;
@@ -25,7 +26,8 @@ const PLACED_ROOT: &str = "osakaRoot";
 const UNSET_BIND: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// A parsed `models/<NAME>.rig.toml`: `[[node]]` changes nodes the model has, `[[joint]]` adds joints to its skin and
-/// `[[mesh]]` adds meshes, whose triangles the mesh patch of the same layer brings.
+/// `[[mesh]]` adds meshes, whose triangles the mesh patch of the same layer brings. `[physics]` replaces blocks of what the
+/// secondary physics reads about the model.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RigPatch {
@@ -35,7 +37,12 @@ pub struct RigPatch {
     joints: Vec<RigJoint>,
     #[serde(default, rename = "mesh")]
     meshes: Vec<RigMesh>,
+    /// Read by [`PhysicsDef::patched`].
+    physics: Option<serde_json::Value>,
 }
+
+/// What the errors of the `[physics]` table start with.
+const PHYSICS: &str = "rig patch: physics";
 
 /// One `[[node]]`: what changes in the rest of a node of the model.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -99,6 +106,9 @@ impl RigPatch {
         for parent in rig.meshes.iter().filter_map(|mesh| mesh.parent.as_deref()) {
             check_name_length("mesh", parent)?;
         }
+        if let Some(physics) = &rig.physics {
+            PhysicsDef::default().patched(physics, PHYSICS)?;
+        }
         Ok(rig)
     }
 
@@ -161,11 +171,15 @@ pub fn apply_rig_patch(model: &mut ModelAsset, rig: &RigPatch) -> Result<Vec<Str
         work.add_mesh(mesh, default_parent, mesh_index)?;
     }
     work.rebind(&before)?;
+    let physics = rig.physics.as_ref().map(|blocks| physics::inherited(model).patched(blocks, PHYSICS)).transpose()?;
 
     let Skeleton { nodes, transforms, roots, .. } = work;
     model.nodes = nodes;
     model.transforms = transforms;
     model.roots = roots;
+    if physics.is_some() {
+        model.physics = physics;
+    }
     model.meshes.extend(rig.meshes.iter().map(|entry| MeshDef { name: entry.name.clone(), submeshes: Vec::new() }));
     Ok(moved)
 }

@@ -369,11 +369,30 @@ impl ColliderWorld {
             .all(|(_, volume)| !blocks_sweep(&volume.world, radius, from, push, &self.lengths))
     }
 
-    /// The surface carried by the actor's head, from the same body mesh used by the dress.
-    pub(crate) fn hair_face(&self, pose: &PoseState<'_>, head: PoseNodeId) -> Option<HairFace> {
-        let bind = pose.bind(head).ok()?;
-        let inverse_bind = math::inverse(bind).ok()?;
-        HairFace::new(self.skin.as_ref()?.rigid_triangles(head), bind, &inverse_bind)
+    /// The surface carried by the actor's head that holds the hair out: the triangles of the descriptor's head mesh, or
+    /// of the body mesh the dress uses when it names none. A head mesh with no triangle on the head is reported in `lines`.
+    pub(crate) fn hair_face(
+        &self,
+        assets: &SceneAssets,
+        pose: &PoseState<'_>,
+        (actor, head): (usize, PoseNodeId),
+        lines: &mut Vec<String>,
+    ) -> Result<Option<HairFace>, SceneError> {
+        let Ok(bind) = pose.bind(head) else { return Ok(None) };
+        let inverse_bind = math::inverse(bind)?;
+        let surface = |skin: &BodySkin| HairFace::new(skin.rigid_triangles(head), bind, &inverse_bind);
+        let owner = &assets.assets[actor];
+        let Some(mesh) = &physics::effective(&owner.model).head_mesh else {
+            return Ok(self.skin.as_ref().and_then(surface));
+        };
+        let face = BodySkin::new(assets, pose, actor, mesh, &[], &self.lengths)?.as_ref().and_then(surface);
+        if face.is_none() {
+            let reason = "it has no skinned triangle on the head".into();
+            let mut skipped = Vec::new();
+            missing(owner, format!("head mesh {mesh}"), reason, &mut skipped)?;
+            lines.extend(skipped.iter().map(ToString::to_string));
+        }
+        Ok(face)
     }
 
     /// Counts the contact rounds one projection of a garment made into [`SecondaryStats`].

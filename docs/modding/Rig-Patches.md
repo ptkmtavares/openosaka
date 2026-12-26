@@ -143,6 +143,12 @@ a mesh of that name (`meshes[].name`), or the build fails. Its weights, material
 [mesh patch](Mesh-Patches.md). The nodes of the patch file are not read, so the vertices of a mesh without a skin are
 relative to the parent.
 
+## Physics
+
+| Key | Type | Meaning |
+|---|---|---|
+| `[physics]` | table | Takes `body_mesh`, `head_mesh`, `capsules` and `hair`. Each block it names replaces that block of what the [secondary physics](Secondary-Physics.md) reads about the model, and the others stay. A `head_mesh` may be a hidden `[[mesh]]`. See [the head](Secondary-Physics.md#head). |
+
 ## Order
 
 Within one layer the rig patch is applied first, then the mesh patch, then the [material patch](Material-Patches.md).
@@ -159,6 +165,7 @@ the whole model discards the patches of the layers below it.
 - a parent is not a node of the model, or the parent of a joint is neither a joint nor below one;
 - a `[[mesh]]` gets no triangles from the mesh patch;
 - the file has an unknown key, a name listed twice in one kind of entry, a number that is not finite, a scale that is
-  not above zero, more than 1024 entries of one kind, or a name longer than 256 bytes.
+  not above zero, more than 1024 entries of one kind, or a name longer than 256 bytes;
+- the `[physics]` table has another key, a value out of range, or names something the merged model does not have.
 
 The merged model is then checked against the model contract (see [Models](Models.md)).
