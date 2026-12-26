@@ -186,6 +186,8 @@ at 0. The heading turns the shorter way round.
 "root": [[0, "door"], [30, "door"], [150, "tree", "smooth"], [200, { "x": 40, "z": 40, "heading": 180 }]]
 ```
 
+A clip that keeps her on one spot can name it alone: `"root": "tree"`.
+
 `root` writes the position and heading of `osakaRoot` and replaces what `base` or a pose has there. It slides her: add
 `"feet": "step"` to have her walk. She goes straight, through furniture if it is in the way.
 

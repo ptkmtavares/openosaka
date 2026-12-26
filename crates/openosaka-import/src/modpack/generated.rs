@@ -62,12 +62,14 @@ pub(in crate::modpack) struct Node {
     /// What the node draws: a mesh per material index. The mesh goes into a node `<name>Shape` below this one, so the
     /// node always keeps a transform a clip can move or hide.
     pub(in crate::modpack) parts: Vec<(usize, Mesh)>,
+    /// The `light` block of the node ([`openosaka_content::model::LightDef`]).
+    pub(in crate::modpack) light: Option<Value>,
 }
 
 impl Node {
     /// A node at rest at its parent's origin, with nothing to draw.
     pub(in crate::modpack) fn new(name: String, parent: Option<usize>) -> Self {
-        Self { name, parent, rest: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], parts: Vec::new() }
+        Self { name, parent, rest: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], parts: Vec::new(), light: None }
     }
 
     /// Adds `mesh` to what the node draws with `material`.
@@ -126,7 +128,7 @@ pub(in crate::modpack) fn model_glb(name: &str, nodes: Vec<Node>, materials: &[M
             kind: Kind::Transform { rest: node.rest, attribute: 1 },
             children: Vec::new(),
             physics: None,
-            light: None,
+            light: node.light,
         });
         match parent {
             Some(parent) => {

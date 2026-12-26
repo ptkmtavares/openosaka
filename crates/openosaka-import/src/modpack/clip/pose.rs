@@ -1,7 +1,7 @@
 //! The two parts of a clip file that speak of her whole body: `body`, which blends from pose to pose, and `root`, which
 //! takes her through the room.
 
-use super::keys::{Key, Reader, lower, tolerance};
+use super::keys::{Ease, Key, Reader, lower, tolerance};
 use super::rig::{Vector, nearest, wrap};
 use super::{Curves, NODE_COMPONENTS, ROOT, held, map};
 use openosaka_content::ContentStore;
@@ -150,7 +150,7 @@ pub(super) fn body(
 /// Adds the curves of `root`: her place (`x`, `y`, `z` in room units) and heading in degrees, written on `osakaRoot`.
 pub(super) fn root(reader: &Reader<'_>, value: &Value, curves: &mut Curves) -> Result<(), String> {
     const FIELDS: [&str; 4] = ["x", "y", "z", "heading"];
-    let keys: Vec<Key<[Option<f64>; 4]>> = reader.keyed(value, "root", |value, here| {
+    let spot_at = |value: &Value, here: &str| {
         if let Some(name) = value.as_str() {
             let place = reader.places.get(name).ok_or_else(|| {
                 let known: Vec<&str> = reader.places.iter().map(|(name, _)| name).collect();
@@ -167,7 +167,12 @@ pub(super) fn root(reader: &Reader<'_>, value: &Value, curves: &mut Curves) -> R
             spot[field] = Some(reader.number(value, &format!("{here}.{name}"))?);
         }
         Ok(spot)
-    })?;
+    };
+    let keys: Vec<Key<[Option<f64>; 4]>> = match value {
+        // One spot for the whole clip.
+        Value::Array(_) => reader.keyed(value, "root", spot_at)?,
+        _ => vec![Key { frame: 0.0, value: spot_at(value, "root")?, ease: Ease::Linear }],
+    };
     let mut spots: Vec<[f64; 4]> = Vec::with_capacity(keys.len());
     for key in &keys {
         // A value a key leaves out stays where the key before it had it.

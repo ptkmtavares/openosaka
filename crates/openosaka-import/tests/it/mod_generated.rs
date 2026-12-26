@@ -9,6 +9,7 @@ image = "stripes"
 [[node]]
 name = "lamp"
 position = "tree"
+light = { colour = [1, 0.8, 0.4], radius = 90 }
 [[node.shape]]
 kind = "box"
 size = [10, 20, 10]
@@ -47,6 +48,7 @@ fn text_models_and_particles_become_models_and_decorations_that_load() {
     let thing = store.load_model("THING").unwrap();
     assert_eq!(thing.transforms.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["lamp"]);
     assert_eq!(thing.transforms[0].scalars[..3], [100.0, 0.0, 50.0]);
+    assert_eq!(thing.lights.iter().map(|light| light.radius).collect::<Vec<_>>(), [90.0]);
     assert!(store.load_model("POP").unwrap().transforms.iter().any(|t| t.name == "POPP3"));
     // Each decoration loads with textures of its own.
     let decorations = store.room_decorations();

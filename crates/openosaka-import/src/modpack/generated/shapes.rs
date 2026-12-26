@@ -7,8 +7,10 @@ use crate::Result;
 use crate::modpack::build::{Input, Output};
 use crate::modpack::reject;
 use openosaka_content::Places;
+use openosaka_content::model::LightDef;
 use openosaka_content::mods::RESERVED_NODE_PREFIX;
 use serde::Deserialize;
+use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -65,8 +67,17 @@ struct RawNode {
     position: Option<toml::Value>,
     rotation: Option<[f32; 3]>,
     scale: Option<toml::Value>,
+    light: Option<RawLight>,
     #[serde(default)]
     shape: Vec<RawShape>,
+}
+
+/// A coloured light where the node is.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLight {
+    colour: Vec3,
+    radius: f32,
 }
 
 #[derive(Deserialize)]
@@ -162,6 +173,11 @@ fn build(
         let size = node_scale(&here, raw.scale.as_ref())?;
         let mut node = Node::new(raw.name.clone(), parent);
         node.rest = [shift[0], shift[1], shift[2], turn[0], turn[1], turn[2], size[0], size[1], size[2]];
+        if let Some(light) = &raw.light {
+            let block = json!({ "color": light.colour, "radius": light.radius });
+            LightDef::parse(0, &block, &here).map_err(|error| reject(error.to_string()))?;
+            node.light = Some(block);
+        }
         nodes.push(node);
         placements.push(Placement::new(shift, turn, size));
     }
@@ -546,6 +562,11 @@ mod tests {
             ("two names", "[[node]]\nname = \"a\"\n[[node]]\nname = \"a\"\n".to_owned(), "`a`"),
             ("a mirrored node", "[[node]]\nname = \"a\"\nscale = [1, -1, 1]\n".to_owned(), "`scale`"),
             ("an unknown place", "[[node]]\nname = \"a\"\nposition = \"dest\"\n".to_owned(), "`desk`"),
+            (
+                "a bright light",
+                "[[node]]\nname = \"a\"\nlight = { colour = [2, 0, 0], radius = 9 }\n".to_owned(),
+                "node `a`: light",
+            ),
             ("nothing to draw", "[[node]]\nname = \"a\"\n".to_owned(), "`[[node.shape]]`"),
         ] {
             let message = read(&text).expect_err(case).to_string();

@@ -96,6 +96,7 @@ model of the content replaces it. A mod cannot have both `<NAME>.shapes.toml` an
 | `position` | `[x, y, z]` from the parent, or a place. Default `[0, 0, 0]` |
 | `rotation` | `[x, y, z]` in degrees, applied x, then y, then z. Default `[0, 0, 0]` |
 | `scale` | A number or `[x, y, z]`, above 0. Default 1 |
+| `light` | `{ colour = [r, g, b], radius = 150 }`: a coloured [light](Rules.md#lights) where the node is |
 | `[[node.shape]]` | The shapes the node draws; a node may have none |
 
 The shapes of a node go into a mesh named `<name>Shape` below it, so a [clip](Animations.md) can always move, turn,
