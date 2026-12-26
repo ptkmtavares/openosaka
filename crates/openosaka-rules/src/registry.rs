@@ -434,7 +434,26 @@ pub(crate) const KINDS: &[Kind] = &[
                 "The textures the garment sets, as `{ material, texture }` pairs. A texture is a file name such as \
                  `osaka_armEtona.tga` whose image the content holds.",
             ),
+            field(
+                "body",
+                Shape::Text,
+                false,
+                "The name of the `body` the garment was made for; without it, the game's own. The garment fits while that \
+                 body is in force. One that does not fit is never drawn, the shop does not offer it, it does not count \
+                 for completion or the ending, and its node stays hidden.",
+            ),
         ],
+    },
+    Kind {
+        name: "body",
+        family: Family::Tables,
+        moddable: true,
+        summary: "Another body for the actor: a mod whose `OSAKA` model is not the game's body declares one. The last \
+                  one declared, in load order, is the body in force, and only the garments made for it fit. The garment \
+                  `clothDefault`, which the game falls back to, must be one of them. While a body is in force, the \
+                  textures of the body variants (`alternative`) are not set, each garment starts from the textures of \
+                  the model, and the nodes of the game's garments stay hidden unless a garment that fits shows them.",
+        fields: &[],
     },
     Kind {
         name: "shop",
@@ -890,6 +909,7 @@ pub(crate) fn keeps_order(name: &str) -> bool {
             | "reaction"
             | "accessory"
             | "garment"
+            | "body"
             | "sound_cue"
             | "sound_element"
             | "palette"

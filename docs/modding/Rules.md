@@ -381,6 +381,59 @@ data:extend {
 - Because `f.active(key)` reads it in every later run, a gift with no `item_model` also works as a yes-or-no memory that
   the save keeps.
 
+### A body of your own
+
+A garment's textures are drawn for one body. A mod that replaces hers declares a `body`, and says which garments were
+made for it with their `body` field. A garment fits when its `body` is the one in force, which is the last `body` declared
+in load order. Without any, the game's own body is in force and the garments without a `body` fit.
+
+This mod puts a doll on `OSAKA` and takes over the two garments she starts with:
+
+```text
+doll/
+  mod.toml
+  models/OSAKA.rig.toml         hides her hair
+  models/OSAKA.meshes.glb       the doll, with a material `doll_shirt`
+  models/OSAKA.materials.toml   gives the materials their images
+  textures/DOLL_SHIRT.png       the shirt of `doll_shirt` at rest
+  textures/DOLL_PINK.png        the same shirt in pink
+  rules/body.luau
+```
+
+[Rig Patches](Rig-Patches.md) and [Mesh Patches](Mesh-Patches.md) explain the files of `models/`. `mod.toml`:
+
+```toml
+api = 5
+id = "doll"
+name = "Doll"
+version = "1.0.0"
+```
+
+`rules/body.luau`:
+
+```lua
+data:extend { { type = "body", name = "doll" } }
+
+-- The game falls back to `clothDefault`, so it must fit. It shows the doll's own textures, and no node of its own.
+data:modify { type = "garment", name = "clothDefault", body = "doll", unset = { "node" } }
+-- Hirahira mode never wears `clothDefault`: it wears this one.
+data:modify { type = "garment", name = "clothPink", body = "doll", unset = { "node" },
+  pairs = { { "doll_shirt", "DOLL_PINK.tga" } } }
+```
+
+- Ordinary play wears `clothDefault` here and hirahira mode `clothPink`. Because they are the game's keys, a save made with
+  the mod loads without it.
+- The other garments do not fit. They are never drawn, `changeCloth` with their name draws one that fits, the shop does
+  not offer them, and neither the completion percent nor the ending counts them. One she owns stays in the save.
+- Their nodes, and `osaka_clothStandard`, which no garment names now, stay hidden. No item is needed to hide them.
+- The textures of the body variants are not set on a declared body, so the model needs no material of the game's names,
+  and each garment starts from the textures of the model. Every garment
+  that fits needs `alternative = 0`, which shows `osaka2003E` of `OSAKA`. With 1 the game shows `osaka2003ENagasode`, her
+  body in long sleeves, from another model: `jazi`, `jaziYellow` and `pajamaOrange` have it.
+- A garment of another mod fits the doll when it says `body = "doll"`. One without it does not, and may name nodes and
+  materials the doll does not have.
+- `clothDefault` without `body = "doll"` is refused, naming the mod that declared the body.
+
 ## Models, cards and images
 
 A room item can have a model that the room and the TV shop show, and any item can have a card on the shop's plate. The

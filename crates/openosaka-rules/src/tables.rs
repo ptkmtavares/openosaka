@@ -77,6 +77,9 @@ pub struct TableDefs {
     pub garments: Vec<GarmentDef>,
     /// The body node variants.
     pub alternatives: Vec<AlternativeDef>,
+    /// The body in force, which the last `body` prototype declared names: the actor's model is another body than the
+    /// game's. `None` is the game's own.
+    pub body: Option<String>,
     /// `(property base, cue key)` of the sound nodes, in handle-slot order.
     pub sound_cues: Vec<(String, String)>,
     /// The scene elements the sound walker visits, in walker order.
@@ -116,6 +119,22 @@ impl TableDefs {
     #[expect(clippy::expect_used, reason = "`check` refused the tables without the ending")]
     pub fn ending(&self) -> &EndingTuning {
         self.ending.as_ref().expect("`check` found the ending")
+    }
+
+    /// Whether `garment` was made for the body in force. One that does not fit is never drawn, the shop does not offer
+    /// it and it does not count for completion or the ending.
+    pub fn fits(&self, garment: &GarmentDef) -> bool {
+        garment.body == self.body
+    }
+
+    /// The clothing whose garment does not fit the body in force is not offered, like an item declared so.
+    fn withhold_unfitting(&mut self) {
+        for item in self.items.iter_mut().filter(|item| item.class == ItemClass::Clothing) {
+            if self.garments.iter().any(|garment| garment.name == item.name && garment.body != self.body) {
+                item.offered = false;
+                item.price = 0;
+            }
+        }
     }
 
     /// The cue of the event `event`, or an error naming it when the tables declare none.
@@ -256,6 +275,22 @@ impl TableDefs {
                 return invalid(format!("the garment `{}` is not an item of the class clothing", garment.name));
             }
         }
+        // The game falls back to `clothDefault`, which the required items hold.
+        if let Some(fallback) =
+            self.garments.iter().find(|garment| garment.name == "clothDefault" && !self.fits(garment))
+        {
+            return invalid(match (&self.body, &fallback.body) {
+                (Some(body), _) => format!(
+                    "the garment `clothDefault`, which the game falls back to, does not fit the body `{body}`: set \
+                     `body = \"{body}\"` on it with `data:modify`"
+                ),
+                (None, made_for) => format!(
+                    "the garment `clothDefault`, which the game falls back to, is made for the body `{}`, which no \
+                     `body` prototype declares: declare it, or `unset` the garment's `body`",
+                    made_for.as_deref().unwrap_or_default()
+                ),
+            });
+        }
         for event in &self.audio_events {
             if let Some((kind, name)) = event.selector.as_ref().and_then(|on| self.unavailable_reference(on)) {
                 return invalid(format!("audio_event `{}` names an unavailable {kind} `{name}`", event.name));
@@ -322,6 +357,7 @@ fn declare(defs: &mut TableDefs, kind: &str, prototype: &Table, name: &str, what
         "marker_script" => audio_events::declare_marker_script(defs, prototype, name, what),
         "garment" => items::declare_garment(defs, prototype, name, what),
         "alternative" => items::declare_alternative(defs, prototype, name, what),
+        "body" => items::declare_body(defs, prototype, name, what),
         "sound_cue" => sound::declare_sound_cue(defs, prototype, name, what),
         "sound_element" => sound::declare_sound_element(defs, prototype, name, what),
         "cue" => sound::declare_cue(defs, prototype, name, what),
@@ -382,6 +418,7 @@ pub(crate) fn load_files(files: &[SourceFile<'_>]) -> Result<(TableDefs, Vec<Tou
         .collect();
     defs.forget_removed_items(&removed);
     defs.load_room_models();
+    defs.withhold_unfitting();
     // The item map is ordered by key bytes, which the candidate scan follows: a declaration's place does not matter.
     defs.items.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
     defs.check()?;

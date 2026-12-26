@@ -6,7 +6,7 @@ The types of rules a mod may declare, change and remove, and what a rule functio
 
 Every rule has a `type` and a `name`. A mod names what it adds `<mod-id>:<slug>` for the types `gate`, `choice`, `choice_stage`, `choice_record`, `replace`, `script`, `decor_visibility`, `ambience`, `wind`, `reaction`, `obstacle`, `counter`, `camera_shot`, `option`, `prop`, `speech`, `screen_effect`, `action`, `face`, `animation_marker`, `marker_script`, `audio_event`; the names of the other types are keys the game looks up. `data:modify` takes `unset`, a list of the fields to remove.
 
-`data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
+`data:extend` takes `after` or `before`, the name of a rule of the same type to place the new one next to, for the types `choice_stage`, `choice_record`, `replace`, `reaction`, `accessory`, `garment`, `body`, `sound_cue`, `sound_element`, `palette`, `time_fade`, `end_texture`, whose order the game reads.
 
 ### `gate`
 
@@ -192,6 +192,13 @@ A piece of clothing in the wardrobe. Every item of the class `clothing` has exac
 | `node` | name of a scene node | no | The scene node the garment shows, if it has one. |
 | `alternative` | whole number | yes | The body variant the garment selects: 0 is `osaka2003E` and 1 is `osaka2003ENagasode`. |
 | `pairs` | list of `{ material, texture }` pairs | no | The textures the garment sets, as `{ material, texture }` pairs. A texture is a file name such as `osaka_armEtona.tga` whose image the content holds. |
+| `body` | string | no | The name of the `body` the garment was made for; without it, the game's own. The garment fits while that body is in force. One that does not fit is never drawn, the shop does not offer it, it does not count for completion or the ending, and its node stays hidden. |
+
+### `body`
+
+Another body for the actor: a mod whose `OSAKA` model is not the game's body declares one. The last one declared, in load order, is the body in force, and only the garments made for it fit. The garment `clothDefault`, which the game falls back to, must be one of them. While a body is in force, the textures of the body variants (`alternative`) are not set, each garment starts from the textures of the model, and the nodes of the game's garments stay hidden unless a garment that fits shows them.
+
+It has no fields besides `type` and `name`.
 
 ### `shop`
 

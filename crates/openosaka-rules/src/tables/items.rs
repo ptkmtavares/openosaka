@@ -1,4 +1,4 @@
-//! Items, accessories, registered actions, garments and body variants.
+//! Items, accessories, registered actions, garments, body variants and the actor's body.
 
 use super::TableDefs;
 use crate::layer::Layer;
@@ -165,6 +165,9 @@ pub struct GarmentDef {
     pub alternative: usize,
     /// The material textures it sets.
     pub pairs: Vec<PairDef>,
+    /// The `body` it was made for; `None` is the game's own. It fits while that body is in force
+    /// ([`TableDefs::fits`]).
+    pub body: Option<String>,
 }
 
 /// A body node variant a garment can select, and its textures.
@@ -420,10 +423,21 @@ pub(super) fn declare_garment(
     let node = text(prototype, "node", what)?;
     let alternative = required_whole(prototype, "alternative", u32::MAX, what)? as usize;
     let pairs = pairs_of(prototype, what)?;
+    let body = text(prototype, "body", what)?;
+    if body.as_deref() == Some("") {
+        return Err(ScriptError::invalid(format!("{what}: `body` names something")));
+    }
     if defs.garments.iter().any(|garment| garment.name == name) {
         return Err(declared_twice(what));
     }
-    defs.garments.push(GarmentDef { name: name.to_owned(), ordinary_excluded, node, alternative, pairs });
+    defs.garments.push(GarmentDef { name: name.to_owned(), ordinary_excluded, node, alternative, pairs, body });
+    Ok(())
+}
+
+/// A body is in force from its declaration on: the last one declared wins.
+pub(super) fn declare_body(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
+    only_fields(prototype, &registry::accepted("body"), what)?;
+    defs.body = Some(name.to_owned());
     Ok(())
 }
 

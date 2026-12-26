@@ -416,6 +416,84 @@ fn the_diff_against_the_built_in_rules_names_what_a_mod_did() {
     assert!(diff(&Ruleset::builtin().prototypes().unwrap(), &Ruleset::builtin().prototypes().unwrap(), &[]).is_empty());
 }
 
+/// A body and the one garment it cannot do without.
+const DOLL: &str = r#"
+    data:extend { { type = "body", name = "mannequin" } }
+    data:modify { type = "garment", name = "clothDefault", body = "mannequin" }
+"#;
+
+fn fitting(ruleset: &Ruleset) -> Vec<&str> {
+    let tables = ruleset.tables();
+    tables.garments.iter().filter(|garment| tables.fits(garment)).map(|garment| garment.name.as_str()).collect()
+}
+
+/// Whether the shop offers the item `name`, and its price.
+fn offer(ruleset: &Ruleset, name: &str) -> (bool, u32) {
+    let item = ruleset.tables().items.iter().find(|item| item.name == name).expect("the item is declared");
+    (item.offered, item.price)
+}
+
+#[test]
+fn the_last_body_declared_decides_which_garments_fit_and_are_sold() {
+    assert_eq!(Ruleset::builtin().tables().body, None);
+    assert_eq!(fitting(Ruleset::builtin()).len(), Ruleset::builtin().tables().garments.len());
+
+    let doll = mod_rules("doll", &[("body", DOLL)]);
+    let wardrobe = mod_rules(
+        "wardrobe",
+        &[(
+            "clothes",
+            r#"
+            data:modify { type = "garment", name = "clothPink2", body = "mannequin" }
+            data:extend {
+                { type = "item", name = "dollHat", class = "clothing", price = 5 },
+                { type = "garment", name = "dollHat", ordinary_excluded = false, alternative = 0, body = "absent" },
+            }"#,
+        )],
+    );
+    let ruleset = Ruleset::with_mods(&[doll.clone(), wardrobe.clone()]).expect("the rules load");
+    assert_eq!(ruleset.tables().body.as_deref(), Some("mannequin"));
+    assert_eq!(fitting(&ruleset), ["clothDefault", "clothPink2"]);
+    assert_eq!(offer(&ruleset, "clothPink2"), (true, 12800));
+    assert_eq!(offer(&ruleset, "swim").1, 0);
+    assert!(!offer(&ruleset, "swim").0 && !offer(&ruleset, "dollHat").0);
+
+    let puppet = mod_rules(
+        "puppet",
+        &[(
+            "body",
+            r#"
+            data:extend { { type = "body", name = "puppet" } }
+            data:modify { type = "garment", name = "clothDefault", body = "puppet" }"#,
+        )],
+    );
+    let ruleset = Ruleset::with_mods(&[doll, wardrobe, puppet]).expect("the rules load");
+    assert_eq!(ruleset.tables().body.as_deref(), Some("puppet"));
+    assert_eq!(fitting(&ruleset), ["clothDefault"]);
+}
+
+#[test]
+fn a_fallback_that_does_not_fit_is_refused_with_the_mod_that_caused_it() {
+    let doll = mod_rules("doll", &[("body", DOLL)]);
+    let bare = |id: &str, body: &str| {
+        mod_rules(id, &[("body", &format!(r#"data:extend {{ {{ type = "body", name = "{body}" }} }}"#))])
+    };
+    let claim = mod_rules(
+        "claim",
+        &[("body", r#"data:modify { type = "garment", name = "clothDefault", body = "mannequin" }"#)],
+    );
+    let other = mod_rules("tuner", &[("items", r#"data:modify { type = "item", name = "milk", price = 9 }"#)]);
+    for (mods, blamed, named) in [
+        (vec![other, bare("doll", "mannequin")], "doll", "set `body = \"mannequin\"` on it"),
+        (vec![doll, bare("puppet", "puppet")], "puppet", "set `body = \"puppet\"` on it"),
+        (vec![claim], "claim", "which no `body` prototype declares"),
+    ] {
+        let error = refusal(&mods);
+        assert_eq!(error.mod_id(), Some(blamed), "{error}");
+        assert!(error.to_string().contains("clothDefault") && error.to_string().contains(named), "{error}");
+    }
+}
+
 fn item_price(ruleset: &Ruleset, name: &str) -> Option<u32> {
     ruleset.tables().items.iter().find(|item| item.name == name).map(|item| item.price)
 }

@@ -161,8 +161,9 @@ fn marker_valid(assets: &dyn Assets, clip: &str, frame: u32) -> bool {
 
 impl Ruleset {
     /// The references that the prototypes the mods declared or changed make to assets `assets` does not hold, in the
-    /// order of the mods' calls. Each names the mod that last set the field. The built-in prototypes are not checked: the
-    /// game ships with the assets they name.
+    /// order of the mods' calls. Each names the mod that last set the field, or, for a garment, its `body`. The built-in
+    /// prototypes are not checked: the game ships with the assets they name. A garment that does not fit the body in
+    /// force is not checked either.
     pub fn missing_assets(&self, assets: &dyn Assets) -> Vec<MissingAsset> {
         let touches = self.touches();
         let mut missing = Vec::new();
@@ -199,7 +200,11 @@ impl Ruleset {
                         (touch.kind.as_str(), touch.name.as_str()) == target
                             && match touch.operation {
                                 Operation::Add => true,
-                                Operation::Modify => touch.fields.iter().any(|set| set == field),
+                                // Saying that a garment fits a body answers for what it then shows on it.
+                                Operation::Modify => touch
+                                    .fields
+                                    .iter()
+                                    .any(|set| set == field || (target.0 == "garment" && set == "body")),
                                 Operation::Remove => false,
                             }
                     })
@@ -591,8 +596,11 @@ impl Ruleset {
                     }
                 }
             }
+            // A garment that does not fit is never installed, so it may name what the actor in force does not have.
             "garment" => {
-                if let Some(garment) = tables.garments.iter().find(|garment| garment.name == name) {
+                if let Some(garment) =
+                    tables.garments.iter().find(|garment| garment.name == name && tables.fits(garment))
+                {
                     if let Some(node) = &garment.node {
                         references.push(("node", Reference::Node(node)));
                     }
@@ -1141,5 +1149,35 @@ mod tests {
         let taken = Listed { nodes: &["toy_root"], ..full };
         let missing = ruleset.missing_assets(&taken);
         assert!(missing.len() == 1 && missing[0].what.contains("element `toy_root`"), "{missing:?}");
+    }
+
+    #[test]
+    fn a_garment_that_does_not_fit_may_name_what_the_content_lacks() {
+        let bare = Listed { nodes: &[], textures: &[], models: &[], groups: &[] };
+        let body = r#"data:extend { { type = "body", name = "mannequin" } }"#;
+        let takes =
+            r#"data:modify { type = "garment", name = "clothDefault", body = "mannequin", unset = { "node" } }"#;
+        let doll = mod_with("doll", &format!("{body} {takes}"));
+        let dress = mod_with(
+            "dress",
+            r#"data:extend {
+                { type = "item", name = "redDress", class = "clothing", price = 1 },
+                { type = "garment", name = "redDress", ordinary_excluded = false, alternative = 0, node = "redSkirt",
+                  pairs = { { "osaka2003E_m4", "red.tga" } } },
+            }"#,
+        );
+        let ruleset = Ruleset::with_mods(&[doll, dress.clone()]).expect("the rules load");
+        assert!(ruleset.missing_assets(&bare).is_empty());
+        // Without the body the dress fits, so what it names must be there.
+        let missing = Ruleset::with_mods(&[dress]).expect("the rules load").missing_assets(&bare);
+        assert_eq!(missing.len(), 2, "{missing:?}");
+        // Saying that a garment of the game fits answers for the node it keeps.
+        let keeps = mod_with(
+            "doll",
+            &format!(r#"{body} data:modify {{ type = "garment", name = "clothDefault", body = "mannequin" }}"#),
+        );
+        let missing = Ruleset::with_mods(&[keeps]).expect("the rules load").missing_assets(&bare);
+        assert_eq!(missing.len(), 1, "{missing:?}");
+        assert!(missing[0].owner == "doll" && missing[0].what.contains("`osaka_clothStandard`"), "{missing:?}");
     }
 }

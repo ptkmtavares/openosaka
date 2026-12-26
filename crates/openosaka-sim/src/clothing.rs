@@ -22,6 +22,8 @@ pub(crate) struct Alternative<'r> {
 #[derive(Debug, Clone)]
 pub(crate) struct Install<'r> {
     pub(crate) key: &'r str,
+    /// Whether it was made for the body in force; installing one that was not installs `clothDefault`.
+    pub(crate) fits: bool,
     pub(crate) node: Option<&'r str>,
     pub(crate) selected_alternative: usize,
     pub(crate) pairs: Vec<TexturePair<'r>>,
@@ -45,8 +47,9 @@ pub struct AppearanceTexture<'r> {
     pub texture: &'r str,
 }
 
-/// Current renderer-independent appearance writes, retained across uninstalls because the source
-/// callback changes texture pointers but never restores them.
+/// Current renderer-independent appearance writes. On the game's own body the textures are retained across uninstalls
+/// because the source callback changes texture pointers but never restores them. On a declared body, which has no
+/// body variant textures to set back, each install starts from the textures of the model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppearanceState<'r> {
     node_gates: Vec<AppearanceNodeGate<'r>>,
@@ -123,7 +126,9 @@ impl<'r> AppearanceState<'r> {
 
     pub(crate) fn new(tables: &Tables<'r>, clothing: &str) -> Self {
         let mut state = Self {
-            node_gates: Vec::with_capacity(tables.installs.len() + tables.alternatives.len()),
+            node_gates: Vec::with_capacity(
+                tables.installs.len() + tables.alternatives.len() + tables.unnamed_nodes.len(),
+            ),
             textures: Vec::with_capacity(16),
         };
         state.install(tables, clothing);
@@ -132,15 +137,24 @@ impl<'r> AppearanceState<'r> {
 
     pub(crate) fn install(&mut self, tables: &Tables<'r>, clothing: &str) {
         #[expect(clippy::expect_used, reason = "selected clothing has a live appearance install table entry")]
-        let install = tables
-            .installs
-            .iter()
-            .find(|install| install.key == clothing)
-            .expect("selected clothing has a live appearance install table entry");
-        for receiver in &tables.installs {
-            if let Some(node) = receiver.node {
-                self.set_gate(node, 0.0);
-            }
+        let entry = |key: &str| {
+            tables
+                .installs
+                .iter()
+                .find(|install| install.key == key)
+                .expect("selected clothing has a live appearance install table entry")
+        };
+        let mut install = entry(clothing);
+        if !install.fits {
+            // The rules refuse a `clothDefault` that does not fit.
+            install = entry("clothDefault");
+        }
+        if tables.declared_body {
+            self.textures.clear();
+        }
+        let named = tables.installs.iter().filter_map(|receiver| receiver.node);
+        for node in named.chain(tables.unnamed_nodes.iter().copied()) {
+            self.set_gate(node, 0.0);
         }
         for (index, alternative) in tables.alternatives.iter().enumerate() {
             self.set_gate(alternative.node, if index == install.selected_alternative { 1.0 } else { 0.0 });
@@ -183,10 +197,10 @@ impl<'r> AppearanceState<'r> {
     }
 }
 
-/// Eligible wardrobe mask after the exclusion filter: hirahira keeps every name except
-/// `clothDefault`, ordinary mode drops entries whose argument7 flag is set.
+/// Eligible wardrobe mask after the fit and exclusion filters: a garment that does not fit the body in force is left
+/// out, hirahira keeps every other name except `clothDefault`, ordinary mode drops entries whose argument7 flag is set.
 fn eligible(tables: &Tables<'_>, active: u32, hirahira: bool) -> u32 {
-    let mut mask = active;
+    let mut mask = active & tables.fitting;
     for (index, &(name, ordinary_exclusion)) in tables.wardrobe.iter().enumerate() {
         let excluded = if hirahira { name == "clothDefault" } else { ordinary_exclusion };
         if excluded {
@@ -264,8 +278,101 @@ pub(crate) fn change_clothing<'r>(
 
 #[cfg(test)]
 mod tests {
-    use super::{AppearanceState, Tables};
+    use super::{AppearanceState, Tables, change_clothing, choose_startup_clothing};
+    use crate::Rng;
+    use openosaka_content::save::{ItemKey, SavedItem};
+    use openosaka_content::{ModRules, RuleFile};
     use openosaka_rules::Ruleset;
+
+    /// The built-in rules followed by one mod's rule file.
+    fn modded(source: &str) -> Ruleset {
+        let file = RuleFile { name: "doll/rules.luau".to_owned(), source: source.to_owned() };
+        Ruleset::with_mods(&[ModRules { id: "doll".to_owned(), files: vec![file] }]).expect("the rules load")
+    }
+
+    /// A body mod that takes `clothDefault` and `clothPink`.
+    const DOLL: &str = r#"
+        data:extend { { type = "body", name = "mannequin" } }
+        data:modify { type = "garment", name = "clothDefault", body = "mannequin", node = "dollShirt",
+            pairs = { { "doll_top", "clothOrange.tga" } } }
+        data:modify { type = "garment", name = "clothPink", body = "mannequin", node = "dollDress",
+            pairs = { { "doll_skirt", "clothPink.tga" } } }
+    "#;
+
+    /// The garments `changeCloth` picks one after another with everything owned, and the draw that follows them.
+    fn selections(tables: &Tables<'_>, hirahira: bool) -> (Vec<String>, u16) {
+        let mut rng = Rng::new(7);
+        let picked = (0..64).map(|_| change_clothing(tables, |_| true, hirahira, None, &mut rng).to_owned()).collect();
+        (picked, rng.next_u15())
+    }
+
+    #[test]
+    fn a_garment_for_a_body_that_is_not_there_changes_no_draw() {
+        let extra = modded(
+            r#"data:extend {
+                { type = "item", name = "dollHat", class = "clothing", price = 1 },
+                { type = "garment", name = "dollHat", ordinary_excluded = false, alternative = 0, body = "mannequin" },
+            }"#,
+        );
+        let (stock, extra) = (Tables::of(Ruleset::builtin()), Tables::of(&extra));
+        for hirahira in [false, true] {
+            assert_eq!(selections(&extra, hirahira), selections(&stock, hirahira), "hirahira {hirahira}");
+        }
+    }
+
+    #[test]
+    fn only_the_garments_of_the_body_in_force_are_drawn_or_taken_by_name() {
+        let ruleset = modded(DOLL);
+        let tables = Tables::of(&ruleset);
+        for (hirahira, only) in [(false, "clothDefault"), (true, "clothPink")] {
+            let (picked, _) = selections(&tables, hirahira);
+            assert!(picked.iter().all(|name| name == only), "hirahira {hirahira}: {picked:?}");
+            // A name that does not fit draws as an ineligible one does.
+            let (mut asked, mut unasked) = (Rng::new(3), Rng::new(3));
+            assert_eq!(change_clothing(&tables, |_| true, hirahira, Some("swim"), &mut asked), only);
+            assert_eq!(change_clothing(&tables, |_| true, hirahira, None, &mut unasked), only);
+            assert_eq!(asked.next_u15(), unasked.next_u15(), "hirahira {hirahira}");
+        }
+    }
+
+    #[test]
+    fn a_declared_body_gets_its_garments_textures_and_no_others() {
+        let ruleset = modded(DOLL);
+        let tables = Tables::of(&ruleset);
+        let shown = |appearance: &AppearanceState<'_>, node: &str| {
+            appearance.node_gates().iter().find(|gate| gate.node == node).map(|gate| gate.gate)
+        };
+        let textures = |appearance: &AppearanceState<'_>| {
+            appearance.textures().iter().map(|pair| format!("{} {}", pair.material, pair.texture)).collect::<Vec<_>>()
+        };
+        let mut appearance = AppearanceState::new(&tables, "clothPink");
+        assert_eq!(textures(&appearance), ["doll_skirt clothPink.tga"]);
+        assert_eq!(shown(&appearance, "dollDress"), Some(1.0));
+        assert_eq!(shown(&appearance, "dollShirt"), Some(0.0));
+        assert_eq!(shown(&appearance, "katahimo"), Some(0.0), "the node of a garment that does not fit stays hidden");
+        assert_eq!(shown(&appearance, "osaka_clothStandard"), Some(0.0), "so does the one the body mod took over");
+
+        appearance.install(&tables, "clothDefault");
+        assert_eq!(textures(&appearance), ["doll_top clothOrange.tga"], "the dress leaves no texture behind");
+        let fallback = appearance.clone();
+
+        appearance.install(&tables, "swim");
+        assert_eq!(appearance, fallback, "a garment that does not fit looks as clothDefault");
+        assert_eq!(tables.texture_files().collect::<Vec<_>>(), ["clothOrange.tga", "clothPink.tga"]);
+    }
+
+    #[test]
+    fn an_owned_garment_that_does_not_fit_stays_in_the_save_and_is_not_worn() {
+        let ruleset = modded(DOLL);
+        let tables = Tables::of(&ruleset);
+        let saved = [SavedItem { key: ItemKey::Ansi(b"swim"), status: 1 }];
+        let items = crate::items::from_save(&tables, &saved);
+        assert!(items.saved_items().contains(&saved[0]));
+        assert!(!tables.is_offered("swim"));
+        for hirahira in [false, true] {
+            assert_eq!(choose_startup_clothing(&tables, &saved, hirahira, &mut Rng::new(1)), "clothDefault");
+        }
+    }
 
     #[test]
     fn every_clothing_receiver_can_be_selected_and_installed() {

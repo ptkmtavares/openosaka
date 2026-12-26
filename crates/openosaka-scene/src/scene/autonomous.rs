@@ -24,6 +24,7 @@ mod lights;
 mod observe;
 mod pass;
 mod prepare;
+mod secondary;
 mod shown;
 pub(super) mod speech;
 mod templates;
@@ -295,67 +296,6 @@ pub(crate) struct Gates {
 }
 
 impl<'source> AutonomousScene<'source> {
-    /// Applies the `secondary_physics` setting at any time: builds (or drops) the collider world from the current pose
-    /// and queue and the modern hair, so a change while running restarts their state (the garments' cost and solver too).
-    /// With it the shared modern solver drives the hair (and the dress); without it the original solvers run untouched.
-    /// Fails with a `SceneError` when a target of a base model's physics descriptor is missing. A collider a mod model's
-    /// descriptor names and the model lacks is skipped; the returned lines (`warning: <layer>/<model>: collider <what>
-    /// skipped: <reason>`, one per skipped collider, empty when off) are for the caller to print once per world it keeps, on
-    /// stderr (stdout belongs to the MCP server).
-    pub fn set_secondary_physics(&mut self, on: bool) -> Result<Vec<String>, SceneError> {
-        let mut lines = Vec::new();
-        self.secondary = if on {
-            let (world, skipped) = ColliderWorld::new(self.assets, &self.pose, &self.queue, self.osaka_asset)?;
-            lines = skipped.iter().map(ToString::to_string).collect();
-            let actor = &self.assets.assets[self.osaka_asset];
-            let clearance =
-                match openosaka_content::physics::effective(&actor.model).hair.and_then(|hair| hair.strand_radii) {
-                    Some(radii) => StrandClearance::from_radii(radii),
-                    None => {
-                        let clearance =
-                            derive_strand_clearance(self.assets, &self.pose, self.osaka_asset, self.hair_state.head)?;
-                        if clearance.is_empty() {
-                            // No strand carries a strip vertex: the hair would have no clearance at all.
-                            let reason =
-                                "no skinned hair vertex was found to derive the strand half-widths from".to_string();
-                            if actor.is_base() {
-                                return Err(contract(format!("hair: {reason}")));
-                            }
-                            lines.push(format!(
-                                "warning: {}/{}: hair strand radii are 0: {reason}",
-                                actor.layer, actor.name
-                            ));
-                        }
-                        clearance
-                    }
-                };
-            let hair = ModernHair::new(
-                &self.hair_state.hair,
-                self.hair_state.hair_rest_in_head,
-                clearance,
-                world.hair_face(&self.pose, self.hair_state.head),
-                world.reference_length(),
-            );
-            Some((world, hair))
-        } else {
-            None
-        };
-        if let Some(fan) = &mut self.hair_state.fan {
-            fan.restart();
-        }
-        for cloth in &mut self.garments.cloths {
-            cloth.solver.restart_modern();
-        }
-        Ok(lines)
-    }
-
-    /// The reference lengths of the collider world (the actor's) and of the hair, `None` while `secondary_physics` is off.
-    #[cfg(test)]
-    pub(super) fn reference_lengths(&self) -> Option<(f32, f32)> {
-        let (world, hair) = self.secondary.as_ref()?;
-        Some((world.reference_length(), hair.reference_length()))
-    }
-
     /// Read-only witness: per `HAIR_ANCHORS` root, whether it still carried the solver override when this update
     /// consumed its global (a cleared override renders the root from rest scalars).
     pub fn hair_override_at_consume(&self) -> [bool; 7] {
@@ -385,15 +325,6 @@ impl<'source> AutonomousScene<'source> {
         Ok(indices.map(|index| math::transform_position(points[index], &inverse).map(|value| value * scale)))
     }
 
-    /// Read-only witness: the skinned vertices of the actor's body mesh as `(position, normal)`, as of the last update,
-    /// and its triangles (indices into them), for measuring how far a garment is inside the body (empty while the secondary physics is off). Never changes the
-    /// simulation.
-    pub fn body_skin(&mut self) -> Result<BodyMesh, SceneError> {
-        let Some((world, _)) = self.secondary.as_mut() else { return Ok(BodyMesh::default()) };
-        world.refresh_skin(&mut self.pose, self.epoch)?;
-        Ok(world.body_skin())
-    }
-
     /// Read-only witness: the seven anchored roots (`HAIR_ANCHORS`) in the frame of the head, in world units like
     /// [`hair_guides_head_local`](Self::hair_guides_head_local): what the strands hang from.
     pub fn hair_roots_head_local(&self) -> Result<[Vec3; 7], SceneError> {
@@ -405,53 +336,6 @@ impl<'source> AutonomousScene<'source> {
     /// of the room). They fix the drawn strands, which only depend on guide directions.
     pub fn hair_guides_head_local(&self) -> Result<[Vec3; 9], SceneError> {
         self.hair_head_local(HAIR_GUIDES_OBSERVED, true)
-    }
-
-    /// How far the hair (guides and segment middles, with the strand's half-width) is inside the room and the body
-    /// shapes it collides with, as of the last update (`None` while `secondary_physics` is off). Never changes the
-    /// simulation.
-    pub fn hair_penetration(&mut self) -> Option<Penetration> {
-        let (world, hair) = self.secondary.as_mut()?;
-        Some(hair.penetration(&self.hair_state.hair, world))
-    }
-
-    /// How far each garment's loose points are inside the room and the body shapes of the dress, in scene order (`None`
-    /// while `secondary_physics` is off).
-    pub fn cloth_penetrations(&self) -> Option<Vec<Penetration>> {
-        let (world, _) = self.secondary.as_ref()?;
-        Some(self.garments.cloths.iter().map(|cloth| cloth.solver.penetration(world)).collect())
-    }
-
-    /// Per garment in scene order, the body capsules (bit `i` = the `i`-th capsule of the actor's descriptor) that hold a pinned
-    /// point of the garment at its first update; `None` for a garment that has not been updated yet (and the whole list while
-    /// `secondary_physics` is off). Which of them the garment does not collide with is up to the capsules' `meets`.
-    #[cfg(test)]
-    pub(crate) fn pin_exclusions(&self) -> Option<Vec<Option<u32>>> {
-        self.secondary.as_ref()?;
-        Some(self.garments.cloths.iter().map(|cloth| cloth.solver.pinned()).collect())
-    }
-
-    /// The bones whose skin the dress ignores (`None` while `secondary_physics` is off).
-    #[cfg(test)]
-    pub(crate) fn ignored_skin_bones(&self) -> Option<Vec<String>> {
-        let (world, _) = self.secondary.as_ref()?;
-        Some(world.ignored_skin_bones(&self.pose))
-    }
-
-    /// How many room volumes the collider world holds (`None` while `secondary_physics` is off).
-    pub fn secondary_volumes(&self) -> Option<usize> {
-        self.secondary.as_ref().map(|(world, _)| world.volume_count())
-    }
-
-    /// What each garment's modern stages cost so far, in cloth order (`None` while `secondary_physics` is off).
-    pub fn cloth_costs(&self) -> Option<Vec<GarmentCost>> {
-        self.secondary.as_ref()?;
-        Some(self.garments.cloths.iter().map(|cloth| cloth.solver.cost()).collect())
-    }
-
-    /// What the collider world did so far (`None` while `secondary_physics` is off).
-    pub fn secondary_stats(&self) -> Option<SecondaryStats> {
-        self.secondary.as_ref().map(|(world, _)| world.stats())
     }
 
     /// Multiplies the picture of the room by `fade` from the next prepared scene on: black is `[0.0; 3]`, and `None`
@@ -492,7 +376,9 @@ impl<'source> AutonomousScene<'source> {
         Ok(())
     }
 
-    /// Applies name-based wardrobe node gates and material texture assignments.
+    /// Applies name-based wardrobe node gates and material texture assignments. A node no source model has is skipped
+    /// while its gate hides it (0.0), as a replaced actor may lack a node of a garment that is not worn; a gate that
+    /// shows such a node is refused. A material no model has takes no texture.
     pub fn set_appearance(
         &mut self,
         node_gates: impl IntoIterator<Item = (&'source str, f32)>,
@@ -504,13 +390,15 @@ impl<'source> AutonomousScene<'source> {
                 let nodes: Vec<PoseNodeId> = (0..self.assets.source_asset_count())
                     .filter_map(|asset| self.pose.find_node(asset, stripped))
                     .collect();
-                if nodes.is_empty() {
-                    return Err(contract(format!("appearance node {stripped:?} is absent from source assets")));
-                }
                 self.appearance_nodes.truncate(slot);
                 self.appearance_nodes.push((name, nodes));
             }
-            for &node in &self.appearance_nodes[slot].1 {
+            let nodes = &self.appearance_nodes[slot].1;
+            if nodes.is_empty() && gate != 0.0 {
+                let stripped = strip_instance_suffix(name);
+                return Err(contract(format!("appearance node {stripped:?} is absent from source assets")));
+            }
+            for &node in nodes {
                 self.pose.set_render_gate(node, gate)?;
             }
         }
@@ -1013,6 +901,20 @@ mod tests {
         for (ticket, expected) in [(0, Some(0)), (1, Some(0)), (2, Some(0)), (3, Some(1)), (4, None)] {
             assert_eq!(variant_for_ticket([3, 4].into_iter(), ticket), expected, "ticket {ticket}");
         }
+    }
+
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn an_absent_appearance_node_is_skipped_while_hidden_and_refused_when_shown() {
+        let catalog = crate::scene::test_catalog();
+        let assets = SceneAssets::resolve(&crate::scene::test_store(), &catalog, catalog.autonomous_models()).unwrap();
+        let setup = SceneSetup::source();
+        let mut scene = AutonomousScene::new_with_wardrobe(&catalog, &assets, &setup).unwrap();
+        let node = "noSuchNode";
+        scene.set_appearance([(node, 0.0)], []).expect("a hidden node may be absent");
+        // The second call reads what the first one looked up.
+        let error = scene.set_appearance([(node, 1.0)], []).expect_err("a shown node must exist");
+        assert!(error.to_string().contains(node), "{error}");
     }
 
     #[test]

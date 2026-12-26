@@ -7,6 +7,7 @@
 - **Autonomous world** — `openosaka_runtime::Autonomous`, the simulation and scene advanced together by a pass.
 - **Base content** — The imported resources under `<content>/base`, available alone through `ContentStore::base_only`.
 - **BlendPlan** — A reusable interpolation plan for two compatible prepared scenes, owned by [`animation`](crates/openosaka-scene/src/animation.rs).
+- **Body** — The actor model as the wardrobe knows it: the game's own, or the one a mod's `body` prototype names, the last declared being in force. A garment fits while its `body` field matches ([`TableDefs::fits`](crates/openosaka-rules/src/tables.rs)).
 - **Body deviation** — The mean and maximum distances between corresponding presented and authoritative body joints, in world units; read with `Session::physics`.
 - **Body event** — `BodyEvent::Glide` marks a body still carried by a visual transition; `Authoritative` marks the authoritative pose. [Dress physics](crates/openosaka-scene/src/physics/cloth/modern.rs) uses this distinction for contact and reseeding.
 - **Body skin** — The skinned body mesh used by the dress collision layer, in addition to analytic body shapes; see [`physics/body_skin`](crates/openosaka-scene/src/physics/body_skin.rs).

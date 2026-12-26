@@ -58,10 +58,16 @@ pub struct Tables<'r> {
     pub(crate) wrappers: Vec<Binding<'r>>,
     /// The wardrobe in the original's registry order; the flag marks clothing excluded in ordinary mode.
     pub(crate) wardrobe: Vec<(&'r str, bool)>,
-    /// The body node variants.
+    /// The bit of each garment of the wardrobe that fits the body in force.
+    pub(crate) fitting: u32,
+    /// Whether a `body` is in force: the actor's model is not the game's body.
+    pub(crate) declared_body: bool,
+    /// The body node variants; on a declared body their textures are not set.
     pub(crate) alternatives: Vec<Alternative<'r>>,
     /// The install inputs of every garment.
     pub(crate) installs: Vec<Install<'r>>,
+    /// The nodes of the game's garments that no garment names any more, which a declared body keeps hidden.
+    pub(crate) unnamed_nodes: Vec<&'r str>,
     /// The actions that take Osaka out of the scene or bring her back.
     pub(crate) teleporting: Vec<&'r str>,
     /// The walk actions the mods add.
@@ -154,6 +160,26 @@ impl<'r> Tables<'r> {
                 Layer::OpenOsaka => hidden_entries.push(entry),
             }
         }
+        // Which garments fit is settled here, once: the body in force is part of the rules.
+        let declared_body = defs.body.is_some();
+        let fitting = defs
+            .garments
+            .iter()
+            .enumerate()
+            .filter(|(_, garment)| defs.fits(garment))
+            .fold(0, |mask, (index, _)| mask | 1 << index);
+        // A node no garment names is drawn at all times. A body mod that gives a garment of the game a node of its own
+        // leaves the game's one unnamed, so on a declared body the game's nodes stay gated.
+        let unnamed_nodes = if declared_body {
+            let stock = &Ruleset::builtin().tables().garments;
+            stock
+                .iter()
+                .filter_map(|garment| garment.node.as_deref())
+                .filter(|&node| !defs.garments.iter().any(|garment| garment.node.as_deref() == Some(node)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
             ruleset,
             receivers,
@@ -166,21 +192,32 @@ impl<'r> Tables<'r> {
             wrappers,
             mod_walks,
             wardrobe: defs.garments.iter().map(|garment| (garment.name.as_str(), garment.ordinary_excluded)).collect(),
+            fitting,
+            declared_body,
             alternatives: defs
                 .alternatives
                 .iter()
-                .map(|alternative| Alternative { node: &alternative.node, pairs: pairs(&alternative.pairs) })
+                .map(|alternative| Alternative {
+                    node: &alternative.node,
+                    pairs: if declared_body { Vec::new() } else { pairs(&alternative.pairs) },
+                })
                 .collect(),
             installs: defs
                 .garments
                 .iter()
-                .map(|garment| Install {
-                    key: &garment.name,
-                    node: garment.node.as_deref(),
-                    selected_alternative: garment.alternative,
-                    pairs: pairs(&garment.pairs),
+                .map(|garment| {
+                    let fits = defs.fits(garment);
+                    Install {
+                        key: &garment.name,
+                        fits,
+                        node: garment.node.as_deref(),
+                        selected_alternative: garment.alternative,
+                        // What is never installed is never loaded.
+                        pairs: if fits { pairs(&garment.pairs) } else { Vec::new() },
+                    }
                 })
                 .collect(),
+            unnamed_nodes,
             teleporting: defs
                 .actions
                 .iter()
@@ -218,6 +255,11 @@ impl<'r> Tables<'r> {
     /// Whether the shop offers the item `key`: a mod's item with `offered = false` is only given.
     pub fn is_offered(&self, key: &str) -> bool {
         !self.unoffered.contains(&key)
+    }
+
+    /// Whether the body in force can wear the item `key`: anything but a garment made for another body.
+    pub fn fits(&self, key: &str) -> bool {
+        self.installs.iter().all(|install| install.fits || install.key != key)
     }
 
     /// Whether she owns the item `key` when a game starts (`start` in its declaration). Source: the actor constructor,
@@ -302,7 +344,7 @@ impl<'r> Tables<'r> {
         &self.sound_cues
     }
 
-    /// Every texture filename in the install table, the alternatives' first; repeated names are retained.
+    /// Every texture filename an install can set, the alternatives' first; repeated names are retained.
     pub fn texture_files(&self) -> impl Iterator<Item = &'r str> + '_ {
         self.alternatives
             .iter()
