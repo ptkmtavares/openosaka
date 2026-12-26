@@ -1,0 +1,7 @@
+{ "period": 50, "base": "osakaStand01@0", "ease": "smooth",
+  "poses": { "lean": { "spine1": { "rx": 10 }, "head": { "rx": 12 } } },
+  "root": "her", "feet": "planted",
+  "body": [[0, "stand"], [36, "lean"]],
+  "hands": { "right": [[0, null], [40, { "place": "grip" }]] },
+  "nodes": { "osakaHandlingR": { "rx": 12.4, "ry": 7.5, "rz": -56.2 } },
+  "textures": { "osaka_face": { "face": 5 } } }

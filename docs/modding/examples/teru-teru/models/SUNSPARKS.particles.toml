@@ -1,0 +1,10 @@
+count = 60
+emit = 0.2
+lifetime = [0.9, 1.7]
+area = [10, 10, 10]
+spread = 130
+gravity = 60
+drag = 1.6
+size = [4, 8]
+colours = [[1, 0.9, 0.4], [1, 0.7, 0.2], [1, 1, 0.8]]
+seed = 5

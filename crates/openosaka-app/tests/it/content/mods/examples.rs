@@ -383,6 +383,40 @@ fn the_mannequin_example_installs_and_takes_her_place() {
     .expect("a world with the example");
 }
 
+/// The scene example installs as it is, without a warning, and plays through: the bell rings, her wish is one of the
+/// rules', and at the end nothing of the scene is left and she stands somewhere else.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_teru_teru_example_installs_and_plays() {
+    let env = Env::new("teru");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/modding/examples/teru-teru");
+    let report = env.add(&source).expect("the example installs");
+    assert!(report.build.warnings.is_empty(), "{:?}", report.build.warnings);
+    let store = env.store();
+    Session::with(&store, &SessionConfig::new(1), |session| {
+        let script = Command::ForceScript { script: "teru-teru:visit".into(), timing: Timing::Now };
+        session.command(script).expect("the example's script runs");
+        let (mut rings, mut said) = (0, Vec::new());
+        for _ in 0..1300 {
+            session.step(1)?;
+            for event in session.drain_events() {
+                rings += usize::from(
+                    matches!(event.kind, EventKind::ModSound { binding, .. } if binding == "teru-teru:ring"),
+                );
+            }
+            let speech = session.state().speech;
+            if speech != said.last().cloned() {
+                said.extend(speech);
+            }
+        }
+        assert_eq!(rings, 4, "three for the doll and one for the sun");
+        let [ask, answer] = &said[..] else { panic!("a wish and what she makes of it: {said:?}") };
+        assert_eq!(ask.replace("ask", "answer"), *answer);
+        Ok(())
+    })
+    .expect("a world with the example");
+}
+
 /// The behaviour example the guide ships as sources: its clips compile, it installs as the guide says, and its script
 /// puts the leaf on, makes the seal with the sound on its marker and ends with her looking around.
 #[test]

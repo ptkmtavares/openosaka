@@ -1,0 +1,61 @@
+# The golden bell of the song and the stool it waits on. The bell hangs from `goldBellHandling`, which goes into her hand
+# and back; its origin is the middle of the handle.
+[material.gold]
+colour = [1, 0.78, 0.2]
+emissive = [0.15, 0.1, 0]
+
+[material.wood]
+colour = [0.6, 0.4, 0.25]
+
+[[node]]
+name = "goldBellRoot"
+position = "stool"
+rotation = [0, 40, 0]
+
+  [[node.shape]]
+  kind = "cylinder"
+  radius = 15
+  height = 4
+  position = [0, 40.5, 0]
+  material = "wood"
+
+  [[node.shape]]
+  kind = "tube"
+  points = [[9, 0, 9], [6, 39.5, 6]]
+  radius = 2
+  segments = 8
+  material = "wood"
+
+  [[node.shape]]
+  kind = "tube"
+  points = [[-9, 0, 9], [-6, 39.5, 6]]
+  radius = 2
+  segments = 8
+  material = "wood"
+
+  [[node.shape]]
+  kind = "tube"
+  points = [[0, 0, -12], [0, 39.5, -8]]
+  radius = 2
+  segments = 8
+  material = "wood"
+
+[[node]]
+name = "goldBellInit"
+parent = "goldBellRoot"
+position = [0, 63.5, 0]
+
+[[node]]
+name = "goldBellHandling"
+parent = "goldBellInit"
+
+  [[node.shape]]
+  kind = "cylinder"
+  radius = 1.6
+  height = 14
+  material = "wood"
+
+  [[node.shape]]
+  kind = "lathe"
+  profile = [[0, -6], [4, -7], [6, -11], [7, -16], [10, -20], [8, -20], [0, -12]]
+  material = "gold"

@@ -2,8 +2,8 @@
 
 Five small example mods show how a mod looks. Four of them install; `invalid` is refused by design. A test run from a
 repository checkout generates them. One of them, the text-only `material-tweak`, is transcribed below so you can copy it.
-[`tanuki-leaf`](#tanuki-leaf) is a whole behaviour and [`mannequin`](#mannequin) a whole body, both with their sources in the
-repository.
+[`tanuki-leaf`](#tanuki-leaf) is a whole behaviour, [`teru-teru`](#teru-teru) a whole scene and [`mannequin`](#mannequin)
+a whole body, all with their sources in the repository.
 
 An end-to-end test of the project generates the examples by code from your imported base content (no Blender
 involved). The binary files of these five (GLB, PNG, WAV, zip) are not stored in the repository: the test writes them on demand.
@@ -122,6 +122,60 @@ The `position` and `rotation` of the accessory were set by looking at it from fo
 ```sh
 openosaka debug preview --item tanukiLeaf --out preview
 ```
+
+## `teru-teru`
+
+A teru teru bozu is a cloth doll hung at a window to ask for good weather, and an old song promises it a golden bell.
+Osaka has one that comes to life. Once a day at most, she rings the bell and asks it for something: a sunny day, a Sunday
+or takoyaki. The doll answers with the sun, at once. She walks away and thinks about it.
+
+It is a scene with a second character, a thing in her hand, light, sound, particles, a camera shot and speech. All of
+it is text except the sound of the bell. The folder is
+[`docs/modding/examples/teru-teru`](https://github.com/ptkmtavares/openosaka/tree/main/docs/modding/examples/teru-teru)
+in the repository, and it installs as it is:
+
+```sh
+cd docs/modding/examples/teru-teru
+openosaka mod add .
+```
+
+Watch it again and again in a window while you change it, or film it with its sound:
+
+```sh
+openosaka mod dev . --script teru-teru:visit
+openosaka debug record --script teru-teru:visit --out teru.mp4
+```
+
+| File | What it shows |
+|---|---|
+| `places.toml` | [The spots](Mod-Layout.md#places) that models, clips and rules share: where she stands, the doll, the stool, the sun and her wrist at the bell |
+| `models/TERUBOZU.shapes.toml` | [The doll](Shapes-and-Particles.md#shapes): a node to stand on, one that hops and one for the head |
+| `models/GOLDBELL.shapes.toml` | The stool and the bell, which hangs from a node that goes into her hand |
+| `models/TERUSUN.shapes.toml` | The sun, with [a light](Rules.md#lights) on a node of its own |
+| `models/SUNSPARKS.particles.toml` | [A burst](Shapes-and-Particles.md#bursts) of sparks |
+| `anims/*.json` | Six [clips](Animations.md#editing-a-clip-as-json) that follow one another. Each moves her and the doll together and starts on the pose the one before ends with |
+| `rules/teru.luau` | Props, actions with [events](Rules.md#events-of-an-action), the script, [a wish that is never the last one](Rules.md#a-pick-that-does-not-repeat) and an ending on [any spot of the floor](Rules.md#where-a-clip-plays-and-which-way-she-faces) |
+
+The clip where she rings the bell:
+
+```json
+{{#include examples/teru-teru/anims/teruRing.json}}
+```
+
+- Her hand starts at the place `grip`, where the clip before it leaves her wrist, and the `wrapper` action hangs the
+  bell from that hand as this clip begins. The stool stands so that the bell is already between her fingers there.
+- `osakaHandlingR` is the node in her hand that holds the bell. Its rotation keeps the bell upright while her arm
+  turns, and is the same at the end of one clip and the start of the next. The last clip takes it back to its rest.
+- `teruBob` and `teruHead` are the doll's, in the same file and on the same frames as her arm, so it hops to the bell.
+
+The rules:
+
+```lua
+{{#include examples/teru-teru/rules/teru.luau}}
+```
+
+`openosaka debug audit jumps --script teru-teru:visit --out jumps` found the bell jumping to the stool as she let it go,
+which is easy to miss at full speed. The one jump it still lists is the game's own turn as a walk begins.
 
 ## `mannequin`
 

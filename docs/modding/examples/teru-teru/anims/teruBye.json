@@ -1,0 +1,15 @@
+{ "period": 130, "base": "osakaStand01@0", "ease": "smooth",
+  "poses": {
+    "lean": { "spine1": { "rx": 10 }, "head": { "rx": 12 } },
+    "bow": { "spine1": { "rx": 26 }, "spine2": { "rx": 12 }, "head": { "rx": 10 } } },
+  "root": "her", "feet": "planted",
+  "body": [[0, "lean"], [26, "stand"], [40, "stand"], [60, "bow"], [80, "bow"], [100, "stand"]],
+  "hands": { "right": [[0, { "place": "grip" }], [26, null]] },
+  "nodes": {
+    "osakaHandlingR": { "rx": [[30, 12.4], [90, 3.6]], "ry": [[30, 7.5], [90, 101.5]], "rz": [[30, -56.2], [90, 29.8]] },
+    "teruBob": { "rx": [[44, 0], [62, 24], [80, 24], [96, 0]], "ty": [[100, 6], [110, 24, "out"]] },
+    "teruRoot": { "sx": [[106, 1], [120, 0.05, "in"]], "sy": [[106, 1], [120, 0.05, "in"]], "sz": [[106, 1], [120, 0.05, "in"]] },
+    "goldBellRoot": { "sx": [[112, 1], [126, 0.05, "in"]], "sy": [[112, 1], [126, 0.05, "in"]], "sz": [[112, 1], [126, 0.05, "in"]] },
+    "teruBozu_root": { "visible": [[0, 1], [120, 1], [120, 0]] },
+    "goldBell_root": { "visible": [[0, 1], [126, 1], [126, 0]] } },
+  "textures": { "osaka_face": { "face": [[0, 1], [44, 1], [44, 6], [96, 6], [96, 1]] } } }

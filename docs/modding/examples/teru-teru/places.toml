@@ -1,0 +1,20 @@
+# Where she stands, the doll beside her and the stool with the bell between them. The headings turn all of them half
+# towards the camera, so the player sees their faces while they look at each other.
+[her]
+position = [55, 0, 175]
+heading = 95
+
+[doll]
+position = [125, 0, 130]
+heading = 15
+
+[stool]
+position = [87, 0, 186]
+heading = 40
+
+# Her wrist as her fingers close on the handle of the bell.
+[grip]
+position = [78, 71, 185]
+
+[sun]
+position = [125, 150, 130]

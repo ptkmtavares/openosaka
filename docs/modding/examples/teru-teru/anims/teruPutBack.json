@@ -1,0 +1,13 @@
+{ "period": 60, "base": "osakaStand01@0", "ease": "smooth",
+  "poses": {
+    "lean": { "spine1": { "rx": 10 }, "head": { "rx": 12 } },
+    "wonder": { "spine1": { "rx": -6 }, "neck": { "rx": -8 }, "head": { "rx": -14 } } },
+  "root": "her", "feet": "planted",
+  "body": [[0, "wonder"], [50, "lean"]],
+  "hands": { "right": [[0, { "her": [-20, 84, 24] }], [50, { "place": "grip" }]] },
+  "nodes": {
+    "osakaHandlingR": { "rx": [[0, 16.5], [50, 12.4]], "ry": [[0, 2.2], [50, 7.5]], "rz": [[0, -19.4], [50, -56.2]] },
+    "teruSun": { "sx": [[0, 1], [40, 0.05, "in"]], "sy": [[0, 1], [40, 0.05, "in"]], "sz": [[0, 1], [40, 0.05, "in"]] },
+    "teruSunLight": { "sx": [[0, 1.6], [40, 0]] },
+    "teruSun_root": { "visible": [[0, 1], [40, 1], [40, 0]] } },
+  "textures": { "osaka_face": { "face": 1 } } }

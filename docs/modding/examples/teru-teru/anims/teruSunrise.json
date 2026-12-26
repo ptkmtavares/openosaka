@@ -1,0 +1,22 @@
+{ "period": 260, "base": "osakaStand01@0", "ease": "smooth",
+  "poses": {
+    "ask": { "spine1": { "rx": 8 }, "head": { "rx": 4, "rz": 8 } },
+    "wonder": { "spine1": { "rx": -6 }, "neck": { "rx": -8 }, "head": { "rx": -14 } } },
+  "root": "her", "feet": "planted",
+  "body": [[0, "ask"], [30, "ask"], [90, "wonder"], [260, "wonder"]],
+  "hands": { "right": [[0, { "her": [-22, 98, 28] }], [90, { "her": [-20, 84, 24] }]] },
+  "nodes": {
+    "osakaHandlingR": { "rx": [[0, -22], [90, 16.5]], "ry": [[0, 4], [90, 2.2]], "rz": [[0, 22], [90, -19.4]] },
+    "teruBob": { "ty": [[0, 6], [16, 2], [30, 26, "out"], [200, 24], [224, 6]] },
+    "teruHead": { "rx": [[16, 0], [30, -16], [200, -16], [224, 0]] },
+    "teruSun_root": { "visible": [[0, 0], [30, 0], [30, 1]] },
+    "teruSun": {
+      "visible": 1,
+      "ty": [[30, 62], [100, "sun.y", "out"]],
+      "sx": [[30, 0.05], [90, 0.8, "out"], [104, 1.2, "out"], [116, 1]],
+      "sy": [[30, 0.05], [90, 0.8, "out"], [104, 1.2, "out"], [116, 1]],
+      "sz": [[30, 0.05], [90, 0.8, "out"], [104, 1.2, "out"], [116, 1]] },
+    "teruRays": { "rz": [[0, 0], [260, 130, "linear"]] },
+    "teruSunLight": { "sx": [[30, 0], [100, 1.6]] } },
+  "effects": [{ "particles": "SUNSPARKS", "frame": 98, "at": "sun" }],
+  "textures": { "osaka_face": { "face": [[0, 1], [60, 1], [60, 4], [150, 4], [150, 1]] } } }
