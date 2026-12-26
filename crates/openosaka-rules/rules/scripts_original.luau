@@ -8,6 +8,14 @@
 -- `0x447e54`) push before the action name. The clip setter (`004031f0`) compares it with `last` and starts on the final
 -- frame. It is not `continue` (`0x50532c`), which only the walk paths push.
 
+-- A face the hidden content sometimes adds: `face` for `ms` milliseconds, `delay` milliseconds into the action queued next.
+-- Without it nothing is drawn, so the original's stream of draws stays its own.
+function maybe_face(a, chance, delay, face, ms)
+  if a.layer("openosaka") and a.draw() < chance then
+    a.emit("face", delay, face, ms)
+  end
+end
+
 -- `eat` and `furo` (body `0044a610`) leave through the door first ...
 function go_out(a)
   a.walk_to("doorOut00", "both")
@@ -46,12 +54,7 @@ end
 function kotatsu_in(a)
   a.walk(-100, 100, "before")
   a.walk_to("kotatsuIn00", "after")
-  if a.layer("openosaka") then
-    local d1 = a.draw()
-    if d1 < gates.kotatsu_purr then
-      a.emit("face", 2500, 10, 1500)
-    end
-  end
+  maybe_face(a, gates.kotatsu_purr, 2500, 10, 1500)
   a.cue("kotatsuIn00")
 end
 
@@ -118,22 +121,11 @@ data:extend {
 -- 00445eda..00446024: FCOMPS 0.7, TEST AH,1.
 data:extend {
   { type = "script", name = "senti", run = function(a)
-    local d1 = a.draw()
-    if d1 < f32(0.7) then
-      if a.layer("openosaka") then
-        local d2 = a.draw()
-        if d2 < gates.senti_gloom then
-          a.emit("face", 483, 12, 4000)
-        end
-      end
+    if a.draw() < f32(0.7) then
+      maybe_face(a, gates.senti_gloom, 483, 12, 4000)
       a.cue("senti00")
     else
-      if a.layer("openosaka") then
-        local d3 = a.draw()
-        if d3 < gates.senti_gloom then
-          a.emit("face", 2150, 12, 3750)
-        end
-      end
+      maybe_face(a, gates.senti_gloom, 2150, 12, 3750)
       a.cue("senti01")
     end
     a.emit("wait", "3000t")
@@ -144,22 +136,11 @@ data:extend {
 data:extend {
   { type = "script", name = "dance", run = function(a)
     a.walk_drawn("both")
-    local d1 = a.draw()
-    if d1 < gates.dance_monkey then
-      if a.layer("openosaka") then
-        local d2 = a.draw()
-        if d2 < gates.gesture_purr then
-          a.emit("face", 0, 10, 10000)
-        end
-      end
+    if a.draw() < gates.dance_monkey then
+      maybe_face(a, gates.gesture_purr, 0, 10, 10000)
       a.emit("monkey", "10000t")
     else
-      if a.layer("openosaka") then
-        local d3 = a.draw()
-        if d3 < gates.gesture_purr then
-          a.emit("face", 0, 10, 10000)
-        end
-      end
+      maybe_face(a, gates.gesture_purr, 0, 10, 10000)
       a.rolled("teijin00", 3, 0)
     end
     a.emit("stand", "5000t")
@@ -172,8 +153,7 @@ data:extend {
     a.walk_drawn("both")
     a.cue("box00")
     a.emit("box02", "10")
-    local d1 = a.draw()
-    if d1 < f32(0.1) then
+    if a.draw() < f32(0.1) then
       a.cue("box03")
       a.emit("box02", "3")
     else
@@ -187,8 +167,8 @@ data:extend {
   { type = "script", name = "roll", effect = "roll", run = function(a)
     a.walk_to("roll00", "both")
     a.cue("roll00")
-    local d1 = a.draw()
-    if d1 < f32(0.4) then
+    local draw = a.draw()
+    if draw < f32(0.4) then
       a.emit("wait", "20000t")
       a.cue("roll01")
       a.emit("wait", "5000t")
@@ -197,7 +177,7 @@ data:extend {
       a.cue("roll04")
       a.emit("wait", "5000t")
       a.cue("roll05")
-    elseif d1 < f32(0.8) then
+    elseif draw < f32(0.8) then
       a.emit("wait", "5000t")
       a.cue("roll01")
       a.emit("wait", "30000t")
@@ -221,18 +201,11 @@ data:extend {
 -- nothing. Source: `0044733d`.
 data:extend {
   { type = "script", name = "chair", run = function(a)
-    local d1 = a.draw()
-    if d1 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.walk_to("chairDown00", "both")
       a.cue("chairDown00")
-      local d2 = a.draw()
-      if d2 < f32(0.5) then
-        if a.layer("openosaka") then
-          local d3 = a.draw()
-          if d3 < gates.desk_chair_gloom then
-            a.emit("face", 0, 12, 6000)
-          end
-        end
+      if a.draw() < f32(0.5) then
+        maybe_face(a, gates.desk_chair_gloom, 0, 12, 6000)
         a.cue("chair02")
         a.emit("chair04", 3)
         a.cue("chair03")
@@ -245,22 +218,12 @@ data:extend {
       a.walk_to("chairRideOn00", "both")
       a.cue("chairRideOn00")
       a.cue("chairRide00")
-      local d4 = a.draw()
-      if d4 < f32(0.5) then
+      local draw = a.draw()
+      if draw < f32(0.5) then
         a.cue("chairRide00")
-      elseif d4 < f32(0.7) then
-        if a.layer("openosaka") then
-          local d5 = a.draw()
-          if d5 < gates.chair_fall_face then
-            a.emit("face", 9667, 4, 1833)
-          end
-        end
-        if a.layer("openosaka") then
-          local d6 = a.draw()
-          if d6 < gates.chair_floor_face then
-            a.emit("face", 11500, 12, 3000)
-          end
-        end
+      elseif draw < f32(0.7) then
+        maybe_face(a, gates.chair_fall_face, 9667, 4, 1833)
+        maybe_face(a, gates.chair_floor_face, 11500, 12, 3000)
         a.cue("chairRide01")
       end
       a.cue("chairRideOff00")
@@ -284,23 +247,19 @@ data:extend {
     a.emit("wait", "4000t")
     a.cue("furo00")
     a.emit("wait", "3000t")
-    local d1 = a.draw()
-    if d1 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.cue("furo01")
     end
     a.emit("wait", "5000t")
-    local d2 = a.draw()
-    if d2 < f32(0.8) then
+    if a.draw() < f32(0.8) then
       a.cue("furo02")
     end
     a.emit("wait", "1000t")
-    local d3 = a.draw()
-    if d3 < f32(0.1) then
+    if a.draw() < f32(0.1) then
       a.cue("furo03")
     end
     a.emit("wait", "5000t")
-    local d4 = a.draw()
-    if d4 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.cue("furo00")
     end
     a.emit("wait", "3000t")
@@ -311,16 +270,10 @@ data:extend {
 -- Key 0x50bed0 (punchingBag); body from 00447644; FCOMPS 0.5 with TEST AH,1.
 data:extend {
   { type = "script", name = "punchingBag", run = function(a)
-    local d1 = a.draw()
-    if d1 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.walk_to("punchingBagP03", "both")
       a.cue("punchingBagP03")
-      if a.layer("openosaka") then
-        local d2 = a.draw()
-        if d2 < gates.proud_purr then
-          a.emit("face", 2000, 10, 8000)
-        end
-      end
+      maybe_face(a, gates.proud_purr, 2000, 10, 8000)
       a.cue("punchingBag03")
       a.emit("wait", "20000t")
       a.emit("punchingBag03", "last")
@@ -342,8 +295,7 @@ data:extend {
     a.cue("bodyBladeHandle01")
     a.cue("bodyBladeHandleL01")
     a.walk(250, 100, "both")
-    local d1 = a.draw()
-    if d1 >= gates.body_blade_extra then
+    if a.draw() >= gates.body_blade_extra then
       a.cue("bodyBlade00")
       a.cue("bodyBlade01")
       a.walk(0, 200, "both")
@@ -354,12 +306,7 @@ data:extend {
       a.emit("bodyBlade03", -200, -100)
       a.emit("bodyBlade03", -200, 250)
       a.emit("bodyBlade03", 250, 100)
-      if a.layer("openosaka") then
-        local d2 = a.draw()
-        if d2 < gates.proud_purr then
-          a.emit("face", 6000, 10, 4000)
-        end
-      end
+      maybe_face(a, gates.proud_purr, 6000, 10, 4000)
       a.cue("bodyBlade04")
     end
     a.walk_to("bodyBladeReleaseP00", "both")
@@ -375,26 +322,15 @@ data:extend {
     a.cue("lightSaberHandle00")
     a.cue("lightSaberHandleL00")
     a.walk(200, 200, "both")
-    if a.layer("openosaka") then
-      local d1 = a.draw()
-      if d1 < gates.light_saber_startle then
-        a.emit("face", 3000, 4, 1500)
-      end
-    end
+    maybe_face(a, gates.light_saber_startle, 3000, 4, 1500)
     a.cue("lightSaber00")
-    if a.layer("openosaka") then
-      local d2 = a.draw()
-      if d2 < gates.proud_purr then
-        a.emit("face", 0, 10, 750)
-      end
-    end
+    maybe_face(a, gates.proud_purr, 0, 10, 750)
     a.emit("lightSaber01", "10")
     a.emit("blend", 0, 15)
     a.cue("lightSaber02")
     a.emit("wait", "10000t")
     a.emit("lightSaber02", "last")
-    local d3 = a.draw()
-    if d3 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.walk(-100, 200, "both")
       a.cue("lightSaber02")
       a.emit("wait", "5000t")
@@ -414,8 +350,7 @@ data:extend {
     a.emit("bodyVibrator00", "10")
     a.emit("bodyVibrator01", "20")
     a.emit("bodyVibrator00", "10")
-    local d1 = a.draw()
-    if d1 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.emit("bodyVibrator01", "10")
     end
     a.cue("bodyVibratorOff00")
@@ -464,56 +399,18 @@ data:extend {
     a.walk_to("teleporterHandle00", "both")
     a.cue("teleporterHandle00")
     a.cue("teleporterHandleL00")
-    local d1 = a.draw()
-    if d1 >= f32(0.7) then
+    if a.draw() >= f32(0.7) then
       a.walk_to("teleporter01", "both")
-      if a.layer("openosaka") then
-        local d2 = a.draw()
-        if d2 < gates.teleport_startle then
-          a.emit("face", 3150, 4, 1000)
-        end
-      end
-      if a.layer("openosaka") then
-        local d3 = a.draw()
-        if d3 < gates.teleport_startle then
-          a.emit("face", 6233, 4, 1000)
-        end
-      end
-      if a.layer("openosaka") then
-        local d4 = a.draw()
-        if d4 < gates.teleport_startle then
-          a.emit("face", 8817, 4, 1000)
-        end
-      end
-      if a.layer("openosaka") then
-        local d5 = a.draw()
-        if d5 < gates.teleport_startle then
-          a.emit("face", 11983, 4, 1000)
-        end
-      end
-      if a.layer("openosaka") then
-        local d6 = a.draw()
-        if d6 < gates.teleport_startle then
-          a.emit("face", 19650, 4, 1000)
-        end
+      for _, delay in ipairs({ 3150, 6233, 8817, 11983, 19650 }) do
+        maybe_face(a, gates.teleport_startle, delay, 4, 1000)
       end
       a.cue("teleporter01")
     else
       a.walk_to("teleporter00", "both")
-      if a.layer("openosaka") then
-        local d7 = a.draw()
-        if d7 < gates.teleport_startle then
-          a.emit("face", 3150, 4, 1000)
-        end
-      end
+      maybe_face(a, gates.teleport_startle, 3150, 4, 1000)
       a.cue("teleporter00")
       a.walk_to("teleporter00", "both")
-      if a.layer("openosaka") then
-        local d8 = a.draw()
-        if d8 < gates.teleport_startle then
-          a.emit("face", 3150, 4, 1000)
-        end
-      end
+      maybe_face(a, gates.teleport_startle, 3150, 4, 1000)
       a.cue("teleporter00")
       a.walk_to("teleporter02", "both")
       a.cue("teleporter02")
@@ -532,8 +429,7 @@ data:extend {
     a.walk_to("senpukiOn00", "both")
     a.cue("senpukiOn00")
     a.cue("senpuki00")
-    local d1 = a.draw()
-    if d1 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.cue("senpuki01")
     end
     a.cue("senpukiOff00")
@@ -550,8 +446,7 @@ data:extend {
     a.cue("milk00")
     a.cue("milk01")
     a.cue("milk01")
-    local d1 = a.draw()
-    if d1 >= f32(0.5) then
+    if a.draw() >= f32(0.5) then
       a.cue("milk02")
     else
       a.emit("wait", "2000t")
@@ -570,25 +465,14 @@ data:extend {
     reizouko_open(a)
     a.cue("iceCreamHandle00")
     reizouko_sit(a)
-    if a.layer("openosaka") then
-      local d1 = a.draw()
-      if d1 < gates.ice_cream_purr then
-        a.emit("face", 0, 10, 5500)
-      end
-    end
+    maybe_face(a, gates.ice_cream_purr, 0, 10, 5500)
     a.cue("iceCream00")
     a.cue("iceCream02")
-    if a.layer("openosaka") then
-      local d2 = a.draw()
-      if d2 < gates.ice_cream_freeze then
-        a.emit("face", 0, 12, 2000)
-      end
-    end
+    maybe_face(a, gates.ice_cream_freeze, 0, 12, 2000)
     a.cue("iceCream02")
     a.emit("wait", "3000t")
     a.cue("iceCream02")
-    local d3 = a.draw()
-    if d3 < gates.ice_cream_extra then
+    if a.draw() < gates.ice_cream_extra then
       a.cue("iceCream02")
     end
     a.cue("iceCreamRelease00")
@@ -612,21 +496,18 @@ data:extend {
     a.cue("doorIn00")
     a.emit("roomOut", "out2")
     a.emit("roomOut", "in")
-    local d1 = a.draw()
-    if d1 >= gates.otama_variant then
+    if a.draw() >= gates.otama_variant then
       a.cue("otama01")
     else
       a.cue("otama00")
     end
-    local d2 = a.draw()
-    if d2 >= gates.otama_variant then
+    if a.draw() >= gates.otama_variant then
       a.cue("otama01")
     else
       a.cue("otama00")
     end
     a.emit("wait", "3000t")
-    local d3 = a.draw()
-    if d3 >= gates.otama_third then
+    if a.draw() >= gates.otama_third then
       a.cue("otama01")
     else
       a.cue("otama00")
@@ -646,8 +527,7 @@ data:extend {
 -- Key 0x50be38 (segway): one literal 0.9 draw selects the segwayOn01 or segwayOn00 body; both share the tail.
 data:extend {
   { type = "script", name = "segway", run = function(a)
-    local d1 = a.draw()
-    if d1 >= f32(0.9) then
+    if a.draw() >= f32(0.9) then
       a.walk_to("segwayOn01", "both")
       a.cue("segwayOn01")
       a.cue("segwayOnL01")
@@ -664,8 +544,7 @@ data:extend {
       a.cue("segwayOnL00")
       a.cue("segwayOnLL00")
       a.emit("blend", 0, 30)
-      local d2 = a.draw()
-      if d2 >= f32(0.7) then
+      if a.draw() >= f32(0.7) then
         a.emit("segway01", 0, 200)
         a.cue("segway04")
       else
@@ -702,19 +581,19 @@ data:extend {
 data:extend {
   { type = "script", name = "kotatsu", effect = "relax", run = function(a)
     kotatsu_in(a)
-    local d1 = a.draw()
-    if d1 < f32(0.1) then
+    local draw = a.draw()
+    if draw < f32(0.1) then
       if a.layer("openosaka") then
         a.cue("kotatsu00")
         a.emit("wait", "8000t")
       else
         a.emit("wait", "15000t")
       end
-    elseif d1 < f32(0.5) then
+    elseif draw < f32(0.5) then
       a.cue("kotatsu03")
       a.emit("kotatsu04", "10000t")
       a.cue("kotatsu05")
-    elseif d1 < f32(0.8) then
+    elseif draw < f32(0.8) then
       a.cue("kotatsu06")
       if a.layer("openosaka") then
         a.cue("kotatsu08")
@@ -726,12 +605,7 @@ data:extend {
       else
         a.emit("wait", "15000t")
       end
-      if a.layer("openosaka") then
-        local d2 = a.draw()
-        if d2 < gates.kotatsu_purr then
-          a.emit("face", 10000, 10, 5000)
-        end
-      end
+      maybe_face(a, gates.kotatsu_purr, 10000, 10, 5000)
       a.cue("kotatsu07")
     else
       a.emit("wait", "10000t")
@@ -749,20 +623,14 @@ data:extend {
   { type = "script", name = "papaMakura", effect = "relax", run = function(a)
     kotatsu_in(a)
     a.cue("papaMakura00")
-    local d1 = a.draw()
-    if d1 < f32(0.5) then
+    if a.draw() < f32(0.5) then
       a.cue("papaMakura01")
     else
       a.cue("papaMakura03")
     end
     a.emit("wait", "5000t")
     a.emit("papaMakura02", "30000t")
-    if a.layer("openosaka") then
-      local d2 = a.draw()
-      if d2 < gates.papa_makura_purr then
-        a.emit("face", 1667, 10, 6000)
-      end
-    end
+    maybe_face(a, gates.papa_makura_purr, 1667, 10, 6000)
     a.cue("papaMakura04")
     kotatsu_out(a)
   end },
@@ -789,12 +657,7 @@ data:extend {
     end
     a.cue("tvBroken00")
     a.emit("wait", "13000t")
-    if a.layer("openosaka") then
-      local d1 = a.draw()
-      if d1 < gates.tv_new_purr then
-        a.emit("face", 5000, 10, 5500)
-      end
-    end
+    maybe_face(a, gates.tv_new_purr, 5000, 10, 5500)
     a.cue("tvNew00")
   end },
 }
@@ -804,8 +667,7 @@ data:extend {
   { type = "script", name = "change", effect = "change", run = function(a)
     kitchen_in(a)
     if a.in_nightwear then
-      local d1 = a.draw()
-      if d1 < f32(0.8) then
+      if a.draw() < f32(0.8) then
         a.emit("changeAcce", "select")
       end
       a.cue("changeCloth")
@@ -823,32 +685,16 @@ data:extend {
 -- usual. Source: frame 135 of `osakaSleepIn00` and frame 0 of `osakaSleepOut00` are the same pose.
 data:extend {
   { type = "script", name = "sleep", effect = "sleep", run = function(a)
-    if a.layer("openosaka") then
-      local d1 = a.draw()
-      if d1 < gates.bed_hesitate then
-        a.walk_to("sleepIn", "both")
-        a.emit("blend", 0, 40)
-        a.emit("sleepIn", "2250t")
-        a.cue("sleepOut")
-        a.walk_drawn("before")
-        if a.layer("openosaka") then
-          local d2 = a.draw()
-          if d2 < gates.bed_gloom then
-            a.emit("face", 0, 12, 2000)
-          end
-        end
-        a.emit("stand", "2000t")
-        bed_in(a)
-      else
-        a.walk_to("sleepIn", "both")
-        a.emit("blend", 0, 40)
-        a.cue("sleepIn")
-      end
-    else
+    if a.layer("openosaka") and a.draw() < gates.bed_hesitate then
       a.walk_to("sleepIn", "both")
       a.emit("blend", 0, 40)
-      a.cue("sleepIn")
+      a.emit("sleepIn", "2250t")
+      a.cue("sleepOut")
+      a.walk_drawn("before")
+      maybe_face(a, gates.bed_gloom, 0, 12, 2000)
+      a.emit("stand", "2000t")
     end
+    bed_in(a)
   end },
 }
 
@@ -889,12 +735,12 @@ data:extend {
   { type = "script", name = "sleepingmove", run = function(a)
     a.emit("sleep", "5000t")
     a.cue("sleep01")
-    local d1 = a.draw()
-    if d1 < gates.sleep_up then
+    local draw = a.draw()
+    if draw < gates.sleep_up then
       a.cue("sleepUp00")
       a.emit("wait", "10000t")
       a.cue("sleepUp01")
-    elseif d1 >= gates.sleep_special then
+    elseif draw >= gates.sleep_special then
       a.emit("sleep04", 5)
     else
       a.cue("sleep03")
@@ -963,22 +809,17 @@ data:extend {
     a.walk_to("congaOn00", "both")
     a.cue("congaOn00")
     a.cue("conga00")
-    local d1 = a.draw()
-    if d1 < gates.conga_02 then
+    local draw = a.draw()
+    if draw < gates.conga_02 then
       a.rolled("conga02", 4, 10)
-    elseif d1 < gates.conga_05 then
+    elseif draw < gates.conga_05 then
       a.rolled("conga05", 2, 2)
       a.rolled("conga01", 4, 7)
     else
       a.rolled("conga05", 4, 7)
     end
     a.cue("conga06")
-    if a.layer("openosaka") then
-      local d2 = a.draw()
-      if d2 < gates.proud_purr then
-        a.emit("face", 0, 10, 2333)
-      end
-    end
+    maybe_face(a, gates.proud_purr, 0, 10, 2333)
     a.cue("conga03")
     a.cue("congaOff00")
   end },

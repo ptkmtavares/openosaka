@@ -5,12 +5,7 @@
 -- none of their sounds play.
 data:extend {
   { type = "script", name = "doorbell", effect = "doorbell", run = function(a)
-    if a.layer("openosaka") then
-      local d1 = a.draw()
-      if d1 < gates.doorbell_startle then
-        a.emit("face", 0, 4, 1500)
-      end
-    end
+    maybe_face(a, gates.doorbell_startle, 0, 4, 1500)
     a.emit("stand", "1500t")
     go_out(a)
     a.emit("wait", "6000t")
