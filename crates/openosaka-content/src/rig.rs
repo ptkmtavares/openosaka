@@ -144,8 +144,8 @@ impl RigPatch {
 
 /// Applies a rig patch to `model`: first the `[[node]]` entries, then the `[[joint]]` and the `[[mesh]]` entries in file
 /// order, so an entry can name a node that an earlier one added. A new mesh is empty until a mesh patch fills it
-/// ([`RigPatch::check_filled`]). Every joint whose global rest changed keeps its skin where it was, and a new joint
-/// binds at its rest.
+/// ([`RigPatch::check_filled`]). A joint that moved leaves its skin where it was, a node that is no joint takes the skin
+/// of the joints below it along, and a new joint binds at its rest.
 ///
 /// Returns the names of the model's own nodes whose rest position changed: a clip that writes the position of one puts
 /// it back.
@@ -170,7 +170,7 @@ pub fn apply_rig_patch(model: &mut ModelAsset, rig: &RigPatch) -> Result<Vec<Str
     for (mesh_index, mesh) in (model.meshes.len()..).zip(&rig.meshes) {
         work.add_mesh(mesh, default_parent, mesh_index)?;
     }
-    work.rebind(&before)?;
+    work.rebind(&before, &model.transforms)?;
     let physics = rig.physics.as_ref().map(|blocks| physics::inherited(model).patched(blocks, PHYSICS)).transpose()?;
 
     let Skeleton { nodes, transforms, roots, .. } = work;
@@ -340,8 +340,10 @@ impl<'a> Skeleton<'a> {
     }
 
     /// Gives every joint whose global rest differs from `before` (the rest the model had, by node) its new bind, and
-    /// every new joint its first one.
-    fn rebind(&mut self, before: &[Mat4]) -> Result<()> {
+    /// every new joint its first one. The skin of a joint goes along with the nearest node above it that is no joint and
+    /// that the patch changed from `rests`, the transforms the model had: her hats, the skinned ones too, move with the
+    /// node that carries them.
+    fn rebind(&mut self, before: &[Mat4], rests: &[TransformNode]) -> Result<()> {
         let after = rest_globals(&self.nodes, &self.transforms);
         for (at, (node, global)) in self.nodes.iter().zip(&after).enumerate() {
             let NodeReference::Transform(transform) = node.reference else { continue };
@@ -359,7 +361,14 @@ impl<'a> Skeleton<'a> {
             };
             let inverse = math::inverse(global).map_err(|_| unusable())?;
             let bind = match old {
-                Some(old) => math::multiply(&math::multiply(&math::bind_matrix(&tail), old), &inverse),
+                Some(old) => {
+                    let mut skin = math::multiply(&math::bind_matrix(&tail), old);
+                    if let Some(carrier) = self.changed_carrier(at, rests) {
+                        let undone = math::inverse(&before[carrier]).map_err(|_| unusable())?;
+                        skin = math::multiply(&math::multiply(&skin, &undone), &after[carrier]);
+                    }
+                    math::multiply(&skin, &inverse)
+                }
                 None => inverse,
             };
             if !bind.iter().all(|value| value.is_finite()) {
@@ -368,6 +377,15 @@ impl<'a> Skeleton<'a> {
             self.transforms[transform].bind_tail = Some(bind_tail(&bind));
         }
         Ok(())
+    }
+
+    /// The nearest node above `at` that is no joint and whose own rest differs from the one it has in `rests`.
+    fn changed_carrier(&self, at: usize, rests: &[TransformNode]) -> Option<usize> {
+        std::iter::successors(self.nodes[at].parent, |&above| self.nodes[above].parent).find(|&above| {
+            let NodeReference::Transform(index) = self.nodes[above].reference else { return false };
+            let transform = &self.transforms[index];
+            transform.bind_tail.is_none() && rests.get(index).is_some_and(|rest| rest.scalars != transform.scalars)
+        })
     }
 }
 

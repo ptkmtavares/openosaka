@@ -14,7 +14,7 @@ type Point = [f32; 3];
 type Row = (&'static str, Option<usize>, Point, f32, Point, bool);
 
 /// `osakaRoot` and the node above it stay put, as the game places them.
-const SKELETON: [Row; 8] = [
+const SKELETON: [Row; 9] = [
     ("osaka2002", None, [0.0, 0.0, 0.0], 0.0, [1.0, 1.0, 1.0], false),
     ("osakaRoot", Some(0), [0.0, 0.0, 0.0], 0.0, [1.0, 1.0, 1.0], false),
     ("hips", Some(1), [0.2, 1.0, -0.1], 0.5, [2.0, 1.5, 1.0], true),
@@ -23,7 +23,9 @@ const SKELETON: [Row; 8] = [
     ("leg", Some(1), [-0.6, 0.2, 0.0], -0.2, [1.0, 1.0, 1.0], true),
     ("hat", Some(2), [0.0, 2.0, 0.0], 0.0, [0.5, 0.5, 0.5], false),
     ("body", Some(0), [0.0, 0.0, 0.0], 0.0, [1.0, 1.0, 1.0], false),
+    ("plume", Some(6), [0.3, 0.5, 0.0], 0.2, [1.0, 1.0, 1.0], true),
 ];
+/// The joints of the body: `plume` is one too, but the hat, which is none, carries it.
 const JOINTS: [&str; 4] = ["hips", "arm", "hand", "leg"];
 const VERTICES: [Point; 3] = [[0.0, 0.0, 0.0], [1.5, -0.5, 0.25], [-2.0, 3.0, 1.0]];
 
@@ -173,7 +175,7 @@ fn model() -> ModelAsset {
     let shape = model.nodes.len();
     model.nodes.push(mesh_node("bodyShape", body, 0));
     model.nodes[body].children.push(shape);
-    for name in JOINTS {
+    for (name, ..) in SKELETON.into_iter().filter(|&(.., joint)| joint) {
         let tail = inverse_rest(&model, name);
         let index = node_index(&model, name);
         model.transforms[index].bind_tail = Some(tail);
@@ -217,6 +219,27 @@ fn a_moved_joint_keeps_the_skin_bound_to_it_and_below_it() {
     let shown = RigPatch::parse("[[node]]\nname = \"hat\"\nhidden = false\n").expect("rig");
     assert!(apply_rig_patch(&mut after, &shown).expect("apply").is_empty());
     assert_eq!(transform_of(&after, "hat").attribute, 1, "hidden = false shows it again");
+}
+
+#[test]
+fn a_node_that_is_no_joint_takes_the_skin_of_the_joints_below_it_along() {
+    let before = model();
+    let hat =
+        "[[node]]\nname = \"hat\"\nposition = [0.4, 1.0, 0.2]\nrotation = [0.0, 0.0, 0.7]\nscale = [2.0, 1.5, 1.0]\n";
+    let arm = "[[node]]\nname = \"arm\"\nposition = [2.0, -1.0, 0.5]\n";
+    let plume = "[[node]]\nname = \"plume\"\nposition = [1.0, 0.0, 0.0]\n";
+    // The hat's parent did not move, so its skin goes from the hat's old place to its new one, whatever its joint does.
+    for (case, rig) in [("the hat", hat.to_owned()), ("the hat, the plume and the arm", [hat, plume, arm].concat())] {
+        let mut after = before.clone();
+        apply_rig_patch(&mut after, &RigPatch::parse(&rig).expect("rig")).expect("apply");
+        for v in VERTICES {
+            let on_hat = chain(&before, "hat").iter().rev().fold(v, |p, scalars| down(scalars, p));
+            assert_close(skinned(&after, "plume", v), to_world(&after, "hat", on_hat), case);
+            for name in JOINTS {
+                assert_close(skinned(&after, name, v), v, case);
+            }
+        }
+    }
 }
 
 #[test]

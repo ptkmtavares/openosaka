@@ -98,9 +98,13 @@ model has.
 | `scale` | three numbers, above zero | The rest scale. |
 | `hidden` | true or false | `true`: this node and what is under it is not drawn at rest. A clip or a rule that shows the node shows it. `false` draws a node the model hides. |
 
-Moving, turning or scaling a node does not move the skin that is bound at rest: every joint at and below it gets a new
+Moving, turning or scaling a joint does not move the skin that is bound at rest: every joint at and below it gets a new
 inverse bind. When she moves, the skin turns about the new place of the joint. Meshes that are not skinned move with
-their node, so moving `headAcce` moves her hats, all but the skinned `capNeneko`.
+their node.
+
+A node the listing does not mark `[joint]` carries what is below it, skinned meshes included: moving or scaling
+`headAcce` takes all her hats along, and `hairBone` the hair weighted to the guides. For a mesh patch that weights a mesh to joints
+below such a node, write the vertices where they are before the rig patch moves the node.
 
 Some names are mesh nodes, marked `[mesh]` in the listing. An entry cannot name one; name the node above it, for
 example `osaka2003E` for her body and `osaka2003EHair` for her hair. Her skinned body and hair hang under those nodes,

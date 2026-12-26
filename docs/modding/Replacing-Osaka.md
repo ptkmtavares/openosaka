@@ -55,7 +55,7 @@ Weight each vertex to the joints beside it. The game reads four weights per vert
 - **Feet.** The soles belong at y = 0 at rest. A shoe that ends where `ashiL2` starts needs no weight on it.
 - **Neck.** Weight the chin to `head` alone. One that shares `neck` stretches at every nod.
 - **Head.** Her hats, ears and glasses are made for her head. If yours has another size, move and scale `headAcce`, which
-  carries them, in the rig patch. `capNeneko`, a skinned cap, is the exception: it stays where it is.
+  carries them, in the rig patch.
 
 Leave the material names of the game out of your mesh. The game's clothes set images on `osaka2003E_m0` and its neighbours,
 and those images are drawn for her.
