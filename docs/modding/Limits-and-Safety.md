@@ -85,8 +85,8 @@ Treat `.built/` as the game's own data: do not edit it by hand. Edit the source 
   that fails only when it is called (a fact it misreads, a gate another rule removed) makes the game start again without
   the mod whose rule file the error names. See [Rules](Rules.md).
 - That a shader compiles or runs fast enough on a card. See [Shaders](#shaders).
-- That a skinned garment or an actor animation exported from Blender comes out right. Neither has been tried from a real
-  Blender export; a static rigid model has ([Blender-Guide](Blender-Guide.md)).
+- That a file from another modelling tool, or from a Blender other than 5.3.1, comes out right. The
+  [Blender guide](Blender-Guide.md) lists what was taken from that version to the game.
 - That a corrupt PNG cannot crash the converter. The PNG reader is a third-party library, and there is no proof that a
   corrupt PNG can never make it panic. If it does, the `mod build` or `mod add` process stops with a panic message. It
   can never take the game down, because the game does not decode PNG files of mods: it reads only the already-converted
