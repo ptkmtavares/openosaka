@@ -38,12 +38,16 @@ mod doctor;
 mod exit_ops;
 #[cfg(feature = "import")]
 mod import;
+#[cfg(all(feature = "window", any(feature = "debug", feature = "mods")))]
+mod interrupt;
 #[cfg(feature = "window")]
 mod menu;
 #[cfg(feature = "window")]
 mod menu_data;
 #[cfg(all(feature = "mods", feature = "window"))]
 mod mod_dev;
+#[cfg(all(feature = "mods", feature = "window"))]
+mod mod_project;
 #[cfg(feature = "mods")]
 mod mods;
 #[cfg(feature = "import")]

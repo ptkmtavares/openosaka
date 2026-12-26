@@ -26,6 +26,7 @@ use super::{
     world::{self, MAX_IDLE_UPDATES, STAND_UP},
 };
 use crate::debug_args::RecordArgs;
+use crate::interrupt;
 
 /// Pictures a second: one for each update of the simulation's fixed clock.
 const FRAMES_PER_SECOND: u32 = 60;
@@ -250,6 +251,7 @@ fn wav_header(data: u32) -> [u8; WAV_HEADER as usize] {
 fn ffmpeg() -> Process {
     let mut command = Process::new("ffmpeg");
     command.args(["-hide_banner", "-loglevel", "error", "-nostats"]).stdout(Stdio::null()).stderr(Stdio::piped());
+    interrupt::shield(&mut command);
     command
 }
 
@@ -460,6 +462,9 @@ impl Film<'_, '_> {
 
     /// Takes the sound of an update and, once `--skip` is behind, its picture.
     fn update(&mut self, session: &mut Session<'_>) -> Result<(), SessionError> {
+        if interrupt::requested() {
+            return Err(SessionError::new("interrupted; no film was written"));
+        }
         session.mix(&mut self.sound);
         self.passed += 1;
         if self.passed <= self.skip || self.full() {
@@ -662,6 +667,8 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: RecordArgs) -> Result<(), 
         skip: args.skip,
         limit: args.updates,
     };
+    // Before the first file, which an interrupted film removes with the rest.
+    interrupt::install()?;
     let mut sink = Sink::create(target, args.size)?;
     // A session needs the stack of the world thread.
     thread::scope(|scope| {

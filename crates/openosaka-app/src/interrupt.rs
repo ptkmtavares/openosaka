@@ -1,5 +1,5 @@
-//! Ctrl+C for `mod dev`: it only raises a flag, so that the command closes its window and removes what it made. The
-//! window's process is kept out of the signal's reach, to be closed in order.
+//! Ctrl+C for the commands that leave something half made, `mod dev` and `debug record`: it only raises a flag, so that
+//! the command removes what it made. The processes it started are kept out of the signal's reach, to be closed in order.
 use std::{
     io,
     process::Command,
@@ -9,13 +9,13 @@ use std::{
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Whether the command was asked to end.
-pub(super) fn requested() -> bool {
+pub(crate) fn requested() -> bool {
     REQUESTED.load(Ordering::Relaxed)
 }
 
 /// Turns SIGINT, SIGTERM and SIGHUP into [`requested`].
 #[cfg(unix)]
-pub(super) fn install() -> io::Result<()> {
+pub(crate) fn install() -> io::Result<()> {
     use std::ffi::c_int;
 
     const SIGHUP: c_int = 1;
@@ -40,7 +40,7 @@ pub(super) fn install() -> io::Result<()> {
 
 /// Turns Ctrl+C and Ctrl+Break into [`requested`].
 #[cfg(windows)]
-pub(super) fn install() -> io::Result<()> {
+pub(crate) fn install() -> io::Result<()> {
     const CTRL_C_EVENT: u32 = 0;
     const CTRL_BREAK_EVENT: u32 = 1;
 
@@ -63,12 +63,12 @@ pub(super) fn install() -> io::Result<()> {
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(super) fn install() -> io::Result<()> {
+pub(crate) fn install() -> io::Result<()> {
     Ok(())
 }
 
 /// Starts `command` in a process group of its own, which Ctrl+C in a terminal does not signal.
-pub(super) fn shield(command: &mut Command) {
+pub(crate) fn shield(command: &mut Command) {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(command, 0);
     #[cfg(windows)]

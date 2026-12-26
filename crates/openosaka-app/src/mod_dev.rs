@@ -4,9 +4,6 @@
 //! The window is another process (`openosaka play`), because a window cannot move from one world to another. Its
 //! standard input is a pipe this command holds: closing it closes the window in order, and the window also closes when
 //! this command is gone.
-mod interrupt;
-mod project;
-
 use std::{
     error::Error,
     fs, io,
@@ -20,8 +17,9 @@ use std::{
 use openosaka_config::{Mode, Settings, cli::SettingsArgs};
 use openosaka_desktop::watch::FileWatch;
 
-use self::project::{Project, Refresh};
 use crate::cli::ModDevArgs;
+use crate::interrupt;
+use crate::mod_project::{Project, Refresh};
 
 /// How often the command looks at the window and at Ctrl+C while nothing changes.
 const POLL: Duration = Duration::from_millis(100);

@@ -70,20 +70,20 @@ struct Slot {
 }
 
 /// What a look at the folder found.
-pub(super) enum Refresh {
+pub(crate) enum Refresh {
     /// Nothing that is part of the mod changed since the last look.
     Unchanged,
     Built(Built),
 }
 
 /// A mods directory that holds the folder's mod as it is now.
-pub(super) struct Built {
-    pub(super) id: String,
-    pub(super) mods: PathBuf,
-    pub(super) warnings: Vec<String>,
+pub(crate) struct Built {
+    pub(crate) id: String,
+    pub(crate) mods: PathBuf,
+    pub(crate) warnings: Vec<String>,
 }
 
-pub(super) struct Project {
+pub(crate) struct Project {
     folder: PathBuf,
     content: PathBuf,
     /// The player's mods directory, which is only read.
@@ -96,7 +96,7 @@ pub(super) struct Project {
 }
 
 impl Project {
-    pub(super) fn new(folder: PathBuf, content: PathBuf, installed: PathBuf, work: PathBuf) -> Self {
+    pub(crate) fn new(folder: PathBuf, content: PathBuf, installed: PathBuf, work: PathBuf) -> Self {
         Self { folder, content, installed, work, seen: None, slots: Default::default() }
     }
 
@@ -105,7 +105,7 @@ impl Project {
     ///
     /// # Errors
     /// The folder cannot be read, or the mod does not build: the message says why. `shown` is as it was.
-    pub(super) fn refresh(&mut self, shown: Option<&Path>) -> Result<Refresh, Box<dyn Error>> {
+    pub(crate) fn refresh(&mut self, shown: Option<&Path>) -> Result<Refresh, Box<dyn Error>> {
         let files = snapshot(&self.folder)?;
         if self.seen.as_ref() == Some(&files) {
             return Ok(Refresh::Unchanged);
