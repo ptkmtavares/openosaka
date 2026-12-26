@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 
 /// What the runtime's GLB holds: the converters build it and [`emit`] writes it.
-pub(super) struct Model {
+pub(in crate::modpack) struct Model {
     pub nodes: Vec<NodeOut>,
     /// Scene roots, in order (external bones included).
     pub roots: Vec<usize>,
@@ -15,7 +15,7 @@ pub(super) struct Model {
     pub records: Option<Value>,
 }
 
-pub(super) enum Kind {
+pub(in crate::modpack) enum Kind {
     Transform {
         rest: [f32; 9],
         attribute: u64,
@@ -25,7 +25,7 @@ pub(super) enum Kind {
     External,
 }
 
-pub(super) struct NodeOut {
+pub(in crate::modpack) struct NodeOut {
     pub name: String,
     pub kind: Kind,
     pub children: Vec<usize>,
@@ -36,15 +36,15 @@ pub(super) struct NodeOut {
     pub light: Option<Value>,
 }
 
-pub(super) struct MeshOut {
+pub(in crate::modpack) struct MeshOut {
     pub name: String,
     pub prims: Vec<PrimOut>,
 }
 
 /// `JOINTS_0` and `WEIGHTS_0` of a skinned primitive, one entry per vertex.
-pub(super) type SkinData = (Vec<[u16; 4]>, Vec<[f32; 4]>);
+pub(in crate::modpack) type SkinData = (Vec<[u16; 4]>, Vec<[f32; 4]>);
 
-pub(super) struct PrimOut {
+pub(in crate::modpack) struct PrimOut {
     pub geometry: Option<String>,
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
@@ -60,7 +60,7 @@ pub(super) struct PrimOut {
     pub palette: Option<Value>,
 }
 
-pub(super) struct MatOut {
+pub(in crate::modpack) struct MatOut {
     pub name: String,
     pub rgba: [f32; 4],
     pub texture: Option<usize>,
@@ -68,13 +68,13 @@ pub(super) struct MatOut {
     pub osaka: Map<String, Value>,
 }
 
-pub(super) struct SkinOut {
+pub(in crate::modpack) struct SkinOut {
     /// Output node of each joint, in the input skin's order.
     pub joints: Vec<usize>,
     pub inverse_binds: Vec<[f32; 16]>,
 }
 
-pub(super) struct TexOut {
+pub(in crate::modpack) struct TexOut {
     /// The resource name under `textures/`.
     pub logical: String,
     pub ktx2: Vec<u8>,

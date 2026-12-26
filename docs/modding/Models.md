@@ -12,6 +12,9 @@ imported content: list `<content>/base/models/` to see them (`OSAKA`, `CLOTH`, `
 A model with a name the content does not have is a new model. The game draws it only where a rule shows it, for example
 as the model of an item ([Rules](Rules.md#models-cards-and-images)).
 
+A simple model needs no modelling tool: `models/<NAME>.shapes.toml` describes it as boxes, spheres, cylinders and other
+shapes, and particles are written the same way ([Shapes and particles](Shapes-and-Particles.md)).
+
 Words used here:
 
 - A mesh is the 3D shape of a part of the model.

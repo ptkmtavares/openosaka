@@ -14,14 +14,13 @@ use super::merged::{ends_with_ci, validate_models};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
-use super::{order, places_in, reject, rules_in, shader_in, transaction};
+use super::{decor_in, generated, order, particles, places_in, reject, rules_in, shader_in, transaction};
 use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_content::model::decode_glb_model;
 use openosaka_content::mods::{
-    MAX_DECORATION_BYTES, MAX_DECORATIONS, ModManifest, parse_decoration, validate_decoration_clip,
-    validate_decoration_textures, validate_rigid_model,
+    ModManifest, parse_decoration, validate_decoration_clip, validate_decoration_textures, validate_rigid_model,
 };
 use openosaka_content::patch::{MaterialPatch, RigPatch};
 use openosaka_content::{
@@ -78,6 +77,8 @@ pub(super) struct Context<'a> {
     rig_nodes: HashMap<String, u32>,
     /// What a converter found wrong in a file without refusing it, for the build's warnings.
     warnings: RefCell<Vec<String>>,
+    /// The mod being built.
+    id: String,
     /// The mod's places, its files and the elements of its props, which its clip files name.
     places: Places,
     files: Vec<String>,
@@ -86,6 +87,10 @@ pub(super) struct Context<'a> {
     actor: OnceCell<ModelAsset>,
     /// What its models and rig patches add, read for its first clip file.
     clip_nodes: OnceCell<ProjectNodes>,
+    /// Where the decorations of the mod put their models, by model name.
+    decoration_positions: HashMap<String, [f32; 3]>,
+    /// Textures of the mod a generated model took a copy of.
+    consumed: RefCell<HashSet<String>>,
 }
 
 impl<'a> Context<'a> {
@@ -99,12 +104,37 @@ impl<'a> Context<'a> {
             rig_joints: HashSet::new(),
             rig_nodes: HashMap::new(),
             warnings: RefCell::default(),
+            id: String::new(),
             places: Places::default(),
             files: Vec::new(),
             elements: Vec::new(),
             actor: OnceCell::new(),
             clip_nodes: OnceCell::new(),
+            decoration_positions: HashMap::new(),
+            consumed: RefCell::default(),
         }
+    }
+
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(super) fn files(&self) -> &[String] {
+        &self.files
+    }
+
+    pub(super) fn places(&self) -> &Places {
+        &self.places
+    }
+
+    /// Where the decoration that owns the model `name` puts it.
+    pub(super) fn decoration_position(&self, name: &str) -> Option<[f32; 3]> {
+        self.decoration_positions.get(name).copied()
+    }
+
+    /// Counts the resource `logical` as used.
+    pub(super) fn consume(&self, logical: &str) {
+        self.consumed.borrow_mut().insert(logical.to_ascii_lowercase());
     }
 
     /// Takes in the nodes the mod's rig patch of `model` adds.
@@ -270,7 +300,12 @@ const ROUTES: &[Route] = &[
 const TEXTURE_EXTS: &[&str] = &["ktx2", "png"];
 
 /// What a model file reads from beside itself: a glTF's `.bin` and its images.
-const MODEL_COMPANIONS: &[&str] = &["bin", "ktx2", "png"];
+pub(super) const MODEL_COMPANIONS: &[&str] = &["bin", "ktx2", "png"];
+
+/// Whether `stem` is that of `<NAME>.particles.toml`.
+pub(super) fn is_particles(stem: &str) -> bool {
+    ends_with_ci(stem, ".particles")
+}
 
 /// What to do with a file whose extension no route takes, by its directory.
 fn conversion_hint(dir: &str) -> &'static str {
@@ -333,15 +368,21 @@ pub(super) fn content_error(e: ContentError) -> ImportError {
 }
 
 /// Matches a derived source path while accepting any ASCII case for its extension.
-fn source_extension(path: &str, stem: &str, extension: &str) -> bool {
+pub(super) fn source_extension(path: &str, stem: &str, extension: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(actual, ext)| actual == stem && ext.eq_ignore_ascii_case(extension))
 }
 
 fn same(input: Input, ext: &'static str) -> Vec<Output> {
     vec![Output { logical: format!("{}/{}", input.dir, input.stem), ext, bytes: input.bytes, derived: false }]
 }
+
+/// `decor/<slug>.toml`, a declaration, or `decor/<slug>.particles.toml`, a whole decoration (see `particles`).
 fn decoration_file(input: Input) -> Result<Vec<Output>> {
-    Ok(same(input, "toml"))
+    if !is_particles(&input.stem) {
+        return Ok(same(input, "toml"));
+    }
+    let slug = &input.stem[..input.stem.len() - ".particles".len()];
+    particles::decoration(&input, input.ctx.id(), slug)
 }
 
 fn rule_file(input: Input) -> Result<Vec<Output>> {
@@ -391,9 +432,16 @@ fn model_companion(_input: Input) -> Result<Vec<Output>> {
     Ok(Vec::new())
 }
 
-/// `models/<M>.materials.toml` and `models/<M>.rig.toml`: the only TOML a model directory takes.
+/// The TOML a model directory takes: the patches `<M>.materials.toml` and `<M>.rig.toml`, and the generated models
+/// `<M>.shapes.toml` and `<M>.particles.toml`.
 fn model_toml(input: Input) -> Result<Vec<Output>> {
     let of_a_model = |suffix: &str| ends_with_ci(&input.stem, suffix) && input.stem.len() > suffix.len();
+    if of_a_model(".shapes") {
+        return generated::shapes::convert(&input);
+    }
+    if of_a_model(".particles") {
+        return particles::convert(&input);
+    }
     let text = std::str::from_utf8(&input.bytes).map_err(|_| reject("not UTF-8"));
     if of_a_model(".materials") {
         MaterialPatch::parse(text?).map_err(content_error)?;
@@ -401,7 +449,8 @@ fn model_toml(input: Input) -> Result<Vec<Output>> {
         RigPatch::parse(text?).map_err(content_error)?;
     } else {
         return Err(reject(
-            "under models/, only `<MODEL>.materials.toml` and `<MODEL>.rig.toml` are accepted among .toml files",
+            "under models/, the accepted .toml files are `<MODEL>.materials.toml`, `<MODEL>.rig.toml`, \
+             `<NAME>.shapes.toml` and `<NAME>.particles.toml`",
         ));
     }
     Ok(same(input, "toml"))
@@ -620,7 +669,7 @@ pub(super) fn convert_to(
 }
 
 /// `error` naming the file it is about.
-fn in_file(rel: &str, error: ImportError) -> ImportError {
+pub(super) fn in_file(rel: &str, error: ImportError) -> ImportError {
     match error {
         ImportError::Mod(message) => ImportError::Mod(format!("{rel}: {message}")),
         other => other,
@@ -651,76 +700,11 @@ fn write_layer(
     let mut outputs: Vec<(String, &'static str)> = Vec::new();
     let mut taken: HashMap<String, Taken> = HashMap::new();
     let listed: HashSet<String> = files.iter().cloned().collect();
-    let mut decorations = BTreeMap::new();
-    // The declarations of the decorations as the layer holds them.
-    let mut placed = HashMap::new();
-    let mut model_paths = HashSet::new();
-    let mut clip_models = HashMap::new();
-    for rel in files.iter().filter(|rel| rel.starts_with("decor/")) {
-        let slug = rel
-            .strip_prefix("decor/")
-            .and_then(|s| s.rsplit_once('.'))
-            .filter(|(slug, ext)| !slug.contains('/') && ext.eq_ignore_ascii_case("toml"))
-            .map(|(slug, _)| slug)
-            .ok_or_else(|| reject(format!("{rel}: expected decor/<slug>.toml")))?;
-        if decorations.len() >= MAX_DECORATIONS {
-            return Err(reject(format!("{rel}: a pack may contain at most {MAX_DECORATIONS} decorations")));
-        }
-        let bytes = source.read(rel)?;
-        if bytes.len() > MAX_DECORATION_BYTES {
-            return Err(reject(format!("{rel}: declaration exceeds {MAX_DECORATION_BYTES} bytes")));
-        }
-        let text = String::from_utf8(bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
-        let text = places_in::into_decoration(text, &ctx.places).map_err(|e| in_file(rel, e))?;
-        let decor = parse_decoration(id, slug, &text).map_err(|e| reject(format!("{rel}: {e}")))?;
-        let model_stem = format!("models/{}", decor.model);
-        let models: Vec<_> = files
-            .iter()
-            .filter(|path| source_extension(path, &model_stem, "glb") || source_extension(path, &model_stem, "gltf"))
-            .collect();
-        if models.len() != 1 {
-            return Err(reject(format!("{rel}: expected exactly one companion model {model_stem}.glb or .gltf")));
-        }
-        model_paths.insert(models[0].clone());
-        if let Some(cycle) = &decor.animation {
-            for variant in &cycle.variants {
-                let stem = format!("anims/{}", variant.clip);
-                let clips: Vec<_> = files.iter().filter(|path| source_extension(path, &stem, "glb")).collect();
-                if clips.len() != 1 {
-                    return Err(reject(format!(
-                        "{rel}: expected exactly one animation {stem}.glb for {}",
-                        decor.model
-                    )));
-                }
-                clip_models.insert(clips[0].clone(), decor.model.clone());
-            }
-        }
-        decorations.insert(slug.to_owned(), decor);
-        placed.insert(slug.to_owned(), text.into_bytes());
-    }
-    for rel in &files {
-        for prefix in ["models/openosaka-mod/", "anims/openosaka-mod/", "textures/openosaka-mod/"] {
-            if rel.to_ascii_lowercase().starts_with(prefix) {
-                let owned = decorations.values().any(|decor| {
-                    model_paths.contains(rel)
-                        || clip_models.contains_key(rel)
-                        || (prefix == "textures/openosaka-mod/"
-                            && rel.starts_with(&format!("textures/{}/", decor.model)))
-                        || (prefix == "models/openosaka-mod/"
-                            && decor
-                                .model
-                                .rsplit_once('/')
-                                .is_some_and(|(parent, _)| rel.starts_with(&format!("models/{parent}/")))
-                            && rel.rsplit_once('.').is_some_and(|(_, ext)| {
-                                MODEL_COMPANIONS.iter().any(|candidate| ext.eq_ignore_ascii_case(candidate))
-                            }))
-                });
-                if !owned {
-                    return Err(reject(format!("{rel}: private resource has no matching decoration in this pack")));
-                }
-            }
-        }
-    }
+    id.clone_into(&mut ctx.id);
+    ctx.files.clone_from(&files);
+    let decor_in::Decorations { declared: mut decorations, mut texts, particles, clips: clip_models, .. } =
+        decor_in::read(id, &files, source, &ctx.places)?;
+    ctx.decoration_positions = decorations.values().map(|decor| (decor.model.clone(), decor.position)).collect();
     shader_in::check_names(id, &files)?;
     let ruleset = rules_in::check(rules_in::unread(info, ctx.places.clone()), &files, source, store, opened)?;
     // The nodes a rig patch adds are known before a model or a clip that names them is converted. A patch that does not
@@ -734,7 +718,6 @@ fn write_layer(
             ctx.add_rig(model, &rig);
         }
     }
-    ctx.files.clone_from(&files);
     let props = ruleset.iter().flat_map(|rules| &rules.tables().catalog.props);
     ctx.elements = props.map(|prop| prop.element.clone()).collect();
     // Decoration clips read their companion model back from staging, so convert those models first.
@@ -763,6 +746,22 @@ fn write_layer(
         }
         osaka = Some((rel, read, produced));
     }
+    // A particle file declares its decoration, so it is converted before the checks that read the declarations; the
+    // loop takes what it made.
+    let mut made = HashMap::new();
+    for (rel, slug) in &particles {
+        let bytes = source.borrow_mut().read(rel)?;
+        let read = blake3::hash(&bytes);
+        let (route, stem, ext) = route(rel)?;
+        let produced = (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside })
+            .map_err(|e| in_file(rel, e))?;
+        let declaration = format!("decor/{id}/{slug}");
+        let text = produced.iter().find(|output| output.logical == declaration);
+        let text = text.and_then(|output| std::str::from_utf8(&output.bytes).ok()).unwrap_or_default();
+        let decor = parse_decoration(id, slug, text).map_err(|e| reject(format!("{rel}: {e}")))?;
+        decorations.insert(slug.clone(), decor);
+        made.insert(rel.clone(), (read, produced));
+    }
     for rel in &files {
         let bytes = source.borrow_mut().read(rel)?;
         if !is_zip {
@@ -782,6 +781,8 @@ fn write_layer(
         let produced = if let Some((.., produced)) =
             osaka.take_if(|(converted, read, _)| *converted == rel && *read == blake3::hash(&bytes))
         {
+            produced
+        } else if let Some((_, produced)) = made.remove(rel).filter(|(read, _)| *read == blake3::hash(&bytes)) {
             produced
         } else if let Some(model_name) = clip_models.get(rel) {
             let model_path = staging.join(format!("models/{model_name}.glb"));
@@ -805,8 +806,8 @@ fn write_layer(
             vec![Output { logical: format!("anims/{group}"), ext: "glb", bytes: converted, derived: false }]
         } else if route.dir == rules_in::DIR {
             vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext: "luau", bytes, derived: false }]
-        } else if route.dir == "decor" {
-            let bytes = placed.remove(&stem).unwrap_or(bytes);
+        } else if route.dir == "decor" && !is_particles(&stem) {
+            let bytes = texts.remove(&stem).unwrap_or(bytes);
             vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext: "toml", bytes, derived: false }]
         } else {
             (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside })
@@ -832,7 +833,14 @@ fn write_layer(
             outputs.push((output.logical, output.ext));
         }
     }
-    let models = validate_models(store, staging, &outputs)?;
+    let mut models = validate_models(store, staging, &outputs)?;
+    models.textures.extend(ctx.consumed.take());
+    // The clips of a burst come from its file: what the warnings advise about an object moved by hand is not for it.
+    for burst in files.iter().filter_map(|rel| rel.strip_prefix("models/")?.rsplit_once('.')).map(|(stem, _)| stem) {
+        if is_particles(burst) {
+            models.forget_object(&burst[..burst.len() - ".particles".len()]);
+        }
+    }
     // A mod without rules can still replace a model the built-in rules name.
     let effective = ruleset.as_ref().unwrap_or_else(|| Ruleset::builtin());
     let assets = rules_in::Staged::new(id, store, effective, &models, &outputs, staging, &decorations);

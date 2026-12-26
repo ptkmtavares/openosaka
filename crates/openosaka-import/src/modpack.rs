@@ -9,9 +9,10 @@
 //! format converted here: images (PNG; [`convert_texture`]), sounds (WAV; [`convert_sound`]), glTF animations with
 //! standard TRS channels ([`convert_animation`]) and models (glTF/GLB, whole or as a mesh patch; [`convert_model`]; the
 //! `.bin` and images beside them are read by the model, not converted on their own). Room decorations use
-//! `decor/<slug>.toml`; rule files `rules/<name>.luau` run with the game's rules and the layers before the mod.
-//! [`dump_clip`] and [`compile_clip`] turn a clip into an editable JSON file and back; `anims/<Clip>.json` is compiled
-//! by [`build`] itself.
+//! `decor/<slug>.toml`; models written as text (`models/<NAME>.shapes.toml`) and particles
+//! (`decor/<slug>.particles.toml`, `models/<NAME>.particles.toml`) are generated; rule files `rules/<name>.luau` run
+//! with the game's rules and the layers before the mod. [`dump_clip`] and [`compile_clip`] turn a clip into an editable
+//! JSON file and back; `anims/<Clip>.json` is compiled by [`build`] itself.
 //! [`build`]'s dispatch table registers input formats. Documentation at the mod root (`README*`, `LICENSE*`,
 //! `CREDITS*`, `*.md`, `*.txt`, `*.clip.json`) is ignored: part of the source hash, never converted or listed.
 
@@ -19,7 +20,9 @@ mod anim_in;
 mod author;
 mod build;
 mod clip;
+mod decor_in;
 mod export;
+mod generated;
 mod install;
 mod levels;
 mod lint;
@@ -27,6 +30,7 @@ mod list;
 mod merged;
 mod model_in;
 mod order;
+mod particles;
 mod places_in;
 mod profile;
 mod rules_in;

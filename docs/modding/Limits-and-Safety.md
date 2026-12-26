@@ -26,6 +26,8 @@ single byte of it, and the game only ever reads the converted result.
 | Nodes, meshes, primitives, materials, images, buffers in one model | 100 000, 10 000, 100 000, 10 000, 1 024, 64 |
 | `extras.openosaka` written as a String (what Blender exports) | 1 MiB of JSON |
 | Animation segments per component | 16 384 |
+| One shapes file / nodes / shapes / materials / vertices in it | 128 KiB / 128 / 512 / 16 / 200 000 ([Shapes](Shapes-and-Particles.md#limits)) |
+| One particles file / particles that share nodes / particles with a node each | 16 KiB / 2000 / 128 |
 | Rule files in one mod / one rule file | 32 / 256 KiB |
 | Shaders in one mod / one shader file | 16 / 64 KiB |
 | In one shader: bracket depth / operators in a statement / `else` / module-scope declarations | 32 / 256 / 64 / 256 ([The file](Shaders.md#the-file)) |

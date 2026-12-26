@@ -13,10 +13,11 @@
 //! linear unless a key or the file says otherwise (`keys`), held before the first and after the last; two keys on one
 //! frame make the value jump there. Rotations are written in degrees. `base` holds every other value the named clip has
 //! at that frame. `poses` and `body` blend her whole body, `root` takes her through the room (`pose`), `hands` and
-//! `feet` bend her limbs to reach something (`limbs`) and `mouth` moves her mouth with a voice (`mouth`). `mod clip
-//! dump` writes a clip of the content as such a file.
+//! `feet` bend her limbs to reach something (`limbs`), `mouth` moves her mouth with a voice (`mouth`) and `effects`
+//! plays bursts of particles (`effects`). `mod clip dump` writes a clip of the content as such a file.
 
 mod dump;
+mod effects;
 mod keys;
 mod limbs;
 mod mouth;
@@ -29,9 +30,10 @@ use super::anim_in::{Track, exact_glb, keyed_segments};
 use super::build::{Context, is_osaka_model};
 use super::install::{LIMITS, ModSource};
 use super::model_in::convert_bytes;
+use super::particles::Burst;
 use super::sound_in::Pcm;
 use super::wav_in::parse_wav;
-use super::{lint, places_in, reject, rules_in};
+use super::{generated, lint, places_in, reject, rules_in};
 use crate::Result;
 use crate::anim::{PLAIN_NODE_TARGET, ROTATION_FIRST, SKIN_JOINT_TARGET};
 use keys::{Ease, Key, Keys, Reader, lower, tolerance};
@@ -95,8 +97,21 @@ const SECTIONS: [(TargetKind, &str, &str); 3] = [
 ];
 
 /// Every key of a clip file.
-const KEYS: [&str; 12] =
-    ["period", "base", "ease", "poses", "body", "root", "hands", "feet", "mouth", "nodes", "textures", "materials"];
+const KEYS: [&str; 13] = [
+    "period",
+    "base",
+    "ease",
+    "poses",
+    "body",
+    "root",
+    "hands",
+    "feet",
+    "mouth",
+    "effects",
+    "nodes",
+    "textures",
+    "materials",
+];
 
 /// The longest clip whose frames are walked one by one for `hands`, `feet` and `mouth`: ten minutes at 60 Hz.
 const MAX_WALKED_FRAMES: f64 = 36_000.0;
@@ -152,6 +167,15 @@ impl ProjectNodes {
                 if model.eq_ignore_ascii_case("OSAKA") {
                     nodes.actor_rig = Some(rig);
                 }
+                continue;
+            } else if extension.eq_ignore_ascii_case("toml")
+                && let Some((model, "particles")) = stem.rsplit_once('.')
+            {
+                let burst = Burst::parse(model.rsplit('/').next().unwrap_or(model), &read(rel)?);
+                nodes.names.extend(burst.map_err(|e| reject(format!("{rel}: {e}")))?.node_names());
+                continue;
+            } else if extension.eq_ignore_ascii_case("toml") && stem.ends_with(".shapes") {
+                nodes.names.extend(generated::shapes::node_names(&read(rel)?));
                 continue;
             } else {
                 continue;
@@ -556,12 +580,20 @@ fn assemble(
         let rig = actor_rig(&mut actor, store, project)?;
         limbs::solve(&reader, rig, hands, feet, object.contains_key("root"), &mut curves, notes)?;
     }
-    if curves.0.is_empty() {
-        return Err("the clip drives nothing: give nodes, textures, materials or base".into());
+    let mut tracks = match object.get("effects") {
+        Some(effects) => effects::tracks(&reader, effects, project)?,
+        None => Vec::new(),
+    };
+    if curves.0.is_empty() && tracks.is_empty() {
+        return Err("the clip drives nothing: give nodes, textures, materials, base or effects".into());
+    }
+    let driven = |curve: &&Curve| tracks.iter().any(|track| track.kind == "node" && track.target == curve.target);
+    if let Some(curve) = curves.0.iter().filter(|curve| curve.kind == TargetKind::Node).find(driven) {
+        return Err(format!("nodes.{}: `effects` moves this node; leave one of the two out", curve.name));
     }
 
     let period = reader.period as f32;
-    let mut tracks = Vec::with_capacity(curves.0.len());
+    tracks.reserve(curves.0.len());
     for curve in curves.0 {
         let Some(&(_, section, label)) = SECTIONS.iter().find(|(kind, ..)| *kind == curve.kind) else { continue };
         let tag = match curve.tag {

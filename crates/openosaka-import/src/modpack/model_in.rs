@@ -24,7 +24,7 @@
 mod accessor;
 mod emit;
 mod extras;
-mod ir;
+pub(super) mod ir;
 mod limits;
 mod neighbour;
 mod nodes;
@@ -110,6 +110,13 @@ pub(super) fn convert_bytes(
     let glb = emit::emit(name, &model)?;
     check(name, &glb)?;
     Ok(Converted { glb, textures: model.textures.into_iter().map(|t| (t.logical, t.ktx2)).collect() })
+}
+
+/// The runtime's GLB for a model built in memory (the generated ones), proven like a converted file.
+pub(super) fn write_model(name: &str, model: &ir::Model) -> Result<Vec<u8>> {
+    let glb = emit::emit(name, model)?;
+    check(name, &glb)?;
+    Ok(glb)
 }
 
 /// The runtime's own loader and the model contract.

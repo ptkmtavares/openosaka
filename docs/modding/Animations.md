@@ -115,6 +115,7 @@ her head or spine bends it forward.
 | `root` | [Where she is](#moving-through-the-room) in the room |
 | `hands`, `feet` | [Targets for her wrists](#hands-and-feet), and ankles that stay on the floor |
 | `mouth` | [Her mouth](#mouth), moved by a voice |
+| `effects` | [Bursts of particles](Shapes-and-Particles.md#bursts), such as confetti or smoke |
 
 A value of `nodes`, `textures` and `materials` is a number held for the whole period, or a list of `[frame, value]`
 keys. Before the first key and after the last it is held; two keys on one frame make it jump there. A face is a number,

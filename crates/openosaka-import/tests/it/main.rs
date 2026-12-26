@@ -19,6 +19,8 @@ mod manifest;
 #[cfg(feature = "mods")]
 mod mod_anim;
 #[cfg(feature = "mods")]
+mod mod_generated;
+#[cfg(feature = "mods")]
 mod mod_input_pipeline;
 #[cfg(feature = "mods")]
 mod mod_inputs;

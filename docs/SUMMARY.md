@@ -38,6 +38,7 @@
 - [Rules](modding/Rules.md)
 - [Rules reference](modding/Rules-Reference.md)
 - [Models](modding/Models.md)
+- [Shapes and particles](modding/Shapes-and-Particles.md)
 - [Material patches](modding/Material-Patches.md)
 - [Mesh patches](modding/Mesh-Patches.md)
 - [Rig patches](modding/Rig-Patches.md)

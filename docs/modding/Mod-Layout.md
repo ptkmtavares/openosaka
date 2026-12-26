@@ -32,7 +32,9 @@ glTF/GLB.
 | `models/` | `<NAME>.glb` or `<NAME>.gltf` | A whole model replacing `models/<NAME>` of the base content, as a runtime GLB. | [Models](Models.md) |
 | `models/` | `<NAME>.meshes.glb` or `<NAME>.meshes.gltf` | A *mesh patch*: only the meshes that change in model `<NAME>`. | [Mesh-Patches](Mesh-Patches.md) |
 | `models/` | `<NAME>.rig.toml` | A *rig patch*: nodes of model `<NAME>` moved, hidden or added. | [Rig-Patches](Rig-Patches.md) |
-| `models/` | `<NAME>.materials.toml` | A *material patch* for model `<NAME>`. With the rig patch, the only TOML a `models/` folder takes. | [Material-Patches](Material-Patches.md) |
+| `models/` | `<NAME>.materials.toml` | A *material patch* for model `<NAME>`. | [Material-Patches](Material-Patches.md) |
+| `models/` | `<NAME>.shapes.toml` | The model `<NAME>` made of simple shapes, as a runtime GLB. | [Shapes-and-Particles](Shapes-and-Particles.md) |
+| `models/` | `<NAME>.particles.toml` | The model `<NAME>` of a burst of particles that a clip plays. | [Shapes-and-Particles](Shapes-and-Particles.md#bursts) |
 | `models/` | `.bin`, `.png`, `.ktx2` | Companion files of a glTF (its buffers and images). They are read by the model that names them and are not resources by themselves. | [Models](Models.md) |
 | `anims/` | `<GROUP>.glb` | The animation clip group `anims/<GROUP>`, with exact tracks. | [Animations](Animations.md) |
 | `anims/` | `<GROUP>.json` | The same clip group, written as a clip file of keys and poses. | [Animations](Animations.md#editing-a-clip-as-json) |
@@ -40,6 +42,7 @@ glTF/GLB.
 | `ui/` | `<name>.png` or `<name>.ktx2` | A KTX2 UI image `ui/<name>`; `ui/clip_<n>` is a mask. | [Textures-and-UI](Textures-and-UI.md) |
 | `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds.md) |
 | `decor/` | `<slug>.toml` | A room decoration using the corresponding private model and clips. | See below |
+| `decor/` | `<slug>.particles.toml` | A whole decoration of particles that fall or drift for ever. | [Shapes-and-Particles](Shapes-and-Particles.md#falling-and-drifting-particles) |
 | `rules/` | `<name>.luau` | Luau text that changes the rules. `<name>` is 1 to 64 characters: lowercase letters and digits, and `_` or `-` after the first character. The files run in name order. | [Rules](Rules.md) |
 | `shaders/` | `<mod>--<slug>.wgsl` | A WGSL fragment shader, `<mod>` being the mod's own id. | [Shaders](Shaders.md) |
 
@@ -127,15 +130,17 @@ digits and `_`, a letter first, and a mod has at most 128 places.
 ## Room decorations
 
 Create a starter with `openosaka mod init my-mod ./my-mod --template decor`. A declaration at `decor/<slug>.toml`
-places its paired full model at `models/openosaka-mod/<id>/decor/<slug>.glb` or `.gltf`. Its required
-`position = [x, y, z]` uses room/world units, with each finite coordinate in `-10000..=10000`; `position = "tree"` is
-the spot `tree` of the mod's [`places.toml`](#places).
+places its paired full model at `models/openosaka-mod/<id>/decor/<slug>.glb`, `.gltf` or
+[`.shapes.toml`](Shapes-and-Particles.md). Its required `position = [x, y, z]` uses room/world units, with each finite
+coordinate in `-10000..=10000`; `position = "tree"` is the spot `tree` of the mod's [`places.toml`](#places).
 
 For an animated decoration, add `cycle_ticks = 120` and one to sixteen ordered `[[animations]]` entries, each with
 `clip = "<slug>"` and `weight = <1..=1000>`. A clip lives at
 `anims/openosaka-mod/<id>/decor/<slug>/<clip>.glb`. At each cycle the weights determine relative selection odds;
 the chosen clip is scaled to the cycle length. A static decoration omits both `cycle_ticks` and `animations`.
 Decorations are visual only: they do not change inventory, collisions, actions or saves.
+A `decor/<slug>.particles.toml` is a decoration on its own, with no declaration or model beside it
+([Shapes and particles](Shapes-and-Particles.md#falling-and-drifting-particles)).
 
 A decoration is always shown unless a rule gives it a condition. A `decor_visibility` rule, named after the
 decoration's id `<mod>:<slug>`, shows it only while its `when` returns true, and the sounds of a hidden decoration's

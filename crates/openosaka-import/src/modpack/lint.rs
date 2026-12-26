@@ -296,6 +296,15 @@ impl ProvidedModels {
         }
         self.meshes.retain(|name| !self.rests.contains_key(name));
     }
+
+    /// Leaves out what [`Self::add_object`] noted of the model `name`.
+    pub(super) fn forget_object(&mut self, name: &str) {
+        for node in self.nodes.get(&name.to_ascii_lowercase()).into_iter().flatten() {
+            let node = node_lookup_name(node);
+            self.places.remove(node);
+            self.rests.remove(node);
+        }
+    }
 }
 
 /// Where the parent of each transform of `model` rests, in room units, by the transform's name. Rotations and scales
