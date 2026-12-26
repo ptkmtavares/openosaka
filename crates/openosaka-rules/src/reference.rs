@@ -111,7 +111,7 @@ pub const ACTOR: &[Member] = &[
     member(
         "say",
         "(speech: string, ms: number) -> ()",
-        "Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in \
+        "Queues showing the balloon of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in \
          command order. It replaces the one showing.",
     ),
     member(

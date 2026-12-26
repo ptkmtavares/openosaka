@@ -21,7 +21,8 @@ mod world;
 pub use audio_events::{AudioEventDef, MarkerDef, MarkerScriptDef};
 pub use camera::CameraShotDef;
 pub use catalog::{
-    CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName, PropDef, ShopCardDef, ShopCardFace,
+    BalloonStyle, CatalogDefs, ItemModelDef, ModelRoleDef, ModelSetDef, PairedName, PropDef, ShopCardDef, ShopCardFace,
+    SpeechDef, SpeechFace,
 };
 pub use counters::{CounterDef, CounterReset};
 pub use faces::FaceDef;

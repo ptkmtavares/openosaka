@@ -99,8 +99,9 @@ impl<'source> PrepareCache<'source> {
         overlay: (usize, usize),
     ) -> Self {
         // The overlay's draws and the speech balloon follow the room's.
-        let draws =
-            queue.iter().map(|row| row.materials.len()).sum::<usize>() + overlay.0 + usize::from(assets.speeches);
+        let draws = queue.iter().map(|row| row.materials.len()).sum::<usize>()
+            + overlay.0
+            + usize::from(!assets.speeches.is_empty());
         let palette_rows = queue
             .iter()
             .map(|row| {

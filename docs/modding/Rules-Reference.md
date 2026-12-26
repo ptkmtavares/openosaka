@@ -308,11 +308,13 @@ A thing of a mod's own in the room that nobody owns, hidden until it is shown: `
 
 ### `speech`
 
-An image she says or thinks: `a.say` shows it over her head for a time, on top of the room. One shows at a time, the latest.
+What she says or thinks: `a.say` shows it over her head for a time, on top of the room. One shows at a time, the latest. It has `texture`, an image, or `lines`, which the game writes in a balloon.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `texture` | catalog name of an image | yes | The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size on a canvas 480 pixels high, its bottom edge above her head. |
+| `texture` | catalog name of an image | no | The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size on a canvas 480 pixels high, its bottom edge above her head. |
+| `lines` | list of strings | no | 1 to 3 lines of 1 to 40 characters, without control characters, in the game's font: Latin, kana and the common kanji. The balloon takes the size of the text. |
+| `style` | `"say"`, `"think"` | no | The balloon of `lines`: `say`, the default, is a rounded box with a tail, `think` a cloud with small circles. |
 
 ### `screen_effect`
 
@@ -492,7 +494,7 @@ Only `a` has these, which queue commands and draw.
 | `show` | `(prop: string) -> ()` | Queues showing the `prop`, in command order. |
 | `hide` | `(prop: string) -> ()` | Queues hiding the `prop`, in command order. |
 | `shot` | `(shot: string, ms: number) -> ()` | Queues framing the camera as the `camera_shot` says for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing, and the player's own camera wins over it. |
-| `say` | `(speech: string, ms: number) -> ()` | Queues showing the image of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing. |
+| `say` | `(speech: string, ms: number) -> ()` | Queues showing the balloon of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing. |
 | `roomlight` | `(r: number, g: number, b: number, ms: number) -> ()` | Queues multiplying the room's own light by `r`, `g` and `b`, each 0 to 4, for `ms` milliseconds of the game, up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it replaces the one holding. The lights of mods, the TV shop, the speech balloon and the menu keep theirs. `a.emit("roomlight", r, g, b, ms)` queues the same. |
 | `screen` | `(effect: string, ms: number) -> ()` | Queues running the `screen_effect` over the room picture, below the interface, for `ms` milliseconds of the game, up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it replaces the one running. `a.emit("screen", effect, ms)` queues the same. |
 | `give` | `(item: string) -> ()` | Queues giving her the item, in command order, as a purchase that costs nothing would. Nothing happens to one she already owns. |

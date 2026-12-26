@@ -1,8 +1,9 @@
+use super::balloon::TextBalloon;
 use super::{
     ContentError, ContentStore, GeometryDef, HashMap, ModelAsset, POSITION_BYTES, PRIMITIVE_TRIANGLE_LIST,
     PRIMITIVE_TRIANGLE_STRIP, PrimitiveMode, SceneError, TextureImage, contract, ending, shop,
 };
-use crate::Catalog;
+use crate::{Catalog, SpeechFace};
 use openosaka_content::{
     Origin,
     anim::ClipGroup,
@@ -99,14 +100,28 @@ pub struct SceneAssets {
     pub(crate) source_asset_count: usize,
     /// The first of the models of bound accessories, which are appended after the decorations.
     pub(crate) worn_start: usize,
-    /// Whether a speech balloon can be drawn.
-    pub(crate) speeches: bool,
+    /// The mods' speeches a balloon can show.
+    pub(crate) speeches: Vec<SpeechAsset>,
+    /// The balloons of the speeches written out of words. A draw names the n-th by the
+    /// [`PreparedDraw::texture_frame_id`](super::PreparedDraw::texture_frame_id) `textures.len() + n`, and the renderer
+    /// draws its picture.
+    pub balloons: Vec<TextBalloon>,
     /// What the shop or the ending (never both) adds to a frame beyond one of each model, as `(draws, palette rows)`.
     pub(crate) overlay_demand: (usize, usize),
     /// Index of the actor's model in [`assets`](Self::assets), when it is loaded.
     pub(crate) actor_asset: Option<usize>,
     /// The mods' shaders a material of a loaded model or a `screen_effect` rule names, by name.
     pub effects: Vec<ModEffect>,
+}
+
+/// What the balloon of one speech draws.
+pub(crate) struct SpeechAsset {
+    /// The speech's name, `<mod>:<slug>`.
+    pub(crate) name: String,
+    /// Its picture, as [`PreparedDraw::texture_frame_id`](super::PreparedDraw::texture_frame_id) names it.
+    pub(crate) frame: usize,
+    /// The picture's width and height in pixels of the interface's canvas.
+    pub(crate) size: [f32; 2],
 }
 
 /// A mod's WGSL shader and the roles it plays in this scene.
@@ -404,11 +419,24 @@ impl SceneAssets {
         if assets.iter().any(|asset| asset.name == catalog.roll_model()) {
             ending::load_end_textures(catalog, &mut textures)?;
         }
-        // A balloon is drawn like the interface: at level 0, and clamped so its edges do not wrap around.
-        for &name in catalog.speech_textures() {
-            if assets.iter().any(|asset| asset.name == catalog.actor_model()) {
-                let frame = textures.load(name)?;
-                textures.list[frame].edge_clamped = true;
+        // Speeches are loaded for the actor they stand over. An image balloon is drawn like the interface: at level 0,
+        // and clamped so its edges do not wrap around.
+        let mut speeches = Vec::new();
+        let mut balloons = Vec::new();
+        if assets.iter().any(|asset| asset.name == catalog.actor_model()) {
+            for &(name, face) in catalog.speeches() {
+                match face {
+                    SpeechFace::Image(texture) => {
+                        let frame = textures.load(texture)?;
+                        textures.list[frame].edge_clamped = true;
+                        let image = &textures.list[frame].image;
+                        let size = [image.width as f32, image.height as f32];
+                        speeches.push(SpeechAsset { name: name.to_owned(), frame, size });
+                    }
+                    SpeechFace::Lines { lines, style } => {
+                        balloons.push(TextBalloon::new(name, lines, *style));
+                    }
+                }
             }
         }
         textures.ui_scope = false;
@@ -477,11 +505,18 @@ impl SceneAssets {
             texture_file_indices.insert(filename.to_owned(), index);
         }
         let TextureLoader { list: textures, index: texture_name_indices, .. } = textures;
+        // The composed balloons are numbered after the loaded textures.
+        speeches.extend(balloons.iter().enumerate().map(|(index, balloon)| SpeechAsset {
+            name: balloon.name.clone(),
+            frame: textures.len() + index,
+            size: balloon.size.map(|side| side as f32),
+        }));
         let source_asset_count = source_asset_count.min(assets.len());
         let worn_start = assets.len();
         let mut result = Self {
             worn_start,
-            speeches: !catalog.speech_textures().is_empty(),
+            speeches,
+            balloons,
             overlay_demand: (0, 0),
             assets,
             textures,
@@ -532,7 +567,7 @@ impl SceneAssets {
     pub fn draw_capacity(&self) -> usize {
         (0..self.assets.len()).map(|asset| self.demand(asset).0).sum::<usize>()
             + self.overlay_demand.0
-            + usize::from(self.speeches)
+            + usize::from(!self.speeches.is_empty())
     }
 
     /// How many skin palette rows one frame of these assets can hold: the bones of every drawn submesh's material, and
@@ -645,7 +680,8 @@ mod tests {
             decorations: Vec::new(),
             source_asset_count: 1,
             worn_start: 1,
-            speeches: false,
+            speeches: Vec::new(),
+            balloons: Vec::new(),
             overlay_demand: (0, 0),
             actor_asset: None,
             effects: Vec::new(),

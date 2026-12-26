@@ -82,7 +82,7 @@ impl ActionState<'_> {
     /// Queues showing the speech balloon `name` for `ms` milliseconds.
     fn say(&self, name: &str, ms: f64) -> mlua::Result<()> {
         const MAX_MS: f64 = 60_000.0;
-        if self.rules.speech_texture(name).is_none() {
+        if !self.rules.names_speech(name) {
             return Err(mlua::Error::runtime(format!("`a.say(\"{name}\")` names no speech")));
         }
         if !(1.0..=MAX_MS).contains(&ms) {

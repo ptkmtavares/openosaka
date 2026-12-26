@@ -1,8 +1,8 @@
 # Game font
 
 `rounded-500.ttf` is a subset of M PLUS Rounded 1c Medium (<https://github.com/google/fonts/tree/main/ofl/mplusrounded1c>),
-under the SIL Open Font License 1.1 (`OFL-MPLUSRounded1c.txt`). `src/font.rs` embeds it: the TV shop's cards are composed
-in it (`openosaka-render`) and the menu draws its text in it (`openosaka-menu`).
+under the SIL Open Font License 1.1 (`OFL-MPLUSRounded1c.txt`). `src/font.rs` embeds it: the TV shop's cards and the
+speech balloons are composed in it (`openosaka-render`) and the menu draws its text in it (`openosaka-menu`).
 
 It keeps Basic Latin, Latin-1, Latin Extended-A, general punctuation, the arrows and shapes the menu draws, `★`, kana,
 CJK punctuation, full-width forms, the 2,965 JIS X 0208 level-1 kanji and the kanji of the menu labels. Add a kanji used

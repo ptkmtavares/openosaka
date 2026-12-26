@@ -651,15 +651,31 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "speech",
         family: Family::Tables,
         moddable: true,
-        summary: "An image she says or thinks: `a.say` shows it over her head for a time, on top of the room. One shows \
-                  at a time, the latest.",
-        fields: &[field(
-            "texture",
-            Shape::CatalogTexture,
-            true,
-            "The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size \
-             on a canvas 480 pixels high, its bottom edge above her head.",
-        )],
+        summary: "What she says or thinks: `a.say` shows it over her head for a time, on top of the room. One shows at a \
+                  time, the latest. It has `texture`, an image, or `lines`, which the game writes in a balloon.",
+        fields: &[
+            field(
+                "texture",
+                Shape::CatalogTexture,
+                false,
+                "The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own \
+                 size on a canvas 480 pixels high, its bottom edge above her head.",
+            ),
+            field(
+                "lines",
+                Shape::Words,
+                false,
+                "1 to 3 lines of 1 to 40 characters, without control characters, in the game's font: Latin, kana and the \
+                 common kanji. The balloon takes the size of the text.",
+            ),
+            field(
+                "style",
+                Shape::OneOf(&["say", "think"]),
+                false,
+                "The balloon of `lines`: `say`, the default, is a rounded box with a tail, `think` a cloud with small \
+                 circles.",
+            ),
+        ],
     },
     Kind {
         name: "screen_effect",

@@ -20,11 +20,6 @@ impl Simulation<'_> {
         self.balloon.as_ref().map(|balloon| &*balloon.speech)
     }
 
-    /// The catalog texture of the speech balloon that shows, if one does.
-    pub fn speech_texture(&self) -> Option<&str> {
-        self.rules.speech_texture(self.speech()?).map(|texture| &**texture)
-    }
-
     /// Shows the balloon of `speech` for `ms`, in place of the one that shows.
     pub(super) fn say(&mut self, speech: &Arc<str>, ms: f32) {
         self.balloon = Some(Balloon { speech: Arc::clone(speech), left_ms: ms });
@@ -53,7 +48,7 @@ impl Simulation<'_> {
         self.balloon = None;
         if input.bool()? {
             let speech = input.text(256)?;
-            if self.rules.speech_texture(speech).is_none() {
+            if !self.rules.names_speech(speech) {
                 return Err(RoutineError::Invalid);
             }
             let speech = Arc::from(speech);

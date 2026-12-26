@@ -6,7 +6,7 @@
 use crate::overlay::menu::Layout;
 use openosaka_rules::Ruleset;
 use openosaka_rules::tables::{
-    AccessoryLook, LightOwnerDef, ModelRoleDef, OverlayLightDef, PairedName, ShopCardFace, TableDefs,
+    AccessoryLook, LightOwnerDef, ModelRoleDef, OverlayLightDef, PairedName, ShopCardFace, SpeechFace, TableDefs,
 };
 
 /// A mod's accessory with a model of its own, which the scene hangs from a joint of the actor.
@@ -32,7 +32,7 @@ pub struct Catalog<'r> {
     item_models: Vec<(&'r str, &'r str, &'r str)>,
     bound_accessories: Vec<BoundAccessory<'r>>,
     props: Vec<(&'r str, &'r str)>,
-    speech_textures: Vec<&'r str>,
+    speeches: Vec<(&'r str, &'r SpeechFace)>,
     screen_shaders: Vec<&'r str>,
     item_handles: Vec<(&'r str, &'r str)>,
     shop_cards: Vec<(&'r str, &'r ShopCardFace)>,
@@ -117,7 +117,7 @@ impl<'r> Catalog<'r> {
                 })
                 .collect(),
             props: defs.props.iter().map(|prop| (prop.model.as_str(), prop.element.as_str())).collect(),
-            speech_textures: defs.speeches.iter().map(|speech| speech.value.as_str()).collect(),
+            speeches: defs.speeches.iter().map(|speech| (speech.name.as_str(), &speech.face)).collect(),
             screen_shaders: defs.screen_effects.iter().map(|effect| effect.value.as_str()).collect(),
             item_handles: pairs(&defs.item_handles),
             shop_cards: defs.shop_cards.iter().map(|card| (card.name.as_str(), &card.face)).collect(),
@@ -174,9 +174,9 @@ impl<'r> Catalog<'r> {
         &self.screen_shaders
     }
 
-    /// The textures of the mods' speech balloons.
-    pub fn speech_textures(&self) -> &[&'r str] {
-        &self.speech_textures
+    /// The mods' speeches as `(name, what it shows)`, in declaration order.
+    pub(crate) fn speeches(&self) -> &[(&'r str, &'r SpeechFace)] {
+        &self.speeches
     }
 
     /// `(model, clip group)` of the items whose handle pose is held at its first frame.

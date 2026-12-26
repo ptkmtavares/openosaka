@@ -1,5 +1,6 @@
 //! The speech balloon of a mod's script: one textured quad over the actor's head, drawn under the overlay camera after
-//! everything else. Not in the original.
+//! everything else. Its picture is the speech's image, or the balloon the renderer writes its lines in. Not in the
+//! original.
 
 use crate::SceneError;
 use crate::camera::CameraMatrices;
@@ -49,11 +50,9 @@ pub(in crate::scene) fn world(anchor: &SpeechAnchor, viewport: (u32, u32)) -> Ma
 
 /// The balloon that shows.
 #[derive(Clone, Copy)]
-pub(crate) struct SpeechState<'source> {
-    /// Catalog name of its texture.
-    name: &'source str,
-    /// Index of the texture in `SceneAssets::textures`.
-    frame: usize,
+pub(crate) struct SpeechState {
+    /// Index of its speech in `SceneAssets::speeches`.
+    speech: usize,
     /// The UI canvas it is laid out on.
     viewport: (u32, u32),
 }
@@ -67,22 +66,23 @@ pub(crate) struct SpeechDraw<'source> {
 }
 
 impl<'source> AutonomousScene<'source> {
-    /// Shows the speech balloon of the catalog texture `texture` over the actor from the next prepared frame, laid out
-    /// on a UI canvas of `viewport` pixels; `None` shows none.
+    /// Shows the balloon of the speech `name` over the actor from the next prepared frame, laid out on a UI canvas of
+    /// `viewport` pixels; `None` shows none.
     ///
     /// # Errors
-    /// The scene did not load `texture`: it is no speech of the rules.
-    pub fn set_speech(&mut self, texture: Option<&str>, viewport: (u32, u32)) -> Result<(), SceneError> {
-        self.speech = match texture {
+    /// The scene did not load `name`: it is no speech of the rules.
+    pub fn set_speech(&mut self, name: Option<&str>, viewport: (u32, u32)) -> Result<(), SceneError> {
+        self.speech = match name {
             None => None,
-            Some(texture) => {
-                let (name, &frame) = self
+            Some(name) => {
+                let speech = self
                     .assets
-                    .texture_name_indices
-                    .get_key_value(texture)
-                    .ok_or_else(|| SceneError::Contract(format!("speech texture {texture} is not loaded")))?;
+                    .speeches
+                    .iter()
+                    .position(|speech| speech.name == name)
+                    .ok_or_else(|| SceneError::Contract(format!("speech {name} is not loaded")))?;
                 LazyLock::force(&QUAD);
-                Some(SpeechState { name, frame, viewport })
+                Some(SpeechState { speech, viewport })
             }
         };
         Ok(())
@@ -99,15 +99,18 @@ impl<'source> AutonomousScene<'source> {
         let joint = self.pose.global_at(head, self.epoch)?;
         let above = [joint[12], joint[13] + HEAD_CLEARANCE, joint[14]];
         let [x, y, _] = math::transform_position(above, &math::multiply(&main.view, &main.projection));
-        let image = &self.assets.textures[speech.frame].image;
-        let anchor = SpeechAnchor { point: [x, y], size: [image.width as f32, image.height as f32] };
+        let assets = self.assets;
+        let shown = &assets.speeches[speech.speech];
+        let anchor = SpeechAnchor { point: [x, y], size: shown.size };
         let world = world(&anchor, speech.viewport);
         let matrix = math::multiply(&math::multiply(&world, &overlay_view()), &overlay_projection(speech.viewport));
+        // An image goes by its texture's name, a composed balloon by its speech's.
+        let resource = assets.textures.get(shown.frame).map_or(&shown.name, |texture| &texture.name);
         let draw = PreparedDraw {
-            blend_queue_id: Some(BlendQueueId::Speech(speech.frame)),
+            blend_queue_id: Some(BlendQueueId::Speech(shown.frame)),
             vertex_source: VertexSource::Speech,
-            texture_resource_name: Some(speech.name),
-            ..QUAD.draw("speech", world, &matrix, speech.frame)
+            texture_resource_name: Some(resource),
+            ..QUAD.draw("speech", world, &matrix, shown.frame)
         };
         Ok(Some(SpeechDraw { draw, anchor, viewport: speech.viewport, camera: OverlayCamera::of(speech.viewport) }))
     }

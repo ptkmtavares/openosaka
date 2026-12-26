@@ -1,11 +1,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use openosaka_scene::scene::{NamedTexture, PreparedDraw, PreparedScene, SceneAssets, ShaderFamily, VertexSource};
+use openosaka_scene::scene::{
+    NamedTexture, PreparedDraw, PreparedScene, SceneAssets, ShaderFamily, TextBalloon, VertexSource,
+};
 use wgpu::util::DeviceExt;
 
 use crate::{
     RGBA_BYTES, RenderError, SceneQuality, SceneTextures, TextureCompression,
     baked_shadows::corrected_room_vertices,
+    balloon,
     card::CardTexture,
     constants::{DRAW_BLOCK_BYTES, FRAME_BLOCK_BYTES, PALETTE_BYTES, ROW_BYTES},
     context::with_error_scopes,
@@ -76,8 +79,9 @@ pub(crate) struct SceneResources {
     pub(crate) sampler: wgpu::Sampler,
     /// Linear clamp sampler of the textures marked `edge_clamped`.
     pub(crate) clamp_sampler: wgpu::Sampler,
-    /// By index in the catalogue. An interface texture is uploaded when a draw first names it: the shop's, the ending's
-    /// and the menu's screens are most of the catalogue's pixels and seldom shown.
+    /// By index in the catalogue, the composed balloons after it. An interface texture is uploaded when a draw first
+    /// names it: the shop's, the ending's and the menu's screens are most of the catalogue's pixels and seldom shown.
+    /// A balloon is composed then, once.
     pub(crate) textures: Vec<Option<GpuTexture>>,
     /// Whether textures that can be are uploaded as BC7.
     bc7: bool,
@@ -258,6 +262,8 @@ impl SceneResources {
             },
         )?;
 
+        textures.resize_with(assets.textures.len() + assets.balloons.len(), || None);
+
         let geometry_buffers: Vec<Vec<Option<GeometryBuffers>>> = assets
             .assets
             .iter()
@@ -354,11 +360,21 @@ impl SceneResources {
                 )?;
                 let buffers = draw_buffers(self.generated.as_ref(), self.speech.as_ref(), &self.geometry_buffers, draw);
                 validate_draw(scene, draw, self.textures.len(), buffers)?;
-                if let Some(slot @ None) = self.textures.get_mut(draw.texture_frame_id)
-                    && let Some(texture) = assets.textures.get(draw.texture_frame_id)
-                {
-                    let prepared = prepare_texture(texture, self.bc7, false)?;
-                    *slot = Some(upload_prepared(device, queue, &device.limits(), texture, prepared, false)?);
+                if let Some(slot @ None) = self.textures.get_mut(draw.texture_frame_id) {
+                    let limits = device.limits();
+                    *slot = Some(match assets.textures.get(draw.texture_frame_id) {
+                        Some(texture) => {
+                            let prepared = prepare_texture(texture, self.bc7, false)?;
+                            upload_prepared(device, queue, &limits, texture, prepared, false)?
+                        }
+                        // Validated above: every other index is a balloon's.
+                        None => upload_balloon(
+                            device,
+                            queue,
+                            &limits,
+                            &assets.balloons[draw.texture_frame_id - assets.textures.len()],
+                        )?,
+                    });
                 }
             }
             self.add_pipelines(device, scene)?;
@@ -542,6 +558,19 @@ fn upload_prepared(
         Prepared::Rgba(pixels) => upload_texture(device, queue, limits, &texture.name, &pixels, mipmaps)?,
     };
     Ok(GpuTexture { edge_clamped: texture.edge_clamped, ..uploaded })
+}
+
+/// Composes the picture of `balloon` and uploads it with its mip chain, whatever `graphics.mipmaps` says: the picture
+/// is drawn larger than it is shown, and only its own levels keep the reduction smooth.
+fn upload_balloon(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    limits: &wgpu::Limits,
+    balloon: &TextBalloon,
+) -> Result<GpuTexture, RenderError> {
+    let picture = balloon::compose(balloon, limits.max_texture_dimension_2d);
+    let uploaded = upload_texture(device, queue, limits, &balloon.name, &picture, true)?;
+    Ok(GpuTexture { edge_clamped: true, ..uploaded })
 }
 
 /// Texture bytes written between queue flushes. Each `write_texture` stages data until submission completes, so

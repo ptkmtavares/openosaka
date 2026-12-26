@@ -617,26 +617,45 @@ data:extend {
 
 ### Speech balloons
 
-A `speech` names an image, and `a.say(name, ms)` shows it over her head for `ms` milliseconds of the game, up to
-60000:
+A `speech` is what she says or thinks, and `a.say(name, ms)` shows it over her head for `ms` milliseconds of the game,
+up to 60000. Give it `lines`, and the game writes them in a balloon:
 
 ```lua
 data:extend {
-  { type = "speech", name = "tako:yum", texture = "TAKO_YUM" },
+  { type = "speech", name = "tako:hm", lines = { "Is it still hot?" }, style = "think" },
+  { type = "speech", name = "tako:yum", lines = { "Takoyaki!", "たこ焼き！" } },
   { type = "script", name = "tako:talk", run = function(a)
+    a.say("tako:hm", 2000)
+    a.emit("stand", "2000t")
     a.say("tako:yum", 2000)
-    a.emit("stand", "3000t")
+    a.emit("stand", "2000t")
   end },
 }
 ```
 
+- `lines` is 1 to 3 lines of 1 to 40 characters each, without control characters. The balloon takes the size of its
+  text, and a line too wide for a 4:3 canvas is set narrower to fit.
+- `style` is `"say"`, the default, a rounded box with a tail, or `"think"`, a cloud with small circles under it.
+- The words are set in the game's font, which has Latin letters with their accents, kana and the 2,965 level 1 kanji of
+  JIS X 0208. `mod build` refuses a character the font lacks and names it, such as `鬱` or an emoji.
+
+A speech can be an image instead, for a balloon of your own drawing. It has `texture` in place of `lines`, and no
+`style`:
+
+```lua
+data:extend { { type = "speech", name = "tako:drawn", texture = "TAKO_YUM" } }
+```
+
 - The image is `textures/TAKO_YUM.png`, with transparency around the balloon. Draw the words and the balloon's shape
   into it; the game adds neither.
-- It is drawn at its own size on a canvas 480 pixels high, and grows with the window. The middle of its bottom edge
-  stands over her head, so point a tail there. It is kept inside the canvas, where a large image can cover her face:
-  about 100 to 200 pixels wide reads well.
-- It takes effect in command order and does not wait: the commands after it run while it shows. One balloon shows at a
-  time, so another `a.say` replaces it.
+- It is drawn at its own size on a canvas 480 pixels high, and grows with the window. Point a tail at the middle of its
+  bottom edge. A large image can cover her face: about 100 to 200 pixels wide reads well.
+
+Both kinds behave the same:
+
+- The middle of the bottom edge stands over her head, and the balloon is kept inside the canvas.
+- `a.say` takes effect in command order and does not wait: the commands after it run while the balloon shows. One
+  balloon shows at a time, so another `a.say` replaces it.
 - It follows her while it shows, is drawn over the room and the shop, and is hidden while she is out of the room and
   during the ending.
 - `world_state` names the speech that shows under `speech`, so a scenario can expect it.

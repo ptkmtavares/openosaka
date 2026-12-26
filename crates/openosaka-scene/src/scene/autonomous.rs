@@ -210,7 +210,7 @@ pub struct AutonomousScene<'source> {
     /// The root each room decoration hangs under, by its id.
     decor_roots: Vec<(&'source str, PoseNodeId)>,
     /// The speech balloon that shows.
-    speech: Option<speech::SpeechState<'source>>,
+    speech: Option<speech::SpeechState>,
     /// The element of the mods' props by asset index; empty without props.
     prop_roots: Vec<Option<PoseNodeId>>,
     actor_root: PoseNodeId,

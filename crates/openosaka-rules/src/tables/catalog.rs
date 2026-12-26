@@ -64,6 +64,39 @@ pub struct PairedName {
     pub value: String,
 }
 
+/// The shape of the balloon the game draws around the written words of a speech.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BalloonStyle {
+    /// A rounded box with a tail: words said.
+    #[default]
+    Say,
+    /// A cloud with small circles under it: a thought.
+    Think,
+}
+
+/// What a speech shows over the actor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpeechFace {
+    /// An image, by its catalog name, which holds the words and the balloon.
+    Image(String),
+    /// Written words, which the renderer composes into a balloon.
+    Lines {
+        /// The lines, top to bottom.
+        lines: Vec<String>,
+        /// The balloon around them.
+        style: BalloonStyle,
+    },
+}
+
+/// A mod's speech.
+#[derive(Debug, Clone)]
+pub struct SpeechDef {
+    /// The speech's name, `<mod>:<slug>`.
+    pub name: String,
+    /// What it shows.
+    pub face: SpeechFace,
+}
+
 /// What the shop's name plate shows for an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShopCardFace {
@@ -86,6 +119,10 @@ pub struct ShopCardDef {
 const MAX_CARD_LINES: usize = 2;
 /// The most characters a line of a card holds.
 const MAX_CARD_LINE_CHARS: usize = 32;
+/// The most lines a speech holds.
+const MAX_SPEECH_LINES: usize = 3;
+/// The most characters a line of a speech holds.
+const MAX_SPEECH_LINE_CHARS: usize = 40;
 
 /// What the scene's asset catalogs declared.
 #[derive(Debug, Default, Clone)]
@@ -98,8 +135,8 @@ pub struct CatalogDefs {
     pub item_models: Vec<ItemModelDef>,
     /// The mods' props, in declaration order.
     pub props: Vec<PropDef>,
-    /// `(name, texture)` of the mods' speech images, in declaration order.
-    pub speeches: Vec<PairedName>,
+    /// The mods' speeches, in declaration order.
+    pub speeches: Vec<SpeechDef>,
     /// `(name, shader)` of the mods' screen effects, in declaration order.
     pub screen_effects: Vec<PairedName>,
     /// Item models whose handle pose is held at its first frame, with the clip group.
@@ -249,13 +286,35 @@ pub(super) fn declare_shop_card(
 /// The `lines` of a shop card.
 fn card_lines(prototype: &Table, what: &str) -> Result<Vec<String>, ScriptError> {
     let lines = required_strings(prototype, "lines", what)?;
-    let fits = |line: &String| {
-        (1..=MAX_CARD_LINE_CHARS).contains(&line.chars().count()) && !line.chars().any(char::is_control)
-    };
-    if !(1..=MAX_CARD_LINES).contains(&lines.len()) || !lines.iter().all(fits) {
+    if !lines_fit(&lines, MAX_CARD_LINES, MAX_CARD_LINE_CHARS) {
         return Err(ScriptError::invalid(format!(
             "{what}: `lines` is 1 or {MAX_CARD_LINES} lines of 1 to {MAX_CARD_LINE_CHARS} characters, without control \
              characters"
+        )));
+    }
+    Ok(lines)
+}
+
+/// Whether `lines` are 1 to `count` lines of 1 to `chars` characters, without control characters.
+fn lines_fit(lines: &[String], count: usize, chars: usize) -> bool {
+    let fits = |line: &String| (1..=chars).contains(&line.chars().count()) && !line.chars().any(char::is_control);
+    (1..=count).contains(&lines.len()) && lines.iter().all(fits)
+}
+
+/// The `lines` of a speech: within their limits, and every character one the game's font draws.
+fn speech_lines(prototype: &Table, what: &str) -> Result<Vec<String>, ScriptError> {
+    let lines = required_strings(prototype, "lines", what)?;
+    if !lines_fit(&lines, MAX_SPEECH_LINES, MAX_SPEECH_LINE_CHARS) {
+        return Err(ScriptError::invalid(format!(
+            "{what}: `lines` is 1 to {MAX_SPEECH_LINES} lines of 1 to {MAX_SPEECH_LINE_CHARS} characters, without \
+             control characters"
+        )));
+    }
+    if let Some(missing) = lines.iter().find_map(|line| openosaka_content::font::missing_glyph(line)) {
+        return Err(ScriptError::invalid(format!(
+            "{what}: the game's font has no `{missing}` (U+{:04X}): write it another way, or draw the balloon as a \
+             `texture`",
+            u32::from(missing)
         )));
     }
     Ok(lines)
@@ -267,7 +326,34 @@ pub(super) fn declare_speech(
     name: &str,
     what: &str,
 ) -> Result<(), ScriptError> {
-    paired("speech", &mut defs.catalog.speeches, prototype, name, what, "texture")
+    only_fields(prototype, &registry::accepted("speech"), what)?;
+    let style = match text(prototype, "style", what)?.as_deref() {
+        None => None,
+        Some("say") => Some(BalloonStyle::Say),
+        Some("think") => Some(BalloonStyle::Think),
+        Some(other) => {
+            return Err(ScriptError::invalid(format!("{what}: `style` is \"say\" or \"think\", not \"{other}\"")));
+        }
+    };
+    let lines = match table(prototype, "lines", what)? {
+        Some(_) => Some(speech_lines(prototype, what)?),
+        None => None,
+    };
+    let face = match (text(prototype, "texture", what)?, lines) {
+        (Some(_), None) if style.is_some() => {
+            return Err(ScriptError::invalid(format!(
+                "{what}: `style` shapes the balloon of `lines`; a `texture` draws its own"
+            )));
+        }
+        (Some(texture), None) => SpeechFace::Image(texture),
+        (None, Some(lines)) => SpeechFace::Lines { lines, style: style.unwrap_or_default() },
+        _ => return Err(ScriptError::invalid(format!("{what}: a speech has `texture` or `lines`, one of them"))),
+    };
+    if defs.catalog.speeches.iter().any(|speech| speech.name == name) {
+        return Err(declared_twice(what));
+    }
+    defs.catalog.speeches.push(SpeechDef { name: name.to_owned(), face });
+    Ok(())
 }
 
 pub(super) fn declare_screen_effect(

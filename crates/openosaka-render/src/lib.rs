@@ -19,6 +19,8 @@
 //! - `constants`: `UniformSlots` (one set per group) and the per-draw constant block;
 //! - `uploads`: the buffer writes of a frame, through a staging belt;
 //! - `card`: the TV shop's name plate, composed from the offered item's lines and price;
+//! - `balloon`: the picture of a speech written out of words;
+//! - `text`: text set in the embedded face, which both are composed from;
 //! - `draws`: encoding of a scene's draws, and the render bundle that retains them between presents;
 //! - `validate`: draw validation against the source contract;
 //! - `frame`: `GpuContext::draw` and `draw_shared`; `readback`: `GpuContext::readback_rgba`;
@@ -33,6 +35,7 @@
 //! Depends on `openosaka-scene` (prepared scenes) and `openosaka-config` (`Backend`, `Fit`); no simulation or audio.
 
 mod baked_shadows;
+mod balloon;
 mod card;
 mod check;
 mod constants;
@@ -56,6 +59,7 @@ mod shadow;
 mod smaa;
 mod splash;
 mod stage;
+mod text;
 mod timing;
 mod transcode;
 mod ui;
@@ -578,7 +582,17 @@ mod tests {
         adjust: impl FnOnce(&mut SceneAssets),
         run: impl FnOnce(&SceneAssets, &mut openosaka_scene::scene::PreparedScene<'_, '_>) -> R,
     ) -> R {
-        let catalog = catalog();
+        with_staged_scene(catalog(), shop, adjust, |_| {}, run)
+    }
+
+    /// [`with_prepared_scene_of`] under the rules of `catalog`, with the scene that `stage` set up before its pass.
+    fn with_staged_scene<R>(
+        catalog: &Catalog<'_>,
+        shop: bool,
+        adjust: impl FnOnce(&mut SceneAssets),
+        stage: impl FnOnce(&mut AutonomousScene<'_>),
+        run: impl FnOnce(&SceneAssets, &mut openosaka_scene::scene::PreparedScene<'_, '_>) -> R,
+    ) -> R {
         let names: Vec<_> = catalog.autonomous_models().iter().chain(catalog.shop_models()).copied().collect();
         let mut assets = SceneAssets::resolve(content(), catalog, &names).unwrap();
         adjust(&mut assets);
@@ -603,6 +617,7 @@ mod tests {
                 }))
                 .unwrap();
         }
+        stage(&mut scene);
         let osaka = &assets.assets.iter().find(|asset| asset.name == "OSAKA").unwrap().model;
         scene
             .update(
@@ -630,6 +645,51 @@ mod tests {
         scene.finish_pass();
         let mut prepared = scene.prepare().unwrap();
         run(&assets, &mut prepared)
+    }
+
+    /// The balloon of a speech written out of words is composed when a frame first shows it, and drawn over the room
+    /// with its white fill and dark words.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT) and a Vulkan adapter"]
+    fn a_written_speech_is_drawn_over_the_room() {
+        let source = r#"data:extend { { type = "speech", name = "t:hi", lines = { "Merry Christmas!" } } }"#;
+        let ruleset = Ruleset::with_mods(&[openosaka_content::ModRules {
+            id: "t".to_owned(),
+            files: vec![openosaka_content::RuleFile { name: "t/a.luau".to_owned(), source: source.to_owned() }],
+            ..openosaka_content::ModRules::default()
+        }])
+        .unwrap();
+        let catalog = Catalog::of(&ruleset);
+        let capture = |speech: Option<&str>| {
+            let say = |scene: &mut AutonomousScene<'_>| scene.set_speech(speech, (640, 480)).unwrap();
+            with_staged_scene(
+                &catalog,
+                false,
+                |_| {},
+                say,
+                |assets, scene| {
+                    let (mut context, mut presenter) = crate::GpuContext::headless(
+                        (640, 480),
+                        openosaka_config::Backend::Vulkan,
+                        crate::GpuProfile::Interactive,
+                        &openosaka_config::Gpu::Auto,
+                        crate::SceneQuality::LEVEL_ZERO,
+                    )
+                    .unwrap();
+                    context.draw(&mut presenter, assets, scene, None).unwrap();
+                    context.readback_rgba(&mut presenter).unwrap()
+                },
+            )
+        };
+        let (silent, said) = (capture(None), capture(Some("t:hi")));
+        let (silent, said) = (silent.as_chunks::<4>().0, said.as_chunks::<4>().0);
+        let drawn: Vec<_> =
+            said.iter().zip(silent).filter(|(said, silent)| said != silent).map(|(said, _)| said).collect();
+        let white = drawn.iter().filter(|pixel| pixel[..3].iter().all(|&channel| channel > 240)).count();
+        let ink = drawn.iter().filter(|pixel| pixel[..3].iter().all(|&channel| channel < 70)).count();
+        // The box of 16 letters is some 170 by 40 pixels, mostly white, with its outline and words in ink.
+        assert!(white > 3_000 && ink > 500, "{white} white and {ink} ink pixels");
+        assert!(drawn.len() < 20_000, "{} pixels changed: the balloon alone", drawn.len());
     }
 
     #[test]

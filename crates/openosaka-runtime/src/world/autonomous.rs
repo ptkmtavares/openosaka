@@ -466,7 +466,7 @@ impl Autonomous<'_> {
         self.overlays.viewport = viewport;
         self.overlays.ui_viewport = self.visual.ui_viewport(viewport);
         self.overlays.shop_roots = ShopRoots::new(self.overlays.ui_viewport);
-        self.scene.set_speech(self.sim.speech_texture(), self.overlays.ui_viewport)?;
+        self.scene.set_speech(self.sim.speech(), self.overlays.ui_viewport)?;
         self.scene.set_room_light(self.sim.room_light());
         self.sync_screen();
         self.scene.set_shop(shop_overlay(
@@ -796,7 +796,7 @@ impl Autonomous<'_> {
         self.scene.set_item_gates(self.sim.items().scene_element_gates())?;
         self.scene.set_bound_accessories(|key| self.sim.items().is_worn(key))?;
         self.scene.set_decorations_shown(|id| self.sim.decor_shown(id))?;
-        self.scene.set_speech(self.sim.speech_texture(), self.overlays.ui_viewport)?;
+        self.scene.set_speech(self.sim.speech(), self.overlays.ui_viewport)?;
         self.scene.set_room_light(self.sim.room_light());
         self.sync_screen();
         Ok(())

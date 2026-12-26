@@ -2,7 +2,7 @@
 //! breaks the rules is named.
 use openosaka_content::{ModRules, RuleFile};
 use openosaka_rules::stage::Operation;
-use openosaka_rules::tables::ShopCardFace;
+use openosaka_rules::tables::{BalloonStyle, ShopCardFace, SpeechFace};
 use openosaka_rules::{Difference, ModRulesError, Ruleset, diff};
 
 fn mod_rules(id: &str, files: &[(&str, &str)]) -> ModRules {
@@ -690,6 +690,55 @@ fn a_mod_writes_the_lines_of_a_card() {
     let card = ruleset.tables().catalog.shop_cards.last().expect("the shop card");
     let lines = vec!["おもちゃ".to_owned(), "ばこ".to_owned()];
     assert_eq!((card.name.as_str(), &card.face), ("toyBox", &ShopCardFace::Lines(lines)));
+}
+
+/// A speech is an image or written lines in a balloon, said unless the rules say thought.
+#[test]
+fn a_mod_writes_the_words_of_a_speech() {
+    let source = r#"data:extend {
+        { type = "speech", name = "tako:yum", texture = "TAKO_YUM" },
+        { type = "speech", name = "tako:hi", lines = { "Hi!", "こんにちは" } },
+        { type = "speech", name = "tako:hm", lines = { "..." }, style = "think" },
+    }"#;
+    let ruleset = Ruleset::with_mods(&[mod_rules("tako", &[("talk", source)])]).expect("the rules load");
+    let faces: Vec<_> = ruleset.tables().catalog.speeches.iter().map(|speech| speech.face.clone()).collect();
+    let lines = |lines: &[&str], style| SpeechFace::Lines { lines: lines.iter().map(|&l| l.into()).collect(), style };
+    assert_eq!(
+        faces,
+        [
+            SpeechFace::Image("TAKO_YUM".into()),
+            lines(&["Hi!", "こんにちは"], BalloonStyle::Say),
+            lines(&["..."], BalloonStyle::Think),
+        ]
+    );
+}
+
+#[test]
+fn a_speech_that_cannot_be_drawn_is_refused() {
+    let long = "x".repeat(41);
+    for (fields, named) in [
+        ("", "one of them"),
+        (r#"texture = "T", lines = { "a" }"#, "one of them"),
+        (r#"texture = "T", style = "think""#, "`style` shapes the balloon of `lines`"),
+        (r#"lines = { "a" }, style = "shout""#, "\"say\" or \"think\""),
+        (r#"lines = {}"#, "1 to 3 lines"),
+        (r#"lines = { "a", "b", "c", "d" }"#, "1 to 3 lines"),
+        (r#"lines = { "" }"#, "1 to 40 characters"),
+        (&format!(r#"lines = {{ "{long}" }}"#), "1 to 40 characters"),
+        (r#"lines = { "a\tb" }"#, "without control characters"),
+        (r#"lines = { "a\nb" }"#, "without control characters"),
+        (r#"lines = { "hi", "雪 ☃" }"#, "has no `☃` (U+2603)"),
+        (r#"lines = { "a", extra = "b" }"#, "not a position"),
+    ] {
+        let source = format!(r#"data:extend {{ {{ type = "speech", name = "bad:say", {fields} }} }}"#);
+        let error = refusal(&[mod_rules("bad", &[("bad", &source)])]);
+        assert_eq!(error.mod_id(), Some("bad"), "{fields}: {error}");
+        assert!(error.to_string().contains(named), "{fields}: {error}");
+    }
+    // Forty characters of the widest script are a line.
+    let source =
+        format!(r#"data:extend {{ {{ type = "speech", name = "bad:say", lines = {{ "{}" }} }} }}"#, "漢".repeat(40));
+    Ruleset::with_mods(&[mod_rules("bad", &[("bad", &source)])]).expect("forty characters fit");
 }
 
 #[test]

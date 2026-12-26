@@ -58,8 +58,8 @@ pub struct Rules {
     accessories: HashSet<String>,
     /// The scene element of each prop declared, by the prop's name.
     props: HashMap<String, Arc<str>>,
-    /// The catalog texture of each speech declared, by the speech's name.
-    speeches: HashMap<String, Arc<str>>,
+    /// The speeches declared.
+    speeches: HashSet<String>,
     /// The shader of each screen effect declared, by the effect's name.
     screen_effects: HashMap<String, Arc<str>>,
     /// The counters declared.
@@ -115,7 +115,7 @@ impl Rules {
         let mut options = HashSet::new();
         let mut camera_shots = HashSet::new();
         let mut props = HashMap::new();
-        let mut speeches = HashMap::new();
+        let mut speeches = HashSet::new();
         let mut screen_effects = HashMap::new();
         for touch in prototypes.touches().iter().filter(|touch| touch.operation == Operation::Remove) {
             match touch.kind.as_str() {
@@ -131,11 +131,7 @@ impl Rules {
                 "counter" => drop(counters.insert(prototype.name.clone())),
                 "option" => drop(options.insert(prototype.name.clone())),
                 "camera_shot" => drop(camera_shots.insert(prototype.name.clone())),
-                "speech" => {
-                    if let Some(texture) = read::text(&prototype.table, "texture", &prototype.name)? {
-                        speeches.insert(prototype.name.clone(), texture.into());
-                    }
-                }
+                "speech" => drop(speeches.insert(prototype.name.clone())),
                 "screen_effect" => {
                     if let Some(shader) = read::text(&prototype.table, "shader", &prototype.name)? {
                         screen_effects.insert(prototype.name.clone(), shader.into());
@@ -234,9 +230,9 @@ impl Rules {
         self.props.get(name)
     }
 
-    /// The texture of the speech `name`, or `None` when the rules declare no such speech.
-    pub fn speech_texture(&self, name: &str) -> Option<&Arc<str>> {
-        self.speeches.get(name)
+    /// Whether `name` names a speech the rules declare.
+    pub fn names_speech(&self, name: &str) -> bool {
+        self.speeches.contains(name)
     }
 
     /// The shader of the screen effect `name`, or `None` when the rules declare no such effect.

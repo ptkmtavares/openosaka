@@ -8,7 +8,7 @@
 use crate::event::EventSelector;
 use crate::ruleset::Ruleset;
 use crate::stage::{Operation, Touch};
-use crate::tables::{AccessoryLook, ActionKindDef, ShopCardFace};
+use crate::tables::{AccessoryLook, ActionKindDef, ShopCardFace, SpeechFace};
 use openosaka_content::contract::validate_shop_model;
 use openosaka_content::mods::{validate_prop_model, validate_rigid_model};
 use openosaka_content::{
@@ -662,8 +662,10 @@ impl Ruleset {
                 }
             }
             "speech" => {
-                if let Some(speech) = tables.catalog.speeches.iter().find(|speech| speech.name == name) {
-                    references.push(("texture", Reference::CatalogTexture(&speech.value)));
+                if let Some(speech) = tables.catalog.speeches.iter().find(|speech| speech.name == name)
+                    && let SpeechFace::Image(texture) = &speech.face
+                {
+                    references.push(("texture", Reference::CatalogTexture(texture)));
                 }
             }
             "screen_effect" => {
@@ -741,8 +743,13 @@ impl Ruleset {
                 push("textures", texture);
             }
         }
-        for pair in catalog.clothing_sprites.iter().chain(&catalog.speeches) {
+        for pair in &catalog.clothing_sprites {
             push("textures", &pair.value);
+        }
+        for speech in &catalog.speeches {
+            if let SpeechFace::Image(texture) = &speech.face {
+                push("textures", texture);
+            }
         }
         for texture in &catalog.end_textures {
             push("textures", texture);

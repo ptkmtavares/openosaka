@@ -18,9 +18,10 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
   end of the script. A character or anything soft is one mesh skinned to joints of its own in the prop's model, bent with
   rotation tracks, not a chain of rigid parts. At the start of an action its nodes glide from where the last clip left
   them; a clip that starts elsewhere writes a `visible` track on the moved node, which makes the node start in place.
-- For words or a thought over her head, declare a [`speech`](../../../docs/modding/Rules.md#speech-balloons) image and
-  queue `a.say(name, ms)`, and expect it in `world_state`'s `speech`. The image carries the balloon and the text; check
-  in a capture that it does not cover her face.
+- For words or a thought over her head, declare a [`speech`](../../../docs/modding/Rules.md#speech-balloons) with
+  `lines` (and `style = "think"` for a thought), which the game writes in a balloon of its own; a `texture` is only for a
+  balloon drawn by hand. Queue `a.say(name, ms)`, expect it in `world_state`'s `speech`, and check in a capture that it
+  does not cover her face.
 - To draw the eye to a moment, declare a [`camera_shot`](../../../docs/modding/Rules.md#camera-shots) and call `a.shot(name, ms)` before the movement. Keep it short and rare (the player did not ask for it) and capture before, during and after. The camera takes about two seconds to arrive, so start a close-up that long before what it shows.
 - For air on her hair (a window draught, a storm), declare a [`wind`](../../../docs/modding/Rules.md#wind) with a `when` and check `world_state`'s `winds` and two captures of the same seed, with the wind and without it.
 - Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip file `anims/<Clip>.json`, which
