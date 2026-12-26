@@ -927,7 +927,7 @@ impl Audio {
         {
             voices.remove(oldest);
         }
-        let player = Player::connect_new(&mixer);
+        let (player, queue) = Player::new();
         player.set_volume(self.volume);
         if held {
             player.pause();
