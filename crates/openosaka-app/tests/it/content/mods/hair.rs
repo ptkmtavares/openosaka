@@ -10,6 +10,7 @@ use openosaka_scene::scene::{
     AuthoritativePose, AutonomousScene, CameraProjection, PreparedScene, SceneAssets, SceneSetup,
 };
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 const HAIR_FACTOR: usize = 3;
 /// Copy `k` of the hair vertices is scaled by `1 + k * HAIR_GROW` (a few percent), so the new positions differ.
@@ -339,4 +340,85 @@ fn hair_mesh_with_more_vertices_stays_finite_and_inside_ten_times_the_base_box()
     let far = scene_run(&control.store(), 60);
     let error = hair_inside_ten_times_the_base_box(&far, &base).expect_err("an outlier vertex must be caught");
     assert!(error.contains("beyond ten times"), "{error}");
+}
+
+/// Two strands of four joints beside the head, clear of the body: `hung*` rests as under an upright head, `held*` as the
+/// head carries it.
+fn two_strands() -> Example {
+    let mut rig = String::new();
+    for (name, side, hang) in [("hung", 8.0, 1.0), ("held", -8.0, 0.0)] {
+        for joint in 1..=4 {
+            let (parent, position) = match joint {
+                1 => ("head".to_owned(), [side, 0.0, 0.0]),
+                _ => (format!("{name}{}", joint - 1), [0.0, -1.0, 0.0]),
+            };
+            writeln!(rig, "[[joint]]\nname = \"{name}{joint}\"\nparent = \"{parent}\"\nposition = {position:?}")
+                .expect("fmt");
+        }
+        writeln!(
+            rig,
+            "[[physics.hair.strands]]\njoints = [\"{name}1\", \"{name}2\", \"{name}3\", \"{name}4\"]\n\
+             radius = 0.0\nhang = {hang:?}"
+        )
+        .expect("fmt");
+    }
+    Example { id: "two-strands", files: vec![("models/OSAKA.rig.toml".to_owned(), rig.into_bytes())] }
+}
+
+/// The unit directions, root to tip, of the strands of [`two_strands`] once she has held still under `instance` for
+/// `passes` updates.
+fn strand_directions(store: &ContentStore, instance: [f32; 9], secondary: bool, passes: usize) -> [[f32; 3]; 2] {
+    let assets = SceneAssets::resolve(store, catalog(), catalog().autonomous_models()).expect("scene assets");
+    let osaka = assets.assets.iter().position(|asset| asset.name == "OSAKA").expect("OSAKA asset");
+    let actor = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).expect("actor pose");
+    let transforms = assets.assets[osaka].model.transforms.len();
+    let scalars: Vec<[f32; 9]> = (0..transforms)
+        .map(|index| actor.local_scalars(actor.node_for_transform(osaka, index).expect("node")).expect("scalars"))
+        .collect();
+    let setup = SceneSetup::source();
+    let mut scene = AutonomousScene::new_with_wardrobe(catalog(), &assets, &setup).expect("scene");
+    let skipped = scene.set_secondary_physics(secondary).expect("the strands build");
+    assert_eq!(skipped, [""; 0]);
+    for _ in 0..passes {
+        let pose = scalars.iter().map(|&scalars| openosaka_scene::scene::PoseWrite::written(scalars, 1.0));
+        let source = AuthoritativePose {
+            transforms,
+            scalars: |index: usize| scalars[index],
+            instance,
+            body: openosaka_scene::physics::BodyEvent::Authoritative,
+        };
+        scene
+            .update(pose, &[("osaka_face", 1.0)], instance, 1.0 / 60.0, CameraInput::default(), &source)
+            .expect("scene update");
+    }
+    ["hung", "held"].map(|name| {
+        let [root, tip] = [1, 4].map(|joint: usize| scene.node_global(&format!("{name}{joint}")).expect("the joint"));
+        let along = [tip[12] - root[12], tip[13] - root[13], tip[14] - root[14]];
+        let length = along.iter().map(|value| value * value).sum::<f32>().sqrt();
+        along.map(|value| value / length)
+    })
+}
+
+/// She lies on her back: the strand that hangs points where it did while she stood, the other one lies with her head, and
+/// without the secondary physics both do.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_strand_a_mod_adds_hangs_from_a_head_that_lies_down() {
+    let env = Env::new("strands");
+    env.install(&two_strands());
+    let store = env.store();
+    let standing = [0.0, 400.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    let mut lying = standing;
+    lying[3] = -std::f32::consts::FRAC_PI_2;
+    let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02);
+    let upright = strand_directions(&store, standing, true, 2);
+    let tilted = upright.map(|[x, y, z]| [x, z, -y]);
+    assert!(!close(upright[0], tilted[0]), "the turn moves a strand: {upright:?}");
+
+    let [hung, held] = strand_directions(&store, lying, true, 240);
+    assert!(close(hung, upright[0]), "{hung:?}, standing {:?}", upright[0]);
+    assert!(close(held, tilted[1]), "{held:?}, carried {:?}", tilted[1]);
+
+    let [hung, held] = strand_directions(&store, lying, false, 240);
+    assert!(close(hung, tilted[0]) && close(held, tilted[1]), "modelled pose: {hung:?} {held:?}");
 }

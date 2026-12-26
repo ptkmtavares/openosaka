@@ -160,7 +160,7 @@ vertices). Use `groups` for links the mesh does not give you, such as a brace be
 - a cloth of type 6 whose vertices are not 56 bytes (weigh at most two joints per vertex) or of type 7 whose vertices are not
   60 bytes (three);
 - a body mesh that does not have 64-byte vertices;
-- a capsule, volume, body or head that names a bone, geometry or mesh the model itself does not have;
+- a capsule, volume, body, head or strand of hair that names a bone, geometry or mesh the model itself does not have;
 - `physics` in a mesh patch (use the whole model).
 
 `mod build` checks the description against its own model. When the game builds the world, it skips a collider that a mod's
@@ -175,12 +175,53 @@ in the 64 of the world. On a base model the same condition is an error, since th
 
 ## Hair
 
-The game measures the strip vertices carried by each strand. The front strands use their thickness toward the
+The hair hangs on the 16 guides that [the actor contract](Models.md#the-actor-contract) names. A guide strand starts at a root
+the head carries. At rest the two front strands (`hairMomiL`, `hairMomiR`) keep the place they were modelled in and the five back
+ones hang straight down from their roots, all in the frame of the head: when she lies down, the hair lies with her head. Short hair
+looks right that way. Long hair stands off the head like a stick, and `hang` lets it fall.
+
+### The `hair` table
+
+A [rig patch](Rig-Patches.md) sets it:
+
+```toml
+[physics.hair]
+hang = { hairMomiL = 1.0, hairMomiR = 1.0 }
+
+[[physics.hair.strands]]
+joints = ["ponytail1", "ponytail2", "ponytail3"]
+radius = 4.0
+hang = 1.0
+```
+
+| Key | Meaning |
+|---|---|
+| `hang` | How much of the head's tilt a guide strand does not follow, 0 to 1, by the name of its root: `hairMomiL`, `hairMomiR`, `hairBackLA`, `hairBackRA`, `hairBackLB`, `hairBackRB`, `hairBackC`. 0, the default, follows the head. With 1 the strand rests as it does under an upright head, whatever way she leans; it still turns with her |
+| `strands` | Up to 16 strands of the model's own, beside the guides |
+
+A strand of the model's own is a chain of 2 to 16 joints of the skin, each the child of the one before. The parent of the first
+one carries it: usually `head`, but a ribbon can hang from a hand. The other joints swing like the guides, with the same wind from the
+electric fan and the same contacts, and each joint is turned to point at the next. Weight the mesh to the joints; the last joint
+only marks the tip, so weight nothing to it.
+
+| Key | Meaning |
+|---|---|
+| `joints` | Required. The names from the root to the tip. A guide of the game's hair, a joint that holds a guide, a joint in two strands, two joints at one place and a strand whose root is under a guide or under another strand are refused |
+| `radius` | Required, 0 to 32. How far the strand keeps from a surface, in room units: 16.66 of them are one rig unit |
+| `hang` | 0 to 1, as above. The default is 1 |
+
+Both need the setting `secondary_physics`. Without it the guides move as in the original game and the joints of a strand of the
+model's own keep the pose they were modelled in.
+
+### Contacts
+
+The game measures the strip vertices carried by each guide strand. The front strands use their thickness toward the
 contact for body collisions and keep their full half-width for room collisions. The back strands use a fraction of
-their half-width in both cases. The strand widths cannot be set from glTF.
+their half-width in both cases. The widths of the guide strands cannot be set from glTF.
 
 The loose guides and the middle of each segment also collide with the head. This surface comes from triangles in the
-descriptor's [head mesh](#head), or its body mesh when it names none, whose vertices are carried primarily by the `head` joint. The roots stay pinned. If the model
+descriptor's [head mesh](#head), or its body mesh when it names none, whose vertices are carried primarily by the `head` joint. The
+roots stay pinned. If the model
 has no such skin, the hair still collides with the capsules and room volumes.
 
 A strand whose root is inside a room volume (inflated by the strand's half-width) is not held out of that volume. This is

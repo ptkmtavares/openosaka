@@ -16,6 +16,13 @@ pub use embedded::{base, effective};
 
 /// Strands (guide pairs, drawn segments) of the actor's hair: the length of `HAIR_TOPOLOGY` in the scene's hair solver.
 pub const HAIR_STRANDS: usize = 9;
+/// The root guides of the actor's hair, in the order of the scene's `HAIR_ANCHORS`: what [`HairDef::hang`] is keyed by.
+pub const HAIR_ROOTS: [&str; 7] =
+    ["hairMomiL", "hairMomiR", "hairBackLA", "hairBackRA", "hairBackLB", "hairBackRB", "hairBackC"];
+/// Most strands a model may add to its hair ([`HairDef::strands`]).
+pub const MAX_ADDED_STRANDS: usize = 16;
+/// Most joints of an added strand, its root included.
+pub const MAX_STRAND_JOINTS: usize = 16;
 /// Most body capsules a descriptor may hold: the collider world keeps 32 shapes per garment and the dress brings its own 6
 /// helper colliders (`MAX_SHAPES` and `HELPER_COUNT` of `openosaka-scene`, which pins this number to them in a test).
 pub const MAX_CAPSULES: usize = 26;
@@ -91,13 +98,29 @@ pub struct VolumeDef {
     pub cloth_sink: f32,
 }
 
+/// A strand of hair made of joints of the model, simulated beside the sixteen guides by the modern hair.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StrandDef {
+    /// The joints from the root to the tip, each the child of the one before. The parent of the root carries the strand.
+    pub joints: Vec<String>,
+    /// Half-width of the strand: its clearance from a surface, in world units.
+    pub radius: f32,
+    /// See [`HairDef::hang`].
+    pub hang: f32,
+}
+
 /// The modern hair's own facts. The guide indices are the original's and stay in code.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct HairDef {
     /// Half-width of each drawn strand in the order of the nine guide pairs of the hair: a strand's clearance from a surface.
     /// `None` derives them from the actor's skinned hair strip when the hair is built (the largest distance of a strip vertex a
     /// strand carries to its guide segment, the back strands times a share of it, see `openosaka-scene`'s `derive_strand_radii`).
     pub strand_radii: Option<[f32; HAIR_STRANDS]>,
+    /// Per root guide ([`HAIR_ROOTS`]), how much of the tilt of the head its strand does not follow at rest: 0 keeps the
+    /// strand where the head carries it, 1 lets it hang the way it does under an upright head.
+    pub hang: [f32; HAIR_ROOTS.len()],
+    /// The strands the model adds.
+    pub strands: Vec<StrandDef>,
 }
 
 /// Class of a garment: a preset that fills the other fields of its [`ClothProfile`].
@@ -390,7 +413,36 @@ mod tests {
         );
         refused(serde_json::json!({"hair": {"strand_radii": vec![1.0; 3]}}), "strand_radii");
         let nine = PhysicsDef::parse(&serde_json::json!({"hair": {"strand_radii": vec![1.0; HAIR_STRANDS]}}), "t");
-        assert_eq!(nine.expect("nine radii").hair, Some(HairDef { strand_radii: Some([1.0; HAIR_STRANDS]) }));
+        let nine = nine.expect("nine radii").hair.expect("a hair block");
+        assert_eq!(nine, HairDef { strand_radii: Some([1.0; HAIR_STRANDS]), ..HairDef::default() });
+    }
+
+    #[test]
+    fn hair_says_which_strands_hang_and_which_the_model_adds() {
+        let parse = |hair: Value| PhysicsDef::parse(&serde_json::json!({ "hair": hair }), "t");
+        let strand = |joints: &[&str]| serde_json::json!({"joints": joints, "radius": 2});
+        let hair = parse(serde_json::json!({
+            "hang": {"hairMomiR": 1, "hairBackC": 0.5},
+            "strands": [{"joints": ["a", "b", "c"], "radius": 2, "hang": 0.25}, strand(&["d", "e"])],
+        }))
+        .expect("valid hair")
+        .hair
+        .expect("a hair block");
+        assert_eq!(hair.hang, [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.5]);
+        assert_eq!((hair.strands[0].joints.len(), hair.strands[0].radius, hair.strands[0].hang), (3, 2.0, 0.25));
+        assert_eq!(hair.strands[1].hang, 1.0, "an added strand hangs unless it says otherwise");
+        for (refused, key) in [
+            (serde_json::json!({"hang": {"hairMomiLm": 1}}), "hairMomiLm"),
+            (serde_json::json!({"hang": {"hairMomiL": 1.5}}), "hairMomiL"),
+            (serde_json::json!({"strands": [strand(&["a"])]}), "joints"),
+            (serde_json::json!({"strands": [strand(&["a", "b", "a"])]}), "`a`"),
+            (serde_json::json!({"strands": [strand(&["a", "b"]), strand(&["b", "c"])]}), "`b`"),
+            (serde_json::json!({"strands": [{"joints": ["a", "b"]}]}), "radius"),
+            (serde_json::json!({"strands": vec![strand(&["a", "b"]); MAX_ADDED_STRANDS + 1]}), "strands"),
+        ] {
+            let message = parse(refused.clone()).expect_err("refused").to_string();
+            assert!(message.contains(key), "{refused} names {key}: {message}");
+        }
     }
 
     #[test]
@@ -409,6 +461,64 @@ mod tests {
     }
 
     #[test]
+    fn an_added_strand_must_be_a_chain_of_joints_of_the_model() {
+        let node = |name: &str, parent: Option<usize>, transform: usize| crate::SceneNode {
+            name: name.into(),
+            attribute: 4,
+            parent,
+            children: Vec::new(),
+            reference: crate::NodeReference::Transform(transform),
+        };
+        let mut asset = model("OSAKA", None);
+        asset.nodes = vec![
+            node("head", Some(9), 0),
+            node("tail1", Some(0), 1),
+            node("tail2", Some(1), 2),
+            node("bow", Some(2), 3),
+            node("tip1", Some(3), 4),
+            node("tip2", Some(4), 5),
+            node("hairMomiL", Some(0), 6),
+            node("bead1", Some(6), 7),
+            node("bead2", Some(7), 8),
+            node("body", None, 9),
+            node("knot1", Some(0), 10),
+            node("knot2", Some(10), 11),
+        ];
+        let rests = |y: f32| [0.0, y, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        asset.transforms = asset
+            .nodes
+            .iter()
+            .map(|node| crate::TransformNode {
+                name: node.name.clone(),
+                attribute: 1,
+                scalars: rests(if node.name == "knot2" { 0.0 } else { -1.0 }),
+                bind_tail: None,
+            })
+            .collect();
+        let check = |strands: &[[&str; 2]]| {
+            let strand =
+                |joints: &[&str; 2]| StrandDef { joints: joints.map(String::from).into(), radius: 1.0, hang: 1.0 };
+            let hair = HairDef { strands: strands.iter().map(strand).collect(), ..HairDef::default() };
+            PhysicsDef { hair: Some(hair), ..PhysicsDef::default() }.validate(&asset)
+        };
+        assert!(check(&[["tail1", "tail2"]]).is_ok());
+        assert!(check(&[["tip1", "tip2"]]).is_ok(), "nothing above it swings");
+        for (strands, named) in [
+            (&[["tail1", "tail3"]][..], "`tail3` is not a node"),
+            (&[["tail2", "tail1"]], "`tail1` is not a child"),
+            (&[["body", "head"]], "`body` has no parent"),
+            (&[["head", "tail1"]], "`head` holds `hairMomiL`"),
+            (&[["knot1", "knot2"]], "`knot2` rests where `knot1` does"),
+            (&[["hairMomiL", "bead1"]], "`hairMomiL` is a guide"),
+            (&[["bead1", "bead2"]], "`bead1` hangs from `hairMomiL`"),
+            (&[["tail1", "tail2"], ["tip1", "tip2"]], "`tip1` hangs from `tail2`"),
+        ] {
+            let message = check(strands).expect_err(named).to_string();
+            assert!(message.contains(named), "{strands:?}: {message}");
+        }
+    }
+
+    #[test]
     fn a_patch_over_an_actor_that_lacks_parts_of_the_base_entry_keeps_what_resolves() {
         let named = &base("OSAKA").expect("OSAKA").capsules[0];
         let node = |name: &str| crate::SceneNode {
@@ -420,7 +530,7 @@ mod tests {
         };
         let mut asset = model("OSAKA", None);
         asset.nodes = vec![node(&named.from), node(&named.to)];
-        let patch = serde_json::json!({ "hair": {} });
+        let patch = serde_json::json!({ "hair": { "hang": { "hairMomiL": 1.0 } } });
         let patched = inherited(&asset).patched(&patch, "t").expect("a hair table");
         assert_eq!((patched.capsules.as_slice(), &patched.body_mesh), (std::slice::from_ref(named), &None));
         assert!(patched.validate(&asset).is_ok(), "only what the model has is left");
@@ -443,8 +553,8 @@ mod tests {
     fn a_mod_actor_without_hair_data_has_no_radii_and_derives_them() {
         let capsules_only = PhysicsDef { body_mesh: Some("mine".into()), ..PhysicsDef::default() };
         assert_eq!(effective(&model("OSAKA", Some(capsules_only))).hair, None, "its descriptor replaces the base's");
-        let own = HairDef { strand_radii: Some([1.0; HAIR_STRANDS]) };
-        let with_hair = PhysicsDef { hair: Some(own), ..PhysicsDef::default() };
+        let own = HairDef { strand_radii: Some([1.0; HAIR_STRANDS]), ..HairDef::default() };
+        let with_hair = PhysicsDef { hair: Some(own.clone()), ..PhysicsDef::default() };
         assert_eq!(effective(&model("OSAKA", Some(with_hair))).hair, Some(own), "its own wins when it has one");
         let parsed = PhysicsDef::parse(&serde_json::json!({"hair": {}}), "t").expect("an empty hair block");
         assert_eq!(parsed.hair, Some(HairDef::default()), "no radii: derive");

@@ -378,6 +378,7 @@ impl<'source> AutonomousScene<'source> {
                 hair_head_world: math::IDENTITY,
                 hair_rest_in_head,
                 fk_memo: Vec::new(),
+                strands: None,
                 fan,
                 winds: vec![Wind::CALM],
             },

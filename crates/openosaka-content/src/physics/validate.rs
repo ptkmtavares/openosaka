@@ -1,6 +1,7 @@
 //! Checking a physics descriptor against the model it belongs to.
 use super::{Cut, MAX_CAPSULES, MAX_CLOTH_PROFILES, MAX_NAME, MAX_VOLUMES, PhysicsDef};
-use crate::model::ModelAsset;
+use crate::contract::HAIR_NAMES;
+use crate::model::{ModelAsset, NodeReference};
 use crate::{ContentError, Result};
 
 impl PhysicsDef {
@@ -66,10 +67,57 @@ impl PhysicsDef {
                 return bad(format!("cloth profile `{material}`: the model has no cloth material of that name"));
             }
         }
-        if let Some(radii) = self.hair.and_then(|hair| hair.strand_radii)
+        let Some(hair) = &self.hair else { return Ok(()) };
+        if let Some(radii) = hair.strand_radii
             && radii.iter().any(|radius| !radius.is_finite() || *radius < 0.0)
         {
             return bad("hair strand radii are not finite lengths".into());
+        }
+        let joint = |name: &str| {
+            model.nodes.iter().position(|n| n.name == name && matches!(n.reference, NodeReference::Transform(_)))
+        };
+        for strand in &hair.strands {
+            if let Some(guide) = strand.joints.iter().find(|name| HAIR_NAMES.contains(&name.as_str())) {
+                return bad(format!("hair strand: `{guide}` is a guide of the game's own hair"));
+            }
+            // The parent of the root carries the strand, so the root needs one. The strands swing together, from carriers
+            // that stand still meanwhile: none of them may hang from a guide or from another strand.
+            let mut parent = None;
+            for (at, name) in strand.joints.iter().enumerate() {
+                let Some(node) = joint(name) else {
+                    return bad(format!("hair strand: `{name}` is not a node of the model"));
+                };
+                if model.nodes[node].parent.is_none() {
+                    return bad(format!("hair strand: `{name}` has no parent to carry it"));
+                }
+                if at == 0 {
+                    let above = core::iter::successors(model.nodes[node].parent, |&above| model.nodes[above].parent);
+                    let swings = |above: &String| {
+                        HAIR_NAMES.contains(&above.as_str())
+                            || hair.strands.iter().any(|other| other != strand && other.joints.contains(above))
+                    };
+                    if let Some(above) = above.map(|above| &model.nodes[above].name).find(|above| swings(above)) {
+                        return bad(format!("hair strand: `{name}` hangs from `{above}`, which swings itself"));
+                    }
+                }
+                let holds_guide = |guide: &str| {
+                    let above = joint(guide).and_then(|guide| model.nodes[guide].parent);
+                    core::iter::successors(above, |&above| model.nodes[above].parent).any(|above| above == node)
+                };
+                if let Some(guide) = HAIR_NAMES.iter().find(|guide| holds_guide(guide)) {
+                    return bad(format!("hair strand: `{name}` holds `{guide}`, a guide of the game's own hair"));
+                }
+                if at > 0
+                    && let NodeReference::Transform(transform) = model.nodes[node].reference
+                    && model.transforms.get(transform).is_some_and(|rest| rest.scalars[..3] == [0.0; 3])
+                {
+                    return bad(format!("hair strand: `{name}` rests where `{}` does", strand.joints[at - 1]));
+                }
+                if at > 0 && model.nodes[node].parent != parent {
+                    return bad(format!("hair strand: `{name}` is not a child of `{}`", strand.joints[at - 1]));
+                }
+                parent = Some(node);
+            }
         }
         Ok(())
     }

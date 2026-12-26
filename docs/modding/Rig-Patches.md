@@ -147,7 +147,7 @@ relative to the parent.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `[physics]` | table | Takes `body_mesh`, `head_mesh`, `capsules` and `hair`. Each block it names replaces that block of what the [secondary physics](Secondary-Physics.md) reads about the model, and the others stay. A `head_mesh` may be a hidden `[[mesh]]`. See [the head](Secondary-Physics.md#head). |
+| `[physics]` | table | Takes `body_mesh`, `head_mesh`, `capsules` and `hair`. Each block it names replaces that block of what the [secondary physics](Secondary-Physics.md) reads about the model, and the others stay. A `head_mesh` may be a hidden `[[mesh]]`. See [the `hair` table](Secondary-Physics.md#the-hair-table) and [the head](Secondary-Physics.md#head). |
 
 ## Order
 

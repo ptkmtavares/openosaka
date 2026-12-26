@@ -6,7 +6,7 @@
 //! Here the roots travel from their last position to the new one across the substeps of an update, so a moving head
 //! drags the strands. Every free guide is a damped oscillator around its rest position, the place the head carries it
 //! to (the front locks: their position at construction; the back strands: straight down from their roots by the rod length;
-//! both kept in the frame of the head): natural frequency [`NATURAL_FREQUENCY`], damping ratio
+//! both kept in the frame of the head, unless the model lets a strand hang, [`Hang`]): natural frequency [`NATURAL_FREQUENCY`], damping ratio
 //! [`DAMPING_RATIO`]. The drag over the stiffness sets how far a strand trails the head while it walks, the damping ratio
 //! how it swings back when the head stops (one overshoot of a few percent). A strand is a chain of links at the source rest lengths, the two strands of two segments also
 //! resist bending ([`BEND_STIFFNESS`]). After every substep the guides and the middle of every segment are held out of the
@@ -56,11 +56,11 @@ const ROOTS: usize = HAIR_ANCHORS.len();
 /// Points the colliders work on: every guide, then the middle of every segment.
 const PROBES: usize = GUIDES + SEGMENTS;
 /// Integration substeps of one update.
-const SUBSTEPS: u32 = 4;
+pub(super) const SUBSTEPS: u32 = 4;
 /// Relaxation passes over the links per substep.
-const PASSES: u32 = 2;
+pub(super) const PASSES: u32 = 2;
 /// Collision rounds over the guides and the middles of the segments per substep.
-const MIDDLE_ROUNDS: usize = 2;
+pub(super) const MIDDLE_ROUNDS: usize = 2;
 /// Natural frequency of a free guide around its rest position, radians per update. A guide whose rest moves at `v` units
 /// per update lags it by `2 DAMPING_RATIO v / NATURAL_FREQUENCY` (drag over stiffness).
 pub(crate) const NATURAL_FREQUENCY: f32 = 0.11;
@@ -68,13 +68,13 @@ pub(crate) const NATURAL_FREQUENCY: f32 = 0.11;
 /// `2.3 / (0.8 NATURAL_FREQUENCY)` updates; 1 does not overshoot, 0.5 swings 16%.
 pub(crate) const DAMPING_RATIO: f32 = 0.8;
 /// Share of the bend one pass removes between the ends of a strand of two segments.
-const BEND_STIFFNESS: f32 = 0.2;
+pub(super) const BEND_STIFFNESS: f32 = 0.2;
 /// How far the full wind of the fan holds a free guide off its rest, in reference lengths of the hair: the rods then
 /// swing a strand a long way out to the side. A modern-only presentation value: the original has no wind.
-const WIND_PUSH: f32 = 2.0;
+pub(super) const WIND_PUSH: f32 = 2.0;
 /// Distance from the blade, in reference lengths of the actor, at which the stream of the fan has faded out (a small fan
 /// is felt about two metres away). A modern-only presentation value: the original has no wind.
-const WIND_REACH: f32 = 1.5;
+pub(super) const WIND_REACH: f32 = 1.5;
 /// Radians per update of the gusts that make the strands sway in the wind: below the natural frequency of a guide
 /// ([`NATURAL_FREQUENCY`]), where the oscillator (damping ratio [`DAMPING_RATIO`], no resonance) follows a gust with about
 /// 0.8 of its amplitude; the period is about 1.3 s. A modern-only presentation value.
@@ -89,12 +89,55 @@ const GUST_SPREAD: f32 = 1.1;
 /// How far a guide's rest position may drift from where the last computed update had it while the hair sleeps (units, a small
 /// part of a pixel at the default camera): the strands stay behind by at most this much and take it up when they wake.
 /// Source: modern tuning.
-const SLEEP_DRIFT: f32 = 0.05;
+pub(super) const SLEEP_DRIFT: f32 = 0.05;
 /// Largest motion in one update that counts as standing still, of a body shape or a guide (units). Source: modern tuning.
-const SLEEP_MOTION: f32 = 0.01;
+pub(super) const SLEEP_MOTION: f32 = 0.01;
 /// Updates at rest before the hair sleeps: a strand that turns back at the end of a swing stands still for one. Source:
 /// modern tuning.
-const SLEEP_AFTER: u32 = 3;
+pub(super) const SLEEP_AFTER: u32 = 3;
+
+/// How a loose point of the hair moves in one substep: the oscillator of [`NATURAL_FREQUENCY`] and [`DAMPING_RATIO`].
+pub(super) fn hair_motion() -> Motion {
+    let frequency = NATURAL_FREQUENCY / SUBSTEPS as f32;
+    Motion { retain: (-2.0 * DAMPING_RATIO * frequency).exp(), gravity: [0.0; 3], spring: frequency * frequency }
+}
+
+/// The phase of the gusts one update after `gust`.
+pub(super) fn next_gust(gust: f32) -> f32 {
+    (gust + GUST_FREQUENCY) % core::f32::consts::TAU
+}
+
+/// Where `winds`, together no stronger than one full stream of `push` units, hold a point off its `rest`. `gust` is the
+/// phase of the gusts, which the point `index` feels out of step with its neighbours.
+pub(super) fn blown(rest: Vec3, winds: &[Wind], reach: f32, push: f32, gust: f32, index: usize) -> Vec3 {
+    let gust = 1.0 + GUST_SHARE * (gust + index as f32 * GUST_SPREAD).sin();
+    let air =
+        winds.iter().filter(|wind| !wind.is_calm()).fold([0.0; 3], |air, wind| math::add(air, wind.at(rest, reach)));
+    let air = math::scale(air, math::length(air).max(1.0).recip());
+    math::add(rest, math::scale(air, push * gust))
+}
+
+/// `offset` turned by `share` of the shortest turn that brings `up` back to the vertical: the whole share undoes the
+/// tilt of a carrier whose upward direction is `up` (unit length) and leaves the way it faces alone.
+pub(super) fn untilt(up: Vec3, share: f32, offset: Vec3) -> Vec3 {
+    let axis = math::cross(up, [0.0, 1.0, 0.0]);
+    let sine = math::length(axis);
+    if sine <= f32::EPSILON {
+        return offset;
+    }
+    let axis = math::scale(axis, sine.recip());
+    let (sin, cos) = (share * sine.atan2(up[1])).sin_cos();
+    let across = math::add(math::scale(offset, cos), math::scale(math::cross(axis, offset), sin));
+    math::add(across, math::scale(axis, math::dot(axis, offset) * (1.0 - cos)))
+}
+
+/// The strands that hang: per root (`HAIR_ANCHORS` order) the share of the head's tilt its strand does not follow, and the
+/// direction that is up in the rest pose of the model, in the frame of the head.
+#[derive(Clone, Copy)]
+pub(crate) struct Hang {
+    pub(crate) shares: [f32; ROOTS],
+    pub(crate) up: Vec3,
+}
 
 fn midpoint(a: Vec3, b: Vec3) -> Vec3 {
     math::scale(math::add(a, b), 0.5)
@@ -120,7 +163,9 @@ pub(crate) struct ModernHair {
     face: Option<HairFace>,
     /// Where the head carries each guide, in the frame of the head.
     rest_in_head: [Vec3; GUIDES],
-    /// `rest_in_head` in the world of this update.
+    /// `None` when every strand follows the head.
+    hang: Option<Hang>,
+    /// Where the guides rest in the world of this update, the wind included.
     rest: [Vec3; GUIDES],
     probes: [Vec3; PROBES],
     probes_before: [Vec3; PROBES],
@@ -161,14 +206,6 @@ impl ModernHair {
         for (&(a, c), rest) in HAIR_BENDS.iter().zip(hair.rest_chords()) {
             links.push(Link { a, b: c, rest, stiffness: BEND_STIFFNESS });
         }
-        let substeps = SUBSTEPS as f32;
-        // Per substep: the frequency and the drag that gives the damping ratio.
-        let frequency = NATURAL_FREQUENCY / substeps;
-        let motion = Motion {
-            retain: (-2.0 * DAMPING_RATIO * frequency).exp(),
-            gravity: [0.0; 3],
-            spring: frequency * frequency,
-        };
         let mut root_of = [usize::MAX; GUIDES];
         for (slot, &guide) in HAIR_ANCHORS.iter().enumerate() {
             root_of[guide] = slot;
@@ -185,7 +222,7 @@ impl ModernHair {
             probe_radius[GUIDES + index] = clearance.radii[index];
         }
         Self {
-            solver: Solver::new(&links, &loose, motion, PASSES, 1.0),
+            solver: Solver::new(&links, &loose, hair_motion(), PASSES, 1.0),
             root_of,
             loose,
             previous_head: None,
@@ -196,6 +233,7 @@ impl ModernHair {
             face,
             previous_anchors: None,
             rest_in_head,
+            hang: None,
             rest: [[0.0; 3]; GUIDES],
             probes: [[0.0; 3]; PROBES],
             probes_before: [[0.0; 3]; PROBES],
@@ -208,6 +246,31 @@ impl ModernHair {
             carry: Lengths::of(actor_reference).carry,
             garment: Garment::new(),
         }
+    }
+
+    /// The same hair with the strands `hang` names hanging by their share; a share of zero changes nothing.
+    pub(crate) fn hanging(mut self, hang: Hang) -> Self {
+        self.hang = hang.shares.iter().any(|&share| share > 0.0).then_some(hang);
+        self
+    }
+
+    /// Where the guides rest under the head at `head_world`, without wind.
+    fn carried(&self, head_world: &Mat4) -> [Vec3; GUIDES] {
+        let mut rest = self.rest_in_head.map(|kept| math::transform_position(kept, head_world));
+        let Some(Hang { shares, up }) = self.hang else { return rest };
+        let (followed, up) = (rest, math::normalize(math::transform_normal(up, head_world), f32::EPSILON));
+        for (a, b) in HAIR_TOPOLOGY {
+            let share = shares[self.root_of[b]];
+            if share > 0.0 {
+                rest[b] = math::add(rest[a], untilt(up, share, math::sub(followed[b], followed[a])));
+            }
+        }
+        rest
+    }
+
+    /// The surface of the head, if the model has one: the strands the model adds meet the same one.
+    pub(crate) const fn face(&self) -> Option<&HairFace> {
+        self.face.as_ref()
     }
 
     /// The reference length of the hair (world units): the mean rest length of its nine strand segments.
@@ -228,7 +291,7 @@ impl ModernHair {
         winds: &[Wind],
         mut world: Option<&mut ColliderWorld>,
     ) -> usize {
-        self.gust = (self.gust + GUST_FREQUENCY) % core::f32::consts::TAU;
+        self.gust = next_gust(self.gust);
         let calm = winds.iter().all(Wind::is_calm);
         if self.sleeps(head_world, calm, world.as_deref()) {
             return 0;
@@ -236,16 +299,10 @@ impl ModernHair {
         let (points, previous) = hair.state_mut();
         let start = *points;
         let push = WIND_PUSH * self.reference;
-        for (guide, (rest, kept)) in self.rest.iter_mut().zip(&self.rest_in_head).enumerate() {
-            *rest = math::transform_position(*kept, head_world);
-            if self.loose[guide] && !calm {
-                let gust = 1.0 + GUST_SHARE * (self.gust + guide as f32 * GUST_SPREAD).sin();
-                let air = winds
-                    .iter()
-                    .filter(|wind| !wind.is_calm())
-                    .fold([0.0; 3], |air, wind| math::add(air, wind.at(*rest, self.wind_reach)));
-                let air = math::scale(air, math::length(air).max(1.0).recip());
-                *rest = math::add(*rest, math::scale(air, push * gust));
+        self.rest = self.carried(head_world);
+        if !calm {
+            for guide in (0..GUIDES).filter(|&guide| self.loose[guide]) {
+                self.rest[guide] = blown(self.rest[guide], winds, self.wind_reach, push, self.gust, guide);
             }
         }
         // The first update seeds the free guides where the head carries them, at rest: not in the pose the hair was built in
@@ -284,7 +341,7 @@ impl ModernHair {
         // the carry distance of a root (6 units on the base actor) is above the dilation (`Lengths::travel`, 4), so a strand
         // dragged 4 to 6 units in one update can meet a shape one update late.
         if let Some(world) = world.as_deref_mut() {
-            fill(&mut self.probes, points);
+            fill(&mut self.probes, points, &HAIR_TOPOLOGY);
             // The mesh pass runs against the drawn head. Sweep from the last drawn guides, except across a relocation.
             if self.face.is_some()
                 && carried < ROOTS
@@ -380,17 +437,26 @@ impl ModernHair {
                     // two rounds), then the guides alone, so that what the last projection leaves is a guide on the
                     // right side and a middle between two of them.
                     for _ in 0..MIDDLE_ROUNDS {
-                        fill(probes, points);
-                        fill(probes_before, previous);
+                        fill(probes, points, &HAIR_TOPOLOGY);
+                        fill(probes_before, previous, &HAIR_TOPOLOGY);
                         if !project(world, probes, probes_before, probe_radius) {
                             // The same candidates see the same points and velocities on every remaining pass.
                             return;
                         }
-                        take(points, previous, probes, probes_before, |guide, point, shift| {
-                            face_frame.is_none()
-                                || rooted[guide]
-                                || world.allows_surface_push(point, shift, probe_radius[guide], |_| false)
-                        });
+                        take(
+                            points,
+                            previous,
+                            probes,
+                            probes_before,
+                            &HAIR_TOPOLOGY,
+                            &mut [[0.0; 3]; SEGMENTS],
+                            |guide| HAIR_ANCHORS.contains(&guide),
+                            |guide, point, shift| {
+                                face_frame.is_none()
+                                    || rooted[guide]
+                                    || world.allows_surface_push(point, shift, probe_radius[guide], |_| false)
+                            },
+                        );
                     }
                     project(world, points, previous, &probe_radius[..GUIDES]);
                 },
@@ -414,8 +480,8 @@ impl ModernHair {
             && met == self.met
             && self.moved <= SLEEP_MOTION
             && world.is_none_or(|world| world.still(SLEEP_MOTION))
-            && self.rest_in_head.iter().zip(&self.rest).all(|(kept, rest)| {
-                let drift = math::sub(math::transform_position(*kept, head_world), *rest);
+            && self.carried(head_world).iter().zip(&self.rest).all(|(carried, rest)| {
+                let drift = math::sub(*carried, *rest);
                 math::dot(drift, drift) <= SLEEP_DRIFT * SLEEP_DRIFT
             });
         self.quiet = if still { self.quiet.saturating_add(1) } else { 0 };
@@ -425,7 +491,7 @@ impl ModernHair {
     /// How far the guides and segment middles of the hair (with the strand's half-width) are inside the room and the body shapes
     /// the hair meets in `world`, as of its last tick.
     pub(crate) fn penetration(&mut self, hair: &Hair, world: &ColliderWorld) -> Penetration {
-        fill(&mut self.probes, hair.points());
+        fill(&mut self.probes, hair.points(), &HAIR_TOPOLOGY);
         let Some(head) = self.previous_head.as_ref() else { return Penetration::default() };
         let pose = HeadContact::new(*head);
         let frame = self.face.as_ref().zip(pose.as_ref().map(HeadContact::face_frame));
@@ -546,32 +612,36 @@ fn probe_guide(probe: usize) -> usize {
     if probe < GUIDES { probe } else { HAIR_TOPOLOGY[probe - GUIDES].1 }
 }
 
-/// Guides, then segment middles.
-fn fill(probes: &mut [Vec3; PROBES], guides: &[Vec3]) {
-    probes[..GUIDES].copy_from_slice(guides);
-    for (index, &(a, b)) in HAIR_TOPOLOGY.iter().enumerate() {
-        probes[GUIDES + index] = midpoint(guides[a], guides[b]);
+/// Points, then the middles of the segments `pairs`.
+pub(super) fn fill(probes: &mut [Vec3], points: &[Vec3], pairs: &[(usize, usize)]) {
+    probes[..points.len()].copy_from_slice(points);
+    for (middle, &(a, b)) in probes[points.len()..].iter_mut().zip(pairs) {
+        *middle = midpoint(points[a], points[b]);
     }
 }
 
 /// Takes a projection's result back. A midpoint moves its free ends only for the contact they have not already
 /// resolved. A pinned end cannot move, so the other end takes twice the remaining shift. The midpoint shifts keep
-/// the velocities of both ends unchanged.
-fn take(
+/// the velocities of both ends unchanged. `middles` is scratch, one entry per segment of `pairs`.
+#[expect(clippy::too_many_arguments, reason = "the state of the strands is borrowed in parts by its two owners")]
+pub(super) fn take(
     points: &mut [Vec3],
     previous: &mut [Vec3],
-    probes: &[Vec3; PROBES],
-    probes_before: &[Vec3; PROBES],
+    probes: &[Vec3],
+    probes_before: &[Vec3],
+    pairs: &[(usize, usize)],
+    middles: &mut [Vec3],
+    pinned: impl Fn(usize) -> bool,
     allows: impl Fn(usize, Vec3, Vec3) -> bool,
 ) {
-    let middles: [Vec3; SEGMENTS] = core::array::from_fn(|index| {
-        let (a, b) = HAIR_TOPOLOGY[index];
-        midpoint(points[a], points[b])
-    });
-    points[..GUIDES].copy_from_slice(&probes[..GUIDES]);
-    previous[..GUIDES].copy_from_slice(&probes_before[..GUIDES]);
-    for (index, &(a, b)) in HAIR_TOPOLOGY.iter().enumerate() {
-        let target = probes[GUIDES + index];
+    let count = points.len();
+    for (middle, &(a, b)) in middles.iter_mut().zip(pairs) {
+        *middle = midpoint(points[a], points[b]);
+    }
+    points.copy_from_slice(&probes[..count]);
+    previous.copy_from_slice(&probes_before[..count]);
+    for (index, &(a, b)) in pairs.iter().enumerate() {
+        let target = probes[count + index];
         let push = math::sub(target, middles[index]);
         if push == [0.0; 3] {
             continue;
@@ -582,7 +652,7 @@ fn take(
             continue;
         }
         let delta = math::scale(normal, remaining);
-        if HAIR_ANCHORS.contains(&a) {
+        if pinned(a) {
             let delta = math::scale(delta, 2.0);
             if allows(b, points[b], delta) {
                 shift(points, previous, b, delta);
@@ -712,6 +782,46 @@ mod tests {
         let explicit = StrandClearance::from_radii([4.0; SEGMENTS]);
         let front = FrontContact::new(&points, &explicit.front_offsets, &rest, || pose.as_ref());
         assert_eq!(front.clearance(tip, 4.0, [0.0, 1.0, 0.0]), 4.0);
+    }
+
+    #[test]
+    fn a_hanging_strand_leaves_the_tilt_of_the_head_and_keeps_its_heading() {
+        assert_eq!(openosaka_content::physics::HAIR_ROOTS, HAIR_ANCHORS.map(|guide| HAIR_NAMES[guide]));
+        let mut rest = [[0.0; 3]; GUIDES];
+        for &(a, b) in &HAIR_TOPOLOGY {
+            rest[b] = math::add(rest[a], [3.0, -4.0, 0.0]);
+        }
+        let hair = Hair::new(rest, rest).unwrap();
+        let hanging = |share: f32| {
+            let clearance = StrandClearance::from_radii([0.2; SEGMENTS]);
+            let mut shares = [0.0; ROOTS];
+            shares[0] = share;
+            ModernHair::new(&hair, rest, clearance, None, crate::physics::colliders::BASE_ACTOR_REFERENCE)
+                .hanging(Hang { shares, up: [0.0, 1.0, 0.0] })
+        };
+        let (root, middle, end) = (HAIR_ANCHORS[0], HAIR_TOPOLOGY[0].1, HAIR_TOPOLOGY[1].1);
+        let offset = |points: &[Vec3; GUIDES], a: usize, b: usize| math::sub(points[b], points[a]);
+        let close = |a: Vec3, b: Vec3| math::length(math::sub(a, b)) < 1e-4;
+        // She lies on her side: the head is turned a quarter about the depth axis.
+        let lying = math::local_matrix(&[5.0, 1.0, 0.0, 0.0, 0.0, core::f32::consts::FRAC_PI_2, 1.0, 1.0, 1.0]);
+        let followed = hanging(0.0).carried(&lying);
+        assert_eq!(
+            followed,
+            rest.map(|point| math::transform_position(point, &lying)),
+            "no share: carried by the head"
+        );
+        let hung = hanging(1.0).carried(&lying);
+        assert!(close(offset(&hung, root, middle), [3.0, -4.0, 0.0]), "{:?}", offset(&hung, root, middle));
+        assert!(close(offset(&hung, root, end), [6.0, -8.0, 0.0]), "the lower segment hangs from the upper one");
+        assert_eq!(hung[HAIR_TOPOLOGY[2].1], followed[HAIR_TOPOLOGY[2].1], "the other strands follow the head");
+        // Half the share leaves half the tilt.
+        let half = offset(&hanging(0.5).carried(&lying), root, middle);
+        let (full, none) = (offset(&hung, root, middle), offset(&followed, root, middle));
+        assert!((math::dot(half, full) - math::dot(half, none)).abs() < 1e-3, "{half:?}");
+        // Turning on the spot is no tilt.
+        let turned = math::local_matrix(&[0.0, 0.0, 0.0, 0.0, 1.2, 0.0, 1.0, 1.0, 1.0]);
+        let (hung, followed) = (hanging(1.0).carried(&turned), hanging(0.0).carried(&turned));
+        assert!(close(hung[end], followed[end]), "{:?} against {:?}", hung[end], followed[end]);
     }
 
     /// Hair at rest is left as it is, and takes up any motion of the head as if it had never slept.

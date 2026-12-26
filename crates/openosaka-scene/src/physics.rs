@@ -16,6 +16,7 @@ mod links;
 pub(crate) mod modern_hair;
 mod prepared;
 mod solver;
+pub(crate) mod strands;
 pub(crate) mod wind;
 
 pub use body_skin::BodyMesh;

@@ -302,6 +302,18 @@ pub struct Penetration {
     pub stray: f32,
 }
 
+impl Penetration {
+    /// The two measures as one: the deepest and the farthest of both, and the points of both.
+    pub(crate) fn and(self, other: Self) -> Self {
+        Self {
+            environment: self.environment.max(other.environment),
+            body: self.body.max(other.body),
+            points: self.points + other.points,
+            stray: self.stray.max(other.stray),
+        }
+    }
+}
+
 /// The points one projection works on (the loose ones were chosen by [`Garment::begin`]).
 pub(crate) struct Points<'a> {
     /// Positions after the substep; loose ones are moved.

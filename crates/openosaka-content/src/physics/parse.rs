@@ -2,8 +2,9 @@
 //! unknown key is refused.
 use super::skirt::{SKIRT_DRAPE, SKIRT_SILHOUETTE_HOLD, SKIRT_SKIN, SKIRT_SWING};
 use super::{
-    CapsuleDef, ClothProfile, Cut, Drape, Gravity, HAIR_STRANDS, HairDef, MAX_CAPSULES, MAX_CLOTH_PROFILES, MAX_NAME,
-    MAX_VOLUMES, Meets, NodeCapsule, NodePhysics, PhysicsDef, RestSwing, Silhouette, SkinHold, Sleep, Swing, VolumeDef,
+    CapsuleDef, ClothProfile, Cut, Drape, Gravity, HAIR_ROOTS, HAIR_STRANDS, HairDef, MAX_ADDED_STRANDS, MAX_CAPSULES,
+    MAX_CLOTH_PROFILES, MAX_NAME, MAX_STRAND_JOINTS, MAX_VOLUMES, Meets, NodeCapsule, NodePhysics, PhysicsDef,
+    RestSwing, Silhouette, SkinHold, Sleep, StrandDef, Swing, VolumeDef,
 };
 use crate::{ContentError, Result};
 use serde_json::{Map, Value};
@@ -309,19 +310,59 @@ fn parse_cut(value: &Value, label: &str) -> Result<Cut> {
 
 fn parse_hair(value: &Value, label: &str) -> Result<HairDef> {
     let map = object(value, label)?;
-    only(map, &["strand_radii"], label)?;
-    if !map.contains_key("strand_radii") {
-        return Ok(HairDef::default());
+    only(map, &["strand_radii", "hang", "strands"], label)?;
+    let strand_radii = if map.contains_key("strand_radii") {
+        let radii = list(map, "strand_radii", label, HAIR_STRANDS)?;
+        if radii.len() != HAIR_STRANDS {
+            return fail(label, "strand_radii", format!("holds {} numbers, not {HAIR_STRANDS}", radii.len()));
+        }
+        let mut strand_radii = [0.0; HAIR_STRANDS];
+        for (slot, value) in strand_radii.iter_mut().zip(radii) {
+            *slot = number(value, STRAND_RADIUS, label, "strand_radii")? as f32;
+        }
+        Some(strand_radii)
+    } else {
+        None
+    };
+    let mut hang = [0.0; HAIR_ROOTS.len()];
+    if let Some(value) = map.get("hang") {
+        let label = format!("{label}: hang");
+        let roots = object(value, &label)?;
+        only(roots, &HAIR_ROOTS, &label)?;
+        for (slot, root) in hang.iter_mut().zip(HAIR_ROOTS) {
+            *slot = field(roots, root, SHARE, 0.0, &label)?;
+        }
     }
-    let radii = list(map, "strand_radii", label, HAIR_STRANDS)?;
-    if radii.len() != HAIR_STRANDS {
-        return fail(label, "strand_radii", format!("holds {} numbers, not {HAIR_STRANDS}", radii.len()));
+    let strands = list(map, "strands", label, MAX_ADDED_STRANDS)?
+        .iter()
+        .enumerate()
+        .map(|(index, value)| parse_strand(value, &format!("{label}: strands[{index}]")))
+        .collect::<Result<Vec<_>>>()?;
+    let mut seen: Vec<&str> = Vec::new();
+    for joint in strands.iter().flat_map(|strand| &strand.joints) {
+        if seen.contains(&joint.as_str()) {
+            return fail(label, "strands", format!("name the joint `{joint}` twice"));
+        }
+        seen.push(joint);
     }
-    let mut strand_radii = [0.0; HAIR_STRANDS];
-    for (slot, value) in strand_radii.iter_mut().zip(radii) {
-        *slot = number(value, STRAND_RADIUS, label, "strand_radii")? as f32;
+    Ok(HairDef { strand_radii, hang, strands })
+}
+
+fn parse_strand(value: &Value, label: &str) -> Result<StrandDef> {
+    let map = object(value, label)?;
+    only(map, &["joints", "radius", "hang"], label)?;
+    let joints = list(map, "joints", label, MAX_STRAND_JOINTS)?
+        .iter()
+        .map(|joint| string(joint, label, "joints"))
+        .collect::<Result<Vec<_>>>()?;
+    if joints.len() < 2 {
+        return fail(label, "joints", "must name a root and at least one joint below it");
     }
-    Ok(HairDef { strand_radii: Some(strand_radii) })
+    let radius = match map.get("radius") {
+        Some(value) => number(value, STRAND_RADIUS, label, "radius")? as f32,
+        None => return fail(label, "radius", "is required"),
+    };
+    Ok(StrandDef { joints, radius, hang: field(map, "hang", SHARE, 1.0, label)? })
 }
 
 pub(super) fn parse_profile(value: &Value, label: &str) -> Result<ClothProfile> {

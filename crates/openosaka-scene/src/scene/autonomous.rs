@@ -14,6 +14,7 @@ use crate::Catalog;
 use crate::camera::ShownCamera;
 use openosaka_rules::tables::FADES;
 
+use crate::physics::strands::AddedStrands;
 use crate::physics::wind::Wind;
 
 mod build;
@@ -266,6 +267,8 @@ pub(super) struct HairState {
     pub(super) hair_rest_in_head: [Vec3; 16],
     /// Parent-chain memo of one `update`'s head/hair-anchor forward kinematics.
     pub(super) fk_memo: Vec<(usize, Mat4)>,
+    /// The strands the actor's model adds, while the modern hair runs.
+    pub(super) strands: Option<AddedStrands>,
     /// The electric fan whose wind the modern hair feels; `None` without its model.
     fan: Option<Fan>,
     /// The air the modern hair feels: the fan's, then the winds of the mods that blow.
@@ -723,6 +726,10 @@ impl<'source> AutonomousScene<'source> {
                 }
                 let winds = &self.hair_state.winds;
                 hair.step(&mut self.hair_state.hair, anchors, &head_world, winds, drawn.then_some(&mut *world));
+                if let Some(strands) = &mut self.hair_state.strands {
+                    let memo = &mut self.hair_state.fk_memo;
+                    strands.step(&self.pose, memo, &head_world, winds, hair.face(), drawn.then_some(&mut *world))?;
+                }
                 world.record(started.elapsed(), true);
             }
             None => {
@@ -741,6 +748,9 @@ impl<'source> AutonomousScene<'source> {
         };
         for (slot, index) in HAIR_OVERRIDES.iter().copied().enumerate() {
             self.pose.set_local_override(self.hair_state.hair_nodes[index], overrides[slot])?;
+        }
+        if let Some(strands) = &self.hair_state.strands {
+            strands.pose_joints(&mut self.pose)?;
         }
         Ok(())
     }

@@ -3,6 +3,8 @@ use super::{
     AutonomousScene, BodyMesh, ColliderWorld, GarmentCost, ModernHair, Penetration, SceneError, SecondaryStats,
     StrandClearance, contract, derive_strand_clearance,
 };
+use crate::physics::modern_hair::Hang;
+use crate::physics::strands::{AddedStrands, rest_up};
 
 impl AutonomousScene<'_> {
     /// Applies the `secondary_physics` setting at any time: builds (or drops) the collider world from the current pose
@@ -14,11 +16,12 @@ impl AutonomousScene<'_> {
     /// stderr (stdout belongs to the MCP server).
     pub fn set_secondary_physics(&mut self, on: bool) -> Result<Vec<String>, SceneError> {
         let mut lines = Vec::new();
+        let mut strands = None;
         self.secondary = if on {
             let (world, skipped) = ColliderWorld::new(self.assets, &self.pose, &self.queue, self.osaka_asset)?;
             lines = skipped.iter().map(ToString::to_string).collect();
             let actor = &self.assets.assets[self.osaka_asset];
-            let def = openosaka_content::physics::effective(&actor.model).hair;
+            let def = openosaka_content::physics::effective(&actor.model).hair.as_ref();
             let clearance = match def.and_then(|hair| hair.strand_radii) {
                 Some(radii) => StrandClearance::from_radii(radii),
                 None => {
@@ -40,17 +43,33 @@ impl AutonomousScene<'_> {
                 }
             };
             let head = (self.osaka_asset, self.hair_state.head);
-            let hair = ModernHair::new(
+            let mut hair = ModernHair::new(
                 &self.hair_state.hair,
                 self.hair_state.hair_rest_in_head,
                 clearance,
                 world.hair_face(self.assets, &self.pose, head, &mut lines)?,
                 world.reference_length(),
             );
+            if let Some(def) = def {
+                hair = hair.hanging(Hang { shares: def.hang, up: rest_up(&actor.model, "head")? });
+                if !def.strands.is_empty() {
+                    strands = AddedStrands::new(
+                        &actor.model,
+                        &self.pose,
+                        self.osaka_asset,
+                        &def.strands,
+                        world.reference_length(),
+                    )?;
+                }
+            }
             Some((world, hair))
         } else {
             None
         };
+        // Without the modern hair the added strands keep their modelled pose: the original solver knows only the guides.
+        if let Some(old) = core::mem::replace(&mut self.hair_state.strands, strands) {
+            old.release(&mut self.pose)?;
+        }
         if let Some(fan) = &mut self.hair_state.fan {
             fan.restart();
         }
@@ -81,7 +100,11 @@ impl AutonomousScene<'_> {
     /// simulation.
     pub fn hair_penetration(&mut self) -> Option<Penetration> {
         let (world, hair) = self.secondary.as_mut()?;
-        Some(hair.penetration(&self.hair_state.hair, world))
+        let guides = hair.penetration(&self.hair_state.hair, world);
+        Some(match &mut self.hair_state.strands {
+            Some(strands) => guides.and(strands.penetration(world, hair.face())),
+            None => guides,
+        })
     }
 
     /// How far each garment's loose points are inside the room and the body shapes of the dress, in scene order (`None`
