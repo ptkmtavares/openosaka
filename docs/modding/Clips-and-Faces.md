@@ -247,7 +247,11 @@ These hold a single pose between two other clips, such as the moment a hand clos
 
 A clip picks her face with the [`osaka_face` selector](Animations.md#the-osaka_face-selector), and a script with the
 `face` command. Each number is the texture `textures/OSAKA_FACE_<number>`; the
-[face texture layout](Room-and-Rig.md#the-face-texture) says how to draw one.
+[face texture layout](Room-and-Rig.md#the-face-texture) says how to draw one. To see them on her, with your mods:
+
+```sh
+openosaka debug preview --face all --out faces
+```
 
 | Face | Shows |
 |---|---|

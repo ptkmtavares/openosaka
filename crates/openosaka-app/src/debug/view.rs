@@ -1,7 +1,7 @@
 //! JSON views of the session's typed values (the runtime has no serde; the wire shape is this adapter's).
 use openosaka_runtime::session::{
-    ActionInfo, ActionKind, Canvas, Declaration, Event, EventKind, FactValue, ItemInfo, ModReport, Offer, OfferPhase,
-    Options, Physics, PickReport, RuleFacts, StageReport, StageState, Verdict, WorldState,
+    ActionInfo, ActionKind, Canvas, Declaration, Event, EventKind, FaceInfo, FactValue, ItemInfo, ModReport, Offer,
+    OfferPhase, Options, Physics, PickReport, RuleFacts, StageReport, StageState, Verdict, WorldState,
 };
 use serde_json::{Map, Value, json};
 
@@ -267,6 +267,10 @@ pub(super) fn actions(actions: &[ActionInfo], clips_only: bool) -> Value {
         })
         .collect::<Vec<_>>();
     json!(rows)
+}
+
+pub(super) fn faces(faces: &[FaceInfo<'_>]) -> Value {
+    faces.iter().map(|face| json!({ "slot": face.slot, "name": face.name })).collect()
 }
 
 pub(super) fn items(items: &[ItemInfo]) -> Value {

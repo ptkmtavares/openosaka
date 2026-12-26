@@ -7,7 +7,7 @@ use std::{
 
 use openosaka_runtime::{
     MenuCommand,
-    session::{self, Canvas, Command, Date, Needs, Setting, Timing, WorldState},
+    session::{self, Canvas, Command, Date, FaceRef, Needs, Setting, Timing, WorldState},
 };
 use openosaka_sim::{Tables, date::InvalidDate};
 use schemars::JsonSchema;
@@ -223,6 +223,23 @@ pub(super) struct ItemKey {
     pub key: String,
 }
 
+/// A face by its selector number or its rules name.
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub(super) enum FaceArg {
+    /// The value of the face selector.
+    Slot(u32),
+    /// The name of its `face` rule; digits alone are a number.
+    Name(String),
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SetFace {
+    /// A face of `list_faces`, held until it is released; left out or null releases it.
+    pub face: Option<FaceArg>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RenderTune {
@@ -415,6 +432,7 @@ pub(super) enum Listing {
     Actions,
     Animations,
     Items,
+    Faces,
 }
 
 impl Listing {
@@ -424,6 +442,7 @@ impl Listing {
             Self::Actions => view::actions(&session::actions(tables), false),
             Self::Animations => view::actions(&session::actions(tables), true),
             Self::Items => view::items(&session::items(tables)),
+            Self::Faces => view::faces(&session::faces(tables)),
         }
     }
 }
@@ -442,6 +461,11 @@ pub(super) fn list_animations() -> Request {
 /// `list_items`: every receiver, from the same rules as [`list_actions`].
 pub(super) fn list_items() -> Request {
     Request::List(Listing::Items)
+}
+
+/// `list_faces`: every declared face, from the same rules as [`list_actions`].
+pub(super) fn list_faces() -> Request {
+    Request::List(Listing::Faces)
 }
 
 impl WorldStart {
@@ -584,6 +608,16 @@ impl ItemKey {
     /// `Command::GrantItem`, `item_revoke`: `Command::RevokeItem`, `shop_offer`: `Command::ForceOffer`).
     pub(super) fn into_request(self, command: fn(String) -> Command) -> Request {
         just(command(self.key))
+    }
+}
+
+impl SetFace {
+    /// The `set_face` request.
+    pub(super) fn into_request(self) -> Request {
+        just(Command::SetFace(self.face.map(|face| match face {
+            FaceArg::Slot(slot) => FaceRef::Slot(slot),
+            FaceArg::Name(name) => FaceRef::from(name.as_str()),
+        })))
     }
 }
 

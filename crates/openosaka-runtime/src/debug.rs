@@ -1,4 +1,4 @@
-//! Transition and dress audits driven by `openosaka debug audit`.
+//! Transition, dress and fit audits driven by `openosaka debug audit`.
 
 use std::sync::LazyLock;
 
@@ -6,9 +6,11 @@ use openosaka_sim::{Tables, registry::Entry};
 
 mod audit;
 mod dress_audit;
+mod fit_audit;
 mod transition_audit;
 
 pub use audit::{AuditError, AuditOutput, DressAuditOptions, TransitionAuditOptions, dress_audit, transition_audit};
+pub use fit_audit::{FitAuditOptions, fit_audit};
 
 /// The rows of the ruleset the audits build their worlds with: their pair lists and gates are written for the original's
 /// registry, which the built-in rules declare.

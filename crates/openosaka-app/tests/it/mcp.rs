@@ -43,6 +43,8 @@ fn the_server_handshakes_lists_its_tools_and_keeps_stdout_to_the_protocol() {
         "list_actions",
         "list_animations",
         "list_items",
+        "list_faces",
+        "set_face",
         "config_get",
         "config_set",
         "frame_capture",

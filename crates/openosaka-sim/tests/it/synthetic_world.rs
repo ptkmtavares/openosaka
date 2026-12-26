@@ -105,6 +105,24 @@ fn every_decoration_condition_has_its_own_draw_streams() {
     assert!((1..=20).all(|i| sim.decor_shown(&format!("many:d{i}"))));
 }
 
+/// A held face is what she shows until it is released, and holding it draws nothing and changes nothing else.
+#[test]
+fn a_held_face_shows_until_released_and_changes_nothing_else() {
+    let world = World::new();
+    let (mut plain, mut held) = (world.simulation(7), world.simulation(7));
+    held.hold_face(Some(4));
+    for update in 0..600 {
+        plain.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        held.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        assert_eq!(held.face(), Some((4, Some("face_4"))), "update {update}");
+        assert_eq!(held.rng_state(), plain.rng_state(), "update {update}");
+        assert_eq!(held.actor().instance, plain.actor().instance, "update {update}");
+        assert_eq!(held.controller().current(), plain.controller().current(), "update {update}");
+    }
+    held.hold_face(None);
+    assert_eq!(held.face(), plain.face());
+}
+
 /// The calendar facts are the session's date, which starts as given and can change between updates.
 #[test]
 fn the_rules_read_the_calendar_date_of_the_session() {

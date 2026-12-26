@@ -14,7 +14,7 @@
 //!   session.command(cmd)       -> Result<(), CommandError>; takes effect at the next tick
 //!   session.drain_events()     -> the events since the last drain, in order, as an iterator over the log
 //!   session.tables()           -> the tables of the rules the world runs on, mods included
-//!   actions(&tables), items(&tables) -> the names a command accepts
+//!   actions(&tables), items(&tables), faces(&tables) -> the names a command accepts
 //! ```
 //!
 //! * **Scoped constructor.** The world borrows the loaded content, so a `Session` cannot own it without
@@ -35,8 +35,9 @@
 //!   by the normal rules: force or queue an action or clip ([`Command::ForceAction`], [`Command::PlayClip`],
 //!   [`Command::WalkTo`]) or a whole script ([`Command::ForceScript`]), switch the actor's own decisions off
 //!   ([`Command::SetAutonomy`]), set needs, sleeping,
-//!   money, the clock and its ratio, grant or revoke items, force or expire a shop offer, start the ending, pause
-//!   and change speed, and toggle the presentation options ([`Command::SetOption`]). Invalid ones return a
+//!   money, the clock and its ratio, grant or revoke items, force or expire a shop offer, start the ending, hold a face
+//!   ([`Command::SetFace`]), pause and change speed, and toggle the presentation options ([`Command::SetOption`]).
+//!   Invalid ones return a
 //!   [`CommandError`] (unknown names list the valid ones) and change nothing. [`Command`] is `#[non_exhaustive]`.
 //!   An action forced with [`Timing::Now`] may put the actor anywhere (the game only changes place between matching
 //!   poses), so the presentation cuts to it rather than blending from the interrupted pose, and the garments are
@@ -45,7 +46,8 @@
 //!   transitions derived by comparing the world before and after each update. Each carries the update it happened at.
 //! * **Observation of the presentation.** [`Session::physics`] reads each garment's reach, the collider world's
 //!   counters and how far the presented body is from the authoritative one; [`Session::frame`] chains frames through
-//!   `Frame::previous`, so the interpolation a window runs can be driven headless.
+//!   `Frame::previous`, so the interpolation a window runs can be driven headless. [`Session::close_ups`] says where
+//!   the head and the feet are in the latest frame.
 //! * **Output.** A session prints nothing to stdout (its `WorldSpec::console` is silent): stdout may carry a protocol.
 //! * **Profile.** [`Profile::Fresh`] never reads or writes a save; [`Profile::Directory`] opens the persistent
 //!   profile (single writer, native save) and publishes it when the shop closes and when the session ends. Debug
@@ -57,11 +59,12 @@
 mod command;
 mod config;
 mod director;
+mod drawn;
 mod error;
 mod state;
 
 use super::error::WorldError;
-use command::{clip_names, finite, is_clip, known_action, known_item, ranged};
+use command::{clip_names, finite, is_clip, known_action, known_face, known_item, ranged};
 use error::failed;
 pub use error::{CommandError, Limit, SessionError};
 use openosaka_content::ContentStore;
@@ -93,10 +96,12 @@ pub use super::build::ModReport;
 pub use super::physics::{BodyDeviation, ClothPiece, HairView, Physics};
 pub use crate::journal::PokeTarget;
 pub use command::{
-    ActionInfo, ActionKind, Command, ItemInfo, MAX_SPEED, MAX_TIME_RATIO, Setting, Timing, actions, items,
+    ActionInfo, ActionKind, Command, FaceInfo, FaceRef, ItemInfo, MAX_SPEED, MAX_TIME_RATIO, Setting, Timing, actions,
+    faces, items,
 };
 pub use config::{Canvas, Profile, SessionConfig};
 pub use director::{Director, DirectorError};
+pub use drawn::CloseUps;
 pub use openosaka_content::ModInfo;
 pub use openosaka_rules::declared::Declaration;
 pub use openosaka_scene::physics::{BodyMesh, GarmentCost, Penetration, SecondaryStats};
@@ -292,6 +297,11 @@ impl<'s> Session<'s> {
             }
             Command::SetDate(date) => {
                 self.world.sim.set_date(date);
+                Ok(())
+            }
+            Command::SetFace(face) => {
+                let slot = face.map(|face| known_face(self.world.tables, &face)).transpose()?;
+                self.world.sim.hold_face(slot);
                 Ok(())
             }
             Command::SetSpeed(speed) => {

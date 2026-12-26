@@ -1,4 +1,4 @@
-//! `debug audit transitions|dress`: the transition and dress audits of `openosaka-runtime` as commands.
+//! `debug audit transitions|dress|fit`: the transition, dress and fit audits of `openosaka-runtime` as commands.
 //!
 //! Each flag of the command is one field of the audit's options struct, which the audit documents; a flag that is not
 //! given leaves the audit's default. The command opens the imported content with its mods the way the game does, runs the
@@ -8,9 +8,11 @@ use std::{error::Error, fs, path::Path};
 
 use openosaka_config::cli::SettingsArgs;
 use openosaka_content::ContentStore;
-use openosaka_runtime::debug::{AuditOutput, DressAuditOptions, TransitionAuditOptions, dress_audit, transition_audit};
+use openosaka_runtime::debug::{
+    AuditOutput, DressAuditOptions, FitAuditOptions, TransitionAuditOptions, dress_audit, fit_audit, transition_audit,
+};
 
-use crate::debug_args::{AuditGroupArgs, DressArgs, TransitionsArgs};
+use crate::debug_args::{AuditGroupArgs, DressArgs, FitArgs, TransitionsArgs};
 
 /// Sets each named field of `$options` to the flag's value when the flag was given.
 macro_rules! given {
@@ -102,6 +104,24 @@ pub(crate) fn transitions(settings_args: &SettingsArgs, args: TransitionsArgs) -
     let options = transition_options(&args);
     let content = open_content(settings_args)?;
     write_output(&args.out, transition_audit(&content, &options)?)
+}
+
+/// `debug audit fit`: the installed body and, when mods apply, the content without them.
+pub(crate) fn fit(settings_args: &SettingsArgs, args: FitArgs) -> Result<(), Box<dyn Error>> {
+    let settings = settings_args.load_existing(Some(openosaka_config::Mode::Window))?;
+    let installed = open_content(settings_args)?;
+    let base = if installed.mods().is_empty() {
+        None
+    } else {
+        let dir = settings.content_dir()?;
+        Some(ContentStore::open(&dir).map_err(|error| format!("content at {}: {error}", dir.display()))?)
+    };
+    let options = FitAuditOptions {
+        seed: args.seed,
+        mod_options: settings.mod_options.clone(),
+        hidden_content: settings.game.hidden_content,
+    };
+    write_output(&args.out, fit_audit(&installed, base.as_ref(), &options)?)
 }
 
 /// `debug audit dress`.

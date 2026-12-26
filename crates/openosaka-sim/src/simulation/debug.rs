@@ -135,6 +135,11 @@ impl Simulation<'_> {
         let slot = value as u32;
         Some((slot, self.rules.face_name(slot)))
     }
+    /// Debug hook: shows the face of selector `slot` whatever her clips and `face` cues select, until `None` releases it.
+    /// It draws nothing from the generator, changes nothing the rules read and is not saved.
+    pub fn hold_face(&mut self, slot: Option<u32>) {
+        self.actor.hold_face(slot);
+    }
     /// Debug hook: abandons the running action and the queue, which would move her again, and puts the actor at the room
     /// position `position` (`x, z`) facing `heading` radians; what is `None` stays.
     pub fn place_actor(&mut self, position: Option<[f32; 2]>, heading: Option<f32>) {

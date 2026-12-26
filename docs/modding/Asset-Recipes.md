@@ -115,6 +115,12 @@ whole.
 - `--script KEY` draws a script of the rules, walks included.
 - `--item KEY` puts an accessory or clothes on her and turns her to four sides, numbered in degrees. For a room object
   it draws the room without it and with it, cut to what changes.
+- `--face LIST` holds faces on her as she stands, one cell each, numbered with the face's number: numbers or rules names
+  separated by commas, or `all` for every face the rules declare, a mod's included. The cells are close-ups of her head
+  unless `--whole` or `--close` says otherwise.
+- `--close head` or `--close feet` cuts every cell to her head or her feet, follows them from frame to frame and enlarges
+  the cell. The cut follows the body the content draws, so a replaced body is framed too. Long hair below the chin is
+  left out of the head.
 - `--grant KEY` gives her an item first; repeat it for more than one. A script that uses a room item shows nothing of it
   without this.
 - `--count N` or `--frames 1,30,60` chooses the frames, `--turn DEG` turns her away from the camera, `--at X,Z` stands

@@ -134,13 +134,22 @@ impl<'a> ActorState<'a> {
         self.face_cues.retain(|cue| cue.elapsed < cue.end());
     }
 
-    /// The held texture selectors as they are presented: the cues' face stands in for the clip's while one runs. The pose
-    /// itself keeps what the clips write.
+    /// Shows the face of selector `slot` over the cues and the clips until `None` releases it.
+    pub(crate) fn hold_face(&mut self, slot: Option<u32>) {
+        self.held_face = slot;
+    }
+
+    /// The held texture selectors as they are presented: a held face, else the cues' face while one runs, stands in for
+    /// the clip's. The pose itself keeps what the clips write.
     pub fn shown_texture_selectors(&self) -> impl Iterator<Item = (&'a str, f32)> + '_ {
-        let face = self.face_cues.iter().rev().find_map(FaceCue::face);
+        let held = self.held_face.map(|slot| slot as f32);
+        let face = held.or_else(|| self.face_cues.iter().rev().find_map(FaceCue::face));
+        // A held face shows before any clip has selected one too.
+        let unselected = held.filter(|_| self.pose.held_texture_selector(FACE_TARGET).is_none());
         self.pose
             .held_texture_selector_values()
             .map(move |(target, value)| (target, if target == FACE_TARGET { face.unwrap_or(value) } else { value }))
+            .chain(unselected.map(|value| (FACE_TARGET, value)))
     }
 }
 

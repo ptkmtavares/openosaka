@@ -35,6 +35,8 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
             arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::list_animations())?
         }
         "list_items" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::list_items())?,
+        "list_faces" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::list_faces())?,
+        "set_face" => arguments::<params::SetFace>(tool, args)?.into_request(),
         "config_get" => arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| Request::ConfigGet)?,
         "config_set" => arguments::<params::ConfigSet>(tool, args)?.into_request(),
         "force_action" => arguments::<params::ForceAction>(tool, args)?.into_request(),
@@ -184,8 +186,10 @@ fn kind(property: &Value, definitions: Option<&Value>) -> String {
     {
         return kind(definition, definitions);
     }
-    if let Some(choice) = property["anyOf"].as_array().and_then(|any| any.iter().find(|one| one["type"] != null)) {
-        return kind(choice, definitions);
+    if let Some(any) = property["anyOf"].as_array() {
+        let choices: Vec<String> =
+            any.iter().filter(|one| one["type"] != null).map(|one| kind(one, definitions)).collect();
+        return choices.join("|");
     }
     let values: Vec<&str> = match (property["oneOf"].as_array(), property["enum"].as_array()) {
         (Some(one), _) => one.iter().filter_map(|one| one["const"].as_str()).collect(),
@@ -251,6 +255,7 @@ mod tests {
             ("set_time", "clock_seconds: number, optional"),
             ("shadow_map", "map: rigid|moving|occlusion, required"),
             ("render_tune", "values: map of number, optional"),
+            ("set_face", "face: integer|string, optional"),
         ] {
             assert!(listed(tool).iter().any(|entry| entry == line), "{tool}: {line}: {:?}", listed(tool));
         }

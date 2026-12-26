@@ -25,7 +25,7 @@ pub(crate) enum DebugCommand {
     Reference(ReferenceArgs),
     /// List the debug tools with their parameters
     Tools(ToolsArgs),
-    /// Draw a contact sheet of one action, script or item with the installed mods
+    /// Draw a contact sheet of one action, script or item, or of her faces, with the installed mods
     Preview(PreviewArgs),
     /// Run a scenario file (one tool call per line)
     #[command(
@@ -46,7 +46,7 @@ pub(crate) enum DebugCommand {
     Bench(BenchArgs),
     /// Measure the energy, wakeups and memory of a running or spawned window or wallpaper
     Power(PowerArgs),
-    /// Run the transition and dress audits
+    /// Run the transition, dress and fit audits
     #[command(subcommand)]
     Audit(AuditCommand),
     /// Show the rules a session plays and what the mods' rule files change
@@ -77,9 +77,18 @@ pub(crate) struct ToolsArgs {
     pub json: bool,
 }
 
+/// The part of her `debug preview --close` cuts each cell to.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CloseUp {
+    /// The head, hair and worn pieces, down to the chin.
+    Head,
+    /// Both feet.
+    Feet,
+}
+
 /// `openosaka debug preview`.
 #[derive(Args, Clone, Debug)]
-#[command(group(ArgGroup::new("subject").required(true).args(["action", "script", "item"])))]
+#[command(group(ArgGroup::new("subject").required(true).args(["action", "script", "item", "face"])))]
 pub(crate) struct PreviewArgs {
     /// A registry action or clip, as `list_actions` names it (a mod's is `<mod>:<slug>`)
     #[arg(long, value_name = "NAME")]
@@ -90,6 +99,10 @@ pub(crate) struct PreviewArgs {
     /// An item: an accessory or clothes are put on her and seen from four sides; a room object is cut out of the frame
     #[arg(long, value_name = "KEY")]
     pub item: Option<String>,
+    /// Faces to hold on her one after the other, by number or rules name (comma separated), or `all` for every face the
+    /// rules declare; each cell is numbered with its face and, without `--whole` or `--close`, cut to her head
+    #[arg(long, value_name = "LIST", value_delimiter = ',', conflicts_with_all = ["count", "frames", "duration"])]
+    pub face: Vec<String>,
     /// Give her this item first, so that what an action or script uses is in the room or in her hand; repeatable
     #[arg(long, value_name = "KEY")]
     pub grant: Vec<String>,
@@ -114,6 +127,9 @@ pub(crate) struct PreviewArgs {
     /// Where she stands, world `X,Z`
     #[arg(long, value_name = "X,Z", default_value = "0,0", value_parser = parse_floor, allow_hyphen_values = true)]
     pub at: [f32; 2],
+    /// Cut each cell to her head or her feet, following her, and enlarge it
+    #[arg(long, value_enum, value_name = "PART", conflicts_with = "whole")]
+    pub close: Option<CloseUp>,
     /// Keep the whole frame in each cell instead of cutting to what the preview is of
     #[arg(long)]
     pub whole: bool,
@@ -597,6 +613,20 @@ pub(crate) enum AuditCommand {
     Transitions(Box<TransitionsArgs>),
     /// The dress audit: what the eye sees of the dress on the presented pose, measured against the body
     Dress(Box<DressArgs>),
+    /// The fit audit: how well the installed body fits the rig (soles on the floor, hair in the body, accessories on the
+    /// head), beside the same measures of the base body
+    Fit(FitArgs),
+}
+
+/// `openosaka debug audit fit`.
+#[derive(Args, Clone, Debug)]
+pub(crate) struct FitArgs {
+    /// Directory that receives `fit-audit.json` and `fit-audit.md`
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// Seed of the worlds
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    pub seed: u32,
 }
 
 /// A `0`/`1` (or `on`/`off`, `true`/`false`) switch value.
@@ -799,6 +829,34 @@ mod tests {
             ("abc", false),
         ] {
             assert_eq!(parse_interval(input).is_ok(), valid, "{input}");
+        }
+    }
+
+    #[test]
+    fn preview_takes_faces_and_a_close_up_as_its_subject_and_crop() {
+        use crate::cli::{Cli, Command};
+        use clap::Parser;
+
+        let parse = |args: &[&str]| {
+            let line = ["openosaka", "debug", "preview", "--out", "out"].into_iter().chain(args.iter().copied());
+            Cli::try_parse_from(line).map(|cli| match cli.command {
+                Some(Command::Debug { command: Some(DebugCommand::Preview(preview)) }) => preview,
+                _ => panic!("not a preview"),
+            })
+        };
+        let faces = parse(&["--face", "3,face_4,mymod:smug"]).unwrap();
+        assert_eq!((faces.face, faces.close), (vec!["3".into(), "face_4".into(), "mymod:smug".into()], None));
+        let feet = parse(&["--action", "walk", "--close", "feet"]).unwrap();
+        assert_eq!((feet.action.as_deref(), feet.close), (Some("walk"), Some(CloseUp::Feet)));
+        for refused in [
+            &["--face", "all", "--action", "walk"][..],
+            &["--face", "all", "--count", "4"],
+            &["--face", "all", "--frames", "1,2"],
+            &["--face", "all", "--close", "head", "--whole"],
+            &["--action", "walk", "--close", "hands"],
+            &[],
+        ] {
+            assert!(parse(refused).is_err(), "{refused:?}");
         }
     }
 

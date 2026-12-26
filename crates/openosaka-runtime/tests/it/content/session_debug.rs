@@ -1,8 +1,8 @@
 //! The debug commands of the session driver: each one's effect as `state()` and the events show it.
 use openosaka_runtime::MenuCommand;
 use openosaka_runtime::session::{
-    Command, CommandError, EventKind, MAX_SPEED, Needs, OfferPhase, Session, SessionConfig, SessionError, Setting,
-    Timing, WorldState,
+    Command, CommandError, EventKind, FaceRef, MAX_SPEED, Needs, OfferPhase, Session, SessionConfig, SessionError,
+    Setting, Timing, WorldState,
 };
 
 use crate::support::content;
@@ -28,6 +28,37 @@ fn step_until<'s>(
 
 fn kinds<'s>(session: &mut Session<'s>) -> Vec<EventKind<'s>> {
     session.drain_events().map(|event| event.kind).collect()
+}
+
+/// A held face is what the state and the drawn frame show, over the clip's, until it is released; a face the rules do
+/// not declare changes nothing.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_held_face_shows_until_it_is_released() {
+    session_run(|session| {
+        let shown = |session: &Session<'_>| session.state().face.map(|face| face.slot);
+        session.command(Command::SetAutonomy(false)).expect("autonomy off");
+        session.step(60)?;
+        let own = shown(session).expect("her clip selects a face");
+        let held = if own == 8 { 3 } else { 8 };
+
+        session.command(Command::SetFace(Some(FaceRef::Slot(held)))).expect("a declared face");
+        for _ in 0..120 {
+            session.step(1)?;
+            assert_eq!(shown(session), Some(held));
+        }
+        let refused = session.command(Command::SetFace(Some(FaceRef::from("smug"))));
+        assert!(matches!(refused, Err(CommandError::UnknownFace { .. })), "{refused:?}");
+        assert_eq!(shown(session), Some(held), "a refused face changes nothing");
+        let frame = session.frame()?;
+        let drawn = frame.scene.draws.iter().find(|draw| draw.texture_resource_name == Some("osaka_face"));
+        assert_eq!(drawn.map(|draw| draw.texture_frame), Some(held as usize - 1), "the texture of the held face");
+
+        session.command(Command::SetFace(None)).expect("released");
+        session.step(1)?;
+        assert_ne!(shown(session), Some(held));
+        Ok(())
+    });
 }
 
 /// The pack's kotatsu crawl exists only in a world with hidden content: refused without it, and with it it plays through

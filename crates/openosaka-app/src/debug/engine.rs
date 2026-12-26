@@ -17,7 +17,7 @@ use openosaka_rules::Ruleset;
 use openosaka_runtime::{
     BuildInfo, DAY_SECONDS,
     journal::settings_map,
-    session::{Date, Profile, Session, SessionConfig, SessionError},
+    session::{CloseUps, Date, Profile, Session, SessionConfig, SessionError},
 };
 use openosaka_sim::Tables;
 use serde_json::{Value, json};
@@ -385,9 +385,14 @@ fn handle<'s>(
         Request::ConfigGet => ok(config(setup, Some(session))),
         Request::Capture => {
             let (png, (width, height)) = capture.png(session).map_err(Failure::Refused)?;
-            let actor = session.actor_rect()?.map(|rect| view::pixels(rect, (width, height)));
+            let pixels = |rect: Option<[f32; 4]>| rect.map(|rect| view::pixels(rect, (width, height)));
+            let actor = pixels(session.actor_rect()?);
+            let CloseUps { head, feet } = session.close_ups()?;
             Ok(Output::Image {
-                info: json!({ "width": width, "height": height, "updates": session.state().updates, "actor": actor }),
+                info: json!({
+                    "width": width, "height": height, "updates": session.state().updates,
+                    "actor": actor, "head": pixels(head), "feet": pixels(feet),
+                }),
                 png,
             })
         }

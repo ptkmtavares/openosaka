@@ -3,7 +3,7 @@
 //!
 //! - [`animation`]: pose, cached clips, and frame interpolation.
 //! - [`camera`]: source camera controller and its provider queue.
-//! - [`debug`]: reference replay and fixture readers.
+//! - [`debug`]: reference replay and fixture readers, and the actor's posed meshes.
 //! - [`overlay`]: TV shop, menu, and ending presentation.
 //! - [`physics`]: secondary motion and colliders.
 //! - [`scene`]: asset ownership, scene assembly, and prepared draws.

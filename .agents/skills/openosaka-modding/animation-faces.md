@@ -34,6 +34,6 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
 - Bind a script to an [animation marker](../../../docs/modding/Animations.md#animation-markers) in `rules/`. Keep marker
   declarations separate from their bindings and from the GLB. Drive the clip through the crossing and the next cycle;
   check that the script's effects occur at the intended point.
-- For an existing expression, replace its image or edit its `face` texture. For a new expression, declare a `face` and show it by name with the `face` command; state its `slot` only when a clip track selects it by number. Keep the required stock slots and ensure nothing selects a removed slot.
+- For an existing expression, replace its image or edit its `face` texture. For a new expression, declare a `face` and show it by name with the `face` command; state its `slot` only when a clip track selects it by number. Keep the required stock slots and ensure nothing selects a removed slot. Look at faces on her with `openosaka debug preview --face all|LIST --out DIR` (numbers or rules names, one head close-up each).
 
 Check a forced activation and the autonomous path. For visibly complex motion, inspect a continuous capture and consecutive frames around transitions. Check the rendered rig and silhouette as well as numeric poses: a joint angle alone does not prove hand orientation, contact or absence of clipping.

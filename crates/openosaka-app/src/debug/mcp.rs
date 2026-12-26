@@ -27,8 +27,8 @@ use super::{
 
 const INSTRUCTIONS: &str = "Debug server for the Osaka simulation. Call world_start first. Time only advances in world_step; \
 every command (force_action, force_script, play_animation, walk_to, poke, set_*, item_*, shop_*, trigger_ending, config_set) takes effect at the \
-next world_step, so step a few ticks and then read world_state (or events_drain). Names for actions, animations and items come \
-from list_actions, list_animations and list_items; a wrong name is refused with the valid ones listed.";
+next world_step, so step a few ticks and then read world_state (or events_drain). Names for actions, animations, items and faces come \
+from list_actions, list_animations, list_items and list_faces; a wrong name is refused with the valid ones listed.";
 
 /// Runs the MCP server on stdio until the client closes it.
 pub(crate) fn run(args: &SettingsArgs) -> Result<(), Box<dyn Error>> {
@@ -174,6 +174,18 @@ impl Server {
         self.call(params::list_items()).await
     }
 
+    #[tool(description = "Every face of the rules, mods included, with its selector number and name.")]
+    async fn list_faces(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
+        self.call(params::list_faces()).await
+    }
+
+    #[tool(
+        description = "Shows a face (list_faces) by its number or name over whatever her clips and face cues select, until a call without `face` releases it. It draws nothing from the generator and changes nothing the rules read."
+    )]
+    async fn set_face(&self, Parameters(p): Parameters<params::SetFace>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
+    }
+
     #[tool(
         description = "The server's content and mods directories, the settings file, the effective settings (every key), the build, and the running world's runtime options."
     )]
@@ -308,7 +320,7 @@ impl Server {
     }
 
     #[tool(
-        description = "A PNG of the world as it is now, rendered offscreen at the canvas size (800x600 by default). Nothing advances. Needs a GPU adapter (a software one is used when there is no other) and a build with the `window` feature."
+        description = "A PNG of the world as it is now, rendered offscreen at the canvas size (800x600 by default), with the pixel rectangles [x, y, width, height] of the actor's joints (`actor`), of her drawn head (`head`) and of her drawn feet (`feet`), null while she is hidden. Nothing advances. Needs a GPU adapter (a software one is used when there is no other) and a build with the `window` feature."
     )]
     async fn frame_capture(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
         self.call(Request::Capture).await

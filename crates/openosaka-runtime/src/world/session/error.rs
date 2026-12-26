@@ -65,6 +65,13 @@ pub enum CommandError {
         /// Every clip action name.
         valid: Vec<String>,
     },
+    /// The rules declare no face with this number or name; `valid` lists every one.
+    UnknownFace {
+        /// The number or name the command gave.
+        face: String,
+        /// Every face as `name (slot)`.
+        valid: Vec<String>,
+    },
     /// `key` is not a receiver; `valid` lists every one.
     UnknownItem {
         /// The key the command gave.
@@ -106,6 +113,7 @@ impl fmt::Display for CommandError {
             Self::NotAClip { name, valid } => {
                 write!(f, "{name:?} is not an animation clip; clips: {}", valid.join(", "))
             }
+            Self::UnknownFace { face, valid } => write!(f, "unknown face {face:?}; valid faces: {}", valid.join(", ")),
             Self::UnknownItem { key, valid } => write!(f, "unknown item {key:?}; valid items: {}", valid.join(", ")),
             Self::OutOfRange { what, value, allowed } => write!(f, "{what} {value} must be {allowed}"),
             Self::Scene(error) => write!(f, "scene: {error}"),

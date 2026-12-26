@@ -1,5 +1,5 @@
-//! The inputs of a session: [`Command`] and the names and limits it accepts (registry actions, item receivers, speed and
-//! time ratio).
+//! The inputs of a session: [`Command`] and the names and limits it accepts (registry actions, item receivers, faces,
+//! speed and time ratio).
 
 use openosaka_sim::{Date, Tables, items::ItemKind, layer::Layers, registry::Kind};
 
@@ -38,6 +38,22 @@ pub enum Setting {
     /// The modern hair and dress: one solver with weight, air drag and inertia over the analytic
     /// body and room volumes; switching it rebuilds the collider world and restarts the hair.
     SecondaryPhysics(bool),
+}
+
+/// A face as a command names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FaceRef {
+    /// The value of the face selector.
+    Slot(u32),
+    /// The name the rules give the face: `face_4`, or a mod's `<mod>:<slug>`.
+    Name(String),
+}
+
+impl From<&str> for FaceRef {
+    /// A number is a slot; anything else is a name.
+    fn from(text: &str) -> Self {
+        text.parse().map_or_else(|_| Self::Name(text.to_owned()), Self::Slot)
+    }
 }
 
 /// An input; see the module docs for when it takes effect.
@@ -126,6 +142,9 @@ pub enum Command {
     SetTimeRatio(f32),
     /// The calendar date the rules read, from the next update on.
     SetDate(Date),
+    /// Shows a face of the rules (see [`faces`]) over whatever her clips and `face` cues select, from the next update
+    /// until `None` releases it. It draws nothing from the generator, changes nothing the rules read and is not saved.
+    SetFace(Option<FaceRef>),
     /// Engine updates per tick, `(0, MAX_SPEED]`.
     SetSpeed(f32),
     /// Pauses or resumes: a paused session advances no update.
@@ -229,6 +248,47 @@ pub fn items<'r>(tables: &Tables<'r>) -> Vec<ItemInfo<'r>> {
         .collect()
 }
 
+/// One face the rules declare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FaceInfo<'r> {
+    /// The value of the face selector.
+    pub slot: u32,
+    /// The name of its `face` rule.
+    pub name: &'r str,
+}
+
+/// Every face of the rules, mods included, in slot order.
+pub fn faces<'r>(tables: &Tables<'r>) -> Vec<FaceInfo<'r>> {
+    let mut faces: Vec<FaceInfo<'r>> = tables
+        .ruleset()
+        .tables()
+        .faces
+        .iter()
+        .map(|face| FaceInfo { slot: face.slot, name: face.name.as_str() })
+        .collect();
+    faces.sort_unstable_by_key(|face| face.slot);
+    faces
+}
+
+/// The slot of `face`, or the error that lists every declared face.
+pub(super) fn known_face(tables: &Tables<'_>, face: &FaceRef) -> Result<u32, CommandError> {
+    let declared = &tables.ruleset().tables().faces;
+    declared
+        .iter()
+        .find(|def| match face {
+            FaceRef::Slot(slot) => def.slot == *slot,
+            FaceRef::Name(name) => def.name == *name,
+        })
+        .map(|def| def.slot)
+        .ok_or_else(|| CommandError::UnknownFace {
+            face: match face {
+                FaceRef::Slot(slot) => slot.to_string(),
+                FaceRef::Name(name) => name.clone(),
+            },
+            valid: faces(tables).iter().map(|face| format!("{} ({})", face.name, face.slot)).collect(),
+        })
+}
+
 /// Whether the registry action `name` is an animation clip (a clip, or a wrapper that plays one).
 pub(super) fn is_clip(tables: &Tables<'_>, name: &str, layers: Layers) -> bool {
     tables
@@ -276,5 +336,26 @@ pub(super) fn ranged(what: &'static str, value: f32, max: f32) -> Result<(), Com
         Ok(())
     } else {
         Err(CommandError::OutOfRange { what, value, allowed: Limit::UpTo(max) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_face_is_named_by_number_or_by_rules_name() {
+        let tables = Tables::of(openosaka_rules::Ruleset::builtin());
+        for (text, slot) in [("4", Some(4)), ("face_12", Some(12)), ("13", None), ("face_0", None), ("smug", None)] {
+            let found = known_face(&tables, &FaceRef::from(text));
+            match slot {
+                Some(slot) => assert_eq!(found, Ok(slot), "{text}"),
+                None => assert!(
+                    matches!(&found, Err(CommandError::UnknownFace { face, valid }) if face == text && valid.len() == 12),
+                    "{text}: {found:?}"
+                ),
+            }
+        }
+        assert_eq!(faces(&tables).iter().map(|face| face.slot).collect::<Vec<_>>(), (1..=12).collect::<Vec<_>>());
     }
 }

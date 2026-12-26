@@ -19,7 +19,7 @@
 //!   `shared` (`Shared` mailbox, `Frame`, menu commands, wake events), `sound_events` (the simulation's sound cues),
 //!   `spawn` (starting the pass thread) and `profile`; the smoothing layer `Autonomous` presents through is
 //!   `transition`, `visual` and `lighting`.
-//! - [`debug`]: the library entry points of the transition and dress audits.
+//! - [`debug`]: the library entry points of the transition, dress and fit audits.
 //!
 //! All game data comes from an imported [`openosaka_content::ContentStore`]. Depends on `openosaka-content` (also the
 //! native profile codec), `openosaka-core`, `openosaka-scene`, `openosaka-sim` and `openosaka-config`; `openosaka-audio`

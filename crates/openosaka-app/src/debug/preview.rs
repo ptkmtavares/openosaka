@@ -1,7 +1,8 @@
-//! `debug preview`: a contact sheet of one action, script or item with the installed mods. She is put on open floor
-//! facing the camera, which is held still, so every cell has the same framing: the union of where she is over the
-//! frames. Each cell is numbered with its update after the start, or with the degrees she is turned for an item on her.
-//! A room object is framed by what differs between the room without and with it.
+//! `debug preview`: a contact sheet of one action, script or item with the installed mods, or of the faces on her. She
+//! is put on open floor facing the camera, which is held still, so every cell has the same framing: the union of where
+//! she is over the frames. Each cell is numbered with its update after the start, with the degrees she is turned for an
+//! item on her, or with its face. A room object is framed by what differs between the room without and with it. A
+//! close-up cuts every cell to the same size around her head or feet in that frame and enlarges it.
 use std::{
     error::Error,
     fs,
@@ -17,7 +18,10 @@ use super::{
     engine::{Output, Request, Setup},
     world::{Run, Start, call_tool, json_of},
 };
-use crate::{debug_args::PreviewArgs, png::Rgba};
+use crate::{
+    debug_args::{CloseUp, PreviewArgs},
+    png::Rgba,
+};
 
 /// Longest action or script a preview follows to its end: two minutes of the game clock.
 const MAX_UPDATES: u64 = 7200;
@@ -41,6 +45,13 @@ const BACKGROUND: [u8; 4] = [32, 32, 32, 255];
 /// A cell lower than this is drawn twice as large.
 const SMALL_CELL: u32 = 240;
 
+/// A close-up is enlarged by whole factors until its cell is at least this tall.
+const CLOSE_HEIGHT: u32 = 300;
+
+/// Margin around the drawn part of a close-up, as a fraction of its height, and the fewest pixels of it.
+const CLOSE_MARGIN: f32 = 0.08;
+const CLOSE_MARGIN_MIN: u32 = 4;
+
 /// Margins around the box of her joints, as fractions of its height: her head reaches well above the highest joint,
 /// hands and hair past the outermost ones, her soles just below the lowest.
 const MARGIN_TOP: f32 = 0.45;
@@ -62,6 +73,9 @@ struct Shot {
     frame: Rgba,
     /// Where her joints are, `[x, y, width, height]`.
     actor: Option<[u32; 4]>,
+    /// Where her drawn head and feet are.
+    head: Option<[u32; 4]>,
+    feet: Option<[u32; 4]>,
 }
 
 /// `debug preview`.
@@ -70,19 +84,34 @@ pub(crate) fn run(settings_args: &SettingsArgs, args: PreviewArgs) -> Result<(),
     let frames = args.out.join("frames");
     fs::create_dir_all(&frames).map_err(|error| format!("{}: {error}", frames.display()))?;
     let client = Client::start(Setup::new(&settings, settings_args.config.clone()))?;
+    // A face is what a face preview is of, so it looks at her head unless told otherwise.
+    let close = args.close.or((!args.face.is_empty() && !args.whole).then_some(CloseUp::Head));
     let preview = Preview { client: &client, args: &args };
     let (shots, crop) = match &args.item {
         Some(key) => preview.item(key)?,
         None => {
-            let shots = preview.timed()?;
+            let shots = if args.face.is_empty() { preview.timed()? } else { preview.faces()? };
             let crop = around_actor(&shots);
             (shots, crop)
         }
     };
     let mods = json_of(client.call(Request::State)?)?["mods"].take();
     drop(client);
-    let crop = if args.whole { None } else { crop };
-    write(&args.out, &shots, crop, &mods)?;
+    let crops = match close {
+        Some(part) => {
+            let parts: Vec<_> = shots
+                .iter()
+                .map(|shot| match part {
+                    CloseUp::Head => shot.head,
+                    CloseUp::Feet => shot.feet,
+                })
+                .collect();
+            let frame = shots.first().map_or((0, 0), |shot| shot.frame.dimensions());
+            close_crops(&parts, frame)
+        }
+        None => vec![crop.filter(|_| !args.whole); shots.len()],
+    };
+    write(&args.out, &shots, &crops, close.is_some(), &mods)?;
     println!("{}", args.out.display());
     Ok(())
 }
@@ -135,8 +164,8 @@ impl<'a> Preview<'a> {
                 let path = self.args.out.join("frames").join(&file);
                 fs::write(&path, &png).map_err(|error| format!("{}: {error}", path.display()))?;
                 let frame = Rgba::decode(&png).map_err(|error| format!("decoding the captured frame: {error}"))?;
-                let actor = serde_json::from_value(info["actor"].clone()).ok().flatten();
-                Ok(Shot { label, file, frame, actor })
+                let rect = |name: &str| serde_json::from_value(info[name].clone()).ok().flatten();
+                Ok(Shot { label, file, frame, actor: rect("actor"), head: rect("head"), feet: rect("feet") })
             }
             Output::Json(_) => Err("the capture did not return an image".into()),
         }
@@ -181,6 +210,33 @@ impl<'a> Preview<'a> {
             .collect()
     }
 
+    /// One frame per face of `--face`, held on her as she stands.
+    fn faces(&self) -> Result<Vec<Shot>, String> {
+        let mut run = self.stage(self.args.turn)?;
+        let mut faces = Vec::new();
+        for face in &self.args.face {
+            if face == "all" {
+                let declared = json_of(self.client.call(super::params::list_faces())?)?;
+                let slots = declared.as_array().into_iter().flatten().map(|face| face["slot"].to_string());
+                faces.extend(slots);
+            } else {
+                faces.push(face.clone());
+            }
+        }
+        faces
+            .iter()
+            .map(|face| {
+                // Refuses a face that does not exist, naming those that do.
+                call_tool(self.client, "set_face", json!({ "face": face }))?;
+                step(&mut run, 1)?;
+                let slot = json_of(self.client.call(Request::State)?)?["face"]["slot"]
+                    .as_u64()
+                    .ok_or_else(|| format!("she shows no face after set_face {face}"))?;
+                self.shot(Some(slot), format!("face{slot}.png"))
+            })
+            .collect()
+    }
+
     fn item(&self, key: &str) -> Result<(Vec<Shot>, Option<[u32; 4]>), String> {
         let mut run = self.stage(self.args.turn)?;
         // Refuses a key that does not exist, naming those that do.
@@ -200,6 +256,9 @@ impl<'a> Preview<'a> {
             step(&mut run, 1)?;
             run_until_idle(&mut run)?;
         } else {
+            if self.args.close.is_some() {
+                return Err(format!("--close frames her, and {key} is a room object"));
+            }
             return self.room_object(key);
         }
         let mut shots = Vec::new();
@@ -271,6 +330,30 @@ fn around_actor(shots: &[Shot]) -> Option<[u32; 4]> {
     (right > x && bottom > y).then(|| [x, y, right - x, bottom - y])
 }
 
+/// The cells of a close-up: all of one size, the largest of `parts` with its margin, each centred on the part of its
+/// frame (on the frame's middle where she is not drawn). `None` for every cell when no frame draws the part.
+fn close_crops(parts: &[Option<[u32; 4]>], (frame_width, frame_height): (u32, u32)) -> Vec<Option<[u32; 4]>> {
+    let largest = parts
+        .iter()
+        .flatten()
+        .map(|&[_, _, width, height]| {
+            let margin = ((height as f32 * CLOSE_MARGIN) as u32).max(CLOSE_MARGIN_MIN);
+            [width + 2 * margin, height + 2 * margin]
+        })
+        .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+    let Some([width, height]) = largest else { return vec![None; parts.len()] };
+    let (width, height) = (width.min(frame_width), height.min(frame_height));
+    parts
+        .iter()
+        .map(|part| {
+            let (x, y) = part
+                .map_or((frame_width / 2, frame_height / 2), |[x, y, width, height]| (x + width / 2, y + height / 2));
+            let start = |centre: u32, size: u32, frame: u32| centre.saturating_sub(size / 2).min(frame - size);
+            Some([start(x, width, frame_width), start(y, height, frame_height), width, height])
+        })
+        .collect()
+}
+
 /// The rectangle that holds the pixels where `a` and `b` differ, with a margin; `None` when they do not.
 fn changed(a: &Rgba, b: &Rgba) -> Option<[u32; 4]> {
     let (width, height) = a.dimensions();
@@ -283,17 +366,23 @@ fn changed(a: &Rgba, b: &Rgba) -> Option<[u32; 4]> {
     Some([x, y, (right + OBJECT_MARGIN).min(width) - x, (bottom + OBJECT_MARGIN).min(height) - y])
 }
 
-/// Writes `sheet.png` and `sheet.json`.
-fn write(out: &Path, shots: &[Shot], crop: Option<[u32; 4]>, mods: &Value) -> Result<(), String> {
+/// Writes `sheet.png` and `sheet.json`; `crops` has the cut of each shot, all of one size.
+fn write(out: &Path, shots: &[Shot], crops: &[Option<[u32; 4]>], close: bool, mods: &Value) -> Result<(), String> {
     let cells = shots
         .iter()
-        .map(|shot| {
+        .zip(crops)
+        .map(|(shot, &crop)| {
             let mut cell = match crop {
                 Some([x, y, width, height]) => shot.frame.crop(x, y, width, height).ok_or("the crop left the frame")?,
                 None => shot.frame.clone(),
             };
-            if cell.height() < SMALL_CELL {
-                cell = cell.zoomed(2).ok_or("the cell is too large to enlarge")?;
+            let factor = match cell.height() {
+                height if close => CLOSE_HEIGHT.div_ceil(height.max(1)),
+                height if height < SMALL_CELL => 2,
+                _ => 1,
+            };
+            if factor > 1 {
+                cell = cell.zoomed(factor).ok_or("the cell is too large to enlarge")?;
             }
             if let Some(label) = shot.label {
                 number(&mut cell, label);
@@ -318,8 +407,13 @@ fn write(out: &Path, shots: &[Shot], crop: Option<[u32; 4]>, mods: &Value) -> Re
     }
     let path: PathBuf = out.join("sheet.png");
     sheet.save(&path)?;
-    let listed: Vec<Value> =
-        shots.iter().map(|shot| json!({ "label": shot.label, "file": format!("frames/{}", shot.file) })).collect();
+    let listed: Vec<Value> = shots
+        .iter()
+        .zip(crops)
+        .map(|(shot, crop)| json!({ "label": shot.label, "file": format!("frames/{}", shot.file), "crop": crop }))
+        .collect();
+    // Without a close-up every cell is cut alike; with one, each cell names its own cut.
+    let crop = crops.first().copied().flatten().filter(|_| !close);
     let report = json!({ "crop": crop, "cell": [width, height], "columns": columns, "cells": listed, "mods": mods });
     let path = out.join("sheet.json");
     let text = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
@@ -382,5 +476,16 @@ mod tests {
         with.set_pixel(50, 35, [200; 4]);
         assert_eq!(changed(&empty, &with), Some([24, 14, 43, 38]));
         assert_eq!(changed(&empty, &empty), None);
+    }
+
+    #[test]
+    fn close_ups_are_one_size_around_the_part_of_their_frame() {
+        let parts = [Some([40, 20, 20, 50]), Some([0, 0, 10, 30]), None];
+        // The taller part sets the size, 50 and its margins of 4; the others are centred on their own, inside the frame.
+        assert_eq!(
+            close_crops(&parts, (200, 100)),
+            [Some([36, 16, 28, 58]), Some([0, 0, 28, 58]), Some([86, 21, 28, 58])]
+        );
+        assert_eq!(close_crops(&[None, None], (200, 100)), [None, None]);
     }
 }

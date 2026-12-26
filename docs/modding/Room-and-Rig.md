@@ -67,7 +67,8 @@ eyes span rows 38 to 80 around columns 35 and 93, and the mouth is around row 10
 The image is seen mirrored: its left half is on her left side, which is on your right when she faces you. Draw an
 asymmetric detail on the side opposite to where you want it on screen.
 
-[Clips and faces](Clips-and-Faces.md#faces) says what each of the twelve shows.
+[Clips and faces](Clips-and-Faces.md#faces) says what each of the twelve shows, and
+`openosaka debug preview --face all --out faces` draws the ones your mods give her, on her.
 
 Export one with `openosaka mod export textures/OSAKA_FACE_1 face.png` and draw over it. A clip chooses the face with the
 [`osaka_face` selector](Animations.md#the-osaka_face-selector), and a script shows one with the `face` command. A
@@ -95,5 +96,15 @@ and the garments, room units for the room and its furniture. A prop she picks up
 waits in the room. In `OSAKA`, for example, `mimi_nekoMimi  (-1.2 8.4 -0.7) .. (1.2 9.3 -0.1)` says the cat ears sit
 8.4 to 9.3 rig units above her feet.
 
-To look at the result, [`openosaka debug preview`](Asset-Recipes.md#see-what-a-mod-adds) draws an action, a script or an
-item with your mods.
+To look at the result, [`openosaka debug preview`](Asset-Recipes.md#see-what-a-mod-adds) draws an action, a script, an
+item or her faces with your mods, and `--close head|feet` looks at her head or feet.
+
+A body that replaces hers can also be measured against the rig:
+
+```sh
+openosaka debug audit fit --out fit
+```
+
+`fit/fit-audit.md` says, for a run standing and a run walking, how high each foot's lowest sole vertex is over the floor
+and how deep the hair goes into the body, and for every accessory she wears on her head how far it floats or sinks. The
+base body's values stand beside those of your mods. It is a report and fails nothing.

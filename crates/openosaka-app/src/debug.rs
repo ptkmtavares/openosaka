@@ -10,14 +10,14 @@
 //!   `live`: the same files driving the window of `play --scenario`; `mcp`: the MCP server over stdio.
 //! - `bundle`: a recorded session (folder or report zip) read into memory; `replay`: `debug replay` and the cursor
 //!   that feeds a recording back into a world.
-//! - `preview`: `debug preview`, a contact sheet of one action, script or item.
+//! - `preview`: `debug preview`, a contact sheet of one action, script or item, or of the faces.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` supplies shared world-driving
 //!   and argument helpers to the debug commands.
 //! - `guard`: `debug guard`, the standard equivalence guard of the original layer, built from `trace`, `capture` and
 //!   `compare`.
 //! - `allocation`: the binary's counting global allocator, which `bench` reads to report allocations per update and frame and
 //!   (`--memory`) the heap each phase of loading adds.
-//! - `audit`: `debug audit transitions|dress`, the two audits of `openosaka-runtime` as commands.
+//! - `audit`: `debug audit transitions|dress|fit`, the audits of `openosaka-runtime` as commands.
 //! - `power`: `debug power` and `debug bench --power`: CPU package energy (RAPL), GPU power, and the CPU time, wakeups and
 //!   memory of a process, with every unreadable source reported as unavailable.
 //! - `reference` (needs `window`): `debug reference`, the original source fixtures replayed through the GPU renderer.
@@ -60,6 +60,9 @@ openosaka debug: the developer tools. Find the situation, run the command.
   physics numbers over time: openosaka debug trace --seed N --updates U --with physics --out FILE
   what a mod's action, script or item looks like: openosaka debug preview --action NAME|--script KEY|--item KEY --out DIR
   (--grant KEY gives her an item the script uses, to see it in the room or in her hand)
+  every face, or some, on her in one sheet: openosaka debug preview --face all|1,4,<mod>:<slug> --out DIR
+  a close-up of her head or feet in any preview: add --close head|feet
+  whether a replaced body fits the rig (soles, hair in the body, accessories on the head): openosaka debug audit fit --out DIR
   before and after a change: run `debug capture` or `debug trace` on both builds, then openosaka debug compare A B
     to see it: openosaka debug compare A B --crop X,Y,W,H --out DIR --strip --zoom 4 (A, B and their difference side by side)
   the original layer unchanged (traces of seeds 1, 7, 42 and their frames, byte for byte, with the `original` preset):

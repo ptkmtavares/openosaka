@@ -372,7 +372,7 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
     Err(nothing_to_run("debug", &format!("the `debug {name}` subcommand")))
 }
 
-/// `debug audit transitions|dress`: the audits are `openosaka_runtime::debug`, which only `debug` reaches.
+/// `debug audit transitions|dress|fit`: the audits are `openosaka_runtime::debug`, which only `debug` reaches.
 fn audit_command(settings: &SettingsArgs, command: AuditCommand) -> Result<(), AppError> {
     #[cfg(not(feature = "debug"))]
     {
@@ -383,6 +383,7 @@ fn audit_command(settings: &SettingsArgs, command: AuditCommand) -> Result<(), A
     match command {
         AuditCommand::Transitions(args) => Ok(debug::audit::transitions(settings, *args)?),
         AuditCommand::Dress(args) => Ok(debug::audit::dress(settings, *args)?),
+        AuditCommand::Fit(args) => Ok(debug::audit::fit(settings, args)?),
     }
 }
 

@@ -571,6 +571,8 @@ pub struct ActorState<'a> {
     pub room_flag: Option<f32>,
     /// The `face` cues that run (hidden content). Not in the original.
     face_cues: Vec<face::FaceCue>,
+    /// The face a developer tool holds, over the cues and the clips. No rule or save carries it.
+    held_face: Option<u32>,
 }
 
 /// Callback events the actor's buffer holds before it grows. The controller queues a few in one update and `Simulation`
@@ -592,6 +594,7 @@ impl<'a> ActorState<'a> {
             fade_color: None,
             room_flag: None,
             face_cues: Vec::with_capacity(FACE_CUES_HINT),
+            held_face: None,
         }
     }
 }
