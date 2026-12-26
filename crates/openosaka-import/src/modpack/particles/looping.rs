@@ -51,6 +51,8 @@ const SHRUNK_REACH: f32 = 0.05;
 const SHRUNK: f32 = 0.04;
 /// Part of a life spent growing, and again shrinking.
 const FADE: f32 = 0.15;
+/// Most segments of the curves of a loop, 16 bytes each and more in the file.
+const MAX_LOOP_SEGMENTS: usize = 500_000;
 /// Keys per swing of the sway.
 const SWAY_KEYS: f32 = 8.0;
 
@@ -321,6 +323,7 @@ fn own(fall: &Fall, nodes: &mut Vec<Node>, tracks: &mut Vec<Track>) -> Result<()
     let (period, along) = (fall.period(), fall.along);
     let common = &fall.common;
     let drift: Vec3 = if fall.speed == 0.0 { [0.0; 3] } else { common.velocity.map(|v| v / fall.speed) };
+    let mut segments = 0;
     for particle in 0..common.count {
         let mut random = Random::new(common.seed, u64::from(particle));
         let life = match common.lifetime {
@@ -389,10 +392,18 @@ fn own(fall: &Fall, nodes: &mut Vec<Node>, tracks: &mut Vec<Track>) -> Result<()
             let fade = (FADE * (end - start)).round().min((end - start - 4.0) / 2.0).floor().max(1.0);
             scale_keys(&mut scale, [start, end], fade, SHRUNK, size);
         }
+        let before = tracks.len();
         node_tracks(&name, &path, &scale, period, tracks)?;
         tracks.push(track(&name, RY, &crop(&yaw, period), period)?);
         if spins {
             tracks.push(track(&format!("{name}Spin"), RZ, &crop(&spin, period), period)?);
+        }
+        segments += tracks[before..].iter().map(|track| track.segments.len()).sum::<usize>();
+        if segments > MAX_LOOP_SEGMENTS {
+            return Err(reject(format!(
+                "the loop needs more than {MAX_LOOP_SEGMENTS} curve segments: use a shorter `cycle`, fewer particles, or a \
+                 longer `lifetime` or `sway_period`"
+            )));
         }
     }
     Ok(())

@@ -315,5 +315,6 @@ clip, here `-70` after a clip of 90 frames.
 | Nodes / shapes / materials in a shapes file | 128 / 512 / 16 |
 | Vertices all the shapes of a model make | 200 000, and 65 535 per node and material |
 | Particles that share nodes / particles with a node each | 2000 / 128 |
+| Curve segments of a loop whose particles have a node each | 500 000 |
 
 A value out of bounds is refused with a message that names the file and the field.
