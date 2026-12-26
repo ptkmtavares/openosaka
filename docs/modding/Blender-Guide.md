@@ -252,7 +252,8 @@ for bone in rig.pose.bones:
     bone.keyframe_insert("rotation_quaternion", frame=0)
 ```
 
-Export a clip from a script with:
+Key what moves at later frames too. A clip lasts until its last key, and the build refuses one with none after frame 0.
+Then export it, here from a script:
 
 ```python
 bpy.ops.export_scene.gltf(

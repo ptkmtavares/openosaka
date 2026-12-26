@@ -174,8 +174,8 @@ The rules:
 {{#include examples/teru-teru/rules/teru.luau}}
 ```
 
-`openosaka debug audit jumps --script teru-teru:visit --out jumps` found the bell jumping to the stool as she let it go,
-which is easy to miss at full speed. The one jump it still lists is the game's own turn as a walk begins.
+`openosaka debug audit jumps --script teru-teru:visit --out jumps` checks the joins between the clips. The one jump it
+lists is the game's own turn as a walk begins.
 
 ## `mannequin`
 
