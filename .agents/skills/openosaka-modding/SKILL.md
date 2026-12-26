@@ -18,6 +18,7 @@ description: Use when creating, editing, packaging, testing, or troubleshooting 
 | Which clip or face shows what, and how long it lasts | [Clips and faces](../../../docs/modding/Clips-and-Faces.md) |
 | Inventory, accessories, garments, TV shop, room items, item models and cards, ending and credits | [Items, shop and ending](items-shop-ending.md) |
 | Actor, garment, room, furniture or prop model; skinning, Blender, mesh or material patch | [Models and patches](models-patches.md) |
+| Another character in the actor's place: fitting, faces, hair, wardrobe | [Replacing the actor](replacing-actor.md) |
 | Model textures, UI images, cursors, masks and splash assets | [Textures and UI](textures-ui.md) |
 | Static or animated visual-only room decorations | [Decorations](decorations.md) |
 | Hair, cloth, body mesh, capsules and room volumes | [Secondary physics](physics.md) |
