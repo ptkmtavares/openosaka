@@ -111,6 +111,18 @@ pub enum Backend {
     OpenGl,
 }
 
+impl Backend {
+    /// The `graphics.backend` text of the choice.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Vulkan => "vulkan",
+            Self::Dx12 => "dx12",
+            Self::OpenGl => "opengl",
+        }
+    }
+}
+
 /// Whether the renderer may keep scene textures compressed on the GPU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureCompression {
@@ -317,4 +329,14 @@ impl Gpu {
     pub(crate) const AUTO: &'static str = "auto";
     pub(crate) const HIGH_PERFORMANCE: &'static str = "high-performance";
     pub(crate) const LOW_POWER: &'static str = "low-power";
+
+    /// The `graphics.gpu` text of the choice.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Auto => Self::AUTO,
+            Self::HighPerformance => Self::HIGH_PERFORMANCE,
+            Self::LowPower => Self::LOW_POWER,
+            Self::Named(name) => name,
+        }
+    }
 }

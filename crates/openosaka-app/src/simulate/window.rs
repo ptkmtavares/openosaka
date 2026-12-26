@@ -17,10 +17,10 @@ use std::{
 };
 
 use openosaka_config::reload::Reload;
-use openosaka_config::{Backend, Fit, Fullscreen, MenuKind, Pacing, Persistence, Settings};
+use openosaka_config::{Fit, Fullscreen, MenuKind, Pacing, Persistence, Settings};
 use openosaka_desktop::watch::FileWatch;
 use openosaka_input::{Notches, Router};
-use openosaka_render::{GpuContext, Presenter, RenderOptions, SceneQuality};
+use openosaka_render::{GpuAttempt, GpuCheck, GpuContext, Presenter, RenderOptions, SceneQuality};
 use openosaka_runtime::MAX_BLEND_TICKS;
 use openosaka_runtime::background::Level;
 use openosaka_runtime::power::Power;
@@ -170,7 +170,11 @@ pub(in crate::simulate) fn windowed<'s>(
             display,
             assets,
             catalog,
-            backend: options.backend,
+            gpu: options.gpu_check.as_ref().map_or_else(
+                || GpuAttempt { backend: settings.graphics.backend, gpu: settings.graphics.gpu.clone() },
+                |check| check.attempt.clone(),
+            ),
+            gpu_check: options.gpu_check.clone(),
             world: coupled.as_mut(),
             awaiting_present: false,
             paused: startup,
@@ -276,7 +280,10 @@ pub(super) struct App<'w, 's> {
     pub(super) assets: &'s SceneAssets,
     /// The session's scene catalog: the settings menu's layout.
     pub(super) catalog: &'s Catalog<'s>,
-    pub(super) backend: Backend,
+    /// The backend and adapter of this run's GPU contexts, fixed at startup.
+    pub(super) gpu: GpuAttempt,
+    /// Told once that the GPU presented a frame.
+    pub(super) gpu_check: Option<GpuCheck>,
     pub(super) fit: Fit,
     /// Mip chains, anisotropy, mip bias, compression and multisampling of the scene (the `graphics` settings), fixed at
     /// startup.

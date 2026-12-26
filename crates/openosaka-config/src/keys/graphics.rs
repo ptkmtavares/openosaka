@@ -28,14 +28,7 @@ pub(super) static KEYS: &[Key] = &[
         "\"auto\" | \"high-performance\" | \"low-power\" | adapter name text",
         "\"auto\"",
         "Which GPU renders: auto, high-performance, low-power, or part of an adapter name (see `openosaka doctor`). Falls back to auto if not found.",
-        |s| {
-            Some(match &s.graphics.gpu {
-                Gpu::Auto => super::text_value(Gpu::AUTO),
-                Gpu::HighPerformance => super::text_value(Gpu::HIGH_PERFORMANCE),
-                Gpu::LowPower => super::text_value(Gpu::LOW_POWER),
-                Gpu::Named(name) => super::text_value(name),
-            })
-        },
+        |s| Some(super::text_value(s.graphics.gpu.as_str())),
         |s, value, _| {
             s.graphics.gpu = match super::as_text(value)? {
                 Gpu::AUTO => Gpu::Auto,

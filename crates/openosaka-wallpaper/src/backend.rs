@@ -28,7 +28,7 @@ mod x11;
 #[cfg(target_os = "linux")]
 pub(crate) use pulse::AudioWatch;
 #[cfg(windows)]
-pub(crate) use windows::AudioWatch;
+pub(crate) use windows::{AudioWatch, check_gpu};
 
 use std::error::Error;
 

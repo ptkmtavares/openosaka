@@ -20,7 +20,7 @@ use winit::{
 };
 
 use super::{
-    ffi,
+    ffi, gpu_check,
     logic::{
         Hwnd, Layout, Monitor, Notice, POLL_INTERVAL, PauseInputs, Probe, Rect, WINDOW_POLL_INTERVAL, attach_wake,
         button_of, choose_layout, fullscreen_hides, is_fullscreen_state, locate, names_match, retry_delay, windows_on,
@@ -37,6 +37,7 @@ const MAX_PLACEMENT_CORRECTIONS: u8 = 4;
 const DEVICE_EVENT_PERIOD: Duration = Duration::from_secs(10);
 
 pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
+    let gpu = gpu_check::find(run)?;
     let pointer = Arc::new(CameraPointer::default());
     run.with_world(&pointer, |input| {
         let event_loop = EventLoop::<UserEvent<Notice>>::with_user_event().build()?;
@@ -50,9 +51,34 @@ pub(crate) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
             println!("{}", mouse_banner(&run.settings.wallpaper_controls()));
         }
         // The power state arrives as notices, so nothing is polled.
-        let observers = Observers { mouse, power: None };
+        let observers = Observers { mouse, power: None, gpu: Some(gpu.clone()) };
         winit_loop::run(run, input, event_loop, &proxy, observers, |display| Win32::new(run, display))
     })
+}
+
+/// Creates a window over `rect` and attaches it to the shell's wallpaper host; `show` also maps it.
+pub(super) fn open_window(
+    event_loop: &ActiveEventLoop,
+    layout: &Layout,
+    rect: Rect,
+    show: bool,
+) -> Result<(Window, Hwnd), String> {
+    let attributes = Window::default_attributes()
+        .with_title("OpenOsaka wallpaper")
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_active(false)
+        .with_visible(false)
+        .with_skip_taskbar(true)
+        .with_position(PhysicalPosition::new(rect.left, rect.top))
+        .with_inner_size(PhysicalSize::new(rect.width(), rect.height()));
+    let window = event_loop.create_window(attributes).map_err(|error| format!("creating window: {error}"))?;
+    let RawWindowHandle::Win32(handle) = window.window_handle().map_err(|error| error.to_string())?.as_raw() else {
+        return Err("winit did not return a Win32 window handle".to_owned());
+    };
+    let hwnd = handle.hwnd.get();
+    ffi::attach(hwnd, layout, rect, show)?;
+    Ok((window, hwnd))
 }
 
 /// What an output's window needs to stay on its monitor.
@@ -153,22 +179,7 @@ impl Win32 {
         for screen in presentation.screens().iter_mut().filter(|screen| screen.native.window.is_none()) {
             let monitor = &screen.native.data.monitor;
             let rect = monitor.rect;
-            let attributes = Window::default_attributes()
-                .with_title("OpenOsaka wallpaper")
-                .with_decorations(false)
-                .with_resizable(false)
-                .with_active(false)
-                .with_visible(false)
-                .with_skip_taskbar(true)
-                .with_position(PhysicalPosition::new(rect.left, rect.top))
-                .with_inner_size(PhysicalSize::new(rect.width(), rect.height()));
-            let window = event_loop.create_window(attributes).map_err(|error| format!("creating window: {error}"))?;
-            let RawWindowHandle::Win32(handle) = window.window_handle().map_err(|error| error.to_string())?.as_raw()
-            else {
-                return Err("winit did not return a Win32 window handle".to_owned());
-            };
-            let hwnd = handle.hwnd.get();
-            ffi::attach(hwnd, &layout, rect)?;
+            let (window, hwnd) = open_window(event_loop, &layout, rect, true)?;
             eprintln!(
                 "wallpaper window on {} {}x{} at ({}, {})",
                 monitor.name,

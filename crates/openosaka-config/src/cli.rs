@@ -9,7 +9,7 @@ use std::{
 
 use clap::Args;
 
-use crate::{Mode, Overrides, Persistence, Settings, SettingsError, locate, presets};
+use crate::{Backend, Gpu, Mode, Overrides, Persistence, Settings, SettingsError, locate, presets};
 
 /// The settings every frontend reads: the file, the content directory, a preset and `--set` overrides.
 /// Precedence: defaults < file < the tables of the running frontend in the file < `--preset` < `--set` < `--content`.
@@ -186,6 +186,20 @@ fn shared_frontend_args(
     args
 }
 
+/// The arguments with which the frontend `mode` checks one choice of backend and adapter: the settings of this run
+/// with `backend` and `gpu` over them, and `--check-gpu`.
+pub fn gpu_check_args(settings: &SettingsArgs, mode: Mode, backend: Backend, gpu: &Gpu) -> Vec<OsString> {
+    let mut settings = settings.clone();
+    // The frontend's own keys, given last, win over every other way to set the two.
+    settings.set.extend([
+        (format!("{}.graphics.backend", mode.as_str()), backend.as_str().to_owned()),
+        (format!("{}.graphics.gpu", mode.as_str()), gpu.as_str().to_owned()),
+    ]);
+    let mut args = frontend_args(&settings, None, &PersistenceArgs::default(), None);
+    args.push("--check-gpu".into());
+    args
+}
+
 /// Preserve the resolved content and profile across a frontend switch, without repeating backup recovery or initialization.
 pub fn switch_args(
     settings: &SettingsArgs,
@@ -295,6 +309,25 @@ mod tests {
         assert_eq!(parsed.settings.preset.as_deref(), Some("original"));
         assert_eq!(parsed.seed, Some(42));
         assert_eq!(parsed.sysfs_root.as_deref(), cfg!(target_os = "linux").then_some(Path::new("sys")));
+    }
+
+    /// The check must run the choice it is asked for, whatever the command line of the run sets.
+    #[test]
+    fn a_gpu_check_overrides_the_backend_and_the_adapter_of_the_run() {
+        let probe = parse(&["--set", "wallpaper.graphics.backend=vulkan", "--set", "graphics.gpu=low-power"]).unwrap();
+        for (backend, gpu) in [
+            (Backend::Auto, Gpu::Auto),
+            (Backend::Vulkan, Gpu::HighPerformance),
+            (Backend::Dx12, Gpu::Named("Some = Adapter".into())),
+            (Backend::OpenGl, Gpu::LowPower),
+        ] {
+            let mut args = gpu_check_args(&probe.settings, Mode::Wallpaper, backend, &gpu);
+            assert_eq!(args.pop(), Some("--check-gpu".into()));
+            let parsed = Probe::try_parse_from(std::iter::once(OsString::from("probe")).chain(args)).unwrap();
+            let settings = crate::parse("", Path::new(""), Some(Mode::Wallpaper)).unwrap();
+            let settings = settings.with_overrides(&parsed.settings.overrides()).unwrap();
+            assert_eq!((settings.graphics.backend, settings.graphics.gpu), (backend, gpu));
+        }
     }
 
     #[test]

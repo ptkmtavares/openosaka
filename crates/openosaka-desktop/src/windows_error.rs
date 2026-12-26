@@ -10,6 +10,16 @@ unsafe extern "system" {
     fn GetStdHandle(which: u32) -> *mut c_void;
     fn GetHandleInformation(handle: *mut c_void, flags: *mut u32) -> i32;
     fn GetLastError() -> u32;
+    fn SetErrorMode(mode: u32) -> u32;
+}
+
+/// A crash of this process ends it at once, without the system's error report: another process waits for the exit code.
+pub fn silence_crash_dialogs() {
+    /// Source: https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-seterrormode
+    const SEM_FAILCRITICALERRORS: u32 = 0x0001;
+    const SEM_NOGPFAULTERRORBOX: u32 = 0x0002;
+    // SAFETY: SetErrorMode takes a flag word and changes only this process's error mode.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
 }
 
 /// Whether standard error is missing or invalid rather than a console, pipe or file.

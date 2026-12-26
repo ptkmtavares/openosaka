@@ -6,6 +6,7 @@
 //! ([`GpuContext::draw_shared`] draws a frame into it once). Modules:
 //! - `layout`: content rectangle, scene layout and canvas region of a surface (pure, tested);
 //! - `context`: [`GpuContext`], backend/adapter/device creation, [`GpuProfile`];
+//! - `check`: [`GpuCheck`], the search for a backend and adapter whose driver does not crash, in child processes;
 //! - `pool`: [`GpuPool`], the contexts of a wallpaper run shared by its outputs;
 //! - `presenter`: [`Presenter`], surface configuration, resize, the present pass's source;
 //! - `group`: the scene target (multisampled with `graphics.antialiasing`, resolved into a single-sample colour image),
@@ -33,6 +34,7 @@
 
 mod baked_shadows;
 mod card;
+mod check;
 mod constants;
 mod context;
 mod cutout;
@@ -67,6 +69,7 @@ pub(crate) const OPAQUE_ALPHA: u8 = 255;
 
 use openosaka_config::{Antialiasing, Settings, TextureCompression};
 
+pub use check::{GpuAttempt, GpuCheck, GpuCheckError, answer, answer_without_window};
 pub use context::{
     AdapterKind, AdapterSummary, GpuContext, GpuMemory, GpuProfile, SceneTextures, adapter_listing, adapters,
 };

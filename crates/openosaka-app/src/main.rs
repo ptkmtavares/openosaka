@@ -557,7 +557,21 @@ fn setup_command(settings: &SettingsArgs) -> Result<(), AppError> {
 }
 
 fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<(), AppError> {
-    let PlayArgs { seed, world_seconds, persistence: persistence_args, developer, sysfs_root, restart_report } = args;
+    let PlayArgs {
+        seed,
+        world_seconds,
+        persistence: persistence_args,
+        developer,
+        sysfs_root,
+        restart_report,
+        check_gpu,
+    } = args;
+    if check_gpu {
+        #[cfg(feature = "window")]
+        simulate::gpu_check::run(&settings_args.load_existing(Some(Mode::Window))?);
+        #[cfg(not(feature = "window"))]
+        return Err(nothing_to_run("window", "`play --check-gpu`"));
+    }
     let notices = restart_report.map(|file| read_restart_report(&file)).unwrap_or_default();
     let (capture, clicks) = match (developer.capture(), developer.clicks()) {
         (Ok(capture), Ok(clicks)) => (capture, clicks),
@@ -675,10 +689,15 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
             command
         },
     );
+    // Only on Windows was a driver seen to crash as the GPU starts. A scripted run takes the settings as they are.
+    #[cfg(feature = "window")]
+    let gpu_check =
+        (cfg!(windows) && !developer.any()).then(|| simulate::gpu_check::find(settings_args, &settings)).transpose()?;
     let options = simulate::Options {
         content,
         seed: scenario.as_ref().map(|scenario| scenario.seed).or(seed).or(settings.game.seed),
-        backend: settings.graphics.backend,
+        #[cfg(feature = "window")]
+        gpu_check,
         fit: settings.fit,
         headless_passes,
         capture,

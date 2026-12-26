@@ -89,6 +89,7 @@ pub(super) fn run(run: &Run, connection: Connection) -> Result<bool, Box<dyn Err
         let observers = Observers {
             mouse: state.pointing.as_ref().and_then(|_| mouse(run, Arc::clone(&pointer))),
             power: Some(run.sysfs_root.clone().map_or_else(Power::system, Power::at)),
+            gpu: None,
         };
         host(run, input, Arc::clone(&send), observers, |presentation| {
             Session {

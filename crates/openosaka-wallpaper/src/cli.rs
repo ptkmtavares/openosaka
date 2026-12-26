@@ -46,6 +46,11 @@ pub(crate) struct WallpaperCli {
     #[cfg(target_os = "linux")]
     #[arg(long, value_name = "DIR", hide = true)]
     pub sysfs_root: Option<PathBuf>,
+    /// Start the GPU once on a hidden window and exit with the answer: the wallpaper starts itself so to find out
+    /// whether the graphics driver crashes. Nobody types it.
+    #[cfg(windows)]
+    #[arg(long, hide = true)]
+    pub check_gpu: bool,
 }
 
 /// Parses the process arguments; a usage error, `--help` and `--version` print and exit here.
@@ -71,6 +76,9 @@ fn exit_cli_error(error: clap::Error) -> ! {
 
 /// Parsed command line merged over the settings file (defaults < file < CLI).
 pub(crate) struct Run {
+    /// The command line's settings options, which a check of the graphics driver repeats.
+    #[cfg(windows)]
+    pub arguments: SettingsArgs,
     pub settings: Settings,
     pub overrides: Overrides,
     /// Imported content directory (`Settings::content_dir`).
@@ -207,6 +215,8 @@ impl WallpaperCli {
             #[cfg(any(target_os = "linux", windows))]
             window,
             settings,
+            #[cfg(windows)]
+            arguments: self.settings,
         })
     }
 }

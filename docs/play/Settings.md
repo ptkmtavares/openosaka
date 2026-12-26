@@ -304,6 +304,11 @@ How the scene is drawn.
 | `graphics.upscale_filter` | shared | `"linear"` | `"linear"`, `"nearest"` or `"bicubic"`: how a 3D view drawn below `1.0` is stretched (soft, blocky, sharper). |
 | `graphics.sharpen` | shared | `0` | Sharpening of the 3D view, `0` to `100` percent; `0` is off. Use a low value with `graphics.post_aa = "fxaa"`. |
 
+On Windows a graphics driver can crash as the game or the wallpaper starts. The first start with new `[graphics]` settings
+therefore tries the driver in a separate process, and so does the start after one that ended before its first frame. When
+the driver fails, what is left on `auto` varies: `dx12` and `opengl` on the same card, then the other card, then
+Windows' software renderer. A warning names the choice that is used. A value you set is never replaced.
+
 ### `[color]`
 
 Brightness and grading of the picture. Every key here changes the 3D view only; the interface is drawn afterwards at full size and keeps its colours (except `color.ui_brightness`).

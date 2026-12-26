@@ -30,7 +30,7 @@ pub(crate) use screen::{Native, Screen};
 
 use openosaka_config::{ConditionAction, ControlSettings, VisualOptions, reload::Reload};
 use openosaka_input::Mouse;
-use openosaka_render::{GpuPool, OutputSettings, PresentModeRequest, RenderOptions, SceneQuality};
+use openosaka_render::{GpuCheck, GpuPool, OutputSettings, PresentModeRequest, RenderOptions, SceneQuality};
 use openosaka_runtime::{CameraPointer, Frame, Shared, power::Power};
 use openosaka_scene::scene::SceneAssets;
 
@@ -77,6 +77,8 @@ pub(crate) struct Presentation<'a, 's, N: Native> {
     /// Tells whether another application plays sound, while `wallpaper.on_audio` acts on it.
     audio_watch: Option<AudioWatch>,
     stats: Stats,
+    /// Told once that the GPU presented a frame.
+    gpu_check: Option<GpuCheck>,
     /// The due time the pass thread was last given.
     due_sent: Option<u64>,
     exit: Option<bool>,
@@ -107,6 +109,8 @@ pub(crate) struct Observers {
     pub mouse: Option<Mouse>,
     /// Where the power state is read, for a window system that does not report it.
     pub power: Option<Power>,
+    /// The backend and adapter a check of the driver chose; `None` takes them from the settings.
+    pub gpu: Option<GpuCheck>,
 }
 
 impl<'a, 's, N: Native> Presentation<'a, 's, N> {
@@ -116,6 +120,11 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
         if let Some(mouse) = mouse.as_mut() {
             mouse.set_canvas(canvas, run.settings.visual.ui_viewport(canvas));
         }
+        let graphics = &run.settings.graphics;
+        let (backend, gpu) = observers
+            .gpu
+            .as_ref()
+            .map_or((graphics.backend, &graphics.gpu), |check| (check.attempt.backend, &check.attempt.gpu));
         let mut presentation = Self {
             screens: Vec::new(),
             pool: GpuPool::new(),
@@ -127,8 +136,8 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
             output: OutputSettings {
                 canvas,
                 fit: run.settings.fit,
-                backend: run.settings.graphics.backend,
-                gpu: run.settings.graphics.gpu.clone(),
+                backend,
+                gpu: gpu.clone(),
                 quality: SceneQuality::from_settings(&run.settings),
                 present: PresentModeRequest::Fifo,
                 render: RenderOptions::for_wallpaper(&run.settings),
@@ -143,6 +152,7 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
             send,
             audio_watch: None,
             stats: Stats::new(),
+            gpu_check: observers.gpu,
             due_sent: None,
             exit: None,
             failure: None,
@@ -276,6 +286,11 @@ impl<'a, 's, N: Native> Presentation<'a, 's, N> {
             self.frame = Some(frame);
         }
         let (waiting, frame_due) = self.present(now)?;
+        if self.stats.presents() > 0
+            && let Some(check) = self.gpu_check.take()
+        {
+            check.started();
+        }
         // The first frame of an output is what makes a pause possible, and a present or a probe may have asked the
         // window system for an answer whose deadline the loop has to wake for.
         let tick_due = self.apply_conditions(now);

@@ -8,6 +8,8 @@
 #[cfg(feature = "window")]
 mod battery;
 #[cfg(feature = "window")]
+pub(crate) mod gpu_check;
+#[cfg(feature = "window")]
 mod hud;
 #[cfg(feature = "window")]
 mod identity;
@@ -26,7 +28,7 @@ use window::windowed;
 use std::time::{Duration, Instant};
 use std::{error::Error, path::PathBuf};
 
-use openosaka_config::{Backend, Fit, Fullscreen, MenuKind, Pacing, Persistence, Settings};
+use openosaka_config::{Fit, Fullscreen, MenuKind, Pacing, Persistence, Settings};
 use openosaka_content::ContentStore;
 use openosaka_runtime::session::Director;
 use openosaka_runtime::{CameraPointer, Console, WorldInput, WorldSpec, headless, with_world, with_world_recovering};
@@ -54,7 +56,9 @@ pub(crate) struct Options {
     /// Imported content directory (`Settings::content_dir`): holds `base/content.toml`.
     pub content: PathBuf,
     pub seed: Option<u32>,
-    pub backend: Backend,
+    /// The backend and adapter a check of the driver chose; `None` takes them from `settings`.
+    #[cfg(feature = "window")]
+    pub gpu_check: Option<openosaka_render::GpuCheck>,
     /// How the renderer fits the scene and maps the centred canvas to the surface.
     pub fit: Fit,
     pub headless_passes: Option<u64>,

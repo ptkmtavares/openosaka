@@ -66,7 +66,7 @@ pub(super) fn run(run: &Run) -> Result<bool, Box<dyn Error>> {
             println!("{}", mouse_banner(&run.settings.wallpaper_controls()));
         }
         let power = Some(run.sysfs_root.clone().map_or_else(Power::system, Power::at));
-        winit_loop::run(run, input, event_loop, &proxy, Observers { mouse, power }, |display| {
+        winit_loop::run(run, input, event_loop, &proxy, Observers { mouse, power, gpu: None }, |display| {
             X11::new(run, display, randr, proxy.clone(), interactive)
         })
     })

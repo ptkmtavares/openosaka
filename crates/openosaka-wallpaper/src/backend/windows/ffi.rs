@@ -430,9 +430,9 @@ fn set_window_style(hwnd: Hwnd, index: i32, value: isize) -> io::Result<()> {
 }
 
 /// Re-parents `hwnd` under the layout's parent as a non-interactive, non-activating child and
-/// places it on `screen`. The 24H2 layout is layered with alpha 255 (Microsoft guidance via the
-/// Lively issue; UNKNOWN whether presentation works on it).
-pub(super) fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect) -> Result<(), String> {
+/// places it on `screen`; `show` also maps it. The 24H2 layout is layered with alpha 255 (Microsoft
+/// guidance via the Lively issue; UNKNOWN whether presentation works on it).
+pub(super) fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect, show: bool) -> Result<(), String> {
     // SetParent does not update the style. Set WS_CHILD (and clear WS_POPUP) before attaching
     // a top-level window to a non-null parent, as required by the SetParent documentation.
     set_window_style(hwnd, GWL_STYLE, (WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN) as isize)
@@ -467,7 +467,7 @@ pub(super) fn attach(hwnd: Hwnd, layout: &Layout, screen: Rect) -> Result<(), St
     if layout.layered() && unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) } == 0 {
         return Err(format!("SetLayeredWindowAttributes failed: {}", io::Error::last_os_error()));
     }
-    place(hwnd, layout, screen, true)
+    place(hwnd, layout, screen, show)
 }
 
 /// `SHQueryUserNotificationState` value (1..=7), or `None` if the call fails.

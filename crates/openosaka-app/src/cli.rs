@@ -147,6 +147,10 @@ pub(crate) struct PlayArgs {
     /// warning, and the file is deleted. The menu passes it, nobody types it.
     #[arg(long, value_name = "FILE", hide = true)]
     pub restart_report: Option<PathBuf>,
+    /// Start the GPU once on a hidden window and exit with the answer: a window run starts itself so to find out
+    /// whether the graphics driver crashes. Nobody types it.
+    #[arg(long, hide = true)]
+    pub check_gpu: bool,
 }
 
 /// A time of day in seconds: finite and within one day.

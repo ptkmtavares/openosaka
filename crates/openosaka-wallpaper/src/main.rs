@@ -48,7 +48,12 @@ fn crashed(session: &std::path::Path) {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _span = tracing::info_span!(target: "openosaka::startup", "startup").entered();
-    let run = cli::parse_cli().into_run()?;
+    let cli = cli::parse_cli();
+    #[cfg(windows)]
+    if cli.check_gpu {
+        backend::check_gpu(&cli.settings.load_existing(Some(openosaka_config::Mode::Wallpaper))?);
+    }
+    let run = cli.into_run()?;
     if let Some(journal) = &run.journal {
         // Set once per process: nothing else sets it.
         drop(SESSION_DIR.set(journal.dir.clone()));

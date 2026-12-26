@@ -272,9 +272,9 @@ impl App<'_, '_> {
                 surface,
                 self.viewport,
                 self.fit,
-                self.backend,
+                self.gpu.backend,
                 GpuProfile::Interactive,
-                &self.settings.graphics.gpu,
+                &self.gpu.gpu,
                 self.quality,
             )
             .map_err(|error| format!("initializing renderer: {error}"))?;
@@ -428,6 +428,9 @@ impl App<'_, '_> {
         if !drawn.presented {
             self.menu_after_frame(event_loop, interface.as_ref().map(|frame| frame.repaint), false);
             return Ok(());
+        }
+        if let Some(check) = self.gpu_check.take() {
+            check.started();
         }
         self.pacing.pacer.presented(Instant::now());
         let presented = self.shared.presented.fetch_add(1, Ordering::Relaxed) + 1;
