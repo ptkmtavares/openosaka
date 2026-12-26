@@ -37,7 +37,7 @@ use crate::debug::parse_value;
 pub use assets::{Asset, BoneBinding, ModEffect, NamedTexture, SceneAssets, TextureResource};
 pub(crate) use assets::{TextureLoader, primitive};
 pub use autonomous::{AutonomousScene, ClothShape, ClothView};
-pub use balloon::{BALLOON_LINE_HEIGHT, BALLOON_LINE_WIDTH, BALLOON_TEXT_SIZE, CLOUD_BUMP, TextBalloon};
+pub use balloon::{BALLOON_LINE_HEIGHT, BALLOON_TEXT_SIZE, CLOUD_BUMP, TextBalloon};
 pub use frame_vec::FrameVec;
 pub(crate) use frame_vec::{FramePool, IN_FLIGHT};
 pub(crate) use prepared::{

@@ -634,7 +634,7 @@ data:extend {
 ```
 
 - `lines` is 1 to 3 lines of 1 to 40 characters each, without control characters. The balloon takes the size of its
-  text, and a line too wide for a 4:3 canvas is set narrower to fit.
+  text, and a line too wide for the narrowest canvas is set narrower to fit.
 - `style` is `"say"`, the default, a rounded box with a tail, or `"think"`, a cloud with small circles under it.
 - The words are set in the game's font, which has Latin letters with their accents, kana and the 2,965 level 1 kanji of
   JIS X 0208. `mod build` refuses a character the font lacks and names it, such as `鬱` or an emoji.

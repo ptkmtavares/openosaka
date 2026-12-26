@@ -4,7 +4,7 @@
 
 use openosaka_content::DecodedTexture;
 use openosaka_scene::BalloonStyle;
-use openosaka_scene::scene::{BALLOON_LINE_HEIGHT, BALLOON_LINE_WIDTH, BALLOON_TEXT_SIZE, CLOUD_BUMP, TextBalloon};
+use openosaka_scene::scene::{BALLOON_LINE_HEIGHT, BALLOON_TEXT_SIZE, CLOUD_BUMP, TextBalloon};
 
 use crate::text::{Coverage, fonts, rasterize};
 
@@ -100,7 +100,7 @@ fn lines(balloon: &TextBalloon, width: usize, height: usize, scale: f32) -> Cove
     let first = top + (bottom - top - balloon.lines.len() as f32 * BALLOON_LINE_HEIGHT) * 0.5;
     for (index, line) in balloon.lines.iter().enumerate() {
         let Some(mut ink) = rasterize(&mut fonts, line, BALLOON_TEXT_SIZE * scale) else { continue };
-        let room = (BALLOON_LINE_WIDTH * scale) as usize;
+        let room = (balloon.line_width() * scale).ceil() as usize;
         if ink.coverage.width > room {
             ink.coverage = ink.coverage.resized(room, ink.coverage.height);
         }

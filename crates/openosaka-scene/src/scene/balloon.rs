@@ -8,8 +8,8 @@ use openosaka_rules::tables::BalloonStyle;
 pub const BALLOON_TEXT_SIZE: f32 = 18.0;
 /// Height of a line's row in the box.
 pub const BALLOON_LINE_HEIGHT: f32 = 24.0;
-/// The widest a line is set, which keeps the balloon on the 640 pixels of a 4:3 canvas; a longer one is condensed to it.
-pub const BALLOON_LINE_WIDTH: f32 = 592.0;
+/// The widest a balloon is drawn: the narrowest canvas, that of the 5:4 resolution, is 600 pixels wide.
+const MAX_WIDTH: f32 = 600.0;
 /// Radius of the circles a thought's cloud is made of, which reach this far out of its box.
 pub const CLOUD_BUMP: f32 = 11.0;
 /// Space kept left and right of the words, and above and below the lines.
@@ -42,16 +42,13 @@ pub struct TextBalloon {
 impl TextBalloon {
     /// The balloon around `lines`, as wide as the longest and as high as their number.
     pub fn new(name: &str, lines: &[String], style: BalloonStyle) -> Self {
-        let widest = lines
-            .iter()
-            .map(|line| (advance_width(line) * BALLOON_TEXT_SIZE).min(BALLOON_LINE_WIDTH))
-            .fold(0.0, f32::max);
-        let width = (widest + 2.0 * PADDING[0]).ceil().max(MIN_BODY_WIDTH);
+        let widest = lines.iter().map(|line| advance_width(line) * BALLOON_TEXT_SIZE).fold(0.0, f32::max);
         let height = lines.len() as f32 * BALLOON_LINE_HEIGHT + 2.0 * PADDING[1];
         let (margin, below) = match style {
             BalloonStyle::Say => (EDGE, TAIL + EDGE),
             BalloonStyle::Think => (CLOUD_BUMP + EDGE, CLOUD_BUMP + TRAIL),
         };
+        let width = (widest + 2.0 * PADDING[0]).ceil().clamp(MIN_BODY_WIDTH, MAX_WIDTH - 2.0 * margin);
         Self {
             name: name.to_owned(),
             lines: lines.to_vec(),
@@ -59,6 +56,11 @@ impl TextBalloon {
             size: [(width + 2.0 * margin) as u32, (margin + height + below) as u32],
             body: [margin, margin, margin + width, margin + height],
         }
+    }
+
+    /// The width the box has for a line; a longer one is condensed to it.
+    pub fn line_width(&self) -> f32 {
+        self.body[2] - self.body[0] - 2.0 * PADDING[0]
     }
 }
 
@@ -78,9 +80,11 @@ mod tests {
         let [long, higher] = size(&["hi", "Merry Christmas!", "bye"]);
         assert!(long > short + 90, "{short} {long}");
         assert_eq!(higher - high, 2 * BALLOON_LINE_HEIGHT as u32);
-        let widest = size(&[&"漢".repeat(40)])[0];
-        assert!((BALLOON_LINE_WIDTH as u32..640).contains(&widest), "{widest}");
-        assert_eq!(size(&[&"漢".repeat(34)])[0], widest);
+        for style in [BalloonStyle::Say, BalloonStyle::Think] {
+            let long = TextBalloon::new("m:s", &["漢".repeat(40)], style);
+            assert_eq!(long.size[0], MAX_WIDTH as u32, "{style:?}");
+            assert!(long.line_width() < MAX_WIDTH && long.line_width() > 500.0, "{style:?}");
+        }
         // Even one narrow letter leaves room for the tail.
         assert!(size(&["."])[0] >= MIN_BODY_WIDTH as u32);
     }
