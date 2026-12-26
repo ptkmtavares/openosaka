@@ -112,14 +112,32 @@ pub(super) fn tune(values: Option<&[(String, f32)]>) -> Result<serde_json::Value
     Ok(serde_json::json!({ "tunables": tunables, "takes_effect": "at the next frame_capture" }))
 }
 
-pub(super) struct Capture<'s> {
+pub(in crate::debug) struct Capture<'s> {
     gpu: Option<Gpu>,
     settings: Settings,
     menu: Option<LiveMenu<'s>>,
 }
 
+/// A frame as the renderer read it back.
+pub(in crate::debug) struct Drawn {
+    /// 8-bit RGBA pixels, rows top to bottom.
+    pub(in crate::debug) rgba: Vec<u8>,
+    pub(in crate::debug) size: (u32, u32),
+    /// The presentation cut to this frame: nothing blends it with the one before.
+    pub(in crate::debug) cut: bool,
+}
+
+impl Drawn {
+    /// The frame as a PNG, with its size.
+    pub(in crate::debug) fn png(&self) -> Result<(Vec<u8>, (u32, u32)), String> {
+        let mut png = Vec::new();
+        crate::png::encode(&mut png, self.size, &self.rgba).map_err(|error| format!("encoding the PNG: {error}"))?;
+        Ok((png, self.size))
+    }
+}
+
 impl<'s> Capture<'s> {
-    pub(super) fn new(setup: &Setup) -> Self {
+    pub(in crate::debug) fn new(setup: &Setup) -> Self {
         Self { gpu: None, settings: setup.resolved.clone(), menu: None }
     }
 
@@ -142,7 +160,7 @@ impl<'s> Capture<'s> {
 
     /// The layout and sizes of the room shadows of the current frame, which is drawn first.
     pub(super) fn shadow_stats(&mut self, session: &mut Session<'_>) -> Result<serde_json::Value, String> {
-        let (_, size) = self.draw(session, None)?;
+        let size = self.draw(session, None)?.size;
         let gpu = self.gpu(size)?;
         let stats = gpu.context.shadow_stats().ok_or(NO_SHADOWS)?;
         let atlas = |atlas: &AtlasStats| {
@@ -170,7 +188,7 @@ impl<'s> Capture<'s> {
         session: &mut Session<'_>,
         map: ShadowMapName,
     ) -> Result<(Vec<u8>, serde_json::Value), String> {
-        let (_, size) = self.draw(session, None)?;
+        let size = self.draw(session, None)?.size;
         let gpu = self.gpu(size)?;
         let image = gpu
             .context
@@ -239,7 +257,7 @@ impl<'s> Capture<'s> {
 
     /// The current state as a PNG at the canvas size; nothing advances.
     pub(super) fn png(&mut self, session: &mut Session<'_>) -> Result<(Vec<u8>, (u32, u32)), String> {
-        self.draw(session, None)
+        self.draw(session, None)?.png()
     }
 
     /// The current state as a PNG with the OpenOsaka menu open on `page` over it. The saves, mods and presets come
@@ -366,7 +384,7 @@ impl<'s> Capture<'s> {
         if let Some(live) = &mut self.menu {
             live.drawn = Some(frame);
         }
-        drawn
+        drawn?.png()
     }
 
     /// One call of the menu tools.
@@ -436,11 +454,12 @@ impl<'s> Capture<'s> {
         })
     }
 
-    fn draw(
+    /// The pixels of the current state at the canvas size, with `menu` over them; nothing advances.
+    pub(in crate::debug) fn draw(
         &mut self,
         session: &mut Session<'_>,
         menu: Option<&mut openosaka_menu::Frame>,
-    ) -> Result<(Vec<u8>, (u32, u32)), String> {
+    ) -> Result<Drawn, String> {
         let size = session.canvas_size();
         let frame = session.frame().map_err(|error| error.to_string())?;
         let rgba = match self.gpu(size)?.render(session.assets(), &frame, menu) {
@@ -456,9 +475,7 @@ impl<'s> Capture<'s> {
                 ));
             }
         };
-        let mut png = Vec::new();
-        crate::png::encode(&mut png, size, &rgba).map_err(|error| format!("encoding the PNG: {error}"))?;
-        Ok((png, size))
+        Ok(Drawn { rgba, size, cut: frame.cut })
     }
 }
 

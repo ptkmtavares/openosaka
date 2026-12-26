@@ -13,6 +13,7 @@ It shows, for every installed mod, whether the game applies it (`ok`) or why it 
 whole installation, including the mods, and prints a fix for each problem.
 
 The game reads mods when it starts. After `mod add` or `mod build`, start the game again.
+[`openosaka mod dev`](Your-First-Mod.md#6-let-the-game-follow-your-edits) does both while you edit.
 
 ## My change does not show up in the game
 
@@ -106,10 +107,23 @@ model sits and faces the way you meant:
   does not suit them. Adjust the `physics` of the model ([Secondary-Physics](Secondary-Physics.md)) or the mesh itself.
 - The model is rotated or in the wrong place. Axes and handedness of a glTF file are not converted. Export with +Y up
   and compare your axes with [the Blender Guide](Blender-Guide.md#axes).
+- Something snaps, pops or blinks past too fast to see. `openosaka debug audit jumps` lists the updates where the picture
+  jumps and the faces that flash by ([Asset-Recipes](Asset-Recipes.md#find-jumps-and-flashing-faces)).
 - A garment does not follow the body. Garments are bound to `OSAKA` by bone name: check that the bones of the
   garment have the same names as the ones of `OSAKA` ([Models](Models.md)).
 - A thing floats beside her hand. A clip is moving it with its own translation tracks, which `mod build` warns about.
   Hang it from the hand node with a `wrapper` action instead ([Props](Rules.md#props)).
+
+## `mod dev` does not open a new window
+
+| What it prints | What to do |
+|---|---|
+| `The window stays as it was` | The build or the scene failed; the lines above say why. Fix it and save. |
+| `Waiting for a change; Ctrl+C ends` | No window is open yet, because the first build failed. Fix it and save. |
+| nothing | Nothing of the mod changed: a hidden file, an editor backup or the same content again does not count. |
+
+A mod that `requires` another one builds only when that one is installed: `mod add` it first. A scenario for `mod dev`
+cannot name a `profile`, since nothing is saved; give her items with `item_grant`.
 
 ## `mod build` ends abruptly
 

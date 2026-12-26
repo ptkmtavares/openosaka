@@ -129,6 +129,34 @@ whole.
 For something she holds, look at her hands in frames from the take to the put-back, from the side as well: a contact
 sheet of the whole room is too small to show a thing floating beside her fingers.
 
+## Find jumps and flashing faces
+
+A pose that snaps, a thing that appears a frame early or a face that shows for one update is easy to miss at full speed.
+`openosaka debug audit jumps` plays a scene one update at a time, without a window, and lists them. With the
+[tanuki leaf](Example-Mods.md#tanuki-leaf) installed in `recipe-mods`:
+
+```sh
+openosaka debug audit jumps --script tanuki-leaf:monkey --grant tanukiLeaf --config recipe-settings.toml --set paths.mods=./recipe-mods --out ./jumps
+```
+
+It takes `--script KEY`, `--action NAME` (with `--duration MS`) or `--scenario FILE`, and writes `jumps-audit.md`,
+`jumps-audit.json` and two pictures for each line, the update before and the one after:
+
+```text
+| update | kind | action | frame | amount | where | before | after |
+| 539 | cut: accessory | - | - | 5.1, around 0.2 | 256,144,64,48 | u539-before.png | u539-after.png |
+```
+
+- `jump`: a square of the picture changed much more in one update than in the updates around it. `amount` is how much,
+  then how much that square changed around it. `where` is the square: `x, y, width, height` of the pictures.
+- `face`: a face that shows for one or two updates only, too short to be read.
+- `cut`: a change that is meant, with its reason: a teleport, a speech balloon, a screen effect, the room light, the TV
+  shop, the ending, her clothes, an accessory or an item. These do not count.
+
+The command exits with status 1 when it finds a jump or a flashing face. Not every jump is the fault of your mod: the
+game itself turns her at once when a walk begins. Look at the two pictures. The camera follows her, so a part of her
+that vanishes can go unnoticed; `--option automatic_camera=false` holds the camera still.
+
 ## Turn a check into a test
 
 A scenario is a file with one call per line. A line may also say what the call must answer: `expect` names fields of

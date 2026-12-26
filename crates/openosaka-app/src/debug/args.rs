@@ -616,6 +616,51 @@ pub(crate) enum AuditCommand {
     /// The fit audit: how well the installed body fits the rig (soles on the floor, hair in the body, accessories on the
     /// head), beside the same measures of the base body
     Fit(FitArgs),
+    /// The jumps audit: the updates of a scene where the picture jumps, and faces that flash by
+    Jumps(Box<JumpsArgs>),
+}
+
+/// The text of `openosaka debug audit jumps --help`.
+const JUMPS_ABOUT: &str = "Run a scene without a window, one update at a time at the small canvas, and report where it \
+glitches.\n\n\
+A jump is an update whose picture differs from the one before far more than the updates around it do. A face is \
+reported when she shows it for fewer than 3 updates. A jump with a known reason (the game cuts there, or a speech \
+balloon, screen effect, room light, shop, ending, item or clothes changes there) is listed as `cut` and does not fail \
+the audit.\n\n\
+--out receives jumps-audit.md, jumps-audit.json, the frame before and the frame of each line (u<update>-before.png and \
+u<update>-after.png) and, for --script and --action, scene.jsonl, which `openosaka play --scenario` shows in the \
+window. The command exits with status 1 when it finds a jump or a flashing face.\n\n\
+--action and --script run with her own choices off, from standing, until she is idle again. A --scenario is one \
+`play --scenario` takes, and it names its own seed.";
+
+/// `openosaka debug audit jumps`.
+#[derive(Args, Clone, Debug)]
+#[command(long_about = JUMPS_ABOUT, group(ArgGroup::new("subject").required(true).args(["action", "script", "scenario"])))]
+pub(crate) struct JumpsArgs {
+    /// A registry action or clip, as `list_actions` names it (a mod's is `<mod>:<slug>`)
+    #[arg(long, value_name = "NAME")]
+    pub action: Option<String>,
+    /// A script of the rules, by key, as `force_script` takes it
+    #[arg(long, value_name = "KEY")]
+    pub script: Option<String>,
+    /// A scenario file whose first call is `world_start`
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["seed", "grant", "option"])]
+    pub scenario: Option<PathBuf>,
+    /// Directory for the report and the frames
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// Run the action for this long (the command token `<MS>t`); without it the action decides
+    #[arg(long, value_name = "MS", requires = "action")]
+    pub duration: Option<u32>,
+    /// Give her this item first, so that what the action or script uses is in the room or in her hand; repeatable
+    #[arg(long, value_name = "KEY")]
+    pub grant: Vec<String>,
+    /// Seed of the world
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    pub seed: u32,
+    /// A `config_set` option applied right after the world starts, e.g. `--option smooth_transitions=false`; repeatable
+    #[arg(long = "option", value_name = "KEY=VALUE", value_parser = parse_key_value)]
+    pub option: Vec<(String, String)>,
 }
 
 /// `openosaka debug audit fit`.

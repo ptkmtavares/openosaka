@@ -3,7 +3,8 @@
 //! Modules: `cli` (the whole command tree), `config_cmd` (`config show|get|set|reset|explain|path|edit`), `save_cmd`
 //! (`save list|show|use|create|copy|rename|delete|export|import`), `doctor`
 //! (the environment checks), `report` (`report`: packages a recorded session; the crash report), `import` (one-time
-//! content/settings/save import), `mods` (`mod add|build|list`), `debug` (the developer suite: the MCP server,
+//! content/settings/save import), `mods` (`mod add|build|list`), `mod_dev` (`mod dev`: a mod folder watched, built and
+//! played in a window that reopens), `debug` (the developer suite: the MCP server,
 //! scenarios, the world thread they share, the reference-profile capture), `simulate`
 //! (windowed/headless/capture run, HUD, splash, input, the F12 bug mark),
 //! `menu`, `cursor`, `shape` (window menu, cursor and window-shape helpers), `wizard` (the guided setup),
@@ -41,6 +42,8 @@ mod import;
 mod menu;
 #[cfg(feature = "window")]
 mod menu_data;
+#[cfg(all(feature = "mods", feature = "window"))]
+mod mod_dev;
 #[cfg(feature = "mods")]
 mod mods;
 #[cfg(feature = "import")]
@@ -372,7 +375,8 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
     Err(nothing_to_run("debug", &format!("the `debug {name}` subcommand")))
 }
 
-/// `debug audit transitions|dress|fit`: the audits are `openosaka_runtime::debug`, which only `debug` reaches.
+/// `debug audit transitions|dress|fit|jumps`: the first three are `openosaka_runtime::debug`, which only `debug`
+/// reaches; `jumps` draws frames, so it needs `window` too.
 fn audit_command(settings: &SettingsArgs, command: AuditCommand) -> Result<(), AppError> {
     #[cfg(not(feature = "debug"))]
     {
@@ -384,6 +388,10 @@ fn audit_command(settings: &SettingsArgs, command: AuditCommand) -> Result<(), A
         AuditCommand::Transitions(args) => Ok(debug::audit::transitions(settings, *args)?),
         AuditCommand::Dress(args) => Ok(debug::audit::dress(settings, *args)?),
         AuditCommand::Fit(args) => Ok(debug::audit::fit(settings, args)?),
+        #[cfg(feature = "window")]
+        AuditCommand::Jumps(args) => Ok(debug::jumps::run(settings, *args)?),
+        #[cfg(not(feature = "window"))]
+        AuditCommand::Jumps(_) => Err(nothing_to_run("window", "the `debug audit jumps` subcommand")),
     }
 }
 
@@ -566,6 +574,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         sysfs_root,
         restart_report,
         check_gpu,
+        close_with_stdin,
     } = args;
     if check_gpu {
         #[cfg(feature = "window")]
@@ -580,8 +589,11 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     };
     let _span = tracing::info_span!(target: "openosaka::startup", "startup").entered();
     let mut settings_args = settings_args.clone();
-    let scenario =
-        developer.scenario.as_deref().map(|file| scenario_play(&mut settings_args, file, developer.repeat_scenario));
+    // `mod dev` reads stdin's end: its terminal is for build results, not for the calls of every loop.
+    let scenario = developer
+        .scenario
+        .as_deref()
+        .map(|file| scenario_play(&mut settings_args, file, developer.repeat_scenario, !close_with_stdin));
     let scenario = scenario.transpose()?;
     let settings_args = &settings_args;
     let mut settings = settings_args.load(Some(Mode::Window))?;
@@ -660,6 +672,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         && settings.tray
         && settings.game.pacing == openosaka_config::Pacing::Modern
         && !developer.any()
+        && !close_with_stdin
         && world_seconds.is_none()
     {
         openosaka_desktop::handoff::companion("openosaka-wallpaper").map(|mut command| {
@@ -678,8 +691,11 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
     };
     // Restart now: this executable again, on the settings the menu just changed, once the queued operations ran.
     #[cfg(all(feature = "window", any(target_os = "linux", windows)))]
-    let restart = (!developer.any() && world_seconds.is_none()).then(|| std::env::current_exe().ok()).flatten().map(
-        |executable| {
+    // A window `mod dev` opened is its to reopen: another process started from it would outlive it.
+    let restart = (!developer.any() && world_seconds.is_none() && !close_with_stdin)
+        .then(|| std::env::current_exe().ok())
+        .flatten()
+        .map(|executable| {
             let mut command = process::Command::new(executable);
             command.arg("play").args(openosaka_config::cli::restart_args(
                 settings_args,
@@ -688,8 +704,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
                 sysfs_root.as_deref(),
             ));
             command
-        },
-    );
+        });
     // Only on Windows was a driver seen to crash as the GPU starts. A scripted run takes the settings as they are.
     #[cfg(feature = "window")]
     let gpu_check =
@@ -724,6 +739,7 @@ fn play(settings_args: &SettingsArgs, args: PlayArgs, launch: Launch) -> Result<
         restart,
         notices,
         director: scenario.map(|scenario| scenario.director),
+        close_with_stdin,
     };
     if headless_passes.is_some() {
         println!("{}", settings.describe());
@@ -747,6 +763,7 @@ fn scenario_play(
     settings_args: &mut SettingsArgs,
     file: &std::path::Path,
     repeat: bool,
+    echo: bool,
 ) -> Result<ScenarioPlay, AppError> {
     let live = debug::live::Live::load(file, repeat)?;
     settings_args.set.extend(
@@ -758,12 +775,12 @@ fn scenario_play(
         start_time: live.start_time,
         date: live.date,
         persistence: live.profile.clone().map(|dir| Persistence::new(dir, openosaka_config::SaveName::default())),
-        director: live.director(),
+        director: live.director(echo),
     })
 }
 
 #[cfg(not(all(feature = "debug", feature = "window")))]
-fn scenario_play(_: &mut SettingsArgs, _: &std::path::Path, _: bool) -> Result<ScenarioPlay, AppError> {
+fn scenario_play(_: &mut SettingsArgs, _: &std::path::Path, _: bool, _: bool) -> Result<ScenarioPlay, AppError> {
     let feature = if cfg!(feature = "debug") { "window" } else { "debug" };
     Err(nothing_to_run(feature, "`play --scenario`"))
 }

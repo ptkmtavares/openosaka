@@ -63,6 +63,17 @@ fn print_list(report: &ListReport) {
 }
 
 pub(crate) fn run(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Box<dyn Error>> {
+    // It runs until the window closes and prints its own paths: the lines below name the player's mods directory.
+    if let ModCommand::Dev(args) = command {
+        #[cfg(feature = "window")]
+        return crate::mod_dev::run(settings_args, args);
+        #[cfg(not(feature = "window"))]
+        {
+            let _ = args;
+            crate::compiled_out("window", "`mod dev`");
+            return Err("nothing to run".into());
+        }
+    }
     let operation = match &command {
         ModCommand::Add { .. } => "add",
         ModCommand::Build { check: Some(_), .. } => "check",
@@ -193,6 +204,7 @@ fn run_inner(settings_args: &SettingsArgs, command: ModCommand) -> Result<(), Bo
                 out.display()
             );
         }
+        ModCommand::Dev(_) => unreachable!("handled by `run`"),
         ModCommand::Init { id, directory, template } => {
             let name = match template {
                 ModTemplate::Material => {

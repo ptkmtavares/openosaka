@@ -65,6 +65,7 @@ impl ApplicationHandler<Event> for App<'_, '_> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         let wake = match event {
             Event::World(wake) => wake,
+            Event::Close => return event_loop.exit(),
             Event::MenuReply(reply) => {
                 // The answer came from a worker thread: no input follows it, so it is drawn here.
                 self.reply(reply);

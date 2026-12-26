@@ -135,7 +135,7 @@ pub(super) struct Job {
     pub reply: oneshot::Sender<Answer>,
 }
 
-type Prepared = (ContentStore, SessionConfig, Option<replay::TempProfile>);
+pub(super) type Prepared = (ContentStore, SessionConfig, Option<replay::TempProfile>);
 type Pending = ((StartRequest, Prepared), oneshot::Sender<Answer>);
 
 enum ReplyKind {
@@ -329,7 +329,7 @@ fn start_replay(
 /// What the world of `start` is built from. A replay takes everything from the recording's header (the seed, the
 /// canvas, the options, the profile it started from) and ignores the other fields of the request. The profile folder
 /// of a replay that starts from a native save is removed when the guard drops.
-fn prepare(setup: &Setup, start: &StartRequest) -> Result<Prepared, String> {
+pub(super) fn prepare(setup: &Setup, start: &StartRequest) -> Result<Prepared, String> {
     let content = setup.content.as_ref().map_err(Clone::clone)?;
     if let Some(seconds) = start.start_time
         && !(0.0..DAY_SECONDS).contains(&seconds)
@@ -506,7 +506,7 @@ fn config(setup: &Setup, session: Option<&Session<'_>>) -> Value {
 
 /// Offscreen frame rendering, which needs the window feature's renderer.
 #[cfg(feature = "window")]
-mod capture;
+pub(super) mod capture;
 
 #[cfg(not(feature = "window"))]
 mod capture {

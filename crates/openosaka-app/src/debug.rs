@@ -8,6 +8,7 @@
 //! - `params`: the tool parameters and their mapping to requests; `tools`: tool names to requests, `debug tools`.
 //! - `scenario`: `debug run`, the JSON-lines scenario files, and `expect`, what their lines require of an answer;
 //!   `live`: the same files driving the window of `play --scenario`; `mcp`: the MCP server over stdio.
+//! - `scene` (needs `window`): the scenario of one script or action, for `mod dev` and `debug audit jumps`.
 //! - `bundle`: a recorded session (folder or report zip) read into memory; `replay`: `debug replay` and the cursor
 //!   that feeds a recording back into a world.
 //! - `preview`: `debug preview`, a contact sheet of one action, script or item, or of the faces.
@@ -17,7 +18,8 @@
 //!   `compare`.
 //! - `allocation`: the binary's counting global allocator, which `bench` reads to report allocations per update and frame and
 //!   (`--memory`) the heap each phase of loading adds.
-//! - `audit`: `debug audit transitions|dress|fit`, the audits of `openosaka-runtime` as commands.
+//! - `audit`: `debug audit transitions|dress|fit`, the audits of `openosaka-runtime` as commands; `jumps` (needs
+//!   `window`): `debug audit jumps`, a scene drawn update by update and watched for jumps and faces that flash.
 //! - `power`: `debug power` and `debug bench --power`: CPU package energy (RAPL), GPU power, and the CPU time, wakeups and
 //!   memory of a process, with every unreadable source reported as unavailable.
 //! - `reference` (needs `window`): `debug reference`, the original source fixtures replayed through the GPU renderer.
@@ -34,6 +36,8 @@ mod engine;
 mod expect;
 pub(crate) mod guard;
 #[cfg(feature = "window")]
+pub(crate) mod jumps;
+#[cfg(feature = "window")]
 pub(crate) mod live;
 pub(crate) mod mcp;
 mod params;
@@ -44,6 +48,8 @@ pub(crate) mod reference;
 pub(crate) mod replay;
 pub(crate) mod rules;
 pub(crate) mod scenario;
+#[cfg(feature = "window")]
+pub(crate) mod scene;
 pub(crate) mod tools;
 pub(crate) mod trace;
 mod view;
@@ -82,6 +88,8 @@ openosaka debug: the developer tools. Find the situation, run the command.
     See `debug power --help` for available sensors and `--threads` for per-thread wakeups.
   the rules a session plays, and what a mod's rule files change: openosaka debug rules dump|diff; the reference and the editor definitions: openosaka debug rules reference|types
   transition or dress regressions: openosaka debug audit transitions --out DIR; openosaka debug audit dress --out DIR
+  a picture that jumps or a face that flashes in a scene: openosaka debug audit jumps --script KEY|--action NAME|--scenario FILE --out DIR
+  a mod folder in the window while you edit it: openosaka mod dev DIR [--script KEY|--action NAME|--scenario FILE]
   why a script was or was not picked: tool `explain_choices`, or openosaka debug trace --with choices; run a script on demand: tool `force_script`
   interactive probing: openosaka debug mcp; a fixed sequence of calls: openosaka debug run SCENARIO
   a test of a behavior: a scenario whose lines carry `expect` (state fields) or `expect_event`; `debug run` exits non-zero

@@ -106,6 +106,8 @@ pub(crate) struct Options {
     pub notices: Vec<String>,
     /// The calls of `play --scenario`, made on the window's world.
     pub director: Option<Box<dyn Director>>,
+    /// The window closes when standard input ends.
+    pub close_with_stdin: bool,
 }
 
 /// The directories the settings file may not live in or alias: the content directory and the mods directory (sources,

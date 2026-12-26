@@ -8,7 +8,7 @@
 
 use std::{ffi::OsString, path::PathBuf, sync::LazyLock};
 
-use clap::{ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use clap::{ArgAction, ArgGroup, Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use openosaka_config::{
     Mode, SaveName,
     cli::{PersistenceArgs, SettingsArgs},
@@ -151,6 +151,10 @@ pub(crate) struct PlayArgs {
     /// whether the graphics driver crashes. Nobody types it.
     #[arg(long, hide = true)]
     pub check_gpu: bool,
+    /// Close the window when standard input ends: `mod dev` closes the window it opened so, and a window it leaves
+    /// behind closes by itself. Nobody types it.
+    #[arg(long, hide = true)]
+    pub close_with_stdin: bool,
 }
 
 /// A time of day in seconds: finite and within one day.
@@ -550,6 +554,14 @@ them in a mod you share.")]
         #[command(subcommand)]
         command: ModClipCommand,
     },
+    /// Try a mod folder while you edit it: the game opens with it, and opens again after each change
+    #[command(long_about = "Try a mod folder while you edit it.\n\n\
+Builds the folder, with the installed mods it `requires`, in a mods directory of its own under the system temp \
+directory, so your installed mods stay as they are and nothing is saved. Then opens the game with it and watches the \
+folder. After a change it builds again: a build that fails says why and leaves the window as it is, and one that \
+passes closes the window and opens it again on the same scene. Close the window, or press Ctrl+C, to end.\n\n\
+Without --script, --action or --scenario the game plays as it usually does.")]
+    Dev(ModDevArgs),
     /// Create a mod project
     Init {
         /// The new mod's id
@@ -598,6 +610,26 @@ them in a mod you share.")]
     },
     /// List the installed mods
     List,
+}
+
+/// `openosaka mod dev`.
+#[derive(Args, Clone, Debug)]
+#[command(group(ArgGroup::new("scene").args(["script", "action", "scenario"])))]
+pub(crate) struct ModDevArgs {
+    /// The mod folder, the one that holds `mod.toml`
+    pub directory: PathBuf,
+    /// Play this script again and again, by key, as `force_script` takes it (a mod's is `<mod>:<slug>`)
+    #[arg(long, value_name = "KEY")]
+    pub script: Option<String>,
+    /// Play this action or clip again and again, as `list_actions` names it
+    #[arg(long, value_name = "NAME")]
+    pub action: Option<String>,
+    /// Play this scenario again and again, as `play --scenario FILE --loop` does; it must not name a `profile`
+    #[arg(long, value_name = "FILE")]
+    pub scenario: Option<PathBuf>,
+    /// Give her this item first, so that what the script or action uses is in the room or in her hand; repeatable
+    #[arg(long, value_name = "KEY", requires = "scene", conflicts_with = "scenario")]
+    pub grant: Vec<String>,
 }
 
 /// `openosaka mod profile`.
@@ -916,6 +948,16 @@ mod tests {
             Some(Command::Mod(ModCommand::Build { id: None, .. }))
         ));
         assert!(parse_from(&["mod", "list", "extra"]).is_err() && parse_from(&["mod", "add"]).is_err());
+        let dev = |args: &[&str]| parse_from(&[&["mod", "dev", "folder"], args].concat());
+        assert!(matches!(
+            dev(&["--script", "x:y", "--grant", "leaf"]).unwrap().command,
+            Some(Command::Mod(ModCommand::Dev(ModDevArgs { script: Some(script), .. }))) if script == "x:y"
+        ));
+        for refused in
+            [&["--script", "a", "--action", "b"][..], &["--grant", "leaf"], &["--scenario", "s", "--grant", "k"]]
+        {
+            assert!(dev(refused).is_err(), "{refused:?}");
+        }
         assert!(matches!(
             parse_from(&["debug", "reference", "--sample", "s", "--capture-dir", "d"]).unwrap().command,
             Some(Command::Debug { command: Some(DebugCommand::Reference(_)) })

@@ -121,7 +121,44 @@ Start the game again: the round shadow under her feet is gone.
 
 `mod build` reads the copy in the mods directory, not the original `my-first-mod/` folder you passed to `mod add`.
 
-## 6. Remove it
+## 6. Let the game follow your edits
+
+`openosaka mod dev` spares you the rebuild and the restart. Give it the folder you edit:
+
+```sh
+openosaka mod dev ./my-first-mod
+```
+
+```text
+Watching .../my-first-mod; close the window or press Ctrl+C to end
+Built mod `my-first-mod` in 0.1 s; opening the game
+```
+
+Save a change in the folder and it builds again. A build that passes closes the window and opens a new one. A build
+that fails says why and leaves the window as it is:
+
+```text
+error: mod `my-first-mod`: models/OSAKA.materials.toml: format error: materials patch: TOML parse error at line 5, column 1
+5 | colour = 1
+unknown field `colour`, expected one of `name`, `rgba`, `alpha`, `texture`
+The window stays as it was
+```
+
+Close the window, or press Ctrl+C, to end. `mod dev` builds in a directory of its own under the system temp directory.
+It copies there the installed mods that your mod `requires`, so your installed mods stay as they are, and nothing is
+saved. Hidden files, editor backups and swap files do not start a build.
+
+To play one thing again and again, name it:
+
+```sh
+openosaka mod dev ./my-mod --script my-mod:dance --grant myRibbon
+```
+
+`--script KEY` plays a script of the rules and `--action NAME` an action or clip. `--grant KEY` gives her an item first:
+a script that wears or uses one does nothing with it otherwise. `--scenario FILE` plays a
+[scenario](Asset-Recipes.md#turn-a-check-into-a-test) instead.
+
+## 7. Remove it
 
 Run `openosaka mod remove my-first-mod`. The previous source is retained in the recovery directory printed by the
 command. See [Installing-Mods](Installing-Mods.md).

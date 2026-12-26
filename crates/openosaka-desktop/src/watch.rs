@@ -1,6 +1,6 @@
-//! Filesystem notifications for the settings file shared by the game and wallpaper.
+//! Filesystem notifications: for the settings file shared by the game and wallpaper, and for a folder of files that
+//! `openosaka mod dev` rebuilds.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex, PoisonError,
@@ -9,12 +9,16 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use std::{fs, io};
 
 use notify::event::{AccessKind, AccessMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
 /// Give a save's write, attribute and rename notifications time to arrive before reading the file.
 const SAVE_QUIET: Duration = Duration::from_millis(100);
+/// Give a program that writes several files, such as an exporter with its buffers and images, time to finish before
+/// the folder is read.
+const FOLDER_QUIET: Duration = Duration::from_millis(300);
 
 /// Keeps the directory watch and its debounce worker alive while the frontend runs.
 pub struct FileWatch {
@@ -36,6 +40,40 @@ impl FileWatch {
         }
     }
 
+    /// Calls `changed` once `root` has been quiet for a moment after something in it, or in a folder below it, was
+    /// created, written, renamed or removed. Reading a file is not a change. There is no call for what is there when
+    /// the watch starts.
+    ///
+    /// # Errors
+    /// The folder cannot be watched.
+    pub fn folder(root: &Path, changed: impl FnMut() + Send + 'static) -> io::Result<Self> {
+        Self::watch_folder(root, changed).map_err(io::Error::other)
+    }
+
+    fn watch_folder(root: &Path, changed: impl FnMut() + Send + 'static) -> notify::Result<Self> {
+        let (signal, events) = mpsc::sync_channel(1);
+        let notify_signal = signal.clone();
+        let shown = root.to_path_buf();
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| match event {
+            Ok(event) if event.need_rescan() || writes(&event) => {
+                let _ = notify_signal.try_send(());
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(target: "openosaka::mods", event = "mods.warning", detail = %format_args!("folder watch at {}: {error}", shown.display()))
+            }
+        })?;
+        watcher.watch(root, RecursiveMode::Recursive)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let worker = thread::Builder::new().name("osaka-folder".into()).spawn(move || {
+            // The watch lives as long as the thread that hears it.
+            let _watcher = watcher;
+            debounce(&events, &stopping, FOLDER_QUIET, changed);
+        })?;
+        Ok(Self { stop, signal, worker: Some(worker) })
+    }
+
     fn watch(path: &Path, mut changed: impl FnMut() + Send + 'static) -> notify::Result<Self> {
         let entry = canonical_entry(path)?;
         let parent = parent(&entry)?;
@@ -47,7 +85,7 @@ impl FileWatch {
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| match event {
             Ok(event)
                 if event.need_rescan()
-                    || (!matches!(event.kind, notify::EventKind::Access(kind) if kind != AccessKind::Close(AccessMode::Write))
+                    || (writes(&event)
                         && event.paths.iter().any(|path| {
                             path == &notify_entry
                                 || notify_target.lock().unwrap_or_else(PoisonError::into_inner).as_ref() == Some(path)
@@ -66,7 +104,7 @@ impl FileWatch {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let worker = thread::Builder::new().name("osaka-settings".into()).spawn(move || {
-            debounce(&events, &stopping, || {
+            debounce(&events, &stopping, SAVE_QUIET, || {
                 if let Err(error) = refresh_target(&mut watcher, &entry, &target) {
                     tracing::warn!(target: "openosaka::config", event = "config.warning", detail = %format_args!("cannot watch the target of {}: {error}", entry.display()));
                 }
@@ -87,10 +125,15 @@ impl Drop for FileWatch {
     }
 }
 
-fn debounce(events: &Receiver<()>, stop: &AtomicBool, mut changed: impl FnMut()) {
+/// Whether `event` can have changed a file: all but reads, which only count when they close a file opened to write.
+fn writes(event: &Event) -> bool {
+    !matches!(event.kind, notify::EventKind::Access(kind) if kind != AccessKind::Close(AccessMode::Write))
+}
+
+fn debounce(events: &Receiver<()>, stop: &AtomicBool, quiet: Duration, mut changed: impl FnMut()) {
     while events.recv().is_ok() {
         while !stop.load(Ordering::Acquire) {
-            match events.recv_timeout(SAVE_QUIET) {
+            match events.recv_timeout(quiet) {
                 Ok(()) => {}
                 Err(RecvTimeoutError::Timeout) => {
                     if !stop.load(Ordering::Acquire) {
@@ -204,6 +247,27 @@ mod tests {
         wait_for(&events, "second");
         fs::write(&second, "retargeted").unwrap();
         wait_for(&events, "retargeted");
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", windows))]
+    fn a_folder_watch_hears_writes_in_folders_made_after_it_started() {
+        let dir = Scratch::new("folder-watch");
+        let (send, events) = mpsc::channel();
+        let _watch = FileWatch::folder(&dir, move || {
+            let _ = send.send(());
+        })
+        .unwrap();
+        let heard = |what: &str| events.recv_timeout(Duration::from_secs(5)).expect(what);
+        let nested = dir.join("models");
+        fs::create_dir(&nested).unwrap();
+        heard("a new folder");
+        fs::write(nested.join("a.glb"), "one").unwrap();
+        heard("a file in the new folder");
+        fs::write(nested.join("a.glb"), "two").unwrap();
+        heard("an edit of that file");
+        fs::remove_file(nested.join("a.glb")).unwrap();
+        heard("its removal");
     }
 
     #[cfg(any(target_os = "linux", windows))]

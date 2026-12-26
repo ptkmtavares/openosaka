@@ -45,6 +45,11 @@ impl Live {
         Self::from_steps(scenario::load(path)?, repeat).map_err(|error| format!("{}: {error}", path.display()))
     }
 
+    /// [`load`](Self::load) of a scenario the program wrote itself.
+    pub(super) fn parse(text: &str, repeat: bool) -> Result<Self, String> {
+        Self::from_steps(scenario::parse(text)?, repeat)
+    }
+
     fn from_steps(steps: Vec<Step>, repeat: bool) -> Result<Self, String> {
         let mut passes = false;
         let mut start = None;
@@ -93,9 +98,19 @@ impl Live {
         })
     }
 
-    /// The director that plays the calls in a window's world.
-    pub(crate) fn director(&self) -> Box<dyn Director> {
-        Box::new(Player { steps: Arc::clone(&self.steps), repeat: self.repeat, next: 0, done: 0, stepping: false })
+    /// The director that plays the calls in a window's world. `echo` reports each call on stderr, and the end of the
+    /// scenario.
+    pub(crate) fn director(&self, echo: bool) -> Box<dyn Director> {
+        Box::new(self.player(echo))
+    }
+
+    /// The same calls for a command that drives a world itself and stops with them: no window stays behind.
+    pub(super) fn headless_director(&self) -> Box<dyn Director> {
+        Box::new(self.player(false))
+    }
+
+    fn player(&self, echo: bool) -> Player {
+        Player { steps: Arc::clone(&self.steps), repeat: self.repeat, next: 0, done: 0, stepping: false, echo }
     }
 }
 
@@ -107,6 +122,8 @@ struct Player {
     done: u32,
     /// Whether the last call was a `world_step` whose ticks the window has just played.
     stepping: bool,
+    /// Whether someone who started a window on this scenario reads its calls as they are made.
+    echo: bool,
 }
 
 impl Player {
@@ -116,7 +133,9 @@ impl Player {
         if let Err(error) = answer.and_then(|answer| step.expect.check(&answer)) {
             return Err(DirectorError::new(format!("scenario line {} {} failed: {error}", step.line, step.tool)));
         }
-        eprintln!("line {} {} ok", step.line, step.tool);
+        if self.echo {
+            eprintln!("line {} {} ok", step.line, step.tool);
+        }
         self.done += 1;
         if self.done >= step.repeat {
             self.done = 0;
@@ -135,7 +154,9 @@ impl Director for Player {
         loop {
             let Some(step) = self.steps.get(self.next) else {
                 if !self.repeat {
-                    eprintln!("the scenario is over; the game goes on until the window closes");
+                    if self.echo {
+                        eprintln!("the scenario is over; the game goes on until the window closes");
+                    }
                     return Ok(None);
                 }
                 self.next = 1;

@@ -1,4 +1,5 @@
-//! `debug audit transitions|dress|fit`: the transition, dress and fit audits of `openosaka-runtime` as commands.
+//! `debug audit transitions|dress|fit`: the transition, dress and fit audits of `openosaka-runtime` as commands, and the
+//! report files `debug audit jumps` writes as they do.
 //!
 //! Each flag of the command is one field of the audit's options struct, which the audit documents; a flag that is not
 //! given leaves the audit's default. The command opens the imported content with its mods the way the game does, runs the
@@ -39,7 +40,7 @@ fn open_content(settings_args: &SettingsArgs) -> Result<ContentStore, Box<dyn Er
 }
 
 /// Writes the files of `output` under `out`, prints their paths, and fails when a gate failed.
-fn write_output(out: &Path, output: AuditOutput) -> Result<(), Box<dyn Error>> {
+pub(super) fn write_output(out: &Path, output: AuditOutput) -> Result<(), Box<dyn Error>> {
     for (name, _) in &output.files {
         if Path::new(name).file_name().is_none_or(|plain| plain != name.as_str()) {
             return Err(format!("the audit named a file with a directory, `{name}`").into());

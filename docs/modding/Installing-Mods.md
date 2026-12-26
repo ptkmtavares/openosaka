@@ -17,6 +17,7 @@ openosaka mod clip compile <file> <out.glb> # turn the JSON into a clip for anim
 openosaka mod add <folder|zip>    # copy the mod into the mods directory, convert it, validate it, list it
 openosaka mod build [id]          # convert again after editing the mod in the mods directory (every mod without an id)
 openosaka mod build --check <source> [--pack <zip>] # validate without installing; optionally pack a zip
+openosaka mod dev <folder>        # play the folder in a window that rebuilds and reopens when you edit it
 openosaka mod list                # load order, what each mod replaces, whether the game applies it, conflicts
 openosaka mod enable <id>         # enable at the end of the load order
 openosaka mod disable <id>        # disable without removing the source

@@ -19,6 +19,10 @@ use super::{
 };
 use crate::debug_args::Canvas;
 
+/// The `stand` clip's duration token that only brings her to her feet, so that nothing starts from the pose the world
+/// happened to begin with.
+pub(super) const STAND_UP: &str = "100t";
+
 /// The directory under the system temp directory that holds the default output of the debug commands, so a run started
 /// from a checkout does not leave its frames in the checkout.
 const OUT_ROOT: &str = "openosaka-debug";
@@ -43,6 +47,9 @@ pub(super) fn fresh_out_dir(label: &str) -> Result<PathBuf, String> {
     }
     unreachable!("output directory suffixes exhausted")
 }
+
+/// Longest action or script [`Run::run_until_idle`] follows to its end: two minutes of the game clock.
+const MAX_IDLE_UPDATES: u64 = 7200;
 
 /// The scenario tools that would start or end a world: the command owns its world, so a scenario must not.
 const WORLD_LIFECYCLE_TOOLS: [&str; 2] = ["world_start", "world_stop"];
@@ -250,6 +257,25 @@ impl<'c> Run<'c> {
             }
         }
         Ok(())
+    }
+
+    /// Steps `updates` updates.
+    pub(super) fn step(&mut self, updates: u64) -> Result<(), String> {
+        self.step_to(self.updates() + updates)
+    }
+
+    /// Steps until no action runs or waits, and says how many updates that took. Gives up after two minutes of the game
+    /// clock, saying so.
+    pub(super) fn run_until_idle(&mut self) -> Result<u64, String> {
+        let start = self.updates();
+        while self.updates() - start < MAX_IDLE_UPDATES {
+            self.step(1)?;
+            if self.state["action"].is_null() && self.state["queue"].as_array().is_some_and(Vec::is_empty) {
+                return Ok((self.updates() - start - 1).max(1));
+            }
+        }
+        eprintln!("it was still running after {MAX_IDLE_UPDATES} updates, which is as far as it is followed");
+        Ok(MAX_IDLE_UPDATES)
     }
 
     /// The physics summary of the world as it is now.

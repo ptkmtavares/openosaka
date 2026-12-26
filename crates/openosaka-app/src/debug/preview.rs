@@ -16,19 +16,12 @@ use serde_json::{Value, json};
 use super::{
     client::Client,
     engine::{Output, Request, Setup},
-    world::{Run, Start, call_tool, json_of},
+    world::{Run, STAND_UP, Start, call_tool, json_of},
 };
 use crate::{
     debug_args::{CloseUp, PreviewArgs},
     png::Rgba,
 };
-
-/// Longest action or script a preview follows to its end: two minutes of the game clock.
-const MAX_UPDATES: u64 = 7200;
-
-/// The `stand` clip's duration token that only brings her to her feet, so that nothing starts from the pose the world
-/// happened to begin with.
-const STAND_UP: &str = "100t";
 
 /// The sides an item she wears is seen from, degrees after `--turn`.
 const SIDES: [f32; 4] = [0.0, 90.0, 180.0, 270.0];
@@ -149,13 +142,13 @@ impl<'a> Preview<'a> {
     /// Puts her on the spot, standing and idle, turned `turn` degrees from the camera.
     fn place(&self, run: &mut Run<'_>, turn: f32) -> Result<(), String> {
         call_tool(self.client, "force_action", json!({ "action": "stand", "params": [STAND_UP] }))?;
-        run_until_idle(run)?;
+        run.run_until_idle()?;
         // Placed once she has stood: getting up can move and turn her.
         let [x, z] = self.args.at;
         let towards_camera = (CAMERA_EYE[0] - x).atan2(CAMERA_EYE[1] - z);
         let heading = towards_camera + turn.to_radians();
         call_tool(self.client, "set_actor", json!({ "position": [x, z], "heading": heading }))?;
-        step(run, 1)
+        run.step(1)
     }
 
     fn shot(&self, label: Option<u64>, file: String) -> Result<Shot, String> {
@@ -191,7 +184,7 @@ impl<'a> Preview<'a> {
         }
         let mut run = self.stage(self.args.turn)?;
         self.trigger()?;
-        let length = run_until_idle(&mut run)?;
+        let length = run.run_until_idle()?;
         eprintln!("it takes {length} updates");
         Ok(spread(length, u64::from(self.args.count)))
     }
@@ -228,7 +221,7 @@ impl<'a> Preview<'a> {
             .map(|face| {
                 // Refuses a face that does not exist, naming those that do.
                 call_tool(self.client, "set_face", json!({ "face": face }))?;
-                step(&mut run, 1)?;
+                run.step(1)?;
                 let slot = json_of(self.client.call(Request::State)?)?["face"]["slot"]
                     .as_u64()
                     .ok_or_else(|| format!("she shows no face after set_face {face}"))?;
@@ -253,8 +246,8 @@ impl<'a> Preview<'a> {
             call_tool(self.client, "item_wear", json!({ "key": key }))?;
         } else if item["clothing"] == true {
             call_tool(self.client, "force_action", json!({ "action": "changeCloth", "params": [key] }))?;
-            step(&mut run, 1)?;
-            run_until_idle(&mut run)?;
+            run.step(1)?;
+            run.run_until_idle()?;
         } else {
             if self.args.close.is_some() {
                 return Err(format!("--close frames her, and {key} is a room object"));
@@ -277,7 +270,7 @@ impl<'a> Preview<'a> {
         for (tool, file) in [("item_revoke", "without.png"), ("item_grant", "with.png")] {
             let mut run = self.stage(self.args.turn)?;
             call_tool(self.client, tool, json!({ "key": key }))?;
-            step(&mut run, 1)?;
+            run.step(1)?;
             shots.push(self.shot(None, file.to_owned())?);
         }
         let crop = changed(&shots[0].frame, &shots[1].frame);
@@ -286,23 +279,6 @@ impl<'a> Preview<'a> {
         }
         Ok((shots, crop))
     }
-}
-
-fn step(run: &mut Run<'_>, updates: u64) -> Result<(), String> {
-    run.step_to(run.updates() + updates)
-}
-
-/// Steps until no action runs or waits, and says how many updates that took.
-fn run_until_idle(run: &mut Run<'_>) -> Result<u64, String> {
-    let start = run.updates();
-    while run.updates() - start < MAX_UPDATES {
-        step(run, 1)?;
-        if run.state["action"].is_null() && run.state["queue"].as_array().is_some_and(Vec::is_empty) {
-            return Ok((run.updates() - start - 1).max(1));
-        }
-    }
-    eprintln!("it was still running after {MAX_UPDATES} updates; the frames are spread over those");
-    Ok(MAX_UPDATES)
 }
 
 /// `count` updates from 1 to `length`, evenly spread and without repeats.

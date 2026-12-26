@@ -58,6 +58,8 @@ use super::{
 enum Event {
     World(Wake),
     SettingsChanged,
+    /// Standard input ended (`play --close-with-stdin`): the window closes as its close button does.
+    Close,
     /// An answer for the menu that a thread worked out.
     MenuReply(openosaka_menu::host::Reply),
     #[cfg(any(target_os = "linux", windows))]
@@ -71,6 +73,16 @@ struct Tray {
     icon: Option<openosaka_desktop::tray::Tray>,
 }
 
+/// Asks the loop to close once standard input ends, which also happens when the process that held the pipe is gone.
+fn close_with_stdin(proxy: EventLoopProxy<Event>) -> std::io::Result<()> {
+    thread::Builder::new().name("osaka-stdin".into()).spawn(move || {
+        // What arrives means nothing, and a read error ends the pipe like its end.
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        let _ = proxy.send_event(Event::Close);
+    })?;
+    Ok(())
+}
+
 /// Window loop. Original pacing runs its pass here; modern pacing runs passes on their own thread.
 pub(in crate::simulate) fn windowed<'s>(
     input: WorldInput<'s>,
@@ -80,6 +92,9 @@ pub(in crate::simulate) fn windowed<'s>(
     let event_loop = EventLoop::<Event>::with_user_event().build()?;
     let display = event_loop.owned_display_handle();
     let proxy = event_loop.create_proxy();
+    if options.close_with_stdin {
+        close_with_stdin(proxy.clone())?;
+    }
     let settings = &options.settings;
     #[cfg(feature = "audio")]
     let input = {
