@@ -211,7 +211,8 @@ impl<'r> Tables<'r> {
                         key: &garment.name,
                         fits,
                         node: garment.node.as_deref(),
-                        selected_alternative: garment.alternative,
+                        // The other variants are the game's own body in other clothes.
+                        selected_alternative: if declared_body { 0 } else { garment.alternative },
                         // What is never installed is never loaded.
                         pairs: if fits { pairs(&garment.pairs) } else { Vec::new() },
                     }

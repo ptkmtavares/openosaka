@@ -425,7 +425,8 @@ pub(crate) const KINDS: &[Kind] = &[
                 "alternative",
                 Shape::Whole,
                 true,
-                "The body variant the garment selects: 0 is `osaka2003E` and 1 is `osaka2003ENagasode`.",
+                "The body variant the garment selects: 0 is `osaka2003E` and 1 is `osaka2003ENagasode`. While a `body` \
+                 is in force it is always 0.",
             ),
             field(
                 "pairs",

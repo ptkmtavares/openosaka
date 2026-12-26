@@ -190,7 +190,7 @@ A piece of clothing in the wardrobe. Every item of the class `clothing` has exac
 |---|---|---|---|
 | `ordinary_excluded` | boolean | yes | Whether ordinary play, without hirahira mode, leaves the garment out of the wardrobe. |
 | `node` | name of a scene node | no | The scene node the garment shows, if it has one. |
-| `alternative` | whole number | yes | The body variant the garment selects: 0 is `osaka2003E` and 1 is `osaka2003ENagasode`. |
+| `alternative` | whole number | yes | The body variant the garment selects: 0 is `osaka2003E` and 1 is `osaka2003ENagasode`. While a `body` is in force it is always 0. |
 | `pairs` | list of `{ material, texture }` pairs | no | The textures the garment sets, as `{ material, texture }` pairs. A texture is a file name such as `osaka_armEtona.tga` whose image the content holds. |
 | `body` | string | no | The name of the `body` the garment was made for; without it, the game's own. The garment fits while that body is in force. One that does not fit is never drawn, the shop does not offer it, it does not count for completion or the ending, and its node stays hidden. |
 

@@ -295,7 +295,7 @@ mod tests {
         data:extend { { type = "body", name = "mannequin" } }
         data:modify { type = "garment", name = "clothDefault", body = "mannequin", node = "dollShirt",
             pairs = { { "doll_top", "clothOrange.tga" } } }
-        data:modify { type = "garment", name = "clothPink", body = "mannequin", node = "dollDress",
+        data:modify { type = "garment", name = "clothPink", body = "mannequin", node = "dollDress", alternative = 1,
             pairs = { { "doll_skirt", "clothPink.tga" } } }
     "#;
 
@@ -349,6 +349,8 @@ mod tests {
         assert_eq!(textures(&appearance), ["doll_skirt clothPink.tga"]);
         assert_eq!(shown(&appearance, "dollDress"), Some(1.0));
         assert_eq!(shown(&appearance, "dollShirt"), Some(0.0));
+        let variants = ["osaka2003E", "osaka2003ENagasode"].map(|node| shown(&appearance, node));
+        assert_eq!(variants, [Some(1.0), Some(0.0)], "the game's long sleeves never replace the declared body");
         assert_eq!(shown(&appearance, "katahimo"), Some(0.0), "the node of a garment that does not fit stays hidden");
         assert_eq!(shown(&appearance, "osaka_clothStandard"), Some(0.0), "so does the one the body mod took over");
 

@@ -84,8 +84,8 @@ Declare a [`body`](Rules.md#a-body-of-your-own). None of the game's clothes fits
 and you need no rule to hide them. `clothDefault` has to fit, because the game falls back to it. Let `clothPink` fit too:
 hirahira mode never wears `clothDefault`.
 
-Every garment that fits needs `alternative = 0`. With 1 the game shows `OSAKANAGASODE`, her body in long sleeves, which is a model
-of its own: `jazi`, `jaziYellow` and `pajamaOrange` have it, so set the field when you take one of them over.
+The long sleeves of `jazi`, `jaziYellow` and `pajamaOrange` are a second body of hers, which the game does not draw while yours
+is in force. Taken over, they show your model like any other garment.
 
 ## Look and measure
 

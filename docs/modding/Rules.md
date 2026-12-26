@@ -427,9 +427,9 @@ data:modify { type = "garment", name = "clothPink", body = "doll", unset = { "no
   not offer them, and neither the completion percent nor the ending counts them. One she owns stays in the save.
 - Their nodes, and `osaka_clothStandard`, which no garment names now, stay hidden. No item is needed to hide them.
 - The textures of the body variants are not set on a declared body, so the model needs no material of the game's names,
-  and each garment starts from the textures of the model. Every garment
-  that fits needs `alternative = 0`, which shows `osaka2003E` of `OSAKA`. With 1 the game shows `osaka2003ENagasode`, her
-  body in long sleeves, from another model: `jazi`, `jaziYellow` and `pajamaOrange` have it.
+  and each garment starts from the textures of the model.
+- `alternative` counts as 0 whatever the garment says, so `osaka2003E` of `OSAKA` is always the body drawn. Give a garment
+  with long sleeves a mesh of its own and name it as `node`.
 - A garment of another mod fits the doll when it says `body = "doll"`. One without it does not, and may name nodes and
   materials the doll does not have.
 - `clothDefault` without `body = "doll"` is refused, naming the mod that declared the body.
