@@ -46,7 +46,7 @@ Every game frame above is rendered by OpenOsaka from imported content, without r
 
 ## Getting started
 
-OpenOsaka is in initial development. You need your own copy of the original game. A build needs `rustup`, `cmake` and a C++ compiler, plus the ALSA development files on Linux; [Installing](https://ptkmtavares.github.io/openosaka/play/Installing.html) lists them. Then:
+OpenOsaka is playable from start to finish; new versions bring fixes and polish. You need your own copy of the original game. A build needs `rustup`, `cmake` and a C++ compiler, plus the ALSA development files on Linux; [Installing](https://ptkmtavares.github.io/openosaka/play/Installing.html) lists them. Then:
 
 ```sh
 cargo build --release -p openosaka-app -p openosaka-wallpaper
