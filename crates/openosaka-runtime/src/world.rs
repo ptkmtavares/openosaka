@@ -2,6 +2,8 @@
 
 use std::sync::{Mutex, MutexGuard};
 
+#[cfg(feature = "audio")]
+mod audio_setup;
 mod autonomous;
 mod build;
 mod canvas;
@@ -23,9 +25,9 @@ mod spawn;
 pub(crate) mod transition;
 mod visual;
 
-pub use autonomous::Autonomous;
 #[cfg(feature = "audio")]
-pub use build::AudioSetup;
+pub use audio_setup::AudioSetup;
+pub use autonomous::Autonomous;
 pub use build::{WorldInput, WorldSpec, with_world, with_world_recovering};
 pub use canvas::{CanvasError, clip_mask, window_size, window_size_for};
 pub use console::Console;

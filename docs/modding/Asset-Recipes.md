@@ -193,6 +193,30 @@ the game goes on by itself after the last call. The first call must be `world_st
 time of day and the canvas; the window saves nothing unless it names a `profile`. Calls that draw or list, such as
 `frame_capture`, are left out, and a call that is refused or misses its expectations closes the window with an error.
 
+## Film a scene
+
+`openosaka debug record` films a script, an action or a scenario with its sound. It draws one picture for every update
+of the game, 60 a second, and mixes the game's own sound to the same length, so the film is exact however long your
+machine takes to draw it. Film the tap of the recipe above, or the action it is bound to:
+
+```sh
+openosaka debug record --action stand --out stand.mp4 --config recipe-settings.toml --set paths.mods=./recipe-mods
+openosaka debug record --scenario test-tap.jsonl --updates 180 --out tap.mkv --config recipe-settings.toml --set paths.mods=./recipe-mods
+```
+
+- `--action NAME` and `--script KEY` stand her up, switch her own choices off and film until she is idle again.
+  `--grant KEY` gives her an item first and `--seed N` picks the world.
+- `--scenario FILE` films every update its `world_step` calls run, with the rules of `play --scenario` above.
+- `--updates N` films that many updates, stepping on after the script, action or scenario ends: 180 are three seconds.
+  `--skip N` leaves the first N updates out; the world and the sound still run through them.
+- `--size 1280x720` sets the size of the picture, 1920x1080 by default. The room fills it as `display.fit` says, and the
+  graphics, sound volume and `audio.enabled` settings apply.
+
+With [`ffmpeg`](https://ffmpeg.org) on your `PATH`, `--out` names an `.mp4`, `.mkv` or `.webm` film, and both sides of
+`--size` must be even. When `--out` names a folder, you get `frame-000001.png` onwards and `sound.wav` (48 kHz
+stereo, 800 samples a picture) there; without `ffmpeg`, `--out tap.mkv` writes them to the folder `tap`. `record` does
+not overwrite a film or the pictures of an earlier one.
+
 ## Place a decoration
 
 ```sh

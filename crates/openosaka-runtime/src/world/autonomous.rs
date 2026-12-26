@@ -132,7 +132,7 @@ pub(super) struct Audio<'s> {
     pub(super) engine: Option<openosaka_audio::Audio>,
     /// With sound off at the start, the engine is built only when the player turns sound on.
     #[cfg(feature = "audio")]
-    pub(super) deferred: Option<super::build::AudioSetup<'s>>,
+    pub(super) deferred: Option<super::audio_setup::AudioSetup<'s>>,
     /// Pause and visibility also apply to a device opened after startup.
     #[cfg(feature = "audio")]
     pub(super) paused: std::cell::Cell<bool>,
@@ -253,7 +253,7 @@ fn play_audio_events(audio: &mut Audio<'_>, events: &[AudioEvent<'_>]) {
             }
             AudioEvent::PlayMusic => {
                 if let Some(engine) = engine {
-                    engine.play_music(std::time::Instant::now());
+                    engine.play_music(engine.now());
                 }
             }
             AudioEvent::UnloadMusic => {
@@ -291,7 +291,7 @@ impl Autonomous<'_> {
     pub fn set_audio_paused(&self, paused: bool) {
         self.audio.paused.set(paused);
         if let Some(audio) = &self.audio.engine {
-            audio.set_paused(paused, std::time::Instant::now());
+            audio.set_paused(paused, audio.now());
         }
     }
 
@@ -342,7 +342,7 @@ impl Autonomous<'_> {
     #[cfg(feature = "audio")]
     pub(super) fn apply_silence(&self) {
         if let Some(audio) = &self.audio.engine {
-            audio.set_muted(self.silenced(), std::time::Instant::now());
+            audio.set_muted(self.silenced(), audio.now());
         }
     }
 
@@ -351,7 +351,7 @@ impl Autonomous<'_> {
     /// long from now a call can change something, `None` when nothing will until a voice starts.
     #[cfg(feature = "audio")]
     pub(super) fn settle_audio(&self) -> Option<std::time::Duration> {
-        self.audio.engine.as_ref().and_then(|audio| audio.idle(std::time::Instant::now()))
+        self.audio.engine.as_ref().and_then(|audio| audio.idle(audio.now()))
     }
 
     /// Without the `audio` feature there is no engine to settle.
@@ -528,7 +528,7 @@ impl Autonomous<'_> {
         if on && let Some(mut setup) = self.audio.deferred {
             setup.enabled = true;
             let engine = setup.open_on(self.audio.device.as_deref())?;
-            let now = std::time::Instant::now();
+            let now = engine.now();
             engine.set_paused(self.audio.paused.get(), now);
             engine.set_muted(self.silenced(), now);
             self.audio.engine = Some(engine);

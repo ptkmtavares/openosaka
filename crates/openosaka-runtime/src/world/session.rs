@@ -10,6 +10,7 @@
 //! ```text
 //! Session::with(&content, &SessionConfig, |session| { ... })    scoped constructor
 //!   session.step(n)            advance n ticks of the game clock
+//!   session.step_each(n, each) the same, with a call after every engine update
 //!   session.state()            -> WorldState, a typed snapshot of everything a command can change
 //!   session.command(cmd)       -> Result<(), CommandError>; takes effect at the next tick
 //!   session.drain_events()     -> the events since the last drain, in order, as an iterator over the log
@@ -24,6 +25,8 @@
 //!   same [`WorldState`] sequence and the same [`Event`] sequence within one build. Wall-clock time never enters.
 //!   The presentation is prepared only when a frame is asked for ([`Session::frame`]), so a session needs no GPU,
 //!   window or audio device.
+//! * **Sound.** A session is silent until `Session::open_soundtrack` (with the `audio` feature) gives it a
+//!   soundtrack the caller takes with `Session::mix`, in the time of the updates rather than of the machine.
 //! * **Time.** One tick is one engine update of `INTERVAL_MS` (the modern fixed game clock) at speed 1;
 //!   [`Command::SetSpeed`] runs several updates (or, below 1, fewer) per tick, [`Command::SetPaused`] none.
 //!   [`WorldState::updates`] counts engine updates.
@@ -61,6 +64,7 @@ mod config;
 mod director;
 mod drawn;
 mod error;
+mod sound;
 mod state;
 
 use super::error::WorldError;
@@ -112,6 +116,12 @@ pub use openosaka_sim::{
 pub use state::{
     Event, EventKind, Face, GameClock, Offer, OfferPhase, Options, Reach, RuleFacts, ScreenShown, WorldState,
 };
+
+/// Sample rate in Hz of a session's soundtrack (`Session::mix`): the rate of the game's decoded sounds.
+pub const SOUNDTRACK_RATE: u32 = 48_000;
+
+/// Interleaved channels of a session's soundtrack: stereo.
+pub const SOUNDTRACK_CHANNELS: u16 = 2;
 
 /// Updates after a [`Timing::Now`] command in which the next controller boundary is a presentation cut. The controller
 /// retires the interrupted action at the next update and starts the forced one at the one after.
@@ -193,8 +203,15 @@ impl<'s> Session<'s> {
         with_world_replay(spec, config.start_routine.as_deref(), |input| {
             let assets = input.assets;
             let mods = input.mods();
+            #[cfg(feature = "audio")]
+            let content = input.content;
             let mut world = input.build()?;
             world.set_prepare_presentation(false);
+            // What [`Session::open_soundtrack`] loads its sounds from.
+            #[cfg(feature = "audio")]
+            {
+                world.audio.content = Some(content);
+            }
             let mut session = Session::adopt(world, assets, mods);
             let value = run(&mut session)?;
             session.world.finish().map_err(WorldError::FinalSave)?;
@@ -204,6 +221,19 @@ impl<'s> Session<'s> {
 
     /// Advances `ticks` ticks of the game clock: one engine update each at speed 1, none while paused.
     pub fn step(&mut self, ticks: u32) -> Result<(), SessionError> {
+        self.step_each(ticks, |_| Ok(()))
+    }
+
+    /// [`Self::step`] that calls `each` after every engine update, however many a tick holds, with the world as that
+    /// update left it. An error of `each` stops the step there.
+    ///
+    /// # Errors
+    /// An update failed, or `each` did.
+    pub fn step_each<E: From<SessionError>>(
+        &mut self,
+        ticks: u32,
+        mut each: impl FnMut(&mut Self) -> Result<(), E>,
+    ) -> Result<(), E> {
         if self.paused {
             return Ok(());
         }
@@ -214,6 +244,7 @@ impl<'s> Session<'s> {
             for _ in 0..updates as u32 {
                 self.world.pass(1, false).map_err(failed)?;
                 self.observe();
+                each(self)?;
             }
         }
         Ok(())

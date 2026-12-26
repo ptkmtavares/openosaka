@@ -100,6 +100,8 @@ fn the_debug_subcommands_warn_and_have_nothing_to_run() -> TestResult {
     let reference = run(&scratch, &["debug", "reference", "--sample", "queue-v34", "--capture-dir", "captures"])?;
     refused(&reference, "debug", "the `debug reference` subcommand");
     refused(&run(&scratch, &["debug", "rules", "types"])?, "debug", "the `debug rules` subcommand");
+    let record = run(&scratch, &["debug", "record", "--action", "yawn", "--out", "film.mp4"])?;
+    refused(&record, "debug", "the `debug record` subcommand");
     Ok(())
 }
 
@@ -109,6 +111,8 @@ fn the_reference_tool_needs_the_window() -> TestResult {
     let scratch = Scratch::new("reference")?;
     let output = run(&scratch, &["debug", "reference", "--sample", "queue-v34", "--capture-dir", "captures"])?;
     refused(&output, "window", "the reference-capture tool");
+    let record = run(&scratch, &["debug", "record", "--action", "yawn", "--out", "film.mp4"])?;
+    refused(&record, "window", "the `debug record` subcommand");
     Ok(())
 }
 

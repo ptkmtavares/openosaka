@@ -1,9 +1,13 @@
 //! Content sound members and PCM playback, independent of simulation and render.
 //!
-//! The `content` module loads members, `output` manages the device, `voice` tracks playback, and `pulse` resolves
-//! the Linux PulseAudio server. The engine and its PCM sources are defined here.
+//! The `content` module loads members, `pcm` holds them as playable sources, `output` manages the device, `voice`
+//! tracks playback, and `pulse` resolves the Linux PulseAudio server. The engine is defined here.
 //! Depends only on `openosaka-content` (plus rodio/cpal, and x11rb for the X11 PulseAudio lookup); must not depend on
 //! `openosaka-import`, `openosaka-sim`, `openosaka-scene`, `openosaka-render` or `openosaka-runtime`.
+//!
+//! An engine plays through an output device, or is pulled ([`Audio::pulled`]): the caller takes its sound a buffer at
+//! a time with [`Audio::pull`], and the engine's clock ([`Audio::now`]) is the sound taken so far, so a recording is
+//! the same whether it is made faster or slower than real time.
 //!
 //! Source facts: `PlayCue` plays a sound00 member by key and
 //! misses silently on an unknown key; `PlayMusic` plays ED_MIX_MASTER once; `StopAll`
@@ -13,6 +17,7 @@
 mod content;
 mod menu;
 mod output;
+mod pcm;
 #[cfg(target_os = "linux")]
 mod pulse;
 mod voice;
@@ -22,15 +27,22 @@ pub use pulse::export_pulse_server;
 use std::cell::{Cell, RefCell};
 
 pub use content::{MusicSource, load_content_members};
-use openosaka_content::{CUES, ContentError, MUSIC_MEMBER, Member, cue_member};
+use openosaka_content::{ContentError, MUSIC_MEMBER, Member, cue_member};
+pub use output::{PULLED_CHANNELS, PULLED_RATE};
 
 use output::{Live, Output, State};
-use rodio::{ChannelCount, Player, SampleRate, Source};
-use std::num::NonZero;
-use std::sync::Arc;
+pub(crate) use pcm::{I16_FULL_SCALE, Pcm16, require_cues, validate_member};
+use pcm::{Looping, prepare, prepare_all};
+use rodio::{Player, Source};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use voice::{Track, Voice, VoiceRole};
+
+/// The clock of a pulled engine: where it started and how many frames were taken since.
+struct Pulled {
+    start: Instant,
+    frames: Cell<u64>,
+}
 
 /// Failure to load playable audio or open an output device.
 #[derive(Debug)]
@@ -136,6 +148,8 @@ pub struct Audio {
     last_is_cue: Cell<bool>,
     /// `Some` while a device was opened (and not lost); dropping it ends all playback.
     output: Option<Output>,
+    /// `Some` for an engine whose sound the caller takes ([`Audio::pulled`]): it opens no device.
+    pulled: Option<Pulled>,
     /// The output device the player chose (`audio.device`: a name, or part of one); `None` is the system's default.
     /// The device that opens is this one when it is there, and the search of [`find_live`] otherwise.
     device: Option<String>,
@@ -330,149 +344,8 @@ const NANOS_PER_SECOND: u128 = 1_000_000_000;
 
 /// Largest volume percentage; 100 percent is unity gain.
 const MAX_VOLUME_PERCENT: u8 = 100;
-/// Magnitude of the most negative i16 sample (2^15). Dividing by it maps PCM16 onto [-1, 1).
-const I16_FULL_SCALE: f32 = 32768.0;
-
 fn percent_to_gain(percent: u8) -> f32 {
     f32::from(percent.min(MAX_VOLUME_PERCENT)) / f32::from(MAX_VOLUME_PERCENT)
-}
-
-/// PCM16 kept as i16 (half the memory of f32) and normalized per sample at playback; clones share the PCM. The
-/// samples stay in the `Vec` the decoder produced (`Arc<[i16]>::from` would copy them).
-#[derive(Clone)]
-struct Pcm16 {
-    data: Arc<Vec<i16>>,
-    pos: usize,
-    channels: ChannelCount,
-    sample_rate: SampleRate,
-    duration: Duration,
-}
-
-impl Iterator for Pcm16 {
-    type Item = f32;
-
-    #[inline]
-    fn next(&mut self) -> Option<f32> {
-        let sample = *self.data.get(self.pos)?;
-        self.pos += 1;
-        Some(f32::from(sample) * (1.0 / I16_FULL_SCALE))
-    }
-
-    #[inline]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        let remaining = self.data.len() - self.pos;
-        (remaining, Some(remaining))
-    }
-}
-
-impl ExactSizeIterator for Pcm16 {}
-
-/// The PCM from its start again each time it ends, with no copy and no buffer of its own. An empty member never loads.
-struct Looping(Pcm16);
-
-impl Iterator for Looping {
-    type Item = f32;
-
-    #[inline]
-    fn next(&mut self) -> Option<f32> {
-        if self.0.pos >= self.0.data.len() {
-            self.0.pos = 0;
-        }
-        self.0.next()
-    }
-}
-
-impl Source for Looping {
-    fn current_span_len(&self) -> Option<usize> {
-        None
-    }
-    fn channels(&self) -> ChannelCount {
-        self.0.channels
-    }
-    fn sample_rate(&self) -> SampleRate {
-        self.0.sample_rate
-    }
-    fn total_duration(&self) -> Option<Duration> {
-        None
-    }
-}
-
-impl Pcm16 {
-    /// The same PCM from `position` on, at a whole frame (at the end when the position is past it): what a track
-    /// that played for `position` has left.
-    fn resumed_at(&self, position: Duration) -> Self {
-        let frames = position.as_nanos() * u128::from(self.sample_rate.get()) / NANOS_PER_SECOND;
-        let samples = usize::try_from(frames * u128::from(self.channels.get())).unwrap_or(usize::MAX);
-        Self { pos: samples.min(self.data.len()), duration: self.duration.saturating_sub(position), ..self.clone() }
-    }
-}
-
-impl Source for Pcm16 {
-    fn current_span_len(&self) -> Option<usize> {
-        Some(self.data.len().saturating_sub(self.pos))
-    }
-    fn channels(&self) -> ChannelCount {
-        self.channels
-    }
-    fn sample_rate(&self) -> SampleRate {
-        self.sample_rate
-    }
-    fn total_duration(&self) -> Option<Duration> {
-        Some(self.duration)
-    }
-}
-
-/// Validates a member before loading or preparing it for playback.
-fn validate_member(member: &Member) -> Result<(ChannelCount, SampleRate), AudioError> {
-    if let (Some(channels), Some(sample_rate), false) =
-        (NonZero::new(member.channels), NonZero::new(member.sample_rate), member.samples.is_empty())
-    {
-        return Ok((channels, sample_rate));
-    }
-    Err(AudioError::InvalidMember {
-        name: member.name.clone(),
-        channels: member.channels,
-        sample_rate: member.sample_rate,
-        samples: member.samples.len(),
-    })
-}
-
-/// Takes the samples of `member` without copying.
-fn prepare(member: Member) -> Result<(String, Pcm16), AudioError> {
-    let (channels, sample_rate) = validate_member(&member)?;
-    let duration_ns =
-        NANOS_PER_SECOND * member.samples.len() as u128 / u128::from(sample_rate.get()) / u128::from(channels.get());
-    let pcm = Pcm16 {
-        data: Arc::new(member.samples),
-        pos: 0,
-        channels,
-        sample_rate,
-        duration: Duration::from_nanos(u64::try_from(duration_ns).unwrap_or(u64::MAX)),
-    };
-    Ok((member.name, pcm))
-}
-
-/// Rejects a set of members missing a required cue.
-fn require_cues(members: &[Member]) -> Result<(), AudioError> {
-    for name in CUES.iter().map(|&(_, member)| member) {
-        if !members.iter().any(|member| member.name == name) {
-            return Err(AudioError::MissingMember(name));
-        }
-    }
-    Ok(())
-}
-
-/// The prepared buffers of `members`, the first of each name; every cue member must be there.
-fn prepare_all(members: Vec<Member>) -> Result<Vec<(String, Pcm16)>, AudioError> {
-    require_cues(&members)?;
-    let mut buffers: Vec<(String, Pcm16)> = Vec::with_capacity(members.len());
-    for member in members {
-        if buffers.iter().any(|(prepared, _)| *prepared == member.name) {
-            continue;
-        }
-        buffers.push(prepare(member)?);
-    }
-    Ok(buffers)
 }
 
 impl Audio {
@@ -504,6 +377,49 @@ impl Audio {
         Ok(audio)
     }
 
+    /// An engine whose sound the caller takes with [`Audio::pull`] instead of a device playing it, for recordings.
+    /// Its clock is [`Audio::now`], and its output never pauses or closes. `members` is as for [`Audio::open`]; when
+    /// not `enabled` it gives silence until [`Audio::set_enabled`] turns sound on.
+    ///
+    /// # Errors
+    ///
+    /// A member is invalid or a cue is missing.
+    pub fn pulled(
+        enabled: bool,
+        volume_percent: u8,
+        policy: VoicePolicy,
+        members: Vec<Member>,
+    ) -> Result<Self, AudioError> {
+        let buffers = prepare_all(members)?;
+        let mut audio = Self::with_output(buffers, volume_percent, policy, enabled.then(Output::pulled));
+        audio.pulled = Some(Pulled { start: Instant::now(), frames: Cell::new(0) });
+        Ok(audio)
+    }
+
+    /// The time the engine is at: the clock of the machine, or, for a pulled engine, the moment it was made plus the
+    /// sound taken from it. Every `now` this engine is given should be this.
+    pub fn now(&self) -> Instant {
+        self.pulled.as_ref().map_or_else(Instant::now, |pulled| {
+            let nanos = u128::from(pulled.frames.get()) * NANOS_PER_SECOND / u128::from(PULLED_RATE);
+            pulled.start + Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
+        })
+    }
+
+    /// Fills `samples`, whole frames of [`PULLED_CHANNELS`] interleaved channels at [`PULLED_RATE`], with what a
+    /// pulled engine plays next, and moves its clock on by them. A voice started since the last call is heard from
+    /// the first frame. An engine over a device gives silence.
+    pub fn pull(&self, samples: &mut [f32]) {
+        debug_assert_eq!(samples.len() % usize::from(PULLED_CHANNELS), 0, "whole frames only");
+        match &self.output {
+            Some(output) => output.pull(samples),
+            None => samples.fill(0.0),
+        }
+        if let Some(pulled) = &self.pulled {
+            let frames = (samples.len() / usize::from(PULLED_CHANNELS)) as u64;
+            pulled.frames.set(pulled.frames.get() + frames);
+        }
+    }
+
     /// An enabled engine over a virtual output: it is audible like one over a device, but no device is touched and
     /// nothing drains its mixer, so a voice never ends by itself ([`Audio::stop_all`] ends it). For tests of what
     /// drives an engine; `members` is as for [`Audio::open`].
@@ -528,6 +444,7 @@ impl Audio {
             paused: Cell::new(false),
             last_is_cue: Cell::new(false),
             output,
+            pulled: None,
             device: None,
             idle_since: Cell::new(None),
             voices: RefCell::new(Vec::new()),
@@ -675,7 +592,8 @@ impl Audio {
         let started = Instant::now();
         let decoded = handle.join();
         let waited = started.elapsed();
-        if !finished && waited > MUSIC_WAIT_REPORT {
+        // A pulled engine runs as fast as its caller, so a wait says nothing about its timing.
+        if !finished && waited > MUSIC_WAIT_REPORT && self.pulled.is_none() {
             tracing::warn!(target: "openosaka::audio", event = "audio.warning", detail = %format_args!("audio: the ending music was still decoding at PlayMusic; waited {waited:?}"));
         }
         match decoded {
@@ -769,6 +687,10 @@ impl Audio {
     /// Returns how long after `now` a call can change something (a pause or close due, or a voice to be found ended),
     /// `None` when nothing will until a voice starts.
     pub fn idle(&self, now: Instant) -> Option<Duration> {
+        // A pulled output has no stream to pause and no device to close.
+        if self.pulled.is_some() {
+            return None;
+        }
         let output = self.device().filter(|output| output.state() != State::Closed)?;
         let mut voices = self.voices.borrow_mut();
         if output.menu().is_some_and(|menu| menu.active())
@@ -826,7 +748,10 @@ impl Audio {
     pub fn set_enabled(&mut self, enabled: bool) -> Result<(), AudioError> {
         match (enabled, self.enabled()) {
             (true, false) => {
-                self.output = Some(open_device(self.device.as_deref())?);
+                self.output = Some(match self.pulled {
+                    Some(_) => Output::pulled(),
+                    None => open_device(self.device.as_deref())?,
+                });
                 self.idle_since.set(None);
             }
             (false, true) => {
@@ -851,7 +776,7 @@ impl Audio {
         if self.device.as_deref() == device {
             return Ok(());
         }
-        if self.enabled() {
+        if self.enabled() && self.pulled.is_none() {
             let output = open_device(device)?;
             self.voices.get_mut().clear();
             self.output = Some(output);
@@ -944,6 +869,8 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openosaka_content::CUES;
+    use std::sync::Arc;
 
     fn members() -> Vec<Member> {
         CUES.iter()

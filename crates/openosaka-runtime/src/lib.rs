@@ -15,7 +15,7 @@
 //!   `console` (`Console`: where the world's stdout lines go; the library never prints them),
 //!   `diagnostics` (headless run, state line, frame digest, report), `error` (`WorldError`),
 //!   `passes` (pass thread, game clock, snapshots), `physics` (the garments' secondary physics driver),
-//!   `build` (`WorldInput`/`WorldSpec`/`with_world`), `routine` (the modern routine checkpoint),
+//!   `audio_setup` (`AudioSetup`), `build` (`WorldInput`/`WorldSpec`/`with_world`), `routine` (the modern routine checkpoint),
 //!   `shared` (`Shared` mailbox, `Frame`, menu commands, wake events), `sound_events` (the simulation's sound cues),
 //!   `spawn` (starting the pass thread) and `profile`; the smoothing layer `Autonomous` presents through is
 //!   `transition`, `visual` and `lighting`.

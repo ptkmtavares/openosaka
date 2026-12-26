@@ -48,8 +48,8 @@ pub(super) fn fresh_out_dir(label: &str) -> Result<PathBuf, String> {
     unreachable!("output directory suffixes exhausted")
 }
 
-/// Longest action or script [`Run::run_until_idle`] follows to its end: two minutes of the game clock.
-const MAX_IDLE_UPDATES: u64 = 7200;
+/// Longest action or script a command follows to its end: two minutes of the game clock.
+pub(super) const MAX_IDLE_UPDATES: u64 = 7200;
 
 /// The scenario tools that would start or end a world: the command owns its world, so a scenario must not.
 const WORLD_LIFECYCLE_TOOLS: [&str; 2] = ["world_start", "world_stop"];

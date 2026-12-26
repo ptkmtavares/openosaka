@@ -161,7 +161,7 @@ impl<'s> Capture<'s> {
     /// The layout and sizes of the room shadows of the current frame, which is drawn first.
     pub(super) fn shadow_stats(&mut self, session: &mut Session<'_>) -> Result<serde_json::Value, String> {
         let size = self.draw(session, None)?.size;
-        let gpu = self.gpu(size)?;
+        let gpu = self.gpu(size, size)?;
         let stats = gpu.context.shadow_stats().ok_or(NO_SHADOWS)?;
         let atlas = |atlas: &AtlasStats| {
             let views = atlas.views.iter();
@@ -189,7 +189,7 @@ impl<'s> Capture<'s> {
         map: ShadowMapName,
     ) -> Result<(Vec<u8>, serde_json::Value), String> {
         let size = self.draw(session, None)?.size;
-        let gpu = self.gpu(size)?;
+        let gpu = self.gpu(size, size)?;
         let image = gpu
             .context
             .read_shadow_map(match map {
@@ -214,8 +214,8 @@ impl<'s> Capture<'s> {
         ))
     }
 
-    /// The renderer of `size`, built on first use.
-    fn gpu(&mut self, size: (u32, u32)) -> Result<&mut Gpu, String> {
+    /// The renderer of a surface of `size` that shows `canvas`, fitted as `display.fit` says, built on first use.
+    fn gpu(&mut self, size: (u32, u32), canvas: (u32, u32)) -> Result<&mut Gpu, String> {
         let gpu = match &mut self.gpu {
             Some(gpu) => gpu,
             slot => {
@@ -235,6 +235,7 @@ impl<'s> Capture<'s> {
                 for warning in context.warnings() {
                     openosaka_runtime::warning!("tools", "{warning}");
                 }
+                presenter.set_fit(self.settings.fit).map_err(|error| format!("fitting the canvas: {error}"))?;
                 presenter
                     .set_render_options(RenderOptions::from_settings(&self.settings))
                     .map_err(|error| format!("sizing the offscreen scene target: {error}"))?;
@@ -244,15 +245,27 @@ impl<'s> Capture<'s> {
                 slot.insert(Gpu { presenter, context, size })
             }
         };
-        if gpu.size != size {
+        if gpu.size != size || gpu.presenter.canvas() != canvas {
             gpu.presenter.resize(size.0, size.1).map_err(|error| format!("resizing the offscreen target: {error}"))?;
-            gpu.presenter.set_canvas(size).map_err(|error| format!("changing the offscreen canvas: {error}"))?;
+            gpu.presenter.set_canvas(canvas).map_err(|error| format!("changing the offscreen canvas: {error}"))?;
             if let Some(warning) = gpu.presenter.take_scale_warning() {
                 openosaka_runtime::warning!("tools", "{warning}");
             }
             gpu.size = size;
         }
         Ok(gpu)
+    }
+
+    /// The current state as RGBA pixels of a window of `size`, the canvas fitted into it as the window fits it
+    /// (`display.fit`); nothing advances.
+    pub(in crate::debug) fn film_frame(
+        &mut self,
+        session: &mut Session<'_>,
+        size: (u32, u32),
+    ) -> Result<Vec<u8>, String> {
+        let canvas = session.canvas_size();
+        let frame = session.frame().map_err(|error| error.to_string())?;
+        self.render(size, canvas, session.assets(), &frame, None)
     }
 
     /// The current state as a PNG at the canvas size; nothing advances.
@@ -462,20 +475,32 @@ impl<'s> Capture<'s> {
     ) -> Result<Drawn, String> {
         let size = session.canvas_size();
         let frame = session.frame().map_err(|error| error.to_string())?;
-        let rgba = match self.gpu(size)?.render(session.assets(), &frame, menu) {
-            Ok(rgba) => rgba,
+        let rgba = self.render(size, size, session.assets(), &frame, menu)?;
+        Ok(Drawn { rgba, size, cut: frame.cut })
+    }
+
+    /// The pixels of `frame` on a surface of `size` showing `canvas`, with `menu` over it.
+    fn render(
+        &mut self,
+        size: (u32, u32),
+        canvas: (u32, u32),
+        assets: &SceneAssets,
+        frame: &Frame<'_>,
+        menu: Option<&mut openosaka_menu::Frame>,
+    ) -> Result<Vec<u8>, String> {
+        match self.gpu(size, canvas)?.render(assets, frame, menu) {
+            Ok(rgba) => Ok(rgba),
             Err(error) => {
                 // A renderer that failed, a lost device above all, is not used again: the next call builds one. The
                 // open menu goes with it, since it uploaded its textures to that renderer.
                 self.gpu = None;
                 self.menu = None;
-                return Err(format!(
+                Err(format!(
                     "{error}; the renderer was discarded and any open menu closed: call again to draw with a new one, \
                      or choose another `graphics.backend`"
-                ));
+                ))
             }
-        };
-        Ok(Drawn { rgba, size, cut: frame.cut })
+        }
     }
 }
 

@@ -8,6 +8,9 @@
 //! Pausing the stream avoids mixing silence; closing it also stops backend wakeups. A game-paused voice keeps
 //! its device. A backend that refuses to pause stays running until close and is not asked to pause again.
 //! The runtime uses the next idle deadline to sleep the engine thread; menu cues can reopen the device.
+//!
+//! A pulled output ([`Live::pulled`]) has no device: its owner fills buffers from it, through the same mixing as the
+//! stream's callback, so what it gives is what the device would have played.
 
 use std::cell::{Cell, Ref, RefCell};
 use std::num::NonZero;
@@ -58,28 +61,75 @@ impl Transport for Virtual {
     }
 }
 
-/// Channels of a virtual output: stereo, like the sink of an ordinary machine.
-pub(crate) const VIRTUAL_CHANNELS: ChannelCount = ChannelCount::new(2).expect("nonzero channel count");
-/// Sample rate of a virtual output (the rate the game's cues are mixed for on most devices).
-const VIRTUAL_RATE: SampleRate = SampleRate::new(48_000).expect("nonzero sample rate");
+/// Channels of the sound of a pulled engine ([`Audio::pull`](crate::Audio::pull)): stereo, like the sink of an
+/// ordinary machine.
+pub const PULLED_CHANNELS: u16 = 2;
+/// Sample rate of the sound of a pulled engine: the rate of the game's decoded sounds.
+pub const PULLED_RATE: u32 = 48_000;
+
+/// Channels of a virtual output.
+pub(crate) const VIRTUAL_CHANNELS: ChannelCount = ChannelCount::new(PULLED_CHANNELS).expect("nonzero channel count");
+/// Sample rate of a virtual output.
+const VIRTUAL_RATE: SampleRate = SampleRate::new(PULLED_RATE).expect("nonzero sample rate");
 
 /// An opened device: the mixer that voices join, and the stream that plays it. Dropping it closes the device.
 pub(crate) struct Live {
     mixer: Mixer,
     stream: Box<dyn Transport>,
     menu: Arc<MenuControl>,
+    /// The end the owner of a pulled output reads; a device's stream holds its own.
+    tap: Option<Tap>,
+}
+
+/// What fills the buffers of an output: the voices of the mixer with the menu's cue over them.
+struct Tap {
+    source: MixerSource,
+    control: Arc<MenuControl>,
+    menu: MenuMix,
+    channels: u16,
+}
+
+impl Tap {
+    fn new(source: MixerSource, control: Arc<MenuControl>, channels: u16, rate: u32) -> Self {
+        Self { source, control, menu: MenuMix::new(rate), channels }
+    }
+
+    /// Fills `data` (whole frames) with the next samples; silence where nothing plays.
+    fn fill<T: Sample + FromSample<f32>>(&mut self, data: &mut [T]) {
+        let Self { source, control, menu, channels } = self;
+        if menu.active(control) {
+            for frame in data.chunks_mut(usize::from(*channels)) {
+                let cue = menu.frame(control);
+                for slot in frame {
+                    *slot = T::from_sample(cue.over(source.next().unwrap_or(0.0)));
+                }
+            }
+        } else {
+            for slot in data {
+                *slot = source.next().map_or(T::EQUILIBRIUM, T::from_sample);
+            }
+        }
+    }
 }
 
 impl Live {
     /// A device over an already running `stream` that drains `mixer`.
     pub(crate) fn new(mixer: Mixer, stream: Box<dyn Transport>) -> Self {
-        Self { mixer, stream, menu: Arc::default() }
+        Self { mixer, stream, menu: Arc::default(), tap: None }
     }
 
     /// A device that is nowhere: it runs and pauses like one, but nothing drains its mixer.
     pub(crate) fn virtual_device() -> Self {
         let (mixer, _source) = mixer(VIRTUAL_CHANNELS, VIRTUAL_RATE);
         Self::new(mixer, Box::new(Virtual))
+    }
+
+    /// A device whose mixer its owner drains ([`Output::pull`]), in stereo at [`VIRTUAL_RATE`].
+    fn pulled() -> Self {
+        let (mixer, source) = mixer(VIRTUAL_CHANNELS, VIRTUAL_RATE);
+        let menu: Arc<MenuControl> = Arc::default();
+        let tap = Tap::new(source, Arc::clone(&menu), VIRTUAL_CHANNELS.get(), VIRTUAL_RATE.get());
+        Self { mixer, stream: Box::new(Virtual), menu, tap: Some(tap) }
     }
 
     /// Opens `device`: its default configuration first, then every other it supports. The first error is returned
@@ -118,10 +168,11 @@ impl Live {
         let (mixer, source) = mixer(channels, rate);
         let stream_config =
             StreamConfig { channels: config.channels(), sample_rate: config.sample_rate(), buffer_size };
-        let menu = Arc::default();
-        let stream = build(device, stream_config, config.sample_format(), source, Arc::clone(&menu))?;
+        let menu: Arc<MenuControl> = Arc::default();
+        let tap = Tap::new(source, Arc::clone(&menu), stream_config.channels, stream_config.sample_rate);
+        let stream = build(device, stream_config, config.sample_format(), tap)?;
         StreamTrait::play(&stream)?;
-        Ok(Self { mixer, stream: Box::new(stream), menu })
+        Ok(Self { mixer, stream: Box::new(stream), menu, tap: None })
     }
 }
 
@@ -167,6 +218,19 @@ impl Output {
     /// An output over no device: it runs, pauses and closes like one, but nothing drains its mixer.
     pub(crate) fn virtual_device() -> Self {
         Self::new(Live::virtual_device(), Box::new(|| Ok(Live::virtual_device())))
+    }
+
+    /// An output over no device that its owner drains with [`Output::pull`].
+    pub(crate) fn pulled() -> Self {
+        Self::new(Live::pulled(), Box::new(|| Ok(Live::pulled())))
+    }
+
+    /// Fills `samples` with the next ones of a pulled output; silence for any other, and while it is closed.
+    pub(crate) fn pull(&self, samples: &mut [f32]) {
+        match self.live.borrow_mut().as_mut().and_then(|live| live.tap.as_mut()) {
+            Some(tap) => tap.fill(samples),
+            None => samples.fill(0.0),
+        }
     }
 
     /// The mixer voices join; `None` while the device is closed or lost.
@@ -270,36 +334,12 @@ fn nearest_power_of_two(n: u32) -> u32 {
     if n - previous <= next - n { previous } else { next }
 }
 
-/// The stream of `source` in the device's sample format: the callback fills every sample from the mixer and plays
-/// silence where it has none.
-fn build(
-    device: &Device,
-    config: StreamConfig,
-    format: SampleFormat,
-    source: MixerSource,
-    control: Arc<MenuControl>,
-) -> Result<Stream, cpal::Error> {
+/// The stream of `tap` in the device's sample format: the callback fills every sample from it.
+fn build(device: &Device, config: StreamConfig, format: SampleFormat, tap: Tap) -> Result<Stream, cpal::Error> {
     fn drain<T: Sample + FromSample<f32>>(
-        mut source: MixerSource,
-        control: Arc<MenuControl>,
-        channels: u16,
-        rate: u32,
+        mut tap: Tap,
     ) -> impl FnMut(&mut [T], &cpal::OutputCallbackInfo) + Send + 'static {
-        let mut menu = MenuMix::new(rate);
-        move |data, _| {
-            if menu.active(&control) {
-                for frame in data.chunks_mut(usize::from(channels)) {
-                    let cue = menu.frame(&control);
-                    for slot in frame {
-                        *slot = T::from_sample(cue.over(source.next().unwrap_or(0.0)));
-                    }
-                }
-            } else {
-                for slot in data {
-                    *slot = source.next().map_or(T::EQUILIBRIUM, T::from_sample);
-                }
-            }
-        }
+        move |data, _| tap.fill(data)
     }
     let on_error = |error: cpal::Error| {
         // Runs on the audio thread, which must not wait for the capture's lock or file: the target is no capture part.
@@ -311,7 +351,7 @@ fn build(
                 $(SampleFormat::$format => {
                     device.build_output_stream::<$sample, _, _>(
                     config,
-                    drain::<$sample>(source, control, config.channels, config.sample_rate),
+                    drain::<$sample>(tap),
                     on_error,
                     None,
                 )

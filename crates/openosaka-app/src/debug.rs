@@ -12,6 +12,7 @@
 //! - `bundle`: a recorded session (folder or report zip) read into memory; `replay`: `debug replay` and the cursor
 //!   that feeds a recording back into a world.
 //! - `preview`: `debug preview`, a contact sheet of one action, script or item, or of the faces.
+//! - `record` (needs `window`): `debug record`, a film of a script, action or scenario with its sound.
 //! - `trace`, `capture`, `compare`, `bench`: `debug trace|capture|compare|bench`; `world` supplies shared world-driving
 //!   and argument helpers to the debug commands.
 //! - `guard`: `debug guard`, the standard equivalence guard of the original layer, built from `trace`, `capture` and
@@ -44,6 +45,8 @@ mod params;
 pub(crate) mod power;
 pub(crate) mod preview;
 #[cfg(feature = "window")]
+pub(crate) mod record;
+#[cfg(feature = "window")]
 pub(crate) mod reference;
 pub(crate) mod replay;
 pub(crate) mod rules;
@@ -65,6 +68,7 @@ openosaka debug: the developer tools. Find the situation, run the command.
   a visual glitch at an update: openosaka debug capture --seed N --at U1,U2 --variant NAME:KEY=VALUE --out DIR
   physics numbers over time: openosaka debug trace --seed N --updates U --with physics --out FILE
   what a mod's action, script or item looks like: openosaka debug preview --action NAME|--script KEY|--item KEY --out DIR
+  a film of it with its sound, one picture an update: openosaka debug record --script KEY|--action NAME|--scenario FILE --out film.mp4
   (--grant KEY gives her an item the script uses, to see it in the room or in her hand)
   every face, or some, on her in one sheet: openosaka debug preview --face all|1,4,<mod>:<slug> --out DIR
   a close-up of her head or feet in any preview: add --close head|feet

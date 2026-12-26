@@ -47,7 +47,7 @@ graph TD
 | `desktop` | Branded icon decoding, native tray menus, native file and message dialogs and Windows executable handoff | Simulation, runtime or renderer |
 | `sim` | Gameplay state, action dispatch, RNG, economy and the game clock | Scene, runtime, importer, or platform and presentation code |
 | `scene` | Animation, camera, overlays, secondary physics and immutable presentation snapshots | Simulation, runtime, importer or GPU/windowing |
-| `audio` | Content sound loading and audio-device playback | Simulation, scene, runtime or importer |
+| `audio` | Content sound loading and playback, through a device or pulled by a recording | Simulation, scene, runtime or importer |
 | `render` | GPU devices, resources, shaders and presentation targets | Simulation, runtime or importer |
 | `input` | What the pointer events of every frontend become in the game's input: one set of press, drag, wheel and lost-pointer rules over neutral types | Simulation, importer, windowing or platform code |
 | `menu` | The OpenOsaka in-game menu: its state, rules and egui drawing, and the window input it reads | Simulation, runtime, renderer or importer |
@@ -71,7 +71,7 @@ Paths in this table are relative to each crate's `src/`, except for `tidy`.
 | `desktop` | `lib` (icon), `tray` (Linux StatusNotifierItem and Windows notification area), `dialogs` (native file dialogs, message boxes and progress window), `handoff` (companion executable), `windows_error` (Windows error dialogs) |
 | `sim` | `simulation`, `scheduler`, `world` (updates); `actor`, `clothing`, `root`, `walk`, `predicate` (actor state); `controller`, `registry`, `action`, `callbacks` (dispatch); `script`, `choice` (the run stage of the rules of `openosaka-rules`: the facts a choice's functions read, the commands a script queues, and the weighted picks over them), `tables` (the plain tables of `openosaka-rules` as the simulation uses them); `shop`, `supplier`, `items`, `ending`, `sound`, `audio_event`, `original` |
 | `scene` | `scene` (assembly and preparation), `animation`, `camera`, `overlay`, `physics`, `debug` (reference replay), `error` |
-| `audio` | `content` (cue/music loading), `output` (device), `pulse`, `voice` |
+| `audio` | `content` (cue/music loading), `pcm` (members as sources), `output` (device or pulled), `menu`, `pulse`, `voice` |
 | `render` | `context`, `pool`, `presenter`; `frame`, `stage`, `group`, `readback`; `draws`, `layout`, `constants`, `pipelines`, `splash`, `cutout` (the see-through window cut); `resources`, `transcode`, `uploads`, `validate` |
 | `runtime` | `world` (build, shared mailbox, passes, transitions, session); `pacer`, `background`, `power`, `allocator`; `persistence`, `journal`, `build_info`, `debug` (transition, dress and fit audits) |
 | `import` | `original`, `source` (corpus readers); `game_source` (the game as a folder), `game`, `progress`, `manifest`, `write`, `error`; `model`, `vertex`, `anim`, `texture`, `sound`, `wav`, `ui`, `legacy_save` (conversion); `modpack` |

@@ -341,6 +341,7 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
         DebugCommand::Replay(args) => Ok(debug::replay::run(settings, args)?),
         DebugCommand::Trace(args) => Ok(debug::trace::run(settings, args)?),
         DebugCommand::Capture(args) => Ok(debug::capture::run(settings, args)?),
+        DebugCommand::Record(args) => record_command(settings, args),
         DebugCommand::Preview(args) => Ok(debug::preview::run(settings, args)?),
         DebugCommand::Compare(args) => Ok(debug::compare::run(args)?),
         DebugCommand::Guard(args) => Ok(debug::guard::run(settings, args)?),
@@ -364,6 +365,7 @@ fn debug_command(settings: &SettingsArgs, command: DebugCommand) -> Result<(), A
         DebugCommand::Replay(_) => "replay",
         DebugCommand::Trace(_) => "trace",
         DebugCommand::Capture(_) => "capture",
+        DebugCommand::Record(_) => "record",
         DebugCommand::Preview(_) => "preview",
         DebugCommand::Compare(_) => "compare",
         DebugCommand::Guard(_) => "guard",
@@ -456,6 +458,18 @@ fn mod_command(settings: &SettingsArgs, command: ModCommand) -> Result<(), AppEr
     {
         let _ = (settings, command);
         Err(nothing_to_run("mods", "the `mod` subcommand"))
+    }
+}
+
+/// `debug record`: films a world with the offscreen renderer (needs `window`).
+#[cfg(feature = "debug")]
+fn record_command(settings: &SettingsArgs, args: debug_args::RecordArgs) -> Result<(), AppError> {
+    #[cfg(feature = "window")]
+    return Ok(debug::record::run(settings, args)?);
+    #[cfg(not(feature = "window"))]
+    {
+        let _ = (settings, args);
+        Err(nothing_to_run("window", "the `debug record` subcommand"))
     }
 }
 

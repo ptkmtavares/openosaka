@@ -15,6 +15,13 @@ time advances only in world_step.\n\n\
 world_start runs, so the server starts without it. --config FILE: the settings file (created with defaults when missing). \
 The settings give the mods directory, the visual options a world starts with, the GPU backend and mipmaps for frame_capture.";
 
+/// The text of `openosaka debug record --help`.
+const RECORD_ABOUT: &str = "Film a script, an action or a scenario with its sound.\n\n\
+One picture for every update of the game (60 a second), drawn offscreen with the graphics settings and `display.fit`, \
+and the game's own sound mixed to the same length at 48 kHz, however long the drawing takes.\n\n\
+With `ffmpeg` on PATH, --out names a .mp4, .mkv (H.264, AAC) or .webm (VP9, Opus) film. Without it, or when --out names \
+a folder, the folder gets frame-000001.png onwards and sound.wav. Nothing that exists is overwritten.";
+
 /// `openosaka debug`.
 #[derive(Subcommand, Debug)]
 pub(crate) enum DebugCommand {
@@ -38,6 +45,9 @@ pub(crate) enum DebugCommand {
     Trace(TraceArgs),
     /// Capture frames of a seeded run at given updates, with optional setting variants
     Capture(CaptureArgs),
+    /// Film a script, an action or a scenario with its sound, one picture an update
+    #[command(long_about = RECORD_ABOUT)]
+    Record(RecordArgs),
     /// Compare two files or two folders of captures and traces
     Compare(CompareArgs),
     /// Check that the original layer still plays what a recorded baseline played (the standard equivalence guard)
@@ -143,6 +153,56 @@ fn parse_floor(text: &str) -> Result<[f32; 2], String> {
     let (x, z) = text.split_once(',').ok_or_else(invalid)?;
     let number = |part: &str| part.trim().parse::<f32>().ok().filter(|value| value.is_finite()).ok_or_else(invalid);
     Ok([number(x)?, number(z)?])
+}
+
+/// `openosaka debug record`.
+#[derive(Args, Clone, Debug)]
+#[command(group(ArgGroup::new("filmed").required(true).args(["script", "action", "scenario"])))]
+pub(crate) struct RecordArgs {
+    /// A script of the rules, by key, filmed until she is idle again
+    #[arg(long, value_name = "KEY")]
+    pub script: Option<String>,
+    /// A registry action or clip, filmed until she is idle again
+    #[arg(long, value_name = "NAME")]
+    pub action: Option<String>,
+    /// A `debug run` scenario that starts with world_start: every update its world_step calls run is filmed
+    #[arg(long, value_name = "FILE")]
+    pub scenario: Option<PathBuf>,
+    /// The film (.mp4, .mkv or .webm), or a folder for the pictures and sound.wav
+    #[arg(long, value_name = "PATH")]
+    pub out: PathBuf,
+    /// Size of the pictures in pixels; a film needs even sides
+    #[arg(long, value_name = "WxH", default_value = "1920x1080", value_parser = parse_size)]
+    pub size: (u32, u32),
+    /// Leave the first UPDATES updates out of the film; the world and the sound still run through them
+    #[arg(long, value_name = "UPDATES", default_value_t = 0)]
+    pub skip: u64,
+    /// Film this many updates, stepping on after the script, action or scenario ends
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
+    pub updates: Option<u64>,
+    /// Seed of the world
+    #[arg(long, value_name = "N", default_value_t = 1, conflicts_with = "scenario")]
+    pub seed: u32,
+    /// Give her this item first, so that what the script or action uses is there; repeatable
+    #[arg(long, value_name = "KEY", conflicts_with = "scenario")]
+    pub grant: Vec<String>,
+    /// The canvas the world simulates at [default: display.resolution]
+    #[arg(long, value_enum, conflicts_with = "scenario")]
+    pub canvas: Option<Canvas>,
+    /// A `config_set` option applied right after the world starts, e.g. `--option automatic_camera=false`; repeatable
+    #[arg(long = "option", value_name = "KEY=VALUE", value_parser = parse_key_value)]
+    pub options: Vec<(String, String)>,
+}
+
+/// Largest side of a picture `--size` takes.
+const MAX_SIDE: u32 = 8192;
+
+/// `WxH` of `--size`.
+fn parse_size(text: &str) -> Result<(u32, u32), String> {
+    let side = |part: &str| part.parse::<u32>().ok().filter(|side| (16..=MAX_SIDE).contains(side));
+    text.split_once('x')
+        .and_then(|(width, height)| Some((side(width)?, side(height)?)))
+        .ok_or_else(|| format!("`{text}` is not WIDTHxHEIGHT with sides from 16 to {MAX_SIDE}"))
 }
 
 /// `openosaka debug run`.

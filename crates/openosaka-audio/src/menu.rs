@@ -169,7 +169,7 @@ impl MenuMix {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChannelCount, SampleRate};
+    use rodio::{ChannelCount, SampleRate};
     use std::{sync::Arc, time::Duration};
 
     fn cue(sample: i16, frames: usize) -> Pcm16 {

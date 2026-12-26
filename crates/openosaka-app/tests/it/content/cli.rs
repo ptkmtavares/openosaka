@@ -176,6 +176,36 @@ fn debug_bench_memory_reports_each_phase_of_loading_and_what_the_scene_holds() -
     Ok(())
 }
 
+/// A film into a folder: one picture and 800 stereo frames of sound for every update the scenario runs.
+#[cfg(all(feature = "window", feature = "audio"))]
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn debug_record_writes_a_picture_and_its_sound_for_every_update() -> TestResult {
+    let content = openosaka_testkit::content().to_string_lossy().into_owned();
+    let scratch = Scratch::new("debug-record")?;
+    let scenario = scratch.path().join("s.jsonl");
+    std::fs::write(
+        &scenario,
+        "{\"tool\":\"world_start\",\"args\":{\"seed\":7}}\n\
+         {\"tool\":\"shop_offer\",\"args\":{\"key\":\"chair\"}}\n\
+         {\"tool\":\"world_step\",\"args\":{\"passes\":90}}\n",
+    )?;
+    let film = |name: &str| -> Result<Vec<u8>, Box<dyn Error>> {
+        let out = scratch.path().join(name);
+        let (scenario, folder) = (scenario.to_string_lossy(), out.to_string_lossy());
+        let args = ["--content", &content, "debug", "record", "--scenario", &scenario, "--out", &folder];
+        let output = scratch.run(&[&args[..], &["--size", "160x120", "--skip", "30"]].concat())?;
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert!(out.join("frame-000060.png").is_file() && !out.join("frame-000061.png").exists());
+        Ok(std::fs::read(out.join("sound.wav"))?)
+    };
+    let sound = film("first")?;
+    assert_eq!(sound.len(), 44 + 60 * 800 * 4);
+    assert!(sound[44..].iter().any(|&byte| byte != 0), "the shop is heard");
+    assert!(sound == film("second")?, "the same scenario gives the same sound bytes");
+    Ok(())
+}
+
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn debug_bench_reports_the_allocations_of_each_update_and_frame() -> TestResult {
