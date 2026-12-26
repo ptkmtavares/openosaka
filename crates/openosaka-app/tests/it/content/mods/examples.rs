@@ -347,6 +347,42 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// The body example the guide ships as sources: it installs without a warning over the game's model, every capsule of the
+/// game's description of her body finds its part on the doll, and it wears only the two garments made for it, also when
+/// a script asks for another.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_mannequin_example_installs_and_takes_her_place() {
+    let env = Env::new("mannequin");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/modding/examples/mannequin/mod");
+    let report = env.add(&source).expect("the example installs");
+    assert!(report.build.warnings.is_empty(), "{:?}", report.build.warnings);
+    let store = env.store();
+    assert!(store.warnings().is_empty(), "{:?}", store.warnings());
+    assert_eq!(store.origin("models/OSAKA"), Some(Origin::Base), "no model is shipped");
+    let model = store.load_model("OSAKA").expect("the merged model");
+    let body = model.meshes.iter().find(|mesh| mesh.name == "osaka2003EShape").expect("the body mesh");
+    let drawn: Vec<&str> =
+        body.submeshes.iter().map(|submesh| model.materials[submesh.material_index].name.as_str()).collect();
+    assert_eq!(drawn, ["mannequin_wood", "mannequin_joint", "mannequin_face", "mannequin_yarn"]);
+
+    let mut config = SessionConfig::new(1);
+    config.visual.secondary_physics = true;
+    Session::with(&store, &config, |session| {
+        for asked in ["clothBlue", "momo", "clothDefault"] {
+            let change =
+                Command::ForceAction { action: "changeCloth".into(), params: vec![asked.into()], timing: Timing::Now };
+            session.command(change).expect("she can change");
+            session.step(200)?;
+            let worn = session.state().clothing.to_owned();
+            assert!(["clothDefault", "clothPink"].contains(&worn.as_str()), "asked for {asked}, wears {worn}");
+        }
+        assert_eq!(session.physics().skipped, [""; 0]);
+        Ok(())
+    })
+    .expect("a world with the example");
+}
+
 /// The behaviour example the guide ships as sources: its clips compile, it installs as the guide says, and its script
 /// puts the leaf on, makes the seal with the sound on its marker and ends with her looking around.
 #[test]

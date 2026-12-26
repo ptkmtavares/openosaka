@@ -1,0 +1,17 @@
+# The mesh patch brings the materials; these are their images. OSAKA_FACE_1 is the one the game swaps for the other eleven
+# faces.
+[[material]]
+name = "mannequin_face"
+texture = "textures/OSAKA_FACE_1"
+
+[[material]]
+name = "mannequin_wood"
+texture = "textures/MANNEQUIN_WOOD"
+
+[[material]]
+name = "mannequin_joint"
+rgba = [0.55, 0.36, 0.22, 1.0]
+
+[[material]]
+name = "mannequin_yarn"
+rgba = [0.75, 0.16, 0.14, 1.0]

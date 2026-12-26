@@ -1,0 +1,30 @@
+# The doll has no hair of the game's; its ponytail hangs from joints of its own.
+[[node]]
+name = "osaka2003EHair"
+hidden = true
+
+[[joint]]
+name = "ponytail1"
+parent = "head"
+position = [0.0, 1.75, -0.55]
+
+[[joint]]
+name = "ponytail2"
+parent = "ponytail1"
+position = [0.0, -0.55, -0.55]
+
+[[joint]]
+name = "ponytail3"
+parent = "ponytail2"
+position = [0.0, -0.75, -0.15]
+
+[[joint]]
+name = "ponytail4"
+parent = "ponytail3"
+position = [0.0, -0.75, 0.0]
+
+# Yarn falls to wherever down is, also when she lies on the floor.
+[[physics.hair.strands]]
+joints = ["ponytail1", "ponytail2", "ponytail3", "ponytail4"]
+radius = 5.0
+hang = 1.0
