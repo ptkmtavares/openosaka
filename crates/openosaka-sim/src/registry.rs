@@ -129,6 +129,10 @@ fn pose_free_object<'a>(kind: Kind) -> Option<Box<dyn Action + 'a>> {
     }
 }
 
+/// The nodes of the actor that take what she holds. No clip of the original writes their position, rotation or scale.
+/// Source: the parents of the original's wrapper actions (`00403e90`) and the tracks of its clips.
+const HAND_NODES: [&str; 3] = ["osakaHandlingL", "osakaHandlingR", "osakaHandlingC"];
+
 /// Threads [`decode_clips`] splits the registry's clips over; fixed, so the split does not depend on the host.
 const DECODE_THREADS: usize = 6;
 
@@ -203,7 +207,9 @@ pub fn build<'a>(
                 let clip = ClipAction::new(tracks, stored, zero_root);
                 let binding = wrapper_binding(tables, entry.action);
                 let bind = (pose.index_of(binding.parent), pose.index_of(binding.child));
-                Box::new(WrapperAction::new(clip, bind, binding.at_set))
+                let grip = bind.0.filter(|_| HAND_NODES.contains(&binding.parent));
+                let grip = grip.and_then(|node| Some((node, model.transforms.get(node)?.scalars)));
+                Box::new(WrapperAction::new(clip, bind, binding.at_set, grip))
             }
             Kind::Wait | Kind::Fade | Kind::Callback(_) => unreachable!("pose-free kinds decode no clip"),
         };

@@ -765,12 +765,22 @@ pub struct WrapperAction {
     clip: ClipAction,
     bind: (Option<usize>, Option<usize>),
     at_set: bool,
+    /// The hand node that takes the child, and its rest scalars.
+    grip: Option<(usize, [f32; 9])>,
 }
 
 impl WrapperAction {
-    /// Constructs a wrapper around `clip` with its bind pair and set/retire flag.
-    pub fn new(clip: ClipAction, bind: (Option<usize>, Option<usize>), at_set: bool) -> Self {
-        Self { clip, bind, at_set }
+    /// Constructs a wrapper around `clip` with its bind pair and set/retire flag. `grip` is the parent when it is a hand
+    /// node, with its rest scalars: it goes back to them as the action starts, before the clip writes its own. The clips
+    /// of the original never write a hand node, so one that a mod's clip turned would keep that turn for whatever she
+    /// takes next.
+    pub fn new(
+        clip: ClipAction,
+        bind: (Option<usize>, Option<usize>),
+        at_set: bool,
+        grip: Option<(usize, [f32; 9])>,
+    ) -> Self {
+        Self { clip, bind, at_set, grip }
     }
 
     fn reparent(&self, actor: &mut ActorState<'_>) -> Result<(), AttachError> {
@@ -791,6 +801,10 @@ impl WrapperAction {
 impl Action for WrapperAction {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         self.clip.set(params, actor)?;
+        if let Some((node, rest)) = self.grip {
+            actor.pose.transforms[node].scalars = rest;
+            actor.pose.written[node] = true;
+        }
         if self.at_set {
             self.reparent(actor)?;
         }
@@ -1051,10 +1065,61 @@ mod tests {
         let mut actor = ActorState::cold_start(pose);
         let tracks = GroupTracks { channels: Box::default(), period: 1.0, root_channels: [None; 4] };
         let clip = ClipAction::new(tracks, openosaka_core::math::IDENTITY, false);
-        let mut wrapper = WrapperAction::new(clip, (Some(3), Some(0)), false);
+        let mut wrapper = WrapperAction::new(clip, (Some(3), Some(0)), false, None);
         assert!(wrapper.retire(&mut actor).is_err());
         assert_eq!(actor.pose.transforms[0].scalars[0], 42.0);
         assert_eq!(actor.pose.roots(), (&[0][..], 1));
+    }
+
+    #[test]
+    fn taking_an_object_puts_a_turned_hand_node_back_to_rest() {
+        let node = |name| TransformPose {
+            name,
+            scalars: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            render_gate: 1.0,
+            texture_selector: None,
+            kind: 4,
+        };
+        let turn = |sample| GroupTracks {
+            channels: Box::new([TrackChannel {
+                target: TrackTarget::Transform { node: 1, component: 4 },
+                curve: CachedCurve::from_segments("turn", [(1.0, 0.0, sample)]).unwrap(),
+            }]),
+            period: 1.0,
+            root_channels: [None; 4],
+        };
+        let still = || GroupTracks { channels: Box::default(), period: 1.0, root_channels: [None; 4] };
+        for (case, at_set, tracks, expected) in [
+            ("taken as it starts", true, still(), 0.5),
+            ("taken as it ends", false, still(), 0.5),
+            ("turned by the clip that takes it", true, turn(0.25), 0.25),
+        ] {
+            let pose = ChainPose {
+                transforms: vec![node("root"), node("hand"), node("object")],
+                blend: vec![TransformBlend::default(); 3],
+                held_texture_selector: Vec::new(),
+                root_index: 0,
+                koshi_index: 0,
+                osaka_len: 2,
+                written: vec![false; 3],
+                gate_written: vec![false; 3],
+                children: vec![vec![1], vec![], vec![]],
+                parents: vec![None, Some(0), None],
+                roots: vec![0, 2],
+                osaka_roots: 1,
+                reparented: Vec::new(),
+            };
+            let mut actor = ActorState::cold_start(pose);
+            actor.pose.apply(&turn(2.0), 0.0, false, 1.0).unwrap();
+            let rest = [0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 1.0, 1.0, 1.0];
+            let clip = ClipAction::new(tracks, openosaka_core::math::IDENTITY, true);
+            let mut take = WrapperAction::new(clip, (Some(1), Some(2)), at_set, Some((1, rest)));
+            take.set(&Params::NONE, &mut actor).unwrap();
+            take.update(1.0, false, 1.0, &mut actor).unwrap();
+            take.retire(&mut actor).unwrap();
+            assert_eq!(actor.pose.transforms[1].scalars[4], expected, "{case}");
+            assert_eq!(actor.pose.parent(2), Some(1), "{case}");
+        }
     }
 
     #[test]
