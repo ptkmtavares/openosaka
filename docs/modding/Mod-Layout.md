@@ -146,7 +146,18 @@ one:
   action or rule names, a new model that no `item_model`, model set or decoration names, and a new `ui/` image;
 - a `ui/sticker_<key>` whose `<key>` is not an item;
 - a shader that no model material and no `screen_effect` rule names;
-- a clip track on a node that no model has.
+- a clip track on a node that no model has, or on a mesh, which has no transform of its own.
+
+They also warn about what loads and then looks wrong:
+
+- a clip that poses her and moves an object within her reach on a track of its own;
+- a clip that starts an object of the mod far from where it was, without a `visible` track: the game slides an object
+  from where it was to where the next clip has it, and one whose visibility the clip writes is put in place at once;
+- an accessory hung from `head` instead of `headAcce`;
+- a rig patch on a node whose position a clip writes, the removal of an item of the game, and a sound that clips or is
+  much louder than the game's.
+
+Files with the same problem share one warning that names them all.
 
 A warning does not refuse the mod: a mod may bring a resource for another mod to use.
 

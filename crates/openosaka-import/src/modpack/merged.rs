@@ -1,7 +1,7 @@
 //! The models a mod replaces or patches, merged the way the runtime merges them and checked before the layer is
 //! accepted.
 
-use super::lint::{self, ProvidedModels};
+use super::lint::ProvidedModels;
 use super::{reject, shader_in};
 use crate::Result;
 use openosaka_content::contract::{validate_model, validate_osaka_model, validate_shop_model};
@@ -96,7 +96,7 @@ pub(super) fn validate_models(
         }
         provided.nodes.insert(key.clone(), scene_node_names(&model).map(str::to_owned).collect());
         if key != "osaka" {
-            provided.places.extend(lint::parent_places(&model));
+            provided.add_object(&model);
         }
         if let Err(error) = validate_shop_model(&model) {
             provided.shop_problems.insert(key.clone(), error.to_string());

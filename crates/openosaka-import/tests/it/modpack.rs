@@ -556,19 +556,24 @@ fn build_warns_about_a_new_resource_that_nothing_names() {
     );
 }
 
-/// A clip that carries a thing of the mod's within her reach, by its own track while it poses her, is warned about; a
-/// thing that only turns or moves far from her, or a clip that does not place her, is not.
-#[test]
-fn build_warns_about_an_object_moved_by_a_track_while_she_is_posed() {
-    let scratch = Scratch::synthetic("carried");
+/// Replaces the base content by an actor with the nodes the checks of a clip and an accessory look for.
+fn actor_base(scratch: &Scratch) {
     let mut actor = crate::support::mod_models::prop();
-    for name in ["osakaRoot", "udeR1", DYNAMICS_BONE].into_iter().chain(HAIR_NAMES) {
+    for name in ["osakaRoot", "udeR1", "head", "headAcce", DYNAMICS_BONE].into_iter().chain(HAIR_NAMES) {
         let node = actor.node(serde_json::json!({ "name": name }));
         actor.roots.push(node);
     }
     let mut writer = openosaka_import::ContentWriter::new(&scratch.root.join("content/base")).expect("writer");
     writer.put("models/OSAKA", "glb", &crate::support::mod_models::convert_glb(&actor).expect("actor")).expect("OSAKA");
     writer.finish(Vec::new(), Vec::new()).expect("base");
+}
+
+/// A clip that carries a thing of the mod's within her reach, by its own track while it poses her, is warned about; a
+/// thing that only turns or moves far from her, or a clip that does not place her, is not.
+#[test]
+fn build_warns_about_an_object_moved_by_a_track_while_she_is_posed() {
+    let scratch = Scratch::synthetic("carried");
+    actor_base(&scratch);
 
     let mut model = crate::support::mod_models::prop();
     for name in ["cup", "cloud"] {
@@ -613,4 +618,48 @@ fn list_warns_when_the_folder_a_mod_was_added_from_has_moved_on() {
     assert!(warnings().iter().any(|w| w.contains("differs from the installed copy")), "{:?}", warnings());
     modpack::update(&scratch.content(), &scratch.mods(), &source).expect("update");
     assert!(warnings().is_empty(), "{:?}", warnings());
+}
+
+/// Files with the same problem share one warning, a track on a bare mesh is told from a misspelled one, and an object a
+/// clip starts far away without a `visible` track is warned about.
+#[test]
+fn build_groups_what_several_files_share_and_tells_what_a_clip_does_wrong() {
+    let scratch = Scratch::synthetic("traps");
+    actor_base(&scratch);
+    let mut model = crate::support::mod_models::prop();
+    let mesh = model.node(serde_json::json!({ "name": "bareMesh", "mesh": 0 }));
+    let cup = model.node(serde_json::json!({ "name": "cup", "children": [mesh] }));
+    model.roots.push(cup);
+    let moves = |from: f32, to: f32| trans("cup", &[0.0, 1.0], &[[from, 0.0, 0.0], [to, 0.0, 0.0]]);
+    let source = scratch.root.join("source");
+    write_mod(
+        &source,
+        "source",
+        &[
+            ("models/CUP.glb", &model.glb()),
+            ("anims/source--start.glb", &doc(&[moves(500.0, 505.0)]).glb()),
+            ("anims/source--leaves.glb", &doc(&[moves(5.0, 200.0)]).glb()),
+            ("anims/source--goes-on.glb", &doc(&[moves(210.0, 300.0)]).glb()),
+            ("anims/source--mesh.glb", &doc(&[trans("bareMesh", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]])]).glb()),
+            ("textures/unrelated-one.ktx2", &synthetic_texture()),
+            ("textures/another-image.ktx2", &synthetic_texture()),
+            (
+                "rules/items.luau",
+                br#"data:extend { { type = "item", name = "greenCap2", class = "accessory", price = 1 },
+                  { type = "accessory", name = "greenCap2", bucket = 0, model = "CUP", joint = "head",
+                    position = { 0, 0, 0 }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } } }"#,
+            ),
+        ],
+    );
+    let report = modpack::check(&scratch.content(), &scratch.mods(), &source, None).expect("check");
+    let with = |text: &str| -> &String {
+        let found: Vec<&String> = report.warnings.iter().filter(|warning| warning.contains(text)).collect();
+        assert_eq!(found.len(), 1, "{text}: {:#?}", report.warnings);
+        found[0]
+    };
+    assert!(with("new textures").contains("`textures/another-image`, `textures/unrelated-one`"));
+    assert!(with("new clips").contains("`anims/source--goes-on`, `anims/source--leaves`, `anims/source--mesh`"));
+    assert!(with("a mesh with no transform").contains("`bareMesh`"));
+    assert!(with("slides it there").contains("`anims/source--start` starts `cup`"));
+    assert!(with("`headAcce`").contains("`greenCap2`"));
 }
