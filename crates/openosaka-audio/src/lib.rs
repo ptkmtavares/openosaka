@@ -933,6 +933,9 @@ impl Audio {
             player.pause();
         }
         player.append(source);
+        // The mixer reads the format of a queue as it takes it: an empty one would have the first 512 samples of a
+        // stereo sound played as mono.
+        mixer.add(queue);
         voices.push(Voice { player, track, role });
         true
     }
