@@ -113,7 +113,10 @@ pub(super) fn load_balloon() {
     LazyLock::force(&BALLOON);
 }
 
-/// Pushes one HGM mesh's submeshes under `world` (one draw each).
+/// Pushes one HGM mesh's submeshes under `world` (one draw each). With `depth_write`, a submesh still leaves the depth
+/// alone when its material is transparent, by its colour or by its own texture: the backdrop, which is drawn after the
+/// opaque parts, would fail the depth test behind it and leave the room showing through. Source: the queue's predicate
+/// `00469d60`, material bytes `+0x60` and `+0x61`.
 #[expect(
     clippy::too_many_arguments,
     reason = "one draw is described by asset, mesh, transforms, texture and channels; a struct would only move the list"
@@ -156,6 +159,9 @@ pub(crate) fn push_mesh_draws<'source>(
         let (texture_resource_name, texture_frame_id) =
             overlay_texture(assets, asset, submesh.material_index, texture)?;
         let uv_rows = texture_affine(channels, texture_resource_name);
+        let transparent = material.rgba[3] != 1.0
+            || (texture.is_none() && assets.material_texture_has_alpha(asset, submesh.material_index)?);
+        let depth_write = depth_write && !transparent;
         draws.push(PreparedDraw {
             queue_sequence: draws.len() as u64,
             blend_queue_id: None,

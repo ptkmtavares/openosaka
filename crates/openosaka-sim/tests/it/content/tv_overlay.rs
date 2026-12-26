@@ -227,7 +227,12 @@ fn clothing_sprites_follow_the_constructor_literals() {
 /// Draws of one shop candidate display at update 4 (spin 0.01) on the 640x480 root: the item overlay
 /// draws only, as `(geometry name, world matrix)`.
 fn candidate_draws(display: CandidateDisplay) -> Vec<(String, [f32; 16])> {
-    candidate_draws_with_shop(ShopOverlay {
+    candidate_draws_with_shop(candidate_overlay(display))
+}
+
+/// The shop showing `display` at update 4 (spin 0.01) on the 640x480 root.
+fn candidate_overlay(display: CandidateDisplay) -> ShopOverlay {
+    ShopOverlay {
         viewport: (640, 480),
         tv_root: ShopRoots::new((640, 480)).tv(4),
         balloon_root: ShopRoots::new((640, 480)).balloon(4),
@@ -240,7 +245,7 @@ fn candidate_draws(display: CandidateDisplay) -> Vec<(String, [f32; 16])> {
         spin: 0.01,
         tv_query: 4.0,
         animate_query: 4.0,
-    })
+    }
 }
 
 fn candidate_draws_with_shop(overlay: ShopOverlay) -> Vec<(String, [f32; 16])> {
@@ -282,6 +287,25 @@ fn check_item_in_tv(model: &'static str) {
 fn advertised_items_fit_inside_the_tv() {
     for model in ["LIGHTSABER", "DOOR"] {
         check_item_in_tv(model);
+    }
+}
+
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn the_backdrop_is_drawn_before_the_transparent_guard_of_the_fan_and_after_its_opaque_parts() {
+    let fan = store().load_model("SENPUKI").unwrap();
+    let guard: Vec<&str> = fan
+        .meshes
+        .iter()
+        .flat_map(|mesh| &mesh.submeshes)
+        .filter(|submesh| fan.materials[submesh.material_index].rgba[3] < 1.0)
+        .map(|submesh| fan.geometries[submesh.geometry_index].name.as_str())
+        .collect();
+    assert_eq!(guard.len(), 1, "{guard:?}");
+    let drawn = scene_overlay_draws(candidate_overlay(CandidateDisplay::Item("SENPUKI")));
+    let backdrop = drawn.iter().position(|(_, geometry, _)| geometry == "backPlaneShape_000").expect("the backdrop");
+    for (at, (_, geometry, _)) in drawn.iter().enumerate().filter(|(_, (asset, ..))| asset == "SENPUKI") {
+        assert_eq!(at > backdrop, geometry == guard[0], "{geometry} is draw {at}, the backdrop {backdrop}");
     }
 }
 

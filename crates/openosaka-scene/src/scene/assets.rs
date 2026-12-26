@@ -582,7 +582,7 @@ impl SceneAssets {
     /// `+0x60` of a material: the alpha flag of its bound texture (`00469cb0` copies texture `+0x44`, set once
     /// by `00468340` from the D3D format). D3DX picks an alpha format only for 32 bpp TGAs; `__NOTEX__` binds
     /// the 24 bpp whiteTex. Appearance textures swapped at runtime (texture04 skins/cloth) are all 24 bpp.
-    pub(super) fn material_texture_has_alpha(
+    pub(crate) fn material_texture_has_alpha(
         &self,
         asset_index: usize,
         material_index: usize,
