@@ -46,6 +46,7 @@
 - [Shaders](modding/Shaders.md)
 - [Secondary physics](modding/Secondary-Physics.md)
 - [Blender guide](modding/Blender-Guide.md)
+- [Replacing Osaka](modding/Replacing-Osaka.md)
 
 # Modding reference
 

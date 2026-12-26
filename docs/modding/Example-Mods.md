@@ -2,10 +2,11 @@
 
 Five small example mods show how a mod looks. Four of them install; `invalid` is refused by design. A test run from a
 repository checkout generates them. One of them, the text-only `material-tweak`, is transcribed below so you can copy it.
-[`tanuki-leaf`](#tanuki-leaf) is a whole behaviour, with its sources in the repository.
+[`tanuki-leaf`](#tanuki-leaf) is a whole behaviour and [`mannequin`](#mannequin) a whole body, both with their sources in the
+repository.
 
 An end-to-end test of the project generates the examples by code from your imported base content (no Blender
-involved). The binary files (GLB, PNG, WAV, zip) are not stored in the repository: the test writes them on demand.
+involved). The binary files of these five (GLB, PNG, WAV, zip) are not stored in the repository: the test writes them on demand.
 
 | Id | Files | What it shows |
 |---|---|---|
@@ -120,6 +121,33 @@ The `position` and `rotation` of the accessory were set by looking at it from fo
 
 ```sh
 openosaka debug preview --item tanukiLeaf --out preview
+```
+
+## `mannequin`
+
+A wooden artist's doll lives in the room instead of Osaka. [Replacing Osaka](Replacing-Osaka.md) explains the steps it
+follows. The folder is
+[`docs/modding/examples/mannequin`](https://github.com/ptkmtavares/openosaka/tree/main/docs/modding/examples/mannequin) in the
+repository, and the mod in it installs as it is:
+
+```sh
+cd docs/modding/examples/mannequin
+openosaka mod add mod
+```
+
+| File | What it shows |
+|---|---|
+| `fit.py` | Reads the joints of your imported `OSAKA.glb`, places every part by them and draws the faces. Python 3.11, no packages |
+| `mod/models/OSAKA.rig.toml` | Her hair hidden, four joints for a ponytail and the strand that lets it fall |
+| `mod/models/OSAKA.meshes.glb` | The doll, in place of the mesh of her body |
+| `mod/models/OSAKA.materials.toml` | The image or colour of each material; the face uses `OSAKA_FACE_1`, which the game swaps |
+| `mod/textures/` | The twelve faces and two images of wood |
+| `mod/rules/body.luau` | A body of its own, so none of the game's clothes shows, and two garments that fit it |
+
+The rig patch:
+
+```toml
+{{#include examples/mannequin/mod/models/OSAKA.rig.toml}}
 ```
 
 ## Other tests of the same file
