@@ -14,6 +14,7 @@ pub mod mods;
 pub mod native_save;
 pub mod patch;
 pub mod physics;
+pub mod places;
 mod rig;
 pub mod save;
 /// The WGSL fragment shaders of mods.
@@ -44,6 +45,7 @@ pub use model::{
     ShaderKind, SubmeshDef, TextureRecord, TransformNode,
 };
 pub use mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, MOD_API, ModRules, RuleFile};
+pub use places::{MAX_PLACES_BYTES, PLACES_FILE, Place, Places};
 pub use shader::{MAX_SHADER_BYTES, MAX_SHADERS, ModShader};
 pub use sound::{AudioError, Member};
 pub use store::{ContentStore, Origin};

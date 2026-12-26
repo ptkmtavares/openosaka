@@ -13,7 +13,6 @@ use crate::stage::{SourceFile, Touch};
 use crate::tables::{self, TableDefs};
 use crate::vm::ScriptError;
 use openosaka_content::ModRules;
-use std::borrow::Cow;
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -39,19 +38,11 @@ pub(crate) const BUILTIN_FILES: [(&str, &str); 14] = [
 /// How many of the [`BUILTIN_FILES`] declare the rules that carry Luau functions (gates, choices, scripts and commands).
 pub(crate) const FUNCTION_FILES: usize = 5;
 
-/// A file of a ruleset: the game's, which is static text, or a mod's.
-#[derive(Debug)]
-struct OwnedFile {
-    owner: Option<String>,
-    name: Cow<'static, str>,
-    source: Cow<'static, str>,
-}
-
 /// The rules of a session: the plain tables, and the files of the rules that carry Luau functions.
 #[derive(Debug)]
 pub struct Ruleset {
     tables: TableDefs,
-    files: Vec<OwnedFile>,
+    mods: Vec<ModRules>,
     touches: Vec<Touch>,
     /// The name and event of each reaction, which the assets of a decoration are checked against.
     pub(crate) reaction_events: Vec<(String, EventSelector)>,
@@ -107,11 +98,13 @@ impl std::error::Error for ModRulesError {
 
 static BUILTIN: LazyLock<Ruleset> = LazyLock::new(builtin);
 
-fn builtin_files() -> Vec<OwnedFile> {
-    BUILTIN_FILES
-        .iter()
-        .map(|&(name, source)| OwnedFile { owner: None, name: Cow::Borrowed(name), source: Cow::Borrowed(source) })
-        .collect()
+/// The files of the built-in rules, then those of `mods`, as the data stage runs them.
+fn sources(mods: &[ModRules]) -> Vec<SourceFile<'_>> {
+    let builtin = BUILTIN_FILES.iter().map(|&(name, source)| SourceFile::builtin(name, source));
+    let owned = mods.iter().flat_map(|owner| {
+        owner.files.iter().map(move |file| SourceFile { owner: Some(owner), name: &file.name, source: &file.source })
+    });
+    builtin.chain(owned).collect()
 }
 
 /// The ruleset [`assemble`] gives for no mod, at a fraction of its cost: the tables read nothing the files of
@@ -119,28 +112,18 @@ fn builtin_files() -> Vec<OwnedFile> {
 /// checks them. A test holds the two equal.
 #[expect(clippy::expect_used, reason = "the embedded files are checked by every run that reads them")]
 fn builtin() -> Ruleset {
-    let files = builtin_files();
-    let (tables, touches) = tables::load_files(&sources(&files[FUNCTION_FILES..])).expect("the built-in tables load");
+    let (tables, touches) = tables::load_files(&sources(&[])[FUNCTION_FILES..]).expect("the built-in tables load");
     tables.check_complete().expect("the built-in tables are complete");
-    Ruleset { tables, files, touches, reaction_events: Vec::new(), loop_sounds: Vec::new() }
+    Ruleset { tables, mods: Vec::new(), touches, reaction_events: Vec::new(), loop_sounds: Vec::new() }
 }
 
 /// The ruleset the built-in files and the files of `mods` declare, in that order, checked as a whole: the tables, and
 /// the rules that carry functions, which come with it.
 fn assemble(mods: &[ModRules]) -> Result<(Ruleset, Rules), ScriptError> {
-    let mut files = builtin_files();
-    for rules in mods {
-        for file in &rules.files {
-            files.push(OwnedFile {
-                owner: Some(rules.id.clone()),
-                name: Cow::Owned(file.name.clone()),
-                source: Cow::Owned(file.source.clone()),
-            });
-        }
-    }
-    let (tables, touches) = tables::load_files(&sources(&files))?;
+    let (tables, touches) = tables::load_files(&sources(mods))?;
     tables.check_complete()?;
-    let mut ruleset = Ruleset { tables, files, touches, reaction_events: Vec::new(), loop_sounds: Vec::new() };
+    let mut ruleset =
+        Ruleset { tables, mods: mods.to_vec(), touches, reaction_events: Vec::new(), loop_sounds: Vec::new() };
     // A mod that breaks the functions' references is refused before a world runs them.
     let rules = ruleset.rules()?;
     rules.check_gates_read_by_the_game()?;
@@ -195,13 +178,6 @@ fn check_fact_keys(rules: &Rules, mods: &[ModRules]) -> Result<(), ModRulesError
     Ok(())
 }
 
-fn sources(files: &[OwnedFile]) -> Vec<SourceFile<'_>> {
-    files
-        .iter()
-        .map(|file| SourceFile { owner: file.owner.as_deref(), name: &file.name, source: &file.source })
-        .collect()
-}
-
 impl Ruleset {
     /// The built-in rules, declared once per process.
     pub fn builtin() -> &'static Self {
@@ -231,7 +207,7 @@ impl Ruleset {
 
     /// The files of the rules, the built-in ones first, as the data stage runs them.
     pub(crate) fn sources(&self) -> Vec<SourceFile<'_>> {
-        sources(&self.files)
+        sources(&self.mods)
     }
 
     /// What the mods' files did to the store, in the order they ran.
@@ -242,7 +218,7 @@ impl Ruleset {
     /// A VM with the rules that carry Luau functions (gates, choices, replacements, scripts). Each world has its own: a
     /// VM stays on the thread that built it.
     pub fn rules(&self) -> Result<Rules, ScriptError> {
-        Rules::load_files(&sources(&self.files))
+        Rules::load_files(&self.sources())
     }
 }
 

@@ -2,7 +2,7 @@
 
 Read [Room decorations](../../../docs/modding/Mod-Layout.md#room-decorations) and [`Animations.md`](../../../docs/modding/Animations.md). Use the decoration template for a known-good source layout.
 
-- Put the TOML declaration in `decor/` and bind it to its paired private rigid model. Choose a room position in the
+- Put the TOML declaration in `decor/` and bind it to its paired private rigid model. Choose a room position (or a place of `places.toml`, `position = "<name>"`) in the
   game's coordinate system ([axes and furniture positions](../../../docs/modding/Room-and-Rig.md)). Add private clips, an ordered weighted list and a cycle duration only for an animated decoration.
 - To show it only at times (night, an owned item, a chance per hour), add a `decor_visibility` rule named `<mod>:<slug>` with a `when` over the facts. It draws nothing from the game: `f.draw` is fixed for the hour. Capture both states: `world_start` at an hour where it holds and one where it does not.
 - Keep the model and clips in the owner's namespace. Animation channels target the paired model's named transforms. A decoration is visual only; use [Items, shop and ending](items-shop-ending.md) for a purchasable object and [Secondary physics](physics.md) for the supported collider surface.

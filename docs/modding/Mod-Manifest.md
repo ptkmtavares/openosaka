@@ -45,6 +45,9 @@ it is not a range. Each ID may appear only once, and a pack cannot require itsel
 in the load order and keep it enabled and freshly built. A missing, stale, disabled, later or mismatched prerequisite
 causes the dependent pack to be skipped. OpenOsaka does not download or reorder dependencies.
 
+The rules of a pack can read what a prerequisite's rules export, with `require("foundation")`
+([Rules](Rules.md#code-shared-between-mods)).
+
 ## Documentation files at the root
 
 Files at the root of the mod whose name starts with `README`, `LICENSE` or `CREDITS`, or ends with `.md`, `.txt` or

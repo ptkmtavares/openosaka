@@ -950,6 +950,7 @@ mod tests {
         ModRules {
             id: id.to_owned(),
             files: vec![RuleFile { name: format!("{id}/rules.luau"), source: source.to_owned() }],
+            ..ModRules::default()
         }
     }
 

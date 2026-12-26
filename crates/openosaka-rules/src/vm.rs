@@ -1,7 +1,9 @@
 //! The sandboxed Luau VM of a world: its environments, its budgets and the error type of everything written in it.
 //!
 //! The game's files share one environment. The files of a mod share one of their own, which reads the globals of the
-//! game's files and keeps what the mod writes to itself, so a mod cannot change a function the game's rules call.
+//! game's files and keeps what the mod writes to itself, so a mod cannot change a function the game's rules call. A mod
+//! hands others what it puts in its table `exports`: `require("<mod>")` answers it, frozen, to a mod whose manifest
+//! requires that one. `places` holds the spots its `places.toml` names.
 //!
 //! The only library a file sees is a frozen copy of `math` (without `random`) and the few base functions that neither
 //! reach the host nor expose an address or an iteration order: no `string`, `table`, `utf8`, `pairs`, `tostring` or
@@ -13,6 +15,7 @@
 
 use mlua::chunk::ChunkMode;
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
+use openosaka_content::{ModRules, Places};
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
@@ -141,8 +144,52 @@ pub struct Vm {
     lua: Lua,
     env: Table,
     /// The environment of each mod whose files have run, by mod id.
-    mods: RefCell<Vec<(String, Table)>>,
+    mods: Rc<RefCell<Vec<(String, Table)>>>,
     budget: Rc<Budget>,
+}
+
+/// Freezes `table` and every table it holds, so that what a mod exports stays as it left it.
+fn freeze(table: &Table) -> mlua::Result<()> {
+    let mut open = vec![table.clone()];
+    while let Some(table) = open.pop() {
+        if table.is_readonly() {
+            continue;
+        }
+        table.set_readonly(true);
+        for pair in table.pairs::<Value, Value>() {
+            let (key, value) = pair?;
+            open.extend([key, value].into_iter().filter_map(|held| match held {
+                Value::Table(inner) => Some(inner),
+                _ => None,
+            }));
+        }
+    }
+    Ok(())
+}
+
+/// A frozen table that fails with `message` and the name on the read of a field it lacks.
+fn strict_table(lua: &Lua, table: Table, message: &'static str) -> mlua::Result<Table> {
+    let unknown = lua.create_function(move |_, (_table, name): (Value, String)| -> mlua::Result<()> {
+        Err(mlua::Error::runtime(format!("{message} `{name}`")))
+    })?;
+    let metatable = lua.create_table()?;
+    metatable.set("__index", unknown)?;
+    table.set_metatable(Some(metatable))?;
+    table.set_readonly(true);
+    Ok(table)
+}
+
+/// The table `places` of a mod.
+fn places_table(lua: &Lua, places: &Places) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    for (name, place) in places.iter() {
+        let spot = lua.create_table()?;
+        for (field, value) in place.fields() {
+            spot.set(field, value)?;
+        }
+        table.set(name, strict_table(lua, spot, "a place has x, y, z and heading, and no")?)?;
+    }
+    strict_table(lua, table, "places.toml names no place")
 }
 
 impl fmt::Debug for Vm {
@@ -169,7 +216,7 @@ impl Vm {
             Ok(VmState::Continue)
         });
         let env = Self::environment(&lua).map_err(setup)?;
-        Ok(Self { lua, env, mods: RefCell::new(Vec::new()), budget })
+        Ok(Self { lua, env, mods: Rc::default(), budget })
     }
 
     /// The environment of the rules: the allowed base functions, the frozen libraries and `f32`.
@@ -209,7 +256,7 @@ impl Vm {
     }
 
     /// Runs one file of the data stage: in the environment of the mod `owner`, or the game's when there is none.
-    pub fn run_file(&self, owner: Option<&str>, name: &str, source: &str) -> Result<(), ScriptError> {
+    pub fn run_file(&self, owner: Option<&ModRules>, name: &str, source: &str) -> Result<(), ScriptError> {
         let env = match owner {
             Some(owner) => self.environment_of(owner).map_err(|e| ScriptError::lua(name, e))?,
             None => self.env.clone(),
@@ -225,16 +272,40 @@ impl Vm {
     }
 
     /// The environment of the mod `owner`, made for its first file.
-    fn environment_of(&self, owner: &str) -> mlua::Result<Table> {
-        if let Some((_, env)) = self.mods.borrow().iter().find(|(id, _)| id == owner) {
+    fn environment_of(&self, owner: &ModRules) -> mlua::Result<Table> {
+        if let Some((_, env)) = self.mods.borrow().iter().find(|(id, _)| *id == owner.id) {
             return Ok(env.clone());
         }
         let env = self.lua.create_table()?;
+        env.set("places", places_table(&self.lua, &owner.places)?)?;
+        env.set("exports", self.lua.create_table()?)?;
+        env.set("require", self.require_for(owner)?)?;
         let metatable = self.lua.create_table()?;
         metatable.set("__index", self.env.clone())?;
         env.set_metatable(Some(metatable))?;
-        self.mods.borrow_mut().push((owner.to_owned(), env.clone()));
+        self.mods.borrow_mut().push((owner.id.clone(), env.clone()));
         Ok(env)
+    }
+
+    /// The function `require` of the mod `owner`. The mods it requires come before it, so their files have all run.
+    fn require_for(&self, owner: &ModRules) -> mlua::Result<Function> {
+        let mods = Rc::clone(&self.mods);
+        let (reader, allowed) = (owner.id.clone(), owner.requires.clone());
+        self.lua.create_function(move |_, wanted: String| {
+            if !allowed.contains(&wanted) {
+                return Err(mlua::Error::runtime(format!(
+                    "require(\"{wanted}\"): the mod.toml of `{reader}` does not require `{wanted}`: add `[[requires]]` \
+                     with `id = \"{wanted}\"`"
+                )));
+            }
+            let provider = mods.borrow().iter().find(|(id, _)| *id == wanted).map(|(_, env)| env.clone());
+            let exports = provider.map(|env| env.raw_get::<Value>("exports")).transpose()?;
+            let Some(Value::Table(exports)) = exports else {
+                return Err(mlua::Error::runtime(format!("require(\"{wanted}\"): the mod `{wanted}` exports nothing")));
+            };
+            freeze(&exports)?;
+            Ok(exports)
+        })
     }
 
     /// Gives the next call, or the data stage, its budget of interrupts.

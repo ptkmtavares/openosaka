@@ -13,17 +13,19 @@ use super::merged::{ends_with_ci, validate_models};
 use super::model_in::convert_bytes;
 use super::sound_in::convert_sound_bytes;
 use super::texture_in::convert_texture_bytes;
-use super::{order, reject, rules_in, shader_in, transaction};
+use super::{order, places_in, reject, rules_in, shader_in, transaction};
 use crate::anim::{PLAIN_NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::{ContentWriter, ImportError, Result, SourceFile};
 use openosaka_content::anim::decode_glb_anim;
 use openosaka_content::model::decode_glb_model;
 use openosaka_content::mods::{
-    MAX_DECORATION_BYTES, MAX_DECORATIONS, parse_decoration, validate_decoration_clip, validate_decoration_textures,
-    validate_rigid_model,
+    MAX_DECORATION_BYTES, MAX_DECORATIONS, ModManifest, parse_decoration, validate_decoration_clip,
+    validate_decoration_textures, validate_rigid_model,
 };
 use openosaka_content::patch::{MaterialPatch, RigPatch};
-use openosaka_content::{BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, SourceHash};
+use openosaka_content::{
+    BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, PLACES_FILE, Places, SourceHash,
+};
 use openosaka_core::fs::replace_dir;
 use openosaka_rules::{Assets, Ruleset};
 use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods};
@@ -75,6 +77,8 @@ pub(super) struct Context<'a> {
     rig_nodes: HashMap<String, u32>,
     /// What a converter found wrong in a file without refusing it, for the build's warnings.
     warnings: RefCell<Vec<String>>,
+    /// The spots the mod names.
+    places: Places,
 }
 
 impl<'a> Context<'a> {
@@ -88,6 +92,7 @@ impl<'a> Context<'a> {
             rig_joints: HashSet::new(),
             rig_nodes: HashMap::new(),
             warnings: RefCell::default(),
+            places: Places::default(),
         }
     }
 
@@ -295,7 +300,7 @@ fn route(rel: &str) -> Result<(&'static Route, String, String)> {
     let hint = rel.split_once('/').map_or("", |(dir, _)| dir);
     let unknown = || {
         reject(format!(
-            "{rel}: unrecognized file (accepted: {MANIFEST_FILE}, {}); {}",
+            "{rel}: unrecognized file (accepted: {MANIFEST_FILE}, {PLACES_FILE}, {}); {}",
             accepted(),
             conversion_hint(hint)
         ))
@@ -331,7 +336,9 @@ fn rule_file(input: Input) -> Result<Vec<Output>> {
     Ok(same(input, "luau"))
 }
 
-fn shader_file(input: Input) -> Result<Vec<Output>> {
+fn shader_file(mut input: Input) -> Result<Vec<Output>> {
+    let text = String::from_utf8(std::mem::take(&mut input.bytes)).map_err(|_| reject("not UTF-8"))?;
+    input.bytes = places_in::into_shader(text, &input.ctx.places).into_bytes();
     shader_in::check_text(&input.stem, &input.bytes)?;
     Ok(same(input, "wgsl"))
 }
@@ -572,7 +579,15 @@ pub(super) fn convert_to(
     // The declarations of a mod are checked against the built-in tables: the types of the plain tables are not open to
     // mods, so no earlier layer can have changed them.
     let tables = Tables::of(Ruleset::builtin());
-    write_layer(store, &opened, &tables, id, source, staging, &manifest_bytes)
+    write_layer(store, &opened, &tables, (&manifest, &manifest_bytes), source, staging)
+}
+
+/// `error` naming the file it is about.
+fn in_file(rel: &str, error: ImportError) -> ImportError {
+    match error {
+        ImportError::Mod(message) => ImportError::Mod(format!("{rel}: {message}")),
+        other => other,
+    }
 }
 
 /// Writes the whole layer into `staging`; nothing outside `staging` changes.
@@ -580,11 +595,11 @@ fn write_layer(
     store: &ContentStore,
     opened: &ContentStore,
     tables: &Tables<'_>,
-    id: &str,
+    (info, manifest): (&ModManifest, &[u8]),
     source: &mut ModSource,
     staging: &Path,
-    manifest: &[u8],
 ) -> Result<BuildReport> {
+    let id = info.id.as_str();
     /// Who made a resource of the layer.
     struct Taken {
         rel: String,
@@ -592,13 +607,16 @@ fn write_layer(
         digest: blake3::Hash,
     }
     let mut writer = ContentWriter::new(staging)?;
+    let (mut files, is_zip) = (source.files().to_vec(), source.is_zip());
     let mut ctx = Context::new(store, tables);
+    ctx.places = places_in::read(&files, source)?;
     let mut sources: Vec<SourceHash> = Vec::new();
     let mut outputs: Vec<(String, &'static str)> = Vec::new();
     let mut taken: HashMap<String, Taken> = HashMap::new();
-    let (mut files, is_zip) = (source.files().to_vec(), source.is_zip());
     let listed: HashSet<String> = files.iter().cloned().collect();
     let mut decorations = BTreeMap::new();
+    // The declarations of the decorations as the layer holds them.
+    let mut placed = HashMap::new();
     let mut model_paths = HashSet::new();
     let mut clip_models = HashMap::new();
     for rel in files.iter().filter(|rel| rel.starts_with("decor/")) {
@@ -615,8 +633,9 @@ fn write_layer(
         if bytes.len() > MAX_DECORATION_BYTES {
             return Err(reject(format!("{rel}: declaration exceeds {MAX_DECORATION_BYTES} bytes")));
         }
-        let text = std::str::from_utf8(&bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
-        let decor = parse_decoration(id, slug, text).map_err(|e| reject(format!("{rel}: {e}")))?;
+        let text = String::from_utf8(bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
+        let text = places_in::into_decoration(text, &ctx.places).map_err(|e| in_file(rel, e))?;
+        let decor = parse_decoration(id, slug, &text).map_err(|e| reject(format!("{rel}: {e}")))?;
         let model_stem = format!("models/{}", decor.model);
         let models: Vec<_> = files
             .iter()
@@ -640,6 +659,7 @@ fn write_layer(
             }
         }
         decorations.insert(slug.to_owned(), decor);
+        placed.insert(slug.to_owned(), text.into_bytes());
     }
     for rel in &files {
         for prefix in ["models/openosaka-mod/", "anims/openosaka-mod/", "textures/openosaka-mod/"] {
@@ -665,7 +685,7 @@ fn write_layer(
         }
     }
     shader_in::check_names(id, &files)?;
-    let ruleset = rules_in::check(id, &files, source, store, opened)?;
+    let ruleset = rules_in::check(rules_in::unread(info, ctx.places.clone()), &files, source, store, opened)?;
     // The nodes a rig patch adds are known before a model or a clip that names them is converted. A patch that does not
     // read is left to the main loop, which reports it against the file.
     for rel in &files {
@@ -710,6 +730,12 @@ fn write_layer(
         if rel == MANIFEST_FILE || is_documentation(rel) {
             continue;
         }
+        if rel == PLACES_FILE {
+            let logical = format!("places/{id}");
+            writer.put(&logical, "toml", &bytes)?;
+            outputs.push((logical, "toml"));
+            continue;
+        }
         let (route, stem, ext) = route(rel)?;
         // A file written again since the early read is converted again: the layer must match the hash recorded for it.
         let produced = if let Some((.., produced)) =
@@ -736,16 +762,14 @@ fn write_layer(
             let clip = decode_glb_anim(&group, &converted).map_err(content_error)?;
             validate_decoration_clip(&model, &clip).map_err(|e| reject(format!("{rel}: target {model_name}: {e}")))?;
             vec![Output { logical: format!("anims/{group}"), ext: "glb", bytes: converted, derived: false }]
-        } else if matches!(route.dir, "decor" | rules_in::DIR) {
-            let ext = if route.dir == rules_in::DIR { "luau" } else { "toml" };
-            vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext, bytes, derived: false }]
+        } else if route.dir == rules_in::DIR {
+            vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext: "luau", bytes, derived: false }]
+        } else if route.dir == "decor" {
+            let bytes = placed.remove(&stem).unwrap_or(bytes);
+            vec![Output { logical: format!("{}/{id}/{stem}", route.dir), ext: "toml", bytes, derived: false }]
         } else {
-            (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside }).map_err(
-                |e| match e {
-                    ImportError::Mod(message) => ImportError::Mod(format!("{rel}: {message}")),
-                    other => other,
-                },
-            )?
+            (route.convert)(Input { dir: route.dir, stem, ext, bytes, ctx: &ctx, files: &beside })
+                .map_err(|e| in_file(rel, e))?
         };
         for output in produced {
             let digest = blake3::hash(&output.bytes);

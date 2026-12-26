@@ -8,6 +8,7 @@ use crate::mods::{MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, RuleFile};
 use crate::patch::{
     MaterialPatch, PATCH_SUFFIXES, RigPatch, apply_material_patches, apply_mesh_patch, apply_rig_patch,
 };
+use crate::places::{MAX_PLACES_BYTES, Places};
 use crate::shader::{MAX_SHADER_BYTES, MAX_SHADERS, ModShader, check_shader_source, is_shader_name};
 use crate::{ClipGroup, ClipMask, ContentError, CursorImage, DecodedTexture, Member, ModInfo, ModelAsset, Result};
 use serde::Deserialize;
@@ -363,8 +364,8 @@ impl ContentStore {
         &self.shaders
     }
 
-    /// A digest of the applied mods' rule files (their owners, names and text, in order), `None` when no applied mod has
-    /// rules. Two sessions with the same digest ran the same rules.
+    /// A digest of the applied mods' rule files (their owners, names and text, in order) and of the places they read,
+    /// `None` when no applied mod has rules. Two sessions with the same digest ran the same rules.
     pub fn rules_fingerprint(&self) -> Option<String> {
         if self.rules.is_empty() {
             return None;
@@ -379,6 +380,12 @@ impl ContentStore {
             for file in &rules.files {
                 field(&file.name);
                 field(&file.source);
+            }
+            for (name, place) in rules.places.iter() {
+                field(name);
+                for (_, value) in place.fields() {
+                    field(&value.to_string());
+                }
             }
         }
         Some(hasher.finalize().to_hex().to_string())
@@ -749,7 +756,7 @@ fn load_layer(mods_dir: &Path, id: &str, admitted: &[ModInfo]) -> std::result::R
         Err(e) => return Err(format!("source unreadable: {e}")),
     }
     let decorations = read_decorations(&built, id, &manifest)?;
-    let rules = read_rules(&built, id, &manifest)?;
+    let rules = read_rules(&built, &info, &manifest)?;
     let shaders = read_shaders(&built, id, &manifest)?;
     Ok(LoadedLayer {
         info: ModInfo { id: info.id, name: info.name, version: info.version, root: built },
@@ -835,8 +842,13 @@ fn read_decorations(
     Ok(result)
 }
 
-/// The rule files of the layer `id`, in the lexicographic order of their names; `None` for a layer without any.
-fn read_rules(root: &Path, id: &str, manifest: &LayerManifest) -> std::result::Result<Option<ModRules>, String> {
+/// The rule files of the layer of `info`, in the lexicographic order of their names; `None` for a layer without any.
+fn read_rules(
+    root: &Path,
+    info: &ModManifest,
+    manifest: &LayerManifest,
+) -> std::result::Result<Option<ModRules>, String> {
+    let id = info.id.as_str();
     let declarations = declarations(manifest, "rules", "luau", id, MAX_RULE_FILES)?;
     if declarations.is_empty() {
         return Ok(None);
@@ -850,7 +862,14 @@ fn read_rules(root: &Path, id: &str, manifest: &LayerManifest) -> std::result::R
         }
         files.push(RuleFile { name: format!("{id}/{slug}.luau"), source });
     }
-    Ok(Some(ModRules { id: id.to_owned(), files }))
+    let places = manifest.resources.iter().find(|resource| resource.logical == format!("places/{id}"));
+    let places = match places {
+        Some(resource) => Places::parse(&read_declaration(root, &resource.file, MAX_PLACES_BYTES)?)
+            .map_err(|e| format!("{}: {e}", resource.file))?,
+        None => Places::default(),
+    };
+    let requires = info.requires.iter().map(|requirement| requirement.id.clone()).collect();
+    Ok(Some(ModRules { id: id.to_owned(), requires, places, files }))
 }
 
 /// The shaders of the layer `id` (`shaders/<id>--<slug>`), sorted by name.

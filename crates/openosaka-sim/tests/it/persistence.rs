@@ -104,6 +104,7 @@ fn coupon_rules() -> openosaka_rules::Ruleset {
             name: "coupons/items.luau".to_owned(),
             source: r#"data:extend { { type = "item", name = "coupon", class = "room", price = 40 } }"#.to_owned(),
         }],
+        ..openosaka_content::ModRules::default()
     };
     openosaka_rules::Ruleset::with_mods(&[rules]).expect("the rules load")
 }

@@ -9,6 +9,7 @@ so `Textures/` is refused: it is not the same as `textures/`.
 ```text
 my-mod/
   mod.toml                      required, see Mod-Manifest
+  places.toml                   optional, the spots of the room the mod names
   README.md  LICENSE  ...       optional documentation at the root, ignored
   models/                       models and their rig, mesh and material patches
   anims/                        animation clips
@@ -96,11 +97,38 @@ After `mod add`, `openosaka mod list` prints `(replaces base)` next to each reso
 already has. If a resource you meant to replace is not marked, you probably misspelled its name; it was added as a new
 resource that nothing uses.
 
+## Places
+
+A spot that rules, clips, decorations and shaders share is written once, in `places.toml` at the root of the mod:
+
+```toml
+[tree]
+position = [-350, 0, 190]
+heading = 60
+
+[door]
+position = [130, 0, -330]
+```
+
+`position` is `x`, `y` and `z` in [room units](Room-and-Rig.md#the-floor), the floor being `y` 0. `heading` is optional:
+the way something there faces, in degrees, 0 looking along `z` and 90 along `x`. A name has up to 32 lowercase letters,
+digits and `_`, a letter first, and a mod has at most 128 places.
+
+| Where | How the place `tree` is written |
+|---|---|
+| [Rules](Rules.md#places) | `places.tree.x`, `.y`, `.z`, `.heading` |
+| [Clip JSON](Animations.md#editing-a-clip-as-json) | `"tree.x"` for a number, `"tree"` for a key of `root` |
+| `decor/<slug>.toml` | `position = "tree"` |
+| [Shaders](Shaders.md#the-file) | `place_tree`, a `vec3<f32>` |
+
+`mod build` puts the numbers in the clips, decorations and shaders, so build the mod again after you move a place.
+
 ## Room decorations
 
 Create a starter with `openosaka mod init my-mod ./my-mod --template decor`. A declaration at `decor/<slug>.toml`
 places its paired full model at `models/openosaka-mod/<id>/decor/<slug>.glb` or `.gltf`. Its required
-`position = [x, y, z]` uses room/world units, with each finite coordinate in `-10000..=10000`.
+`position = [x, y, z]` uses room/world units, with each finite coordinate in `-10000..=10000`; `position = "tree"` is
+the spot `tree` of the mod's [`places.toml`](#places).
 
 For an animated decoration, add `cycle_ticks = 120` and one to sixteen ordered `[[animations]]` entries, each with
 `clip = "<slug>"` and `weight = <1..=1000>`. A clip lives at

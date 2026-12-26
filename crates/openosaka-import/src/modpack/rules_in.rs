@@ -6,8 +6,10 @@ use super::lint::ProvidedModels;
 use super::reject;
 use crate::Result;
 use openosaka_content::contract::validate_shop_model;
-use openosaka_content::mods::{RoomDecoration, validate_prop_model, validate_rigid_model};
-use openosaka_content::{ClipGroup, Member, anim::decode_glb_anim, model::decode_glb_model, sound::decode_opus_sound};
+use openosaka_content::mods::{ModManifest, RoomDecoration, validate_prop_model, validate_rigid_model};
+use openosaka_content::{
+    ClipGroup, Member, Places, anim::decode_glb_anim, model::decode_glb_model, sound::decode_opus_sound,
+};
 use openosaka_content::{
     ContentStore, MAX_RULE_FILE_BYTES, MAX_RULE_FILES, ModRules, ModelAsset, RuleFile, is_valid_slug,
 };
@@ -19,16 +21,22 @@ use std::path::Path;
 /// The directory of a mod's rule files.
 pub(super) const DIR: &str = "rules";
 
+/// The rules of the mod of `manifest`, before its files are read.
+pub(super) fn unread(manifest: &ModManifest, places: Places) -> ModRules {
+    let requires = manifest.requires.iter().map(|requirement| requirement.id.clone()).collect();
+    ModRules { id: manifest.id.clone(), requires, places, files: Vec::new() }
+}
+
 /// Checks the files of `files` under `rules/`, if any, and that the rules still load with them: the built-in rules,
-/// then the rule files of the layers `store` holds (the ones before this mod in the order), then this mod's.
+/// then the rule files of the layers `store` holds (the ones before this mod in the order), then this mod's, which
+/// `mine` holds without its files.
 pub(super) fn check(
-    id: &str,
+    mut mine: ModRules,
     files: &[String],
     source: &mut ModSource,
     store: &ContentStore,
     opened: &ContentStore,
 ) -> Result<Option<Ruleset>> {
-    let mut mine = ModRules { id: id.to_owned(), files: Vec::new() };
     let mut listed: Vec<(&str, &str)> = Vec::new();
     for rel in files {
         let Some(rest) = rel.strip_prefix("rules/") else { continue };
@@ -54,7 +62,7 @@ pub(super) fn check(
             return Err(reject(format!("{rel}: a rule file may have at most {MAX_RULE_FILE_BYTES} bytes")));
         }
         let text = String::from_utf8(bytes).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
-        mine.files.push(RuleFile { name: format!("{id}/{slug}.luau"), source: text });
+        mine.files.push(RuleFile { name: format!("{}/{slug}.luau", mine.id), source: text });
     }
     let mut chain = store.mod_rules().to_vec();
     // The store was resolved before the build, so its rules and assets describe the same admitted layers.

@@ -26,6 +26,7 @@ mod list;
 mod merged;
 mod model_in;
 mod order;
+mod places_in;
 mod profile;
 mod rules_in;
 mod shader_in;

@@ -287,7 +287,8 @@ mod tests {
     /// The built-in rules followed by one mod's rule file.
     fn modded(source: &str) -> Ruleset {
         let file = RuleFile { name: "doll/rules.luau".to_owned(), source: source.to_owned() };
-        Ruleset::with_mods(&[ModRules { id: "doll".to_owned(), files: vec![file] }]).expect("the rules load")
+        Ruleset::with_mods(&[ModRules { id: "doll".to_owned(), files: vec![file], ..ModRules::default() }])
+            .expect("the rules load")
     }
 
     /// A body mod that takes `clothDefault` and `clothPink`.

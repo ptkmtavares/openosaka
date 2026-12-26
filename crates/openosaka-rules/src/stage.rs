@@ -18,6 +18,7 @@ use crate::read::{only_fields, required_text, tables, text};
 use crate::registry;
 use crate::vm::{ScriptError, Vm};
 use mlua::{Table, Value};
+use openosaka_content::ModRules;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -27,7 +28,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy)]
 pub struct SourceFile<'a> {
     /// The mod that owns the file, `None` for the game's own rules. A mod may only touch the types that are open to mods.
-    pub owner: Option<&'a str>,
+    pub owner: Option<&'a ModRules>,
     /// The name errors give the file.
     pub name: &'a str,
     /// The Luau text.
@@ -447,7 +448,7 @@ impl DataStage {
             {
                 let mut store = self.store.borrow_mut();
                 store.file = Rc::from(file.name);
-                store.owner = file.owner.map(Rc::from);
+                store.owner = file.owner.map(|owner| Rc::from(owner.id.as_str()));
             }
             vm.run_file(file.owner, file.name, file.source)?;
         }

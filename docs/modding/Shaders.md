@@ -44,6 +44,9 @@ struct Effect {
 | `time` | Seconds of game time | The same |
 | `fade` | 1 | How far the effect has eased in, 0 to 1 |
 
+A spot of the mod's [`places.toml`](Mod-Layout.md#places) is the constant `place_<name>`, a `vec3<f32>`:
+`distance(in.position, place_tree)`.
+
 Colours are the values the display shows, from 0 to 1, with no conversion to linear light. The function returns the
 colour of the pixel.
 

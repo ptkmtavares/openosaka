@@ -473,6 +473,12 @@ pub fn luau_definitions() -> String {
     let _ = writeln!(out, "declare gates: {{ [string]: number }}");
     let _ = writeln!(out, "-- `x` rounded to a 32-bit float.");
     let _ = writeln!(out, "declare function f32(x: number): number");
+    let _ = writeln!(out, "-- The spots of the mod's `places.toml` by name. Reading one it does not name is an error.");
+    let _ = writeln!(out, "declare places: {{ [string]: {{ x: number, y: number, z: number, heading: number }} }}");
+    let _ = writeln!(out, "-- What the mod gives the mods that require it.");
+    let _ = writeln!(out, "declare exports: {{ [any]: any }}");
+    let _ = writeln!(out, "-- The `exports` of the mod `id`, which the manifest requires; they cannot be changed.");
+    let _ = writeln!(out, "declare function require(id: string): any");
     for member in HELPERS {
         let arguments = member.luau.trim_end_matches(" -> ()");
         let _ = writeln!(out, "-- {}\ndeclare function {}{arguments}: ()", member.doc, member.name);

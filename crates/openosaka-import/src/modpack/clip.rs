@@ -14,7 +14,7 @@
 use super::anim_in::{Track, exact_glb, keyed_segments};
 use super::build::Context;
 use super::install::{LIMITS, ModSource};
-use super::{lint, reject, rules_in};
+use super::{lint, places_in, reject, rules_in};
 use crate::Result;
 use crate::anim::{PLAIN_NODE_TARGET, ROTATION_FIRST, SKIN_JOINT_TARGET};
 use openosaka_content::anim::{ClipGroup, ScalarTrack, TargetKind, decode_glb_anim};
@@ -120,7 +120,8 @@ fn project_nodes(content_dir: &Path, mods_dir: &Path, project: &Path) -> Result<
     let store = resolution.content(&others);
     let files = source.files().to_vec();
     let ProjectNodes { mut names, mut joints } = ProjectNodes::default();
-    if let Some(rules) = rules_in::check(&manifest.id, &files, &mut source, store, store)? {
+    let places = places_in::read(&files, &mut source)?;
+    if let Some(rules) = rules_in::check(rules_in::unread(&manifest, places), &files, &mut source, store, store)? {
         names.extend(rules.tables().catalog.props.iter().map(|prop| prop.element.clone()));
     }
     for rel in &files {

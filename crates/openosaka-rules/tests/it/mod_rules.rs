@@ -12,6 +12,7 @@ fn mod_rules(id: &str, files: &[(&str, &str)]) -> ModRules {
             .iter()
             .map(|(name, source)| RuleFile { name: format!("{id}/{name}.luau"), source: (*source).to_owned() })
             .collect(),
+        ..ModRules::default()
     }
 }
 
@@ -775,5 +776,65 @@ fn a_mod_cannot_break_what_the_scene_needs_of_its_catalogs() {
         let error = refusal(&[mod_rules("bad", &[("bad", &source)])]);
         assert_eq!(error.mod_id(), Some("bad"), "{source}: {error}");
         assert!(error.to_string().contains(named), "{source}: {error}");
+    }
+}
+
+/// A mod reads what another exports only when its manifest requires that one, and cannot change it.
+#[test]
+fn a_mod_reads_the_exports_of_a_mod_it_requires() {
+    let library = mod_rules(
+        "library",
+        &[(
+            "a",
+            r#"
+            local made = 0
+            function exports.pose(name, group)
+              made += 1
+              data:extend { { type = "action", name = name, kind = "clip", group = group, zero_root = false } }
+              return made
+            end
+            exports.spots = { near = { 1, 2 } }"#,
+        )],
+    );
+    let load = |requires: &[&str], source: &str| {
+        let reader = ModRules {
+            requires: requires.iter().map(|&id| id.to_owned()).collect(),
+            ..mod_rules("reader", &[("a", source)])
+        };
+        Ruleset::with_mods(&[library.clone(), reader])
+    };
+    let used = r#"local library = require("library")
+        library.pose("reader:wave", "osakaStand01")
+        assert(library.spots.near[2] == 2)"#;
+    let ruleset = load(&["library"], used).expect("the exports are read");
+    assert!(ruleset.tables().actions.iter().any(|action| action.name == "reader:wave"));
+    for (requires, source, expected) in [
+        (&[][..], used, "does not require `library`"),
+        (&["library"], r#"require("library").pose = nil"#, "readonly"),
+        (&["library"], r#"require("library").spots.near[1] = 5"#, "readonly"),
+        (&["library", "absent"], r#"require("absent")"#, "exports nothing"),
+        (&["library"], r#"require("library").pose("library:wave", "osakaStand01")"#, "reader:<slug>"),
+    ] {
+        let error = load(requires, source).expect_err(source);
+        assert_eq!(error.mod_id(), Some("reader"), "{source}");
+        assert!(error.to_string().contains(expected), "{source}: {error}");
+    }
+}
+
+/// The table `places` holds the spots of the mod's `places.toml`, and a name it lacks is an error.
+#[test]
+fn the_rules_read_the_places_of_their_mod() {
+    let load = |source: &str| {
+        let places = openosaka_content::Places::parse("[tree]\nposition = [-350, 0, 190]\nheading = 60").unwrap();
+        Ruleset::with_mods(&[ModRules { places, ..mod_rules("grove", &[("a", source)]) }])
+    };
+    load("local p = places.tree assert(p.x == -350 and p.y == 0 and p.z == 190 and p.heading == 60)").unwrap();
+    for (source, expected) in [
+        ("local p = places.bush", "names no place `bush`"),
+        ("local p = places.tree.w", "no `w`"),
+        ("places.tree.x = 1", "readonly"),
+    ] {
+        let error = load(source).expect_err(source).to_string();
+        assert!(error.contains(expected), "{source}: {error}");
     }
 }

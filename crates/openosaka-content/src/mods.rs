@@ -1,7 +1,7 @@
 //! Shared, versioned contracts for mod manifests and room decorations.
 use crate::anim::{NODE_TARGET, SKIN_JOINT_TARGET};
 use crate::model::NO_TEXTURE;
-use crate::{ClipGroup, ContentError, ModInfo, ModelAsset, Result, ShaderKind, TargetKind, is_valid_slug};
+use crate::{ClipGroup, ContentError, ModInfo, ModelAsset, Places, Result, ShaderKind, TargetKind, is_valid_slug};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::num::{NonZeroU16, NonZeroU32};
@@ -176,11 +176,15 @@ pub struct RuleFile {
     pub source: String,
 }
 
-/// The rule files of one mod, in the order they run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The rule files of one mod, in the order they run, and what else of the mod they read.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModRules {
     /// The mod that owns the files.
     pub id: String,
+    /// The mods its manifest requires, whose exports the files may read.
+    pub requires: Vec<String>,
+    /// The spots the mod names.
+    pub places: Places,
     /// The files, in lexicographic order of their names.
     pub files: Vec<RuleFile>,
 }

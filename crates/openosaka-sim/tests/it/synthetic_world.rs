@@ -65,6 +65,7 @@ fn decoration_conditions_follow_the_facts_without_drawing() {
     let mods = [ModRules {
         id: "seasons".to_owned(),
         files: vec![RuleFile { name: "seasons/decor.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -94,6 +95,7 @@ fn every_decoration_condition_has_its_own_draw_streams() {
     let mods = [ModRules {
         id: "many".to_owned(),
         files: vec![RuleFile { name: "many/decor.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -133,6 +135,7 @@ fn the_rules_read_the_calendar_date_of_the_session() {
     let mods = [ModRules {
         id: "season".to_owned(),
         files: vec![RuleFile { name: "season/decor.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -162,6 +165,7 @@ fn a_reaction_is_queued_when_the_queue_drains_and_survives_a_routine_image() {
     let mods = [ModRules {
         id: "hats".to_owned(),
         files: vec![RuleFile { name: "hats/react.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -211,6 +215,7 @@ fn what_she_owes_waits_for_the_observed_session() {
     let mods = [ModRules {
         id: "owed".to_owned(),
         files: vec![RuleFile { name: "owed/gift.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -257,6 +262,7 @@ fn a_script_wears_and_takes_off_a_set() {
     let mods = [ModRules {
         id: "dress".to_owned(),
         files: vec![RuleFile { name: "dress/sets.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -302,6 +308,7 @@ fn a_mods_walk_goes_around_and_its_wrapper_can_start_where_she_stands() {
     let mods = [ModRules {
         id: "tako".to_owned(),
         files: vec![RuleFile { name: "tako/stroll.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -339,6 +346,7 @@ fn a_script_shows_and_hides_a_prop() {
     let mods = [ModRules {
         id: "tako".to_owned(),
         files: vec![RuleFile { name: "tako/pick.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -379,6 +387,7 @@ fn a_marker_script_cue_takes_effect_on_its_frame() {
     let mods = [ModRules {
         id: "tako".to_owned(),
         files: vec![RuleFile { name: "tako/beat.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -406,6 +415,7 @@ fn a_speech_balloon_lasts_its_time_and_survives_a_routine_image() {
     let mods = [ModRules {
         id: "tako".to_owned(),
         files: vec![RuleFile { name: "tako/talk.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -443,6 +453,7 @@ fn a_room_light_lasts_its_time_and_refuses_values_out_of_range() {
     let mods = [ModRules {
         id: "tako".to_owned(),
         files: vec![RuleFile { name: "tako/dim.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -487,6 +498,7 @@ fn a_screen_effect_lasts_its_time_and_refuses_what_it_does_not_know() {
     let mods = [ModRules {
         id: "tako".to_owned(),
         files: vec![RuleFile { name: "tako/show.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -885,6 +897,7 @@ fn a_routine_image_keeps_the_counters_a_wakeup_reset() {
     let mods = [ModRules {
         id: "nap".to_owned(),
         files: vec![RuleFile { name: "nap/count.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };
@@ -927,6 +940,7 @@ fn counters_are_kept_by_the_save_and_reset_as_declared() {
     let mods = [ModRules {
         id: "tea".to_owned(),
         files: vec![RuleFile { name: "tea/tea.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
     }];
     let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
     let world = World { tables: Tables::of(&ruleset), ..World::new() };

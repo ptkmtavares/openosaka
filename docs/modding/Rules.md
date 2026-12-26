@@ -737,6 +737,49 @@ Rule files run in a sandbox. They see `math` (without `random`), `assert`, `erro
 access to files, the clock or the network. All chance comes from `f.draw`, `a.draw`, `a.rand` and `a.rolled`, so the same
 seed and the same rules give the same world. A rule function must not keep state in a variable of its file.
 
+### Places
+
+`places` holds the spots the mod names in its [`places.toml`](Mod-Layout.md#places), each with its `x`, `y`, `z` and
+`heading`:
+
+```lua
+data:extend {
+  { type = "script", name = "my-mod:visit", run = function(a)
+    a.walk(places.tree.x + 60, places.tree.z, "both")
+    a.emit("stand", "2000t", "toward", places.tree.x, places.tree.z)
+  end },
+}
+```
+
+A name the file does not have is an error.
+
+### Code shared between mods
+
+A mod gives others what it puts in the table `exports`, in any of its files:
+
+```lua
+-- library/rules/poses.luau
+function exports.gesture(name, group)
+  data:extend { { type = "action", name = name, kind = "clip", group = group, zero_root = false } }
+end
+exports.colours = { night = { 0.2, 0.2, 0.4 } }
+```
+
+`require` answers that table to a mod whose `mod.toml` lists the first one under
+[`[[requires]]`](Mod-Manifest.md#dependencies):
+
+```lua
+-- my-mod/rules/dance.luau
+local library = require("library")
+library.gesture("my-mod:wave", "my-mod--wave")
+```
+
+- What `require` answers cannot be changed, and it has everything the other mod's files put there.
+- A function runs with the globals and the `places` of the mod that wrote it, on behalf of the one that calls it: what it
+  declares belongs to the caller and takes the caller's names, and an error in it names the caller.
+- The other mod must be installed and before this one in the load order, as for any prerequisite. Its author keeps the
+  names and meanings of the exports from one version to the next, or changes the version that `[[requires]]` states.
+
 The name a mod's script gives `a.emit`, `a.cue`, `a.at_origin` or `a.rolled` is an action of the game or of a mod, or one
 of the game's own commands, `face` and `blend`. Any other name is an error of the script.
 [Commands](Rules-Reference.md#commands) lists every one with the parameters it reads, as in `a.emit("blend", 0, 30)`.

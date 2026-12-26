@@ -1,5 +1,6 @@
 //! The run stage of the Luau rules, with rules written for the test: what a call may spend and change, and what a pick or
 //! a script does with the facts and the actor. What the data stage refuses is tested in `openosaka-rules`.
+use openosaka_content::ModRules;
 use openosaka_rules::ScriptError;
 use openosaka_rules::stage::SourceFile;
 use openosaka_sim::Rng;
@@ -107,6 +108,11 @@ fn run_script(body: &str) -> Result<Vec<Command>, ExpansionError> {
     expand_script("probe", &actor(&rules), &mut Rng::new(1))
 }
 
+/// A mod without places that requires no other.
+fn owner(id: &str) -> ModRules {
+    ModRules { id: id.to_owned(), ..ModRules::default() }
+}
+
 /// The rules with a mod whose script `tuner:run` runs `script` and whose choice `tuner:probe` asks `when` and `weight`,
 /// and what running both reports: the mod to blame and the message.
 fn failures_of(script: &str, when: &str, weight: &str) -> Vec<(Option<String>, String)> {
@@ -122,7 +128,7 @@ fn failures_of(script: &str, when: &str, weight: &str) -> Vec<(Option<String>, S
             r#"data:extend { { type = "command", name = "wait" }, { type = "command", name = "face" },
                               { type = "command", name = "stand" }, { type = "command", name = "blend" } }"#,
         ),
-        SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source: &source },
+        SourceFile { owner: Some(&owner("tuner")), name: "tuner/a.luau", source: &source },
     ];
     let rules = Rules::load_files(&files).expect("the rules load");
     // `stand` is a clip of 200 frames.
@@ -191,7 +197,7 @@ data:extend { { type = "script", name = "stock", run = function(a) end } }"#;
         let files = [
             SourceFile::builtin("required.luau", REQUIRED),
             SourceFile::builtin("helper.luau", HELPER),
-            SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source },
+            SourceFile { owner: Some(&owner("tuner")), name: "tuner/a.luau", source },
         ];
         let rules = Rules::load_files(&files).expect("the rules load");
         let error = run(&rules).unwrap_or_else(|| panic!("{source}: no failure"));
@@ -228,7 +234,7 @@ data:extend {
         let files = [
             SourceFile::builtin("required.luau", REQUIRED),
             SourceFile::builtin("game.luau", GAME),
-            SourceFile { owner: Some("tuner"), name: "tuner/a.luau", source: &source },
+            SourceFile { owner: Some(&owner("tuner")), name: "tuner/a.luau", source: &source },
         ];
         let rules = Rules::load_files(&files).expect("the rules load");
         expand_script("tuner:run", &actor(&rules), &mut Rng::new(1))
@@ -252,8 +258,9 @@ data:extend {
   { type = "script", name = "stock", run = function(a) helper(a) end },
 }
 "#;
+    let owners = ["one", "two"].map(owner);
     let owned = |name: &'static str, source: &'static str| {
-        let owner = name.split_once('/').map(|(owner, _)| owner);
+        let owner = owners.iter().find(|owner| name.starts_with(&owner.id));
         SourceFile { owner, name, source }
     };
     let rules = Rules::load_files(&[
