@@ -3,6 +3,7 @@
 //! The game interpolates a curve linearly, so an eased passage is cut into segments that stay within a tolerance of the
 //! ease at every whole frame, which is where the game samples a clip.
 
+use crate::modpack::anim_in::MAX_SEGMENTS;
 use openosaka_content::Places;
 use openosaka_content::anim::TargetKind;
 use serde_json::Value;
@@ -164,7 +165,8 @@ pub(super) fn lower(keys: &[Key<f64>], tolerance: f64) -> Keys {
             // A chord over `h` of the passage is off by at most `bend * h^2 / 8` of the change.
             let step = (span * (8.0 * tolerance / (delta.abs() * to.ease.bend())).sqrt()).floor().max(1.0);
             let mut n = 1.0;
-            while step * n < span {
+            // A curve past the limit is refused when its segments are made, so the rest of it is not worth its memory.
+            while step * n < span && out.len() <= MAX_SEGMENTS + 1 {
                 let after = step * n;
                 out.push((from.frame + after, from.value + delta * to.ease.at(after / span)));
                 n += 1.0;
@@ -217,6 +219,13 @@ mod tests {
 
     fn key(frame: f64, value: f64, ease: Ease) -> Key<f64> {
         Key { frame, value, ease }
+    }
+
+    /// A clip of a hundred million frames is refused for its length, not after a key for each of them.
+    #[test]
+    fn an_endless_eased_passage_stops_past_the_limit() {
+        let keys = lower(&[key(0.0, 0.0, Ease::Linear), key(1e8, 1e30, Ease::Smooth)], 0.2);
+        assert!((MAX_SEGMENTS + 2..MAX_SEGMENTS + 10).contains(&keys.len()), "{}", keys.len());
     }
 
     #[test]

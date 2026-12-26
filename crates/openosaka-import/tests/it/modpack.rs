@@ -628,7 +628,9 @@ fn build_groups_what_several_files_share_and_tells_what_a_clip_does_wrong() {
     actor_base(&scratch);
     let mut model = crate::support::mod_models::prop();
     let mesh = model.node(serde_json::json!({ "name": "bareMesh", "mesh": 0 }));
-    let cup = model.node(serde_json::json!({ "name": "cup", "children": [mesh] }));
+    // Named like a joint of hers, which the clip that turns it moves.
+    let joint = model.node(serde_json::json!({ "name": "DynamicsBone", "mesh": 0 }));
+    let cup = model.node(serde_json::json!({ "name": "cup", "children": [mesh, joint] }));
     model.roots.push(cup);
     let moves = |from: f32, to: f32| trans("cup", &[0.0, 1.0], &[[from, 0.0, 0.0], [to, 0.0, 0.0]]);
     let source = scratch.root.join("source");
@@ -641,6 +643,7 @@ fn build_groups_what_several_files_share_and_tells_what_a_clip_does_wrong() {
             ("anims/source--leaves.glb", &doc(&[moves(5.0, 200.0)]).glb()),
             ("anims/source--goes-on.glb", &doc(&[moves(210.0, 300.0)]).glb()),
             ("anims/source--mesh.glb", &doc(&[trans("bareMesh", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]])]).glb()),
+            ("anims/source--sway.glb", &doc(&[trans("DynamicsBone", &[0.0, 1.0], &[[0.0; 3], [1.0; 3]])]).glb()),
             ("textures/unrelated-one.ktx2", &synthetic_texture()),
             ("textures/another-image.ktx2", &synthetic_texture()),
             (
@@ -659,7 +662,8 @@ fn build_groups_what_several_files_share_and_tells_what_a_clip_does_wrong() {
     };
     assert!(with("new textures").contains("`textures/another-image`, `textures/unrelated-one`"));
     assert!(with("new clips").contains("`anims/source--goes-on`, `anims/source--leaves`, `anims/source--mesh`"));
+    // And only that one: `DynamicsBone` is a joint of hers too.
     assert!(with("a mesh with no transform").contains("`bareMesh`"));
-    assert!(with("slides it there").contains("`anims/source--start` starts `cup`"));
+    assert!(with("slides it there").contains("`cup` in `anims/source--start`;"));
     assert!(with("`headAcce`").contains("`greenCap2`"));
 }

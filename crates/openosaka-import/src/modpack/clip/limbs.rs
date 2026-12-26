@@ -311,7 +311,8 @@ fn feet(body: &mut Body<'_>, curves: &Curves, mode: Feet, root: usize, period: f
     }
     let (mut turn, mut start) = (0, 0.0);
     while start < period {
-        let end = (start + STEP_FRAMES).min(period);
+        // What is left at the end and is no whole step goes into the last one: a leg does not swing in a frame or two.
+        let end = if period - start < 1.5 * STEP_FRAMES { period } else { start + STEP_FRAMES };
         body.pose(curves, (end + STEP_FRAMES / 2.0).min(period));
         let (origin, heading) = standing(body, root);
         let foot = &mut feet[turn];

@@ -38,7 +38,7 @@ const TARGET_DEG: f64 = 0.04;
 const PROBES: u32 = 32;
 /// Output segments one component may have, counted after `STEP` ramps and the holds before the first and after the last
 /// key (rotation included; the Euler subdivision shares it). More is refused.
-const MAX_SEGMENTS: usize = 16384;
+pub(super) const MAX_SEGMENTS: usize = 16384;
 /// Keys per accessor (a mod file is at most 256 MiB; this bounds the work spent on it).
 const MAX_KEYS: usize = 1 << 20;
 /// Keys over all the channels of one file (channels may share accessors, so this is not bounded by the file size).

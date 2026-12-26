@@ -94,7 +94,8 @@ fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 /// Nodes a rig patch moves whose position a clip of the earlier layers writes: the clip puts the node back where its key
-/// says while it plays. A clip the mod replaces does not count. One warning per node, naming the first such clip.
+/// says while it plays. A clip the mod replaces does not count. One warning per patch, with the first such clip of each
+/// node.
 fn snapping_nodes(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
     let mut pending: Vec<&(String, String)> = layer.models.moved.iter().collect();
     if pending.is_empty() {
@@ -102,7 +103,7 @@ fn snapping_nodes(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
     }
     let mut clips = layer.store.list_prefix("anims/");
     clips.sort_unstable();
-    let mut warnings = Vec::new();
+    let mut found: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for logical in clips {
         if pending.is_empty() {
             break;
@@ -121,21 +122,27 @@ fn snapping_nodes(layer: &Layer<'_>, outputs: &[&str]) -> Vec<String> {
                     && node_lookup_name(&track.target) == node_lookup_name(node)
             });
             if writes {
-                warnings.push(format!(
-                    "mod `{}`: `{rig}` moves `{node}`, whose position `{logical}` animates: the node snaps back to the \
-                     clip's position while such a clip plays",
-                    layer.id
-                ));
+                found.entry(rig).or_default().push(format!("`{node}` (`{logical}`)"));
             }
             !writes
         });
     }
-    warnings
+    found
+        .into_iter()
+        .map(|(rig, nodes)| {
+            format!(
+                "mod `{}`: `{rig}` moves nodes whose position clips animate: {}: a node snaps back to the clip's \
+                 position while such a clip plays",
+                layer.id,
+                nodes.join(", ")
+            )
+        })
+        .collect()
 }
 
 /// Items of the base content the mod removes. A save made while the mod is on has no record of such an item, and the game
 /// refuses a save that lacks one of its own items.
-fn removed_items(layer: &Layer<'_>) -> impl Iterator<Item = String> {
+fn removed_items(layer: &Layer<'_>) -> Option<String> {
     let kept = &layer.ruleset.tables().items;
     let mut removed: Vec<&str> = layer
         .ruleset
@@ -148,11 +155,12 @@ fn removed_items(layer: &Layer<'_>) -> impl Iterator<Item = String> {
         .collect();
     removed.sort_unstable();
     removed.dedup();
-    removed.into_iter().map(|name| {
+    (!removed.is_empty()).then(|| {
         format!(
-            "mod `{}`: removes the base item `{name}`: a save made while this mod is on has no record of it, and the game \
-             refuses that save without the mod",
-            layer.id
+            "mod `{}`: removes {} of the base content: a save made while this mod is on has no record of what is \
+             removed, and the game refuses that save without the mod",
+            layer.id,
+            quoted(removed)
         )
     })
 }
@@ -255,7 +263,7 @@ fn dead_tracks(layer: &Layer<'_>, clips: &[(&str, ClipGroup)]) -> Vec<String> {
     if driven.is_empty() {
         return Vec::new();
     }
-    let nodes = all_nodes(layer);
+    let (nodes, moving) = all_nodes(layer);
     let mut warnings = Vec::new();
     for (target, clips) in driven {
         let name = node_lookup_name(target);
@@ -263,7 +271,7 @@ fn dead_tracks(layer: &Layer<'_>, clips: &[(&str, ClipGroup)]) -> Vec<String> {
             if clips.len() == 1 { ("moves", "that track does nothing") } else { ("move", "those tracks do nothing") };
         let why = if !nodes.contains(name) {
             format!("a node no model has, so {does}{}", suggestion(target, nodes.iter().map(String::as_str)))
-        } else if layer.models.meshes.contains(name) {
+        } else if layer.models.meshes.contains(name) && !moving.contains(name) {
             format!("a mesh with no transform of its own, so {does}: put it under an empty node and animate that one")
         } else {
             continue;
@@ -401,13 +409,13 @@ const GLIDE: f32 = 40.0;
 /// leave them, without a `visible` track. The game blends an object from where it was to where the next clip has it,
 /// which is right for one that moves on and shows one that appears somewhere sliding across the room; an object whose
 /// visibility the clip writes is put there at once. A node a `wrapper` hangs from another is put there at once too.
-fn gliding_nodes(layer: &Layer<'_>, clips: &[(&str, ClipGroup)]) -> Vec<String> {
+fn gliding_nodes(layer: &Layer<'_>, clips: &[(&str, ClipGroup)]) -> Option<String> {
     let hung = |node: &str| {
         layer.ruleset.tables().actions.iter().any(
             |action| matches!(&action.kind, ActionKindDef::Wrapper { child, .. } if node_lookup_name(child) == node),
         )
     };
-    let mut warnings = Vec::new();
+    let mut found = Vec::new();
     let mut nodes: Vec<(&String, &[f32; 3])> = layer.models.rests.iter().collect();
     nodes.sort_unstable_by_key(|(name, _)| *name);
     for (node, rest) in nodes {
@@ -440,16 +448,17 @@ fn gliding_nodes(layer: &Layer<'_>, clips: &[(&str, ClipGroup)]) -> Vec<String> 
         }
         let gliding: Vec<&str> = gliding.iter().map(|(logical, ..)| *logical).collect();
         if !gliding.is_empty() {
-            warnings.push(format!(
-                "mod `{}`: {} {} `{node}` far from where it rests and from where another clip leaves it, so the \
-                 game slides it there in sight; give the node a `visible` track to have it appear in place",
-                layer.id,
-                quoted(gliding.iter().copied()),
-                if gliding.len() == 1 { "starts" } else { "start" },
-            ));
+            found.push(format!("`{node}` in {}", quoted(gliding)));
         }
     }
-    warnings
+    (!found.is_empty()).then(|| {
+        format!(
+            "mod `{}`: a clip starts an object far from where it rests and from where another clip leaves it: {}; the \
+             game slides it there in sight, so give the node a `visible` track to have it appear in place",
+            layer.id,
+            found.join(", ")
+        )
+    })
 }
 
 /// Accessories of the mod hung from `head`: it is not where a character with a head of another size wears a hat.
@@ -501,21 +510,28 @@ fn value(track: &ScalarTrack, frame: f32) -> f32 {
     last
 }
 
-/// The node names of every model: those of the mod, then those of the layers before it. A model that does not load is
-/// left to the checks that need it.
-fn all_nodes(layer: &Layer<'_>) -> HashSet<String> {
+/// The nodes of every model, the mod's and those of the layers before it, with the elements of the props, and those among
+/// them that some model of the earlier layers holds as a transform, which a clip can move.
+fn all_nodes(layer: &Layer<'_>) -> (HashSet<String>, HashSet<String>) {
     let mut nodes: HashSet<String> =
         layer.models.nodes.values().flatten().map(|name| node_lookup_name(name).to_owned()).collect();
     nodes.extend(layer.ruleset.tables().catalog.props.iter().map(|prop| node_lookup_name(&prop.element).to_owned()));
+    let mut moving = HashSet::new();
     for name in layer.store.list_prefix("models/").into_iter().filter_map(|logical| logical.strip_prefix("models/")) {
-        if is_patch(name) || layer.models.nodes.contains_key(&name.to_ascii_lowercase()) {
+        // The mod's own are in `nodes`, but her model may only be patched, and keeps the joints it had.
+        let own = layer.models.nodes.contains_key(&name.to_ascii_lowercase());
+        if is_patch(name) || (own && !name.eq_ignore_ascii_case("OSAKA")) {
             continue;
         }
         if let Ok(model) = layer.store.load_model(name) {
-            nodes.extend(scene_node_names(&model).map(|name| node_lookup_name(name).to_owned()));
+            if !own {
+                nodes.extend(scene_node_names(&model).map(|name| node_lookup_name(name).to_owned()));
+            }
+            let transforms = model.nodes.iter().filter(|node| matches!(node.reference, NodeReference::Transform(_)));
+            moving.extend(transforms.map(|node| node_lookup_name(&node.name).to_owned()));
         }
     }
-    nodes
+    (nodes, moving)
 }
 
 fn is_patch(logical: &str) -> bool {

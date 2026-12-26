@@ -14,6 +14,8 @@ const HALF_LEVEL: f64 = 0.15;
 const OPEN_LEVEL: f64 = 0.5;
 /// The fewest frames a mouth shape is held.
 const HOLD_FRAMES: usize = 4;
+/// Most lines of one clip: each reads and measures its sound.
+const MAX_LINES: usize = 64;
 /// Highest face slot a rule can register.
 const MAX_FACE: f64 = 255.0;
 
@@ -60,6 +62,9 @@ pub(super) fn keys(
     notes: &mut Vec<String>,
 ) -> Result<Keys, String> {
     let entries = value.as_array().filter(|entries| !entries.is_empty()).ok_or("mouth: expected a list of lines")?;
+    if entries.len() > MAX_LINES {
+        return Err(format!("mouth: at most {MAX_LINES} lines, not {}", entries.len()));
+    }
     let end = reader.period as usize;
     let mut lines = Vec::with_capacity(entries.len());
     for (i, entry) in entries.iter().enumerate() {
