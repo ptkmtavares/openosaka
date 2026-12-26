@@ -1,31 +1,53 @@
-//! `mod clip dump|compile`: a clip as a JSON file of keys per node, texture and material that a person edits, and back
-//! into the `OPENOSAKA_scalar_tracks` GLB a mod puts in `anims/`.
+//! Clip files: a clip as a JSON file that a person edits, compiled into the `OPENOSAKA_scalar_tracks` GLB the game
+//! reads, by `mod clip compile` or by `mod build` for a mod's `anims/<Clip>.json`.
 //!
 //! ```json
 //! { "period": 120, "base": "osakaStand01@0",
+//!   "poses": { "bow": { "spine1": { "rx": 30 } } },
+//!   "body": [[0, "stand"], [30, "bow", "smooth"], [120, "stand", "smooth"]],
 //!   "nodes": { "head": { "rx": [[0, 0], [30, 18], [120, 0]], "ry": -5 } },
 //!   "textures": { "osaka_face": { "face": [[0, 1], [30, 1], [30, 3], [120, 3]] } } }
 //! ```
 //!
-//! A value is a number held for the whole period, or `[frame, value]` keys: linear between them, held before the first
-//! and after the last, and two keys on one frame make the value jump there. Rotations are written in degrees. `base`
-//! holds every other value the named clip has at that frame.
+//! `nodes`, `textures` and `materials` give values: a number held for the whole period, or `[frame, value]` keys,
+//! linear unless a key or the file says otherwise (`keys`), held before the first and after the last; two keys on one
+//! frame make the value jump there. Rotations are written in degrees. `base` holds every other value the named clip has
+//! at that frame. `poses` and `body` blend her whole body, `root` takes her through the room (`pose`), `hands` and
+//! `feet` bend her limbs to reach something (`limbs`) and `mouth` moves her mouth with a voice (`mouth`). `mod clip
+//! dump` writes a clip of the content as such a file.
+
+mod dump;
+mod keys;
+mod limbs;
+mod mouth;
+mod pose;
+mod rig;
+
+pub use dump::{DumpedClip, dump_clip};
 
 use super::anim_in::{Track, exact_glb, keyed_segments};
-use super::build::Context;
+use super::build::{Context, is_osaka_model};
 use super::install::{LIMITS, ModSource};
+use super::model_in::convert_bytes;
+use super::sound_in::Pcm;
+use super::wav_in::parse_wav;
 use super::{lint, places_in, reject, rules_in};
 use crate::Result;
 use crate::anim::{PLAIN_NODE_TARGET, ROTATION_FIRST, SKIN_JOINT_TARGET};
-use openosaka_content::anim::{ClipGroup, ScalarTrack, TargetKind, decode_glb_anim};
+use keys::{Ease, Key, Keys, Reader, lower, tolerance};
+use openosaka_content::anim::{ClipGroup, TargetKind, decode_glb_anim};
 use openosaka_content::model::glb::parse_glb_chunks;
-use openosaka_content::{ContentStore, MANIFEST_FILE};
+use openosaka_content::model::{ModelAsset, decode_glb_model};
+use openosaka_content::patch::{RigPatch, apply_rig_patch};
+use openosaka_content::sound::decode_opus_sound;
+use openosaka_content::{ContentStore, MANIFEST_FILE, Places};
 use openosaka_core::curve::CachedCurve;
 use openosaka_rules::Resolution;
+use rig::Rig;
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashSet};
-use std::fmt::Write as _;
-use std::io::Write as _;
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::Path;
 
 /// What a compiled clip says wrote it; only such a file is overwritten by another compile.
@@ -53,12 +75,17 @@ const COMPONENTS: [(TargetKind, &str, u32); 17] = [
     (TargetKind::Material, "alpha", 20),
 ];
 
+/// The names of components 0 to 8 of a node, which a pose gives.
+const NODE_COMPONENTS: [&str; 9] = ["tx", "ty", "tz", "rx", "ry", "rz", "sx", "sy", "sz"];
+/// The node that places her: the game scales it and clips move it through the room.
+const ROOT: &str = "osakaRoot";
+/// The texture whose frame selector is her face, and that component.
+const FACE: (&str, u32) = ("osaka_face", 14);
+
 /// Target type code of a texture control. Source: HGA control target type.
 const TEXTURE_TARGET: u32 = 3;
 /// Target type code of a material control. Source: HGA control target type.
 const MATERIAL_TARGET: u32 = 1;
-/// How far apart two values may be, relative to their size, and still be the same key: the rounding of `base + delta`.
-const SAME_VALUE: f32 = 1e-6;
 
 /// The file's section of each kind of target.
 const SECTIONS: [(TargetKind, &str, &str); 3] = [
@@ -67,16 +94,12 @@ const SECTIONS: [(TargetKind, &str, &str); 3] = [
     (TargetKind::Material, "materials", "material"),
 ];
 
-/// What [`dump_clip`] wrote.
-#[derive(Debug)]
-pub struct DumpedClip {
-    /// The clip, spelled as the content spells it.
-    pub clip: String,
-    /// Its length in frames at 60 Hz.
-    pub period: f32,
-    /// Targets the file lists.
-    pub targets: usize,
-}
+/// Every key of a clip file.
+const KEYS: [&str; 12] =
+    ["period", "base", "ease", "poses", "body", "root", "hands", "feet", "mouth", "nodes", "textures", "materials"];
+
+/// The longest clip whose frames are walked one by one for `hands`, `feet` and `mouth`: ten minutes at 60 Hz.
+const MAX_WALKED_FRAMES: f64 = 36_000.0;
 
 /// What [`compile_clip`] wrote.
 #[derive(Debug)]
@@ -87,8 +110,117 @@ pub struct CompiledClip {
     pub period: f32,
     /// Curves in the file.
     pub tracks: usize,
-    /// Targets no model has, and why the names the clip's own mod adds could not be read.
+    /// Targets no model has, limbs that cannot reach their target, and why the names the clip's own mod adds could not
+    /// be read.
     pub warnings: Vec<String>,
+}
+
+/// What a mod adds that its clips can name.
+#[derive(Default)]
+pub(super) struct ProjectNodes {
+    /// The elements of its props, the nodes of its models and what its rig patches add.
+    names: HashSet<String>,
+    /// Those that are joints of a skin, which a track drives with another tag than a plain node.
+    joints: HashSet<String>,
+    /// Its rig patch of OSAKA.
+    actor_rig: Option<RigPatch>,
+}
+
+impl ProjectNodes {
+    /// Reads the models and rig patches among the `files` of a mod; `elements` are those of its props.
+    pub(super) fn read(
+        files: &[String],
+        read: &dyn Fn(&str) -> Result<Vec<u8>>,
+        elements: impl IntoIterator<Item = String>,
+    ) -> Result<Self> {
+        let mut nodes = Self { names: elements.into_iter().collect(), ..Self::default() };
+        for rel in files {
+            let Some((stem, extension)) = rel.strip_prefix("models/").and_then(|name| name.rsplit_once('.')) else {
+                continue;
+            };
+            let json: Value = if extension.eq_ignore_ascii_case("glb") {
+                parse_glb_chunks(rel, &read(rel)?).map_err(|e| reject(e.to_string()))?.0
+            } else if extension.eq_ignore_ascii_case("gltf") {
+                serde_json::from_slice(&read(rel)?).map_err(|e| reject(format!("{rel}: {e}")))?
+            } else if extension.eq_ignore_ascii_case("toml")
+                && let Some((model, "rig")) = stem.rsplit_once('.')
+            {
+                let text = String::from_utf8(read(rel)?).map_err(|_| reject(format!("{rel}: not UTF-8")))?;
+                let rig = RigPatch::parse(&text).map_err(|e| reject(format!("{rel}: {e}")))?;
+                nodes.names.extend(rig.joint_names().chain(rig.mesh_names()).map(str::to_owned));
+                nodes.joints.extend(rig.joint_names().map(str::to_owned));
+                if model.eq_ignore_ascii_case("OSAKA") {
+                    nodes.actor_rig = Some(rig);
+                }
+                continue;
+            } else {
+                continue;
+            };
+            let list = json["nodes"].as_array().into_iter().flatten();
+            nodes.names.extend(list.filter_map(|node| node["name"].as_str()).map(str::to_owned));
+            let skins = json["skins"].as_array().into_iter().flatten();
+            let skinned = skins.flat_map(|skin| skin["joints"].as_array().into_iter().flatten());
+            let named =
+                skinned.filter_map(|joint| json["nodes"][usize::try_from(joint.as_u64()?).ok()?]["name"].as_str());
+            nodes.joints.extend(named.map(str::to_owned));
+        }
+        Ok(nodes)
+    }
+}
+
+/// The mod a clip belongs to, as far as compiling the clip reads it. The content it is compiled against is that of the
+/// layers before the mod.
+pub(super) struct Project<'a> {
+    pub(super) nodes: &'a ProjectNodes,
+    pub(super) places: &'a Places,
+    /// Its own `models/OSAKA` when it is already converted.
+    pub(super) actor: Option<&'a ModelAsset>,
+    /// Its files, by their paths from the mod's root, and how to read one.
+    pub(super) files: &'a [String],
+    pub(super) read: &'a dyn Fn(&str) -> Result<Vec<u8>>,
+}
+
+/// One curve of the clip being compiled, in the units the game reads.
+struct Curve {
+    kind: TargetKind,
+    target: String,
+    component: u32,
+    /// The curve's name in the file.
+    name: String,
+    /// The record tag of the target, when it is known already.
+    tag: Option<u32>,
+    keys: Keys,
+}
+
+/// The curves of the clip being compiled, in the order they join the file.
+#[derive(Default)]
+pub(super) struct Curves(Vec<Curve>);
+
+impl Curves {
+    fn find(&self, kind: TargetKind, target: &str, component: u32) -> Option<usize> {
+        self.0.iter().position(|curve| curve.component == component && curve.kind == kind && curve.target == target)
+    }
+
+    fn has(&self, kind: TargetKind, target: &str, component: u32) -> bool {
+        self.find(kind, target, component).is_some()
+    }
+
+    /// The value of the curve [`Curves::find`] gave at `frame`.
+    fn sample(&self, curve: usize, frame: f64) -> f64 {
+        self.0.get(curve).map_or(0.0, |curve| keys::sample(&curve.keys, frame))
+    }
+
+    /// Gives the value `component` of `target` these linear keys, `(frame, value)` in the game's units (radians for
+    /// rotations), replacing the ones it had.
+    pub(super) fn set(&mut self, kind: TargetKind, target: &str, component: u32, keys: Vec<(f64, f64)>) {
+        if let Some(curve) = self.find(kind, target, component) {
+            self.0[curve].keys = keys;
+            return;
+        }
+        let name = COMPONENTS.iter().find(|&&(k, _, n)| k == kind && n == component).map_or("value", |c| c.1);
+        let name = format!("{target}.{name}");
+        self.0.push(Curve { kind, target: target.to_owned(), component, name, tag: None, keys });
+    }
 }
 
 /// The mod project a clip written to `out` belongs to: the folder with a manifest whose `anims/` holds it.
@@ -96,51 +228,6 @@ fn project_of(out: &Path) -> Option<&Path> {
     let anims = out.parent().filter(|dir| dir.file_name().is_some_and(|name| name == "anims"))?;
     let project = anims.parent().map(|dir| if dir.as_os_str().is_empty() { Path::new(".") } else { dir })?;
     project.join(MANIFEST_FILE).is_file().then_some(project)
-}
-
-/// The nodes a mod project adds to the content.
-#[derive(Default)]
-pub(super) struct ProjectNodes {
-    /// The elements of its props and the nodes of its models.
-    names: HashSet<String>,
-    /// Those that are joints of a skin, which a track drives with another tag than a plain node.
-    joints: HashSet<String>,
-}
-
-/// The nodes the mod project in `project` adds to the content. Its clips can drive them before the mod is installed.
-fn project_nodes(content_dir: &Path, mods_dir: &Path, project: &Path) -> Result<ProjectNodes> {
-    let mut source = ModSource::open(project, LIMITS)?;
-    let (manifest, _) = source.manifest()?;
-    let (opened, _) = open(content_dir, mods_dir)?;
-    // An installed version of the mod is left out: beside the project's rules it would declare everything twice.
-    let others = opened
-        .without_mods(&[(manifest.id.as_str(), "its project is read instead")])
-        .map_err(|e| reject(e.to_string()))?;
-    let resolution = openosaka_rules::resolve(&others).map_err(|e| reject(e.to_string()))?;
-    let store = resolution.content(&others);
-    let files = source.files().to_vec();
-    let ProjectNodes { mut names, mut joints } = ProjectNodes::default();
-    let places = places_in::read(&files, &mut source)?;
-    if let Some(rules) = rules_in::check(rules_in::unread(&manifest, places), &files, &mut source, store, store)? {
-        names.extend(rules.tables().catalog.props.iter().map(|prop| prop.element.clone()));
-    }
-    for rel in &files {
-        let Some((_, extension)) = rel.strip_prefix("models/").and_then(|name| name.rsplit_once('.')) else { continue };
-        let json: Value = if extension.eq_ignore_ascii_case("glb") {
-            parse_glb_chunks(rel, &source.read(rel)?).map_err(|e| reject(e.to_string()))?.0
-        } else if extension.eq_ignore_ascii_case("gltf") {
-            serde_json::from_slice(&source.read(rel)?).map_err(|e| reject(format!("{rel}: {e}")))?
-        } else {
-            continue;
-        };
-        let nodes = json["nodes"].as_array().into_iter().flatten();
-        names.extend(nodes.filter_map(|node| node["name"].as_str()).map(str::to_owned));
-        let skins = json["skins"].as_array().into_iter().flatten();
-        let skinned = skins.flat_map(|skin| skin["joints"].as_array().into_iter().flatten());
-        let named = skinned.filter_map(|joint| json["nodes"][usize::try_from(joint.as_u64()?).ok()?]["name"].as_str());
-        joints.extend(named.map(str::to_owned));
-    }
-    Ok(ProjectNodes { names, joints })
 }
 
 fn open(content_dir: &Path, mods_dir: &Path) -> Result<(ContentStore, Resolution)> {
@@ -165,121 +252,51 @@ fn load(store: &ContentStore, name: &str) -> Result<ClipGroup> {
     store.load_anim(group).map_err(|e| reject(format!("{logical}: {e}")))
 }
 
-/// Writes the clip `name` of the content the game plays (the base and the applied mods) to `file`, which must not
-/// exist.
-///
-/// # Errors
-///
-/// The content does not open or has no such clip, the clip drives a value a clip file cannot name, or `file` cannot be
-/// created.
-pub fn dump_clip(content_dir: &Path, mods_dir: &Path, name: &str, file: &Path) -> Result<DumpedClip> {
-    let (opened, resolution) = open(content_dir, mods_dir)?;
-    let clip = load(resolution.content(&opened), name)?;
-    let (text, targets) = write_clip(&clip)?;
-    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(file);
-    written
-        .and_then(|mut out| out.write_all(text.as_bytes()))
-        .map_err(|e| reject(format!("{}: {e}", file.display())))?;
-    Ok(DumpedClip { clip: clip.name, period: clip.period, targets })
+/// One value a clip has at a frame.
+struct Held {
+    kind: TargetKind,
+    target: String,
+    component: u32,
+    name: String,
+    tag: u32,
+    value: f64,
 }
 
-/// The `[frame, value]` keys of a track, in the file's units.
-fn keys(track: &ScalarTrack) -> Vec<(f32, f32)> {
-    let degrees = track.target_kind == TargetKind::Node && is_rotation(track.component);
-    let unit = |value: f32| if degrees { f64::from(value).to_degrees() as f32 } else { value };
-    let mut keys: Vec<(f32, f32)> = Vec::with_capacity(track.segments.len() + 1);
-    let mut start = 0.0f32;
-    for segment in &track.segments {
-        let end = start + segment.duration;
-        let from = unit(segment.base);
-        let to = unit(segment.base + segment.delta);
-        if !keys.last().is_some_and(|&(at, value)| at == start && same(value, from)) {
-            push_key(&mut keys, (start, from));
-        }
-        push_key(&mut keys, (end, to));
-        start = end;
+/// Every value of the clip `spec` names, `"<clip>@<frame>"`, at that frame.
+fn held(store: &ContentStore, spec: &str, here: &str) -> std::result::Result<Vec<Held>, String> {
+    let (name, frame) = spec
+        .rsplit_once('@')
+        .and_then(|(name, frame)| Some((name, frame.parse::<f32>().ok()?)))
+        .ok_or_else(|| format!("{here} is \"<clip>@<frame>\", as in \"osakaStand01@0\""))?;
+    let clip = load(store, name).map_err(|e| e.to_string())?;
+    if !(0.0..=clip.period).contains(&frame) {
+        return Err(format!("{here}: `{}` has frames 0 to {}", clip.name, clip.period));
     }
-    keys
-}
-
-/// Appends a key, dropping the one before it when the two around it already say its value.
-fn push_key(keys: &mut Vec<(f32, f32)>, key: (f32, f32)) {
-    if let [.., before, last] = keys.as_slice()
-        && same(before.1, last.1)
-        && same(last.1, key.1)
-    {
-        keys.pop();
-    }
-    keys.push(key);
-}
-
-fn same(a: f32, b: f32) -> bool {
-    (a - b).abs() <= SAME_VALUE * a.abs().max(1.0)
-}
-
-fn is_rotation(component: u32) -> bool {
-    (ROTATION_FIRST as u32..ROTATION_FIRST as u32 + 3).contains(&component)
-}
-
-/// The clip file of `clip` and how many targets it lists, one component per line.
-fn write_clip(clip: &ClipGroup) -> Result<(String, usize)> {
-    let mut text = format!("{{\n  \"period\": {}", clip.period);
-    let mut targets = 0;
-    for (kind, section, _) in SECTIONS {
-        // Targets in the clip's order, each with its components in the order of `COMPONENTS`.
-        let mut names: Vec<&str> = Vec::new();
-        let mut curves: BTreeMap<(&str, usize), Vec<(f32, f32)>> = BTreeMap::new();
-        for track in clip.tracks.iter().filter(|track| track.target_kind == kind) {
-            let Some(slot) = COMPONENTS.iter().position(|&(k, _, n)| k == kind && n == track.component) else {
-                return Err(reject(format!(
-                    "clip `{}` drives component {} of `{}`, which a clip file cannot name",
-                    clip.name, track.component, track.target
-                )));
-            };
-            if !names.contains(&track.target.as_str()) {
-                names.push(&track.target);
-            }
-            curves.insert((&track.target, slot), keys(track));
-        }
-        if names.is_empty() {
+    let mut held = Vec::with_capacity(clip.tracks.len());
+    for track in &clip.tracks {
+        if !SECTIONS.iter().any(|(kind, ..)| *kind == track.target_kind) {
             continue;
         }
-        targets += names.len();
-        let _ = write!(text, ",\n  \"{section}\": {{");
-        for (n, name) in names.iter().enumerate() {
-            let comma = if n == 0 { "" } else { "," };
-            let _ = write!(text, "{comma}\n    {}: {{", Value::from(*name));
-            let own = curves.range((*name, 0)..=(*name, COMPONENTS.len()));
-            for (c, (&(_, slot), keys)) in own.enumerate() {
-                let comma = if c == 0 { "" } else { "," };
-                let _ = write!(text, "{comma}\n      \"{}\": ", COMPONENTS[slot].1);
-                write_value(&mut text, keys);
-            }
-            text.push_str("\n    }");
-        }
-        text.push_str("\n  }");
+        let curve = CachedCurve::from_segments(
+            track.curve_name.as_str(),
+            track.segments.iter().map(|segment| (segment.duration, segment.delta, segment.base)),
+        )
+        .map_err(|e| e.to_string())?;
+        held.push(Held {
+            kind: track.target_kind,
+            target: track.target.clone(),
+            component: track.component,
+            name: track.curve_name.clone(),
+            tag: track.target_type,
+            value: f64::from(curve.sample(frame)),
+        });
     }
-    text.push_str("\n}\n");
-    Ok((text, targets))
-}
-
-fn write_value(text: &mut String, keys: &[(f32, f32)]) {
-    if let Some(&(_, first)) = keys.first()
-        && keys.iter().all(|&(_, value)| same(value, first))
-    {
-        let _ = write!(text, "{first}");
-        return;
-    }
-    text.push('[');
-    for (i, (frame, value)) in keys.iter().enumerate() {
-        let comma = if i == 0 { "" } else { ", " };
-        let _ = write!(text, "{comma}[{frame}, {value}]");
-    }
-    text.push(']');
+    Ok(held)
 }
 
 /// Compiles the clip file `file` into `out`, a GLB whose stem is the clip name. An earlier compiled clip at `out` is
-/// overwritten; any other file there is left alone and refused.
+/// overwritten; any other file there is left alone and refused. When `out` is in a mod's `anims/`, the clip can name
+/// what that mod brings.
 ///
 /// # Errors
 ///
@@ -301,27 +318,82 @@ pub fn compile_clip(content_dir: &Path, mods_dir: &Path, file: &Path, out: &Path
     }
     let text = std::fs::read_to_string(file).map_err(|e| shown(e, file))?;
     let source: Value = serde_json::from_str(&text).map_err(|e| reject(format!("{}: {e}", file.display())))?;
-    let mut unread = None;
-    let mut added = ProjectNodes::default();
-    if let Some(project) = project_of(out) {
-        match project_nodes(content_dir, mods_dir, project) {
-            Ok(names) => added = names,
-            Err(e) => unread = Some(format!("{}: the names this mod adds are unknown: {e}", project.display())),
-        }
+    let mut warnings = Vec::new();
+    let compiled = match project_of(out) {
+        Some(project) => compile_in_project(content_dir, mods_dir, project, &source, group, &mut warnings),
+        None => compile_bytes(content_dir, mods_dir, &source, group),
     }
-    let mut compiled = compile_bytes(content_dir, mods_dir, &source, group, &added)
-        .map_err(|e| reject(format!("{}: {e}", file.display())))?;
-    compiled.warnings.extend(unread);
+    .map_err(|e| reject(format!("{}: {e}", file.display())))?;
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).map_err(|e| shown(e, parent))?;
     }
     std::fs::write(out, &compiled.bytes).map_err(|e| shown(e, out))?;
+    let unknown =
+        compiled.unknown.iter().map(|target| format!("no model has a node `{target}`; its curves do nothing"));
     Ok(CompiledClip {
         clip: group.to_owned(),
         period: compiled.period,
         tracks: compiled.tracks,
-        warnings: compiled.warnings,
+        warnings: unknown.chain(compiled.notes).chain(warnings).collect(),
     })
+}
+
+/// [`compile_bytes`] for a clip of the mod project in `project`, whether that mod is installed or not: its places,
+/// sounds, props, models and rig patches are read from the project. What cannot be read of the names it adds is said
+/// in `warnings`.
+fn compile_in_project(
+    content_dir: &Path,
+    mods_dir: &Path,
+    project: &Path,
+    source: &Value,
+    group: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Compiled> {
+    let unknown = |e: crate::ImportError| format!("{}: the names this mod adds are unknown: {e}", project.display());
+    let opened = match ModSource::open(project, LIMITS) {
+        Ok(opened) => opened,
+        Err(e) => {
+            warnings.push(unknown(e));
+            return compile_bytes(content_dir, mods_dir, source, group);
+        }
+    };
+    let files = opened.files().to_vec();
+    let opened = RefCell::new(opened);
+    let read = |rel: &str| -> Result<Vec<u8>> {
+        if !files.iter().any(|file| file == rel) {
+            return Err(reject(format!("`{rel}` does not exist in the mod")));
+        }
+        opened.borrow_mut().read(rel)
+    };
+    let places = places_in::read(&files, &mut opened.borrow_mut())?;
+    // An installed version of the mod is left out: beside the project's files it would declare everything twice.
+    let own = || -> Result<(ContentStore, Resolution, ProjectNodes)> {
+        let (manifest, _) = opened.borrow_mut().manifest()?;
+        let (all, _) = open(content_dir, mods_dir)?;
+        let others = all
+            .without_mods(&[(manifest.id.as_str(), "its project is read instead")])
+            .map_err(|e| reject(e.to_string()))?;
+        let resolution = openosaka_rules::resolve(&others).map_err(|e| reject(e.to_string()))?;
+        let store = resolution.content(&others);
+        let mine = rules_in::unread(&manifest, places.clone());
+        let rules = rules_in::check(mine, &files, &mut opened.borrow_mut(), store, store)?;
+        let props = rules.iter().flat_map(|rules| &rules.tables().catalog.props);
+        let nodes = ProjectNodes::read(&files, &read, props.map(|prop| prop.element.clone()))?;
+        Ok((others, resolution, nodes))
+    };
+    let (content, resolution, nodes) = match own() {
+        Ok(own) => own,
+        Err(e) => {
+            warnings.push(unknown(e));
+            let (content, resolution) = open(content_dir, mods_dir)?;
+            (content, resolution, ProjectNodes::default())
+        }
+    };
+    let store = resolution.content(&content);
+    let tables = openosaka_sim::Tables::of(resolution.ruleset());
+    let context = Context::new(store, &tables);
+    let project = Project { nodes: &nodes, places: &places, actor: None, files: &files, read: &read };
+    compile(source, group, store, &context, Some(&project))
 }
 
 /// A clip file compiled in memory.
@@ -329,247 +401,372 @@ pub(super) struct Compiled {
     pub(super) bytes: Vec<u8>,
     period: f32,
     tracks: usize,
-    warnings: Vec<String>,
+    /// Nodes the clip file names that no model has.
+    unknown: Vec<String>,
+    /// What else is worth a warning.
+    pub(super) notes: Vec<String>,
 }
 
-/// The GLB of the clip file `source` under the clip name `group`, resolved against the content the game plays. `added`
-/// are the node names the clip's own mod brings, which that content may not have yet.
-pub(super) fn compile_bytes(
-    content_dir: &Path,
-    mods_dir: &Path,
-    source: &Value,
-    group: &str,
-    added: &ProjectNodes,
-) -> Result<Compiled> {
+/// The GLB of the clip file `source` under the clip name `group`, resolved against the content the game plays, for a
+/// clip that names nothing of a mod's own.
+pub(super) fn compile_bytes(content_dir: &Path, mods_dir: &Path, source: &Value, group: &str) -> Result<Compiled> {
     let (opened, resolution) = open(content_dir, mods_dir)?;
     let store = resolution.content(&opened);
     let tables = openosaka_sim::Tables::of(resolution.ruleset());
-    let context = Context::new(store, &tables);
-    let mut warnings = Vec::new();
-    let (period, tracks) = read_source(source, store, &context, added, &mut warnings).map_err(reject)?;
+    compile(source, group, store, &Context::new(store, &tables), None)
+}
+
+/// The GLB of the clip file `source` under the clip name `group`, against `store` and what `project` brings.
+pub(super) fn compile(
+    source: &Value,
+    group: &str,
+    store: &ContentStore,
+    context: &Context<'_>,
+    project: Option<&Project<'_>>,
+) -> Result<Compiled> {
+    let mut unknown = Vec::new();
+    let mut notes = Vec::new();
+    let (period, tracks) = assemble(source, store, context, project, &mut unknown, &mut notes).map_err(reject)?;
     let bytes = exact_glb(group, period, GENERATOR, &tracks)?;
     decode_glb_anim(group, &bytes).map_err(|e| reject(e.to_string()))?;
-    Ok(Compiled { bytes, period, tracks: tracks.len(), warnings })
+    Ok(Compiled { bytes, period, tracks: tracks.len(), unknown, notes })
 }
 
 fn is_compiled(bytes: &[u8]) -> bool {
     parse_glb_chunks("clip", bytes).is_ok_and(|(json, _)| json["asset"]["generator"] == GENERATOR)
 }
 
-/// The period and curves a clip file describes: its own values, then what `base` holds for every other one.
-fn read_source(
+/// The period and tracks a clip file describes. Its own values come first; `root` and `body` add to what those leave;
+/// `base` holds every value still missing; `mouth` sets the face; `feet` and `hands` then bend the limbs of the result.
+fn assemble(
     source: &Value,
     store: &ContentStore,
     context: &Context<'_>,
-    added: &ProjectNodes,
-    warnings: &mut Vec<String>,
+    project: Option<&Project<'_>>,
+    unknown: &mut Vec<String>,
+    notes: &mut Vec<String>,
 ) -> std::result::Result<(f32, Vec<Track>), String> {
     let object = source.as_object().ok_or("a clip file is a JSON object")?;
-    if let Some(key) = object.keys().find(|key| {
-        !matches!(key.as_str(), "period" | "base") && !SECTIONS.iter().any(|(_, section, _)| section == key)
-    }) {
-        return Err(format!("unknown key `{key}` (a clip file has period, base, nodes, textures and materials)"));
+    if let Some(key) = object.keys().find(|key| !KEYS.contains(&key.as_str())) {
+        return Err(format!("unknown key `{key}` (a clip file has {})", KEYS.join(", ")));
     }
-    let period = object
+    let no_places = Places::default();
+    let places = project.map_or(&no_places, |project| project.places);
+    let mut reader = Reader { places, ease: Ease::Linear, period: 0.0 };
+    reader.period = object
         .get("period")
-        .and_then(number)
+        .and_then(|period| reader.number(period, "period").ok())
         .filter(|period| *period > 0.0)
         .ok_or("`period` is the length in frames at 60 Hz, a number above 0")?;
-    let mut tracks = Vec::new();
-    for (kind, section, label) in SECTIONS {
+    if let Some(ease) = object.get("ease") {
+        reader.ease = Ease::parse(ease, "ease")?;
+    }
+    let mut curves = Curves::default();
+    for (kind, section, _) in SECTIONS {
         let Some(targets) = object.get(section) else { continue };
         for (target, values) in map(targets, section)? {
             let here = format!("{section}.{target}");
-            let tag = match kind {
-                // The project's own skin says what its joints are, also over an older version of the mod that is installed.
-                TargetKind::Node if added.joints.contains(target.as_str()) => SKIN_JOINT_TARGET,
-                TargetKind::Node => match context.record_tag(target).map_err(|e| e.to_string())? {
-                    Some(tag) => tag,
-                    None => {
-                        if !added.names.contains(target.as_str()) {
-                            warnings.push(format!("no model has a node `{target}`; its curves do nothing"));
-                        }
-                        PLAIN_NODE_TARGET
-                    }
-                },
-                TargetKind::Texture => TEXTURE_TARGET,
-                TargetKind::Material => MATERIAL_TARGET,
-            };
+            let tag = target_tag(kind, target, context, project, unknown)?;
             for (name, value) in map(values, &here)? {
                 let Some(&(_, _, component)) = COMPONENTS.iter().find(|&&(k, n, _)| k == kind && n == name) else {
                     let known: Vec<&str> = COMPONENTS.iter().filter(|(k, ..)| *k == kind).map(|(_, n, _)| *n).collect();
                     return Err(format!("{here}: unknown value `{name}` (one of {})", known.join(", ")));
                 };
-                let here = format!("{here}.{name}");
-                let mut keys = read_keys(value, period, &here)?;
+                let mut keys: Vec<Key<f64>> = reader.scalar(value, &format!("{here}.{name}"))?;
                 if kind == TargetKind::Node && is_rotation(component) {
                     for key in &mut keys {
-                        key.1 = f64::from(key.1).to_radians() as f32;
+                        key.value = f64::from(key.value.to_radians() as f32);
                     }
                 }
-                tracks.push(Track {
-                    kind: label,
-                    curve: format!("{target}.{name}"),
+                curves.0.push(Curve {
+                    kind,
                     target: target.clone(),
-                    target_type: tag,
                     component,
-                    segments: keyed_segments(&here, &keys, period).map_err(|e| e.to_string())?,
+                    name: format!("{target}.{name}"),
+                    tag: Some(tag),
+                    keys: lower(&keys, tolerance(kind, target, component)),
                 });
             }
         }
     }
-    if let Some(base) = object.get("base") {
-        hold_base(base, store, period, &mut tracks)?;
+
+    let feet = object.get("feet").map(limbs::Feet::parse).transpose()?;
+    if feet.is_some()
+        && let Some(curve) = curves.0.iter().find(|curve| {
+            curve.kind == TargetKind::Node
+                && is_rotation(curve.component)
+                && limbs::leg_joints().any(|joint| joint == curve.target)
+        })
+    {
+        return Err(format!("nodes.{}: `feet` turns this joint; leave one of the two out", curve.name));
     }
-    if tracks.is_empty() {
+    let base = match object.get("base") {
+        Some(base) => {
+            let spec = base.as_str().ok_or("`base` is \"<clip>@<frame>\", as in \"osakaStand01@0\"")?;
+            Some(held(store, spec, "`base`")?)
+        }
+        None => None,
+    };
+    if base.is_none()
+        && let Some(key) = ["body", "hands", "feet"].into_iter().find(|key| object.contains_key(*key))
+    {
+        return Err(format!("`{key}` starts from a pose: give `base`, such as \"osakaStand01@0\""));
+    }
+    if ["hands", "feet", "mouth"].iter().any(|key| object.contains_key(*key)) && reader.period > MAX_WALKED_FRAMES {
+        return Err(format!("`hands`, `feet` and `mouth` take a period of at most {MAX_WALKED_FRAMES} frames"));
+    }
+
+    if let Some(root) = object.get("root") {
+        pose::root(&reader, root, &mut curves)?;
+    }
+    let mut actor = None;
+    if let Some(body) = object.get("body") {
+        let stand = pose::frame_pose(base.as_deref().unwrap_or_default());
+        let mut rest = |node: &str| {
+            let rig = actor_rig(&mut actor, store, project)?;
+            let untouched = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+            Ok(rig.find(node).map_or(untouched, |node| *rig.rest(node)))
+        };
+        pose::body(&reader, store, body, object.get("poses"), &stand, &mut rest, &mut curves)?;
+    }
+    for value in base.into_iter().flatten() {
+        if !curves.has(value.kind, &value.target, value.component) {
+            curves.0.push(Curve {
+                kind: value.kind,
+                target: value.target,
+                component: value.component,
+                name: value.name,
+                tag: Some(value.tag),
+                keys: vec![(0.0, value.value)],
+            });
+        }
+    }
+    if let Some(mouth) = object.get("mouth") {
+        let (face, component) = FACE;
+        if object.get("textures").is_some_and(|textures| !textures[face]["face"].is_null()) {
+            return Err(format!("textures.{face}.face and `mouth` both set her face; leave one of the two out"));
+        }
+        let keys = mouth::keys(&reader, mouth, &mut |name| sound(store, project, name), notes)?;
+        curves.set(TargetKind::Texture, face, component, keys);
+    }
+    // Curves generated by a part of the file join above this line, through `Curves::set`: `limbs` poses her from what is
+    // in place and replaces only the angles of the limbs it solves.
+    let hands = object.get("hands");
+    if hands.is_some() || feet.is_some() {
+        let rig = actor_rig(&mut actor, store, project)?;
+        limbs::solve(&reader, rig, hands, feet, object.contains_key("root"), &mut curves, notes)?;
+    }
+    if curves.0.is_empty() {
         return Err("the clip drives nothing: give nodes, textures, materials or base".into());
     }
+
+    let period = reader.period as f32;
+    let mut tracks = Vec::with_capacity(curves.0.len());
+    for curve in curves.0 {
+        let Some(&(_, section, label)) = SECTIONS.iter().find(|(kind, ..)| *kind == curve.kind) else { continue };
+        let tag = match curve.tag {
+            Some(tag) => tag,
+            None => target_tag(curve.kind, &curve.target, context, project, unknown)?,
+        };
+        let keys: Vec<(f32, f32)> = curve.keys.iter().map(|&(frame, value)| (frame as f32, value as f32)).collect();
+        let segments =
+            keyed_segments(&format!("{section}.{}", curve.name), &keys, period).map_err(|e| e.to_string())?;
+        tracks.push(Track {
+            kind: label,
+            curve: curve.name,
+            target: curve.target,
+            target_type: tag,
+            component: curve.component,
+            segments,
+        });
+    }
+    unknown.sort();
+    unknown.dedup();
     Ok((period, tracks))
 }
 
-/// Adds, for every value of the clip named by `base` that `tracks` lacks, that value at the given frame.
-fn hold_base(
-    base: &Value,
+/// The record tag a track of this target is written with; a node no model has is added to `unknown`.
+fn target_tag(
+    kind: TargetKind,
+    target: &str,
+    context: &Context<'_>,
+    project: Option<&Project<'_>>,
+    unknown: &mut Vec<String>,
+) -> std::result::Result<u32, String> {
+    Ok(match kind {
+        // The project's own skin says what its joints are, also over an older version of the mod that is installed.
+        TargetKind::Node if project.is_some_and(|project| project.nodes.joints.contains(target)) => SKIN_JOINT_TARGET,
+        TargetKind::Node => match context.record_tag(target).map_err(|e| e.to_string())? {
+            Some(tag) => tag,
+            None => {
+                if !project.is_some_and(|project| project.nodes.names.contains(target)) {
+                    unknown.push(target.to_owned());
+                }
+                PLAIN_NODE_TARGET
+            }
+        },
+        TargetKind::Texture => TEXTURE_TARGET,
+        TargetKind::Material => MATERIAL_TARGET,
+    })
+}
+
+fn is_rotation(component: u32) -> bool {
+    (ROTATION_FIRST as u32..ROTATION_FIRST as u32 + 3).contains(&component)
+}
+
+/// The skeleton of OSAKA as the mod sees it: its own model or the content's, with its rig patch. Read once into `slot`.
+fn actor_rig<'a>(
+    slot: &'a mut Option<Rig>,
     store: &ContentStore,
-    period: f32,
-    tracks: &mut Vec<Track>,
-) -> std::result::Result<(), String> {
-    let (name, frame) = base
-        .as_str()
-        .and_then(|base| base.rsplit_once('@'))
-        .and_then(|(name, frame)| Some((name, frame.parse::<f32>().ok()?)))
-        .ok_or("`base` is \"<clip>@<frame>\", as in \"osakaStand01@0\"")?;
-    let clip = load(store, name).map_err(|e| e.to_string())?;
-    if !(0.0..=clip.period).contains(&frame) {
-        return Err(format!("`base`: `{}` has frames 0 to {}", clip.name, clip.period));
+    project: Option<&Project<'_>>,
+) -> std::result::Result<&'a Rig, String> {
+    if let Some(rig) = slot {
+        return Ok(rig);
     }
-    for track in &clip.tracks {
-        let Some(&(_, _, label)) = SECTIONS.iter().find(|(kind, ..)| *kind == track.target_kind) else {
-            continue;
-        };
-        if tracks.iter().any(|own| own.kind == label && own.target == track.target && own.component == track.component)
-        {
-            continue;
+    let content = || store.load_model("OSAKA").map_err(|e| format!("the model OSAKA: {e}"));
+    let mut model = match project {
+        Some(project) => match (project.actor, project.files.iter().find(|file| is_osaka_model(file))) {
+            (Some(model), _) => Cow::Borrowed(model),
+            (None, Some(rel)) => Cow::Owned(own_actor(project, rel).map_err(|e| format!("{rel}: {e}"))?),
+            (None, None) => Cow::Owned(content()?),
+        },
+        None => Cow::Owned(content()?),
+    };
+    if let Some(patch) = project.and_then(|project| project.nodes.actor_rig.as_ref()) {
+        apply_rig_patch(model.to_mut(), patch).map_err(|e| format!("models/OSAKA.rig.toml: {e}"))?;
+    }
+    Ok(slot.insert(Rig::new(&model)))
+}
+
+/// The mod's own `models/OSAKA` at `rel`, converted as `mod build` converts it.
+fn own_actor(project: &Project<'_>, rel: &str) -> Result<ModelAsset> {
+    let (folder, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension).to_ascii_lowercase();
+    let beside = |name: &str| (project.read)(&format!("{folder}/{name}"));
+    let converted = convert_bytes("OSAKA", &extension, &(project.read)(rel)?, &beside, &|_| Ok(false))?;
+    decode_glb_model("OSAKA", &converted.glb).map_err(|e| reject(e.to_string()))
+}
+
+/// The samples of the sound `name`, a path under `sounds/` without extension: the mod's own WAV or Opus, else the
+/// content's.
+fn sound(store: &ContentStore, project: Option<&Project<'_>>, name: &str) -> std::result::Result<Pcm, String> {
+    let name = name.strip_prefix("sounds/").unwrap_or(name);
+    let own = project.and_then(|project| {
+        project.files.iter().find_map(|rel| {
+            let (stem, extension) = rel.strip_prefix("sounds/")?.rsplit_once('.')?;
+            let extension = extension.to_ascii_lowercase();
+            (stem == name && matches!(extension.as_str(), "wav" | "opus")).then_some((project, rel, extension))
+        })
+    });
+    let member = match own {
+        Some((project, rel, extension)) => {
+            let bytes = (project.read)(rel).map_err(|e| e.to_string())?;
+            if extension == "wav" {
+                return parse_wav(&bytes).map_err(|e| format!("{rel}: {e}"));
+            }
+            decode_opus_sound(name, &bytes).map_err(|e| format!("{rel}: {e}"))?
         }
-        let curve = CachedCurve::from_segments(
-            track.curve_name.as_str(),
-            track.segments.iter().map(|segment| (segment.duration, segment.delta, segment.base)),
-        )
-        .map_err(|e| e.to_string())?;
-        let value = curve.sample(frame);
-        tracks.push(Track {
-            kind: label,
-            curve: track.curve_name.clone(),
-            target: track.target.clone(),
-            target_type: track.target_type,
-            component: track.component,
-            segments: keyed_segments(&track.curve_name, &[(0.0, value)], period).map_err(|e| e.to_string())?,
-        });
-    }
-    Ok(())
+        None => store.load_sound(name).map_err(|e| format!("no sound `{name}` in the mod or in the content: {e}"))?,
+    };
+    Ok(Pcm { channels: member.channels, rate: member.sample_rate, samples: member.samples })
 }
 
 fn map<'a>(value: &'a Value, here: &str) -> std::result::Result<&'a Map<String, Value>, String> {
     value.as_object().ok_or_else(|| format!("{here}: expected an object"))
 }
 
-fn number(value: &Value) -> Option<f32> {
-    value.as_f64().map(|value| value as f32).filter(|value| value.is_finite())
-}
-
-/// A number, or `[frame, value]` keys with frames from 0 to `period` that do not go back.
-fn read_keys(value: &Value, period: f32, here: &str) -> std::result::Result<Vec<(f32, f32)>, String> {
-    let expected = || format!("{here}: expected a number or a list of [frame, value] keys");
-    if let Some(value) = number(value) {
-        return Ok(vec![(0.0, value)]);
-    }
-    let mut keys: Vec<(f32, f32)> = Vec::new();
-    for key in value.as_array().filter(|keys| !keys.is_empty()).ok_or_else(expected)? {
-        let [frame, value] = key.as_array().map(Vec::as_slice).unwrap_or_default() else {
-            return Err(expected());
-        };
-        let (frame, value) = number(frame).zip(number(value)).ok_or_else(expected)?;
-        if !(0.0..=period).contains(&frame) {
-            return Err(format!("{here}: frame {frame} is outside 0 to {period}"));
-        }
-        if keys.last().is_some_and(|&(last, _)| frame < last) {
-            return Err(format!("{here}: frame {frame} comes before the key in front of it"));
-        }
-        keys.push((frame, value));
-    }
-    Ok(keys)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openosaka_content::anim::CurveSegment;
+    use crate::ContentWriter;
+    use openosaka_rules::Ruleset;
+    use openosaka_sim::Tables;
 
-    fn track(component: u32, segments: &[[f32; 3]]) -> ScalarTrack {
-        ScalarTrack {
+    fn turn(component: u32, name: &str, keys: &[(f32, f32)], period: f32) -> Track {
+        Track {
+            kind: "node",
+            curve: format!("head.{name}"),
             target: "head".into(),
-            target_kind: TargetKind::Node,
             target_type: PLAIN_NODE_TARGET,
             component,
-            curve_name: format!("head.{component}"),
-            segments: segments.iter().map(|&[duration, delta, base]| CurveSegment { duration, delta, base }).collect(),
+            segments: keyed_segments(name, keys, period).unwrap(),
         }
     }
 
-    fn sample(segments: &[[f32; 3]], frame: f32) -> f32 {
-        CachedCurve::from_segments("t", segments.iter().map(|&[duration, delta, base]| (duration, delta, base)))
-            .unwrap()
-            .sample(frame)
-    }
-
-    #[test]
-    fn a_dumped_curve_compiles_back_to_the_values_it_had() {
-        // A rise, a jump, a hold and a fall; rotations go through degrees.
-        let segments = [[30.0, 0.5, -0.25], [30.0, 0.0, 1.5], [40.0, -1.5, 1.5]];
-        let clip =
-            ClipGroup { name: "nod".into(), period: 100.0, tracks: vec![track(3, &segments), track(1, &segments)] };
-        let (text, targets) = write_clip(&clip).unwrap();
-        assert_eq!(targets, 1);
-        let file: Value = serde_json::from_str(&text).unwrap();
-        for (name, rotation) in [("rx", true), ("ty", false)] {
-            let mut keys = read_keys(&file["nodes"]["head"][name], 100.0, name).unwrap();
-            if rotation {
-                for key in &mut keys {
-                    key.1 = f64::from(key.1).to_radians() as f32;
-                }
-            }
-            let back = keyed_segments(name, &keys, 100.0).unwrap();
-            for frame in 0..=100 {
-                let (was, is) = (sample(&segments, frame as f32), sample(&back, frame as f32));
-                assert!((was - is).abs() < 1e-6, "{name} at {frame}: {was} became {is}\n{text}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_value_that_holds_still_is_written_as_one_number() {
-        let clip = ClipGroup {
-            name: "still".into(),
-            period: 9.0,
-            tracks: vec![track(0, &[[4.0, 0.0, 2.0], [5.0, 0.0, 2.0]])],
-        };
-        let file: Value = serde_json::from_str(&write_clip(&clip).unwrap().0).unwrap();
-        assert_eq!(file["nodes"]["head"]["tx"], 2.0);
-    }
-
-    #[test]
-    fn keys_outside_the_period_or_out_of_order_are_refused() {
-        const CASES: &[(&str, &str)] = &[
-            ("past the period", "[[0, 1], [11, 2]]"),
-            ("before the start", "[[-1, 1]]"),
-            ("going back", "[[5, 1], [4, 2]]"),
-            ("not a pair", "[[5, 1, 2]]"),
-            ("empty", "[]"),
-            ("text", "\"up\""),
+    /// Compiles `source` against a content of one clip, `stand`, with her head turned 170 degrees and tilted 1 radian.
+    fn compiled(source: &str) -> Vec<u8> {
+        let scratch = openosaka_testkit::Scratch::new("mod-clip-compile");
+        let stand = [
+            turn(3, "rx", &[(0.0, 0.0)], 1.0),
+            turn(4, "ry", &[(0.0, 170f32.to_radians())], 1.0),
+            turn(5, "rz", &[(0.0, 1.0)], 1.0),
         ];
-        for (case, value) in CASES {
-            let value: Value = serde_json::from_str(value).unwrap();
-            assert!(read_keys(&value, 10.0, case).is_err(), "{case}");
+        let mut writer = ContentWriter::new(&scratch.as_ref().join("base")).unwrap();
+        writer.put("anims/stand", "glb", &exact_glb("stand", 1.0, GENERATOR, &stand).unwrap()).unwrap();
+        writer.finish(Vec::new(), Vec::new()).unwrap();
+        let store = ContentStore::open(scratch.as_ref()).unwrap();
+        let tables = Tables::of(Ruleset::builtin());
+        let source = serde_json::from_str(source).unwrap();
+        compile(&source, "nod", &store, &Context::new(&store, &tables), None).unwrap().bytes
+    }
+
+    #[test]
+    fn a_file_of_plain_keys_compiles_to_one_linear_curve_per_value_in_file_order() {
+        let bytes = compiled(
+            r#"{ "period": 10, "base": "stand@0",
+                 "nodes": { "head": { "rx": [[0, 0], [10, -12.7]], "ry": -5 } },
+                 "textures": { "osaka_face": { "face": [[0, 1], [5, 1], [5, 3]] } } }"#,
+        );
+        let radians = |degrees: f32| f64::from(degrees).to_radians() as f32;
+        let mut face = turn(14, "face", &[(0.0, 1.0), (5.0, 1.0), (5.0, 3.0)], 10.0);
+        (face.kind, face.target, face.target_type) = ("texture", "osaka_face".into(), TEXTURE_TARGET);
+        face.curve = "osaka_face.face".into();
+        let expected = [
+            turn(3, "rx", &[(0.0, 0.0), (10.0, radians(-12.7))], 10.0),
+            turn(4, "ry", &[(0.0, radians(-5.0))], 10.0),
+            face,
+            turn(5, "rz", &[(0.0, 1.0)], 10.0),
+        ];
+        assert_eq!(bytes, exact_glb("nod", 10.0, GENERATOR, &expected).unwrap());
+    }
+
+    #[test]
+    fn a_body_blends_the_shorter_way_round() {
+        // From 170 degrees to -170 is 20 degrees past half a turn, not 340 back through zero.
+        let bytes = compiled(
+            r#"{ "period": 20, "base": "stand@0",
+                 "poses": { "turned": { "head": { "ry": -170 } } },
+                 "body": [[0, "stand"], [10, "turned"], [20, "stand", "smooth"]] }"#,
+        );
+        let clip = decode_glb_anim("nod", &bytes).unwrap();
+        let track = clip.tracks.iter().find(|track| track.component == 4).unwrap();
+        let curve = CachedCurve::from_segments("ry", track.segments.iter().map(|s| (s.duration, s.delta, s.base)));
+        let curve = curve.unwrap();
+        for (frame, degrees) in [(0.0, 170.0), (5.0, 180.0), (10.0, 190.0), (15.0, 180.0), (20.0, 170.0)] {
+            let got = curve.sample(frame).to_degrees();
+            assert!((got - degrees).abs() < 0.3, "at {frame}: {got} degrees");
         }
+    }
+
+    #[test]
+    fn a_number_of_a_file_can_name_a_place() {
+        let mut unknown = Vec::new();
+        let scratch = openosaka_testkit::Scratch::new("mod-clip-place");
+        ContentWriter::new(&scratch.as_ref().join("base")).unwrap().finish(Vec::new(), Vec::new()).unwrap();
+        let store = ContentStore::open(scratch.as_ref()).unwrap();
+        let tables = Tables::of(Ruleset::builtin());
+        let context = Context::new(&store, &tables);
+        let places = Places::parse("[tree]\nposition = [-35, 0, 19]\nheading = 90").unwrap();
+        let nodes = ProjectNodes::default();
+        let read = |_: &str| Err(reject("no files"));
+        let project = Project { nodes: &nodes, places: &places, actor: None, files: &[], read: &read };
+        let source = serde_json::json!({ "period": "tree.heading",
+            "root": [[0, "tree"], ["tree.heading", { "x": "tree.z" }]] });
+        let (period, tracks) =
+            assemble(&source, &store, &context, Some(&project), &mut unknown, &mut Vec::new()).unwrap();
+        assert_eq!(period, 90.0);
+        let x = tracks.iter().find(|track| track.component == 0).unwrap();
+        let [first] = x.segments.as_slice() else { panic!("one segment") };
+        assert_eq!((first[2], first[1]), (-35.0, 54.0));
     }
 }

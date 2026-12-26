@@ -5,6 +5,7 @@
 //!
 //! The scratch environment, the GLB editing and the game runner are here; the tests are by concern in the child modules.
 #![cfg(all(unix, feature = "mods"))]
+mod clips;
 mod examples;
 mod fallback;
 mod hair;

@@ -23,15 +23,20 @@ Find a clip by what it shows in [Clips and faces](../../../docs/modding/Clips-an
   in a capture that it does not cover her face.
 - To draw the eye to a moment, declare a [`camera_shot`](../../../docs/modding/Rules.md#camera-shots) and call `a.shot(name, ms)` before the movement. Keep it short and rare (the player did not ask for it) and capture before, during and after. The camera takes about two seconds to arrive, so start a close-up that long before what it shows.
 - For air on her hair (a window draught, a storm), declare a [`wind`](../../../docs/modding/Rules.md#wind) with a `when` and check `world_state`'s `winds` and two captures of the same seed, with the wind and without it.
-- Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip JSON compiled with
-  `openosaka mod clip compile` for poses, render gates, materials and the face selector. Do not write a GLB writer:
+- Put clips in `anims/`. Use named-node glTF channels for ordinary transforms, or a clip file `anims/<Clip>.json`, which
+  `mod build` compiles, for poses, render gates, materials and the face selector. Do not write a GLB writer:
   `openosaka mod clip dump <clip> <file>` writes any clip as [that JSON](../../../docs/modding/Animations.md#editing-a-clip-as-json),
-  and `"base": "osakaStand01@0"` fills in every value a short file leaves out. Keep the JSON outside the mod's `anims/`
-  and compile into it. Check period, component and node names; joint translations are in rig units, and she faces +z at
-  rest ([room and rig](../../../docs/modding/Room-and-Rig.md)). A missing node can yield an inert track even after a
-  clean build.
+  and `"base": "osakaStand01@0"` fills in every value a short file leaves out. Check period, component and node names;
+  joint translations are in rig units, and she faces +z at rest ([room and rig](../../../docs/modding/Room-and-Rig.md)).
+  A missing node can yield an inert track even after a clean build.
+- Do not generate joint keys with a script of your own: the clip file has easing, named poses (`poses`, `body`), her path
+  (`root`), wrist targets and planted or stepping feet (`hands`, `feet`) and a `mouth` driven by a sound. Read the
+  compile warnings for targets out of reach.
+- Let a gesture that touches nothing in the room play anywhere: `zero_root = false`, `a.walk_drawn("both")` before it and
+  `"toward", x, z` or `"heading", degrees` after its length ([where a clip plays](../../../docs/modding/Rules.md#where-a-clip-plays-and-which-way-she-faces)). Capture it from two spots.
 - Decide whether root motion is relative to the actor or positioned at a room mark. Check the approach, heading, clip entry, repeats and exit in a real session. For generated motion, keep the authoring source and put only accepted assets in the package.
-- Bind a script to an [animation marker](../../../docs/modding/Animations.md#animation-markers) in `rules/`. Keep marker
+- To do something at a frame of an action of the mod (a sound, a face, a balloon, a counter), write it in the action's
+  [`events`](../../../docs/modding/Rules.md#events-of-an-action). - For a clip of the game, or one several actions play, bind a script to an [animation marker](../../../docs/modding/Animations.md#animation-markers) in `rules/`. Keep marker
   declarations separate from their bindings and from the GLB. Drive the clip through the crossing and the next cycle;
   check that the script's effects occur at the intended point.
 - For an existing expression, replace its image or edit its `face` texture. For a new expression, declare a `face` and show it by name with the `face` command; state its `slot` only when a clip track selects it by number. Keep the required stock slots and ensure nothing selects a removed slot. Look at faces on her with `openosaka debug preview --face all|LIST --out DIR` (numbers or rules names, one head close-up each).

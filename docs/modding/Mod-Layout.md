@@ -35,6 +35,7 @@ glTF/GLB.
 | `models/` | `<NAME>.materials.toml` | A *material patch* for model `<NAME>`. With the rig patch, the only TOML a `models/` folder takes. | [Material-Patches](Material-Patches.md) |
 | `models/` | `.bin`, `.png`, `.ktx2` | Companion files of a glTF (its buffers and images). They are read by the model that names them and are not resources by themselves. | [Models](Models.md) |
 | `anims/` | `<GROUP>.glb` | The animation clip group `anims/<GROUP>`, with exact tracks. | [Animations](Animations.md) |
+| `anims/` | `<GROUP>.json` | The same clip group, written as a clip file of keys and poses. | [Animations](Animations.md#editing-a-clip-as-json) |
 | `textures/` | `<name>.png` or `<name>.ktx2` | A KTX2 texture `textures/<name>`. | [Textures-and-UI](Textures-and-UI.md) |
 | `ui/` | `<name>.png` or `<name>.ktx2` | A KTX2 UI image `ui/<name>`; `ui/clip_<n>` is a mask. | [Textures-and-UI](Textures-and-UI.md) |
 | `sounds/` | `<name>.wav` or `<name>.opus` | An Ogg Opus sound `sounds/<name>`, 48 kHz. | [Sounds](Sounds.md) |

@@ -6,6 +6,7 @@
 //! so a failing rebuild keeps the previous layer.
 
 use super::anim_in::{convert_nodes, has_exact_tracks};
+use super::clip::{Project, ProjectNodes, compile};
 use super::install::{LIMITS, ModSource};
 use super::levels::CLIPPED_RUN;
 use super::lint;
@@ -77,8 +78,14 @@ pub(super) struct Context<'a> {
     rig_nodes: HashMap<String, u32>,
     /// What a converter found wrong in a file without refusing it, for the build's warnings.
     warnings: RefCell<Vec<String>>,
-    /// The spots the mod names.
+    /// The mod's places, its files and the elements of its props, which its clip files name.
     places: Places,
+    files: Vec<String>,
+    elements: Vec<String>,
+    /// The mod's own OSAKA, converted.
+    actor: OnceCell<ModelAsset>,
+    /// What its models and rig patches add, read for its first clip file.
+    clip_nodes: OnceCell<ProjectNodes>,
 }
 
 impl<'a> Context<'a> {
@@ -93,6 +100,10 @@ impl<'a> Context<'a> {
             rig_nodes: HashMap::new(),
             warnings: RefCell::default(),
             places: Places::default(),
+            files: Vec::new(),
+            elements: Vec::new(),
+            actor: OnceCell::new(),
+            clip_nodes: OnceCell::new(),
         }
     }
 
@@ -248,6 +259,7 @@ const ROUTES: &[Route] = &[
     Route { dir: "decor", exts: &["toml"], convert: decoration_file },
     Route { dir: rules_in::DIR, exts: &["luau"], convert: rule_file },
     Route { dir: "anims", exts: &["glb"], convert: anim_glb },
+    Route { dir: "anims", exts: &["json"], convert: anim_json },
     Route { dir: "textures", exts: TEXTURE_EXTS, convert: texture_file },
     Route { dir: "ui", exts: TEXTURE_EXTS, convert: texture_file },
     Route { dir: "sounds", exts: &["opus", "wav"], convert: sound_file },
@@ -407,11 +419,36 @@ fn anim_glb(input: Input<'_>) -> Result<Vec<Output>> {
         Some(convert_nodes(&group, &input.bytes, &|name| input.ctx.record_tag(name))?)
     };
     let bytes = converted.unwrap_or(input.bytes);
-    let clip = decode_glb_anim(&group, &bytes).map_err(content_error)?;
-    if has_inconsistent_game_clip_periods(input.ctx.tables, &clip) {
+    clip_output(input.ctx, input.dir, &input.stem, &group, bytes)
+}
+
+/// `anims/<Clip>.json`: a clip file compiled as `mod clip compile` compiles it, with the mod's own places, sounds,
+/// props and models (see `clip`).
+fn anim_json(input: Input<'_>) -> Result<Vec<Output>> {
+    let ctx = input.ctx;
+    let group = ctx.group(&input.stem);
+    let source = serde_json::from_slice(&input.bytes).map_err(|e| reject(e.to_string()))?;
+    let nodes = match ctx.clip_nodes.get() {
+        Some(nodes) => nodes,
+        None => {
+            let nodes = ProjectNodes::read(&ctx.files, input.files, ctx.elements.iter().cloned())?;
+            ctx.clip_nodes.get_or_init(|| nodes)
+        }
+    };
+    let project = Project { nodes, places: &ctx.places, actor: ctx.actor.get(), files: &ctx.files, read: input.files };
+    let compiled = compile(&source, &group, ctx.store, ctx, Some(&project))?;
+    let shown = |note| format!("`anims/{}.json`: {note}", input.stem);
+    ctx.warnings.borrow_mut().extend(compiled.notes.iter().map(shown));
+    clip_output(ctx, input.dir, &input.stem, &group, compiled.bytes)
+}
+
+/// The resource of a clip in the game's format, checked with the runtime's loader.
+fn clip_output(ctx: &Context<'_>, dir: &str, stem: &str, group: &str, bytes: Vec<u8>) -> Result<Vec<Output>> {
+    let clip = decode_glb_anim(group, &bytes).map_err(content_error)?;
+    if has_inconsistent_game_clip_periods(ctx.tables, &clip) {
         return Err(reject(format!("anims/{group}: scalar tracks have inconsistent frame periods")));
     }
-    Ok(vec![Output { logical: format!("{}/{}", input.dir, input.stem), ext: "glb", bytes, derived: false }])
+    Ok(vec![Output { logical: format!("{dir}/{stem}"), ext: "glb", bytes, derived: false }])
 }
 
 /// `textures/*` and `ui/*`: `.ktx2` as is, PNG converted (see `texture_in`).
@@ -697,6 +734,9 @@ fn write_layer(
             ctx.add_rig(model, &rig);
         }
     }
+    ctx.files.clone_from(&files);
+    let props = ruleset.iter().flat_map(|rules| &rules.tables().catalog.props);
+    ctx.elements = props.map(|prop| prop.element.clone()).collect();
     // Decoration clips read their companion model back from staging, so convert those models first.
     files.sort_by_key(|rel| usize::from(rel.starts_with("anims/openosaka-mod/")));
     let source = RefCell::new(&mut *source);
@@ -719,6 +759,7 @@ fn write_layer(
     {
         if let Some(model) = produced.first().and_then(|o| decode_glb_model("OSAKA", &o.bytes).ok()) {
             ctx.set_osaka(&model);
+            let _ = ctx.actor.set(model);
         }
         osaka = Some((rel, read, produced));
     }
@@ -860,7 +901,7 @@ fn rig_patch_model(rel: &str) -> Option<&str> {
 }
 
 /// `models/OSAKA.glb|gltf`, the whole actor (not a mesh patch), in any case and folder.
-fn is_osaka_model(rel: &str) -> bool {
+pub(super) fn is_osaka_model(rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
     lower.strip_prefix("models/").is_some_and(|rest| {
         let name = rest.rsplit('/').next().unwrap_or(rest);
