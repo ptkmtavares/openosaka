@@ -845,7 +845,12 @@ impl<'source> AutonomousScene<'source> {
             }
         }
         self.hair_state.hair_head_world = head_world;
-        let overrides = self.hair_state.hair.overrides_at(self.hair_state.hair.points(), &head_world)?;
+        let hair = &self.hair_state.hair;
+        let overrides = if self.secondary.is_some() {
+            hair.chained_overrides_at(hair.points(), &head_world)?
+        } else {
+            hair.overrides_at(hair.points(), &head_world)?
+        };
         for (slot, index) in HAIR_OVERRIDES.iter().copied().enumerate() {
             self.pose.set_local_override(self.hair_state.hair_nodes[index], overrides[slot])?;
         }

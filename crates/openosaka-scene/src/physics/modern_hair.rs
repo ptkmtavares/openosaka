@@ -32,7 +32,7 @@ use openosaka_core::math::{self, Mat4, Vec3};
 use super::{
     body_skin::{bind_position, bind_scale, for_each_weighted},
     colliders::{BASE_HAIR_REFERENCE, ColliderWorld, Contact, Garment, Lengths, Penetration, Points},
-    hair::guide_matrix,
+    hair::guide_turn,
     hair_face::{FaceFrame, HairFace, transpose_direction},
 };
 use crate::{
@@ -202,10 +202,7 @@ impl ModernHair {
             probe_loose,
             probe_radius,
             front_offsets: clearance.front_offsets,
-            front_rest: core::array::from_fn(|i| {
-                let (a, b) = HAIR_TOPOLOGY[i];
-                hair.rest_direction(a, b)
-            }),
+            front_rest: core::array::from_fn(|i| hair.segment_rest(HAIR_TOPOLOGY[i].1)),
             reference,
             wind_reach: WIND_REACH * actor_reference,
             carry: Lengths::of(actor_reference).carry,
@@ -531,9 +528,8 @@ impl<'a, Pose: Fn() -> Option<&'a HeadContact>> FrontContact<'a, Pose> {
         if self.offsets[strand].is_empty() {
             return None;
         }
-        let (a, _) = HAIR_TOPOLOGY[strand];
         let pose = (self.pose)()?;
-        let rotation = guide_matrix(a, self.rest[strand], self.directions[strand], &pose.inverse, [0.0; 3]);
+        let rotation = guide_turn(self.rest[strand], self.directions[strand], &pose.inverse);
         rotation.iter().all(|axis| axis.is_finite()).then(|| math::multiply(&rotation, &pose.world))
     }
 }

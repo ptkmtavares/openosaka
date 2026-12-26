@@ -15,6 +15,8 @@ pub(crate) const HAIR_TOPOLOGY: [(usize, usize); 9] =
 pub(crate) const HAIR_BACK_FIRST: usize = 4;
 /// The guide pairs that are the two ends of a strand of two segments (the modern hair resists bending there).
 pub(crate) const HAIR_BENDS: [(usize, usize); 2] = [(0, 2), (3, 5)];
+/// The `HAIR_TOPOLOGY` pairs of each strand of two segments, upper then lower: the lower guide is a child of the upper.
+const HAIR_CHAINED: [(usize, usize); 2] = [(0, 1), (2, 3)];
 /// Velocity damping of an integration stage of the hair (the cloth's stage has none).
 pub(super) const HAIR_DAMPING: f32 = 0.4;
 /// Integration steps of the hair per simulation tick; each is followed by a constraint pass, and the shared force is
@@ -117,20 +119,54 @@ impl Hair {
         }))
     }
 
+    /// [`Hair::overrides_at`] for the modern hair, whose lower segments are drawn where the solver holds them: each lower
+    /// guide of a front lock is turned from its own rest direction, relative to the upper guide it hangs from. The source
+    /// leaves one lower guide where the upper one takes it and turns the other from the rest direction of the upper.
+    pub(crate) fn chained_overrides_at(&self, points: &[Vec3; 16], head_world: &Mat4) -> Result<[Mat4; 9], SceneError> {
+        let mut overrides = self.overrides_at(points, head_world)?;
+        let head_inverse = math::inverse(head_world)?;
+        for (upper, lower) in HAIR_CHAINED {
+            let (a, b) = HAIR_TOPOLOGY[lower];
+            let turn = guide_turn(self.segment_rest(b), math::sub(points[b], points[a]), &head_inverse);
+            let upper = overrides[upper];
+            // The inverse of a rotation is its transpose; the translations are not part of either turn.
+            let undo = core::array::from_fn(|i| {
+                if i / 4 == 3 || i % 4 == 3 { math::IDENTITY[i] } else { upper[i % 4 * 4 + i / 4] }
+            });
+            overrides[lower] = math::multiply(&turn, &undo);
+            overrides[lower][12..15].copy_from_slice(&self.rest_local[a]);
+        }
+        Ok(overrides)
+    }
+
     /// Direction of the source guide rotation before it is posed.
-    pub(super) fn rest_direction(&self, a: usize, b: usize) -> Vec3 {
-        math::normalize(self.rest_local[if a == 1 || a == 4 { a } else { b }], NORMAL_EPSILON)
+    fn rest_direction(&self, a: usize, b: usize) -> Vec3 {
+        self.segment_rest(if a == 1 || a == 4 { a } else { b })
+    }
+
+    /// The modelled direction of the segment that ends at guide `b`, in the frame of the guide above it.
+    pub(super) fn segment_rest(&self, b: usize) -> Vec3 {
+        math::normalize(self.rest_local[b], NORMAL_EPSILON)
     }
 }
 
-/// The rotation used by the drawn guide and by modern collision clearance (which supplies zero translation).
-pub(super) fn guide_matrix(a: usize, rest: Vec3, direction: Vec3, inverse: &Mat4, translation: Vec3) -> Mat4 {
+/// The source's rotation of the guide `a`, from `rest` to the world `direction`. That of guide 1 is not normalized in the
+/// frame of the head, whose scale leaves it next to no turn.
+fn guide_matrix(a: usize, rest: Vec3, direction: Vec3, inverse: &Mat4, translation: Vec3) -> Mat4 {
     let local = if a == 1 {
         math::transform_normal(math::normalize(direction, NORMAL_EPSILON), inverse)
     } else {
         math::normalize(math::transform_normal(direction, inverse), NORMAL_EPSILON)
     };
     math::quat_matrix(rest, local, translation)
+}
+
+/// The turn, in the frame of the head, of a segment modelled along `rest` that points along the world `direction`:
+/// `inverse` is the inverse of the head's world matrix. The modern hair draws its front locks and measures their
+/// clearance with it.
+pub(super) fn guide_turn(rest: Vec3, direction: Vec3, inverse: &Mat4) -> Mat4 {
+    let local = math::normalize(math::transform_normal(direction, inverse), NORMAL_EPSILON);
+    math::quat_matrix(rest, local, [0.0; 3])
 }
 
 #[cfg(test)]
@@ -163,6 +199,40 @@ mod tests {
         assert_eq!(hair.previous_points()[0], moved[0]);
         assert_eq!(hair.previous_points()[1], first[1]);
         assert_eq!(hair.points()[0][1], 10.0 + (HAIR_DAMPING * 10.0 + DEFAULT_FORCE[1] / HAIR_SUBSTEPS as f32));
+    }
+
+    /// Where the node chain of the front lock rooted at guide `root` draws the lock's end.
+    fn drawn_end(hair: &Hair, overrides: &[Mat4; 9], slot: usize, root: usize) -> Vec3 {
+        let middle = math::multiply(&overrides[slot + 1], &overrides[slot]);
+        math::transform_position(hair.rest_local[root + 2], &middle)
+    }
+
+    #[test]
+    fn modern_overrides_draw_a_swung_front_lock_where_the_solver_holds_it() {
+        // The lower segment is modelled at an angle to the upper one, and the head is scaled as the game scales her.
+        let segments = [[0.0, -3.0, -0.1], [0.0, -4.0, 1.4]];
+        let head = math::local_matrix(&[40.0, 90.0, -7.0, 0.4, 1.1, -0.2, 16.66, 16.66, 16.66]);
+        for (slot, root) in [(0, 0), (2, 3)] {
+            let mut rest = [[0.0, -1.0, 0.0]; 16];
+            rest[root] = [0.5, 8.0, -1.0];
+            (rest[root + 1], rest[root + 2]) = (segments[0], segments[1]);
+            let hair = Hair::new([[0.0; 3]; 16], rest).unwrap();
+            // Upper and lower segment: at rest, swung as one piece, bent at the middle.
+            for (upper, lower) in [(0.0_f32, 0.0_f32), (0.3, 0.3), (0.5, -0.2)] {
+                let swung = |segment: Vec3, angle: f32| {
+                    let turn = math::local_matrix(&[0.0, 0.0, 0.0, 0.0, 0.0, angle, 1.0, 1.0, 1.0]);
+                    math::transform_normal(segment, &turn)
+                };
+                let mut held = rest;
+                held[root + 1] = math::add(held[root], swung(segments[0], upper));
+                held[root + 2] = math::add(held[root + 1], swung(segments[1], lower));
+                let points = held.map(|point| math::transform_position(point, &head));
+                let overrides = hair.chained_overrides_at(&points, &head).unwrap();
+                let end = drawn_end(&hair, &overrides, slot, root);
+                let off = math::length(math::sub(end, held[root + 2]));
+                assert!(off < 1e-4, "root {root}, turns {upper} and {lower}: drawn {off} units off");
+            }
+        }
     }
 
     #[test]
