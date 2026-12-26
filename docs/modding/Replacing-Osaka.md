@@ -72,8 +72,8 @@ image and shows specks of an eye at the temple: let a triangle take the image wh
 ## Hair
 
 Hide hers with `hidden = true` on `osaka2003EHair`. Then either weight your hair to the game's guides, or add
-[strands of your own](Secondary-Physics.md#the-hair-table) with `[[joint]]` and `[[physics.hair.strands]]`. Give a long
-strand a `hang` of 1, or it stands off the head when she lies down.
+[strands of your own](Secondary-Physics.md#the-hair-table) with `[[joint]]` and `[[physics.hair.strands]]`. A strand with
+a `hang` of 0 stands off the head when she lies down; one that reaches her hips wants about 0.3, a shorter one up to 1.
 
 The head that hair rests on is read from your body mesh. If you bend the normals of the face for an even light, name another
 mesh as the [head mesh](Secondary-Physics.md#head).
