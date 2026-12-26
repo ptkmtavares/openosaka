@@ -96,6 +96,13 @@ pub(crate) fn rest_up(model: &ModelAsset, name: &str) -> Result<Vec3, SceneError
     Ok(math::normalize(math::transform_normal([0.0, 1.0, 0.0], &math::inverse(&global)?), f32::EPSILON))
 }
 
+/// Whether the surface of the head holds the probe `index` out: a joint below a root, or the middle of a segment between two
+/// of them. The segment at a root starts on the head, and a push of its middle moves the joint below it by twice as much:
+/// the joint, which is held out on its own, would jump out and drift back on alternate updates.
+fn meets_head(index: usize, count: usize, loose: &[bool], pairs: &[(usize, usize)]) -> bool {
+    loose[if index < count { index } else { pairs[index - count].0 }]
+}
+
 fn translation(matrix: &Mat4) -> Vec3 {
     [matrix[12], matrix[13], matrix[14]]
 }
@@ -352,7 +359,7 @@ impl AddedStrands {
                         |world: &mut ColliderWorld, points: &mut [Vec3], previous: &mut [Vec3], radius: &[f32]| {
                             let contact = surface.map(|(frame, face)| {
                                 |index: usize, radius: f32, point| {
-                                    if !probe_loose[index] {
+                                    if !meets_head(index, count, probe_loose, pairs) {
                                         return None;
                                     }
                                     let (normal, gap) = frame.contact(face, point, radius + skin, swept_from[index])?;
@@ -425,6 +432,7 @@ impl AddedStrands {
 
     /// How far the points and segment middles are inside the room and the body, as of the last update.
     pub(crate) fn penetration(&mut self, world: &ColliderWorld, face: Option<&HairFace>) -> Penetration {
+        let count = self.points.len();
         fill(&mut self.probes, &self.points, &self.pairs);
         let Some(head) = self.previous_head.as_ref() else { return Penetration::default() };
         let inverse = math::inverse(head).ok();
@@ -435,9 +443,10 @@ impl AddedStrands {
             (&self.probes, &self.probe_radius, &self.probe_loose),
             &[],
             |_, radius, _| radius,
-            |_, radius, point| {
+            |index, radius, point| {
                 frame
                     .as_ref()
+                    .filter(|_| meets_head(index, count, &self.probe_loose, &self.pairs))
                     .and_then(|(frame, face)| frame.contact(face, point, radius, None))
                     .map_or(0.0, |(_, gap)| (radius - gap).max(0.0))
             },

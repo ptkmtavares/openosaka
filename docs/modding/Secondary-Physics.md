@@ -210,9 +210,12 @@ only marks the tip, so weight nothing to it.
 | `radius` | Required, 0 to 32. How far the strand keeps from a surface, in room units: 16.66 of them are one rig unit |
 | `hang` | 0 to 1, as above. The default is 1 |
 
-Look at a long strand in an action that lies down, such as `roll03` or `sleep03`. With a `hang` of 1, a strand longer than the
-head is high rests under the floor or inside the mattress, and the contact bows it up into an arc; a smaller `hang` lays it
-along her. A `radius` that does not fit between the head and the shoulder makes the strand shake.
+Put the joints in the middle of the hair they carry: a chain that runs straight to the tip of a curved tail passes through the
+arms, which push the whole tail out.
+
+Look at a long strand while she lies down: `debug preview --action roll03`, or `--script sleep --option automatic_camera=true`,
+which follows her to bed. With a `hang` of 1, a strand longer than the head is high rests under the floor or inside the
+mattress, and the contact bows it up into an arc; a smaller `hang` lays it along her.
 
 Both need the setting `secondary_physics`. Without it the guides move as in the original game and the joints of a strand of the
 model's own keep the pose they were modelled in.

@@ -365,9 +365,13 @@ fn two_strands() -> Example {
     Example { id: "two-strands", files: vec![("models/OSAKA.rig.toml".to_owned(), rig.into_bytes())] }
 }
 
-/// The unit directions, root to tip, of the strands of [`two_strands`] once she has held still under `instance` for
-/// `passes` updates.
-fn strand_directions(store: &ContentStore, instance: [f32; 9], secondary: bool, passes: usize) -> [[f32; 3]; 2] {
+/// Poses her as she stands under `instance` of each update with the installed strands, and gives `seen` the scene after it.
+fn hold(
+    store: &ContentStore,
+    secondary: bool,
+    instances: impl Iterator<Item = [f32; 9]>,
+    mut seen: impl FnMut(&AutonomousScene<'_>),
+) {
     let assets = SceneAssets::resolve(store, catalog(), catalog().autonomous_models()).expect("scene assets");
     let osaka = assets.assets.iter().position(|asset| asset.name == "OSAKA").expect("OSAKA asset");
     let actor = PoseState::from_scene_assets(&assets, IDENTITY, OSAKA_ROOT_SCALE).expect("actor pose");
@@ -379,7 +383,7 @@ fn strand_directions(store: &ContentStore, instance: [f32; 9], secondary: bool, 
     let mut scene = AutonomousScene::new_with_wardrobe(catalog(), &assets, &setup).expect("scene");
     let skipped = scene.set_secondary_physics(secondary).expect("the strands build");
     assert_eq!(skipped, [""; 0]);
-    for _ in 0..passes {
+    for instance in instances {
         let pose = scalars.iter().map(|&scalars| openosaka_scene::scene::PoseWrite::written(scalars, 1.0));
         let source = AuthoritativePose {
             transforms,
@@ -390,13 +394,61 @@ fn strand_directions(store: &ContentStore, instance: [f32; 9], secondary: bool, 
         scene
             .update(pose, &[("osaka_face", 1.0)], instance, 1.0 / 60.0, CameraInput::default(), &source)
             .expect("scene update");
+        seen(&scene);
     }
-    ["hung", "held"].map(|name| {
-        let [root, tip] = [1, 4].map(|joint: usize| scene.node_global(&format!("{name}{joint}")).expect("the joint"));
-        let along = [tip[12] - root[12], tip[13] - root[13], tip[14] - root[14]];
-        let length = along.iter().map(|value| value * value).sum::<f32>().sqrt();
-        along.map(|value| value / length)
-    })
+}
+
+/// The unit direction from the joint `from` to the joint `to`.
+fn direction(scene: &AutonomousScene<'_>, from: &str, to: &str) -> [f32; 3] {
+    let [from, to] = [from, to].map(|joint| scene.node_global(joint).expect("the joint"));
+    let along = [to[12] - from[12], to[13] - from[13], to[14] - from[14]];
+    let length = along.iter().map(|value| value * value).sum::<f32>().sqrt();
+    along.map(|value| value / length)
+}
+
+/// The directions, root to tip, of the strands of [`two_strands`] once she has held still under `instance` for `passes`
+/// updates.
+fn strand_directions(store: &ContentStore, instance: [f32; 9], secondary: bool, passes: usize) -> [[f32; 3]; 2] {
+    let mut last = [[0.0; 3]; 2];
+    hold(store, secondary, std::iter::repeat_n(instance, passes), |scene| {
+        last = [("hung1", "hung4"), ("held1", "held4")].map(|(root, tip)| direction(scene, root, tip));
+    });
+    last
+}
+
+/// A tail that starts on the side of the head and hangs close to it does not shake while she walks and her head bobs: its
+/// first joint turns smoothly from one update to the next.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_strand_that_starts_on_the_head_does_not_shake_while_she_walks() {
+    let mut rig = String::new();
+    for (joint, parent, position) in [
+        (1, "head", [0.75, 1.1, 0.0]),
+        (2, "tail1", [0.35, -1.0, -0.3]),
+        (3, "tail2", [0.3, -1.0, -0.2]),
+        (4, "tail3", [0.1, -1.0, 0.0]),
+    ] {
+        writeln!(rig, "[[joint]]\nname = \"tail{joint}\"\nparent = \"{parent}\"\nposition = {position:?}")
+            .expect("fmt");
+    }
+    rig.push_str(
+        "[[physics.hair.strands]]\njoints = [\"tail1\", \"tail2\", \"tail3\", \"tail4\"]\nradius = 6.0\nhang = 0.3\n",
+    );
+    let env = Env::new("tail");
+    env.install(&Example { id: "tail", files: vec![("models/OSAKA.rig.toml".to_owned(), rig.into_bytes())] });
+    // One unit forward an update, and a step every 30 of them.
+    let walk = (0..240).map(|update| {
+        let step = update as f32 * std::f32::consts::TAU / 30.0;
+        [0.0, 400.0 + step.sin(), update as f32, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+    });
+    let mut turns = Vec::new();
+    hold(&env.store(), true, walk, |scene| turns.push(direction(scene, "tail1", "tail2")));
+    let shake = turns[60..].windows(3).map(|of| {
+        let bend: [f32; 3] = std::array::from_fn(|i| of[1][i] - (of[0][i] + of[2][i]) / 2.0);
+        bend.iter().map(|value| value * value).sum::<f32>().sqrt()
+    });
+    let worst = shake.fold(0.0_f32, f32::max);
+    assert!(worst < 0.004, "the first joint jumps by {worst} radians between two updates");
 }
 
 /// She lies on her back: the strand that hangs points where it did while she stood, the other one lies with her head, and
