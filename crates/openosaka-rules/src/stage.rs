@@ -86,7 +86,8 @@ pub struct Prototype {
     pub origin: Rc<str>,
     /// The file that declared it, when it is a mod's.
     declared_by: Option<Arc<str>>,
-    /// The functions `data:modify` calls of mods set on it, each with its field and file, in the order of the calls.
+    /// The functions, and the tables that may hold some, that `data:modify` calls of mods set on it, each with its field
+    /// and file, in the order of the calls.
     rewritten: Vec<(String, Arc<str>)>,
 }
 
@@ -324,7 +325,7 @@ impl Store {
                 _ => {
                     self.admit_field(&kind, &name, &field)?;
                     changed.push(field.clone());
-                    if value.is_function() {
+                    if value.is_function() || value.is_table() {
                         functions.push(field.clone());
                     }
                     target.set(field, value)?;

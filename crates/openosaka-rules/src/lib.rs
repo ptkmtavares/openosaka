@@ -7,6 +7,7 @@
 //! once. It depends only on `openosaka-content` (for the sound cue keys it checks), and on no platform or presentation
 //! crate.
 
+mod action_events;
 mod assets;
 pub mod declared;
 mod dump;
@@ -24,7 +25,8 @@ pub mod tokens;
 mod vm;
 
 pub use assets::{
-    Assets, ContentAssets, MissingAsset, node_lookup_name, scene_node_names, texture_logical_name, transform_parents,
+    Assets, ContentAssets, MissingAsset, TimedFrame, node_lookup_name, scene_node_names, texture_logical_name,
+    transform_parents,
 };
 pub use dump::{Difference, PrototypeView, diff};
 pub use event::EventSelector;

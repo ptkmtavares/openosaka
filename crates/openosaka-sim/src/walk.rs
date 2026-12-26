@@ -178,6 +178,37 @@ pub fn yaw(direction: Vec3) -> f32 {
     f64::from(direction[0]).atan2(f64::from(direction[2])) as f32
 }
 
+/// The way she is to face as a clip starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Facing {
+    /// Radians about the vertical: 0 looks along `z`, a quarter turn along `x`.
+    Heading(f32),
+    /// The point `(x, z)` of the room.
+    Toward(f32, f32),
+}
+
+/// The instance root `(position, yaw)` that has her face `facing` at the first frame of a clip, on the spot of the floor
+/// where the pose `chain` under `instance` has her; `stored` is the clip's own chain matrix, as in [`capture_root`]. Not
+/// in the original.
+pub fn facing_root<'a, I>(instance: &[f32; 9], chain: I, stored: &Mat4, facing: Facing) -> (Vec3, f32)
+where
+    I: IntoIterator<Item = &'a [f32; 9]>,
+    I::IntoIter: ExactSizeIterator,
+{
+    let body = transform_position([0.0; 3], &multiply(&chain_matrix(chain), &local_matrix(instance)));
+    let heading = match facing {
+        Facing::Heading(heading) => heading,
+        Facing::Toward(x, z) => yaw([x - body[0], 0.0, z - body[2]]),
+    };
+    // The clip may start turned.
+    let turn = heading - yaw([stored[8], 0.0, stored[10]]);
+    let offset = transform_position(
+        transform_position([0.0; 3], stored),
+        &local_matrix(&[0.0, 0.0, 0.0, 0.0, turn, 0.0, 1.0, 1.0, 1.0]),
+    );
+    ([body[0] - offset[0], instance[1], body[2] - offset[2]], yaw([turn.sin(), 0.0, turn.cos()]))
+}
+
 /// Setter instance-root capture `00403329..004033d5`: `T = inverse(stored) * (chain * L)`,
 /// position = origin of `T` with Y replaced by the instance translation Y, yaw from `00402d40`.
 /// `stored` is the chain matrix saved at construction (`+18`). Returns `(+64..+6c, +70)`.
@@ -193,4 +224,32 @@ where
     let (x, z) = (transform[8], transform[10]);
     let yaw = if x == 0.0 || z == 0.0 { 0.0 } else { f64::from(x).atan2(f64::from(z)) as f32 };
     Some(([origin[0], instance[1], origin[2]], yaw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// She stays on her spot and faces the way asked, whatever turn the pose before and the clip start with.
+    #[test]
+    fn a_facing_turns_her_about_the_spot_she_stands_on() {
+        let node = |x: f32, z: f32, yaw: f32| [x, 80.0, z, 0.0, yaw, 0.0, 1.0, 1.0, 1.0];
+        let instance = [300.0, 0.0, -120.0, 0.0, 0.7, 0.0, 1.0, 1.0, 1.0];
+        let before = [node(12.0, -4.0, 0.3), node(3.0, 9.0, 0.0)];
+        let stored = chain_matrix(&[node(-20.0, 6.0, -1.1), node(1.0, 5.0, 0.0)]);
+        let body = transform_position([0.0; 3], &multiply(&chain_matrix(&before), &local_matrix(&instance)));
+        for (facing, expected) in [
+            (Facing::Heading(2.5), 2.5),
+            (Facing::Heading(-3.0), -3.0),
+            (Facing::Toward(body[0] + 50.0, body[2]), std::f32::consts::FRAC_PI_2),
+        ] {
+            let (position, yaw) = facing_root(&instance, &before, &stored, facing);
+            let root = [position[0], position[1], position[2], 0.0, yaw, 0.0, 1.0, 1.0, 1.0];
+            let placed = multiply(&stored, &local_matrix(&root));
+            let after = transform_position([0.0; 3], &placed);
+            assert!((after[0] - body[0]).hypot(after[2] - body[2]) < 0.01, "{facing:?}: {body:?} -> {after:?}");
+            let heading = placed[8].atan2(placed[10]);
+            assert!((heading - expected).abs() < 1e-3, "{facing:?}: {heading}");
+        }
+    }
 }

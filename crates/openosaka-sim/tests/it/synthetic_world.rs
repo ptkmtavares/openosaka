@@ -26,18 +26,18 @@ const MONEY: u32 = 50_000;
 const VIEWPORT: (u32, u32) = (640, 480);
 
 /// A synthetic world: the content store and the model.
-struct World<'r> {
-    tables: Tables<'r>,
-    store: Store,
-    model: ModelAsset,
+pub(crate) struct World<'r> {
+    pub(crate) tables: Tables<'r>,
+    pub(crate) store: Store,
+    pub(crate) model: ModelAsset,
 }
 
 impl World<'_> {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { tables: tables(), store: synthetic::world_store(), model: synthetic::osaka_model() }
     }
 
-    fn simulation(&self, seed: u32) -> Simulation<'_> {
+    pub(crate) fn simulation(&self, seed: u32) -> Simulation<'_> {
         self.simulation_from(seed, &ProgressView { camera_words: [0; 4], balance: MONEY, items: &[], counters: &[] })
     }
 

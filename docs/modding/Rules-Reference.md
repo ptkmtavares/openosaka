@@ -394,6 +394,7 @@ An actor action. A mod adds one under its own name or edits the clip group of a 
 | `child` | string | no | For a `wrapper`, which needs it: the node of a room object that is moved, with its translation and rotation set to zero. |
 | `at_set` | boolean | no | For a `wrapper`, which needs it: move the node when the action starts, instead of when the next action takes over. |
 | `teleports` | boolean | no | Cut the presentation at the transition. |
+| `events` | list of `{ frame = number, sound = string }` or `{ frame = number, run = (a: Actor) -> () }` | no | For a `clip` or a `wrapper`: what happens at frames of the clip while this action plays, in each repetition. `sound` names a manual `audio_event`; `run` queues commands like the `run` of a `script`. `frame` is above 0 and below the period of the clip. At most 256. |
 | `layer` | `"original"` or `"openosaka"` | no | When the action is available. |
 
 ### `face`
@@ -502,6 +503,7 @@ Only `a` has these, which queue commands and draw.
 | `count` | `(name: string, delta: number?) -> number?` | With `delta`, a whole number, queues adding it to the `counter` `name`, in command order; the value stays from 0 to its `max`. Without it, answers the value as it is now, before what is queued. |
 | `draw` | `() -> number` | A draw from 0 to 1 from the random stream. |
 | `rand` | `() -> number` | A raw 15-bit draw from the random stream. |
+| `another` | `(counter: string, ways: number) -> number` | Draws a whole number from 1 to `ways`, never the one it answered last, which the `counter` remembers from one run to the next. Its `max` is at least `ways`, up to 32767. |
 | `rolled` | `(command: string, modulus: number, offset: number) -> ()` | Queues `command` with a draw modulo `modulus`, plus `offset`, as its parameter. `modulus` is not zero. |
 
 ## Helpers
@@ -519,7 +521,7 @@ The names `a.emit`, `a.cue`, `a.at_origin` and `a.rolled` take: an action of the
 
 ### Clips
 
-Optionally how long the clip plays, once without: a number of times, `"500t"` for milliseconds, `"infinit"` until something interrupts it, or `"last"` for its last frame alone. Then optionally `"continue"`, to go on from where the command last stopped.
+Optionally how long the clip plays, once without: a number of times, `"500t"` for milliseconds, `"infinit"` until something interrupts it, or `"last"` for its last frame alone. Then optionally `"continue"`, to go on from where the command last stopped. After the length, `"heading"` and degrees turn her on her spot as the clip starts, 0 looking along `z` and 90 along `x`, or `"toward"`, an `x` and a `z` turn her to that point; a clip with `zero_root` keeps its own place.
 
 | Command | Clip group |
 |---|---|

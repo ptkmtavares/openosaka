@@ -93,6 +93,11 @@ impl Counters {
         self.declared.iter().find(|counter| *counter.record.name == *name).map(|counter| counter.on(today))
     }
 
+    /// The largest value of the counter `name`; `None` when no rule declares it.
+    pub fn max(&self, name: &str) -> Option<u32> {
+        self.declared.iter().find(|counter| *counter.record.name == *name).map(|counter| counter.max)
+    }
+
     /// Adds `delta` to the counter `name` on `today`, staying from 0 to its `max`; whether its value changed. An unknown
     /// name changes nothing.
     pub(crate) fn add(&mut self, name: &str, delta: i64, today: Date) -> bool {

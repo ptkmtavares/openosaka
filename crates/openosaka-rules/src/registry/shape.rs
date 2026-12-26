@@ -46,6 +46,8 @@ pub(crate) enum Shape {
     Texts(usize),
     /// A list of strings.
     Words,
+    /// The events of an action.
+    Events,
     /// A boolean or a string, as the `default` of an option is.
     OptionDefault,
     /// The name of a model of the content.

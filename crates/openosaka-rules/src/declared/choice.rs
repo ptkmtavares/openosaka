@@ -23,7 +23,7 @@ use mlua::{Table, Value};
 use std::collections::HashSet;
 
 /// Most records one stage may hold. The engine picks among them without allocating, in a fixed array this size.
-pub const MAX_STAGE_RECORDS: usize = 32;
+pub const MAX_STAGE_RECORDS: usize = 128;
 /// Most stages one choice may hold.
 const MAX_STAGES: usize = 8;
 /// Largest total of the fixed weights of a stage. A weight is compared with a 15-bit draw scaled to the total, so a total

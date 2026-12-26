@@ -1,19 +1,21 @@
-//! Marker scripts resolved against the action objects of this world.
+//! What happens at frames of the clips she plays: the `marker_script` rules, which follow a clip whatever action plays it,
+//! and the `events` of an action, resolved against the action objects of this world.
 use super::brain::decision;
 use super::{Simulation, SimulationError, World};
-use crate::action::Command;
+use crate::action::{Command, Name};
 use crate::callbacks::CallbackEvent;
 use crate::controller::{ActionWitness, Objects};
 use crate::layer::Layers;
 use crate::predicate::{Circle, command_predicate};
 use crate::tables::Tables;
-use openosaka_rules::declared::{Rules, ScriptDef};
+use openosaka_rules::declared::{EventDef, Rules};
 use openosaka_rules::tokens;
+use std::sync::Arc;
 
 struct Marker<S> {
     frame: u32,
     name: String,
-    script: S,
+    event: S,
 }
 
 struct Timeline<S> {
@@ -36,7 +38,7 @@ impl<S> Timeline<S> {
                 if base + f64::from(marker.frame) > to {
                     break;
                 }
-                run(&marker.script)?;
+                run(&marker.event)?;
             }
         }
         Ok(())
@@ -44,14 +46,14 @@ impl<S> Timeline<S> {
 }
 
 pub(super) struct MarkerScripts {
-    timelines: Vec<Option<Timeline<ScriptDef>>>,
+    timelines: Vec<Option<Timeline<EventDef>>>,
     pub(super) commands: Vec<Command>,
 }
 
 impl MarkerScripts {
     pub(super) fn new(tables: &Tables<'_>, objects: &Objects<'_>, layers: Layers, rules: &Rules) -> Option<Self> {
         let defs = tables.ruleset().tables();
-        if defs.marker_scripts.is_empty() {
+        if defs.marker_scripts.is_empty() && defs.actions.iter().all(|action| action.event_frames.is_empty()) {
             return None;
         }
         let mut timelines = Vec::new();
@@ -67,10 +69,19 @@ impl MarkerScripts {
                         continue;
                     }
                     let Some(script) = rules.script(&binding.script) else { continue };
-                    markers.push(Marker { frame: marker.frame, name: binding.name.clone(), script: script.clone() });
+                    markers.push(Marker {
+                        frame: marker.frame,
+                        name: binding.name.clone(),
+                        event: EventDef::Script(script.clone()),
+                    });
+                }
+                for (frame, event) in rules.action_events(entry.action) {
+                    if f64::from(*frame) < f64::from(period) {
+                        markers.push(Marker { frame: *frame, name: entry.action.to_owned(), event: event.clone() });
+                    }
                 }
                 if !markers.is_empty() {
-                    markers.sort_unstable_by(|a, b| (a.frame, &a.name).cmp(&(b.frame, &b.name)));
+                    markers.sort_by(|a, b| (a.frame, &a.name).cmp(&(b.frame, &b.name)));
                     timelines.push(Some(Timeline { period: f64::from(period), markers }));
                     continue;
                 }
@@ -85,7 +96,7 @@ impl MarkerScripts {
         index: usize,
         from: f32,
         to: f32,
-        run: impl FnMut(&ScriptDef) -> Result<(), E>,
+        run: impl FnMut(&EventDef) -> Result<(), E>,
     ) -> Result<(), E> {
         if let Some(Some(timeline)) = self.timelines.get(index) {
             timeline.crossed(from, to, run)?;
@@ -159,7 +170,16 @@ impl Simulation<'_> {
                 rules: &self.rules,
             };
             let mut commands = std::mem::take(&mut markers.commands);
-            markers.crossed(index, from, to, |script| {
+            markers.crossed(index, from, to, |event| {
+                let script = match event {
+                    EventDef::Script(script) => script,
+                    EventDef::Sound(name) => {
+                        if !offline && let Some(events) = &mut self.action_witnesses {
+                            events.push(ActionWitness::Sound { name: Name::audio_event(Arc::clone(name)) });
+                        }
+                        return Ok(());
+                    }
+                };
                 commands.clear();
                 let actor = decision(&self.brain, &world, offline);
                 crate::script::ActionCall { rules: &self.rules, actor: &actor }.run(
@@ -198,9 +218,9 @@ mod tests {
         let timeline = Timeline {
             period: 10.5,
             markers: vec![
-                Marker { frame: 2, name: "a".into(), script: "a" },
-                Marker { frame: 2, name: "b".into(), script: "b" },
-                Marker { frame: 8, name: "c".into(), script: "c" },
+                Marker { frame: 2, name: "a".into(), event: "a" },
+                Marker { frame: 2, name: "b".into(), event: "b" },
+                Marker { frame: 8, name: "c".into(), event: "c" },
             ],
         };
         for (from, to, expected) in [

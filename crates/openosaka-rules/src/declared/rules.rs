@@ -1,6 +1,8 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
-use super::{AmbienceDef, ChoiceDef, Declared, DecorCondition, ReactionDef, ReplaceDef, ScriptDef, WindDef};
+use super::{
+    AmbienceDef, ChoiceDef, Declared, DecorCondition, EventDef, ReactionDef, ReplaceDef, ScriptDef, WindDef, script,
+};
 use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
@@ -69,6 +71,8 @@ pub struct Rules {
     /// The slot of each face by its name.
     faces: HashMap<String, u32>,
     actions: HashMap<String, Layer>,
+    /// The events of each action that has some, with their frames, by the action's name.
+    action_events: HashMap<String, Vec<(u32, EventDef)>>,
     manual_audio_events: HashSet<String>,
     supplier_guard: f64,
 }
@@ -102,6 +106,7 @@ impl Rules {
             declared.scripts().iter().enumerate().map(|(index, script)| (Arc::clone(&script.name), index)).collect();
         declared.check_keys(|key| key.is_empty() || script_index.contains_key(key))?;
         let mut actions = HashMap::new();
+        let mut action_events = HashMap::new();
         let mut manual_audio_events = HashSet::new();
         let mut items = HashSet::new();
         let mut removed_scripts = HashSet::new();
@@ -147,6 +152,10 @@ impl Rules {
                         .and_then(Layer::from_name)
                         .unwrap_or(Layer::Original);
                     actions.insert(prototype.name.clone(), layer);
+                    let events = script::action_events(prototype)?;
+                    if !events.is_empty() {
+                        action_events.insert(prototype.name.clone(), events);
+                    }
                 }
                 "audio_event"
                     if prototype.name.contains(':')
@@ -155,6 +164,18 @@ impl Rules {
                     manual_audio_events.insert(prototype.name.clone());
                 }
                 _ => {}
+            }
+        }
+        for (action, events) in &action_events {
+            for (frame, event) in events {
+                if let EventDef::Sound(sound) = event
+                    && !manual_audio_events.contains(&**sound)
+                {
+                    return Err(ScriptError::invalid(format!(
+                        "action `{action}`: `events`: frame {frame} plays `{sound}`, which is no `audio_event` with \
+                         `trigger = \"manual\"`"
+                    )));
+                }
             }
         }
         let faces = crate::tables::faces_of(&prototypes)?.into_iter().map(|face| (face.name, face.slot)).collect();
@@ -178,8 +199,14 @@ impl Rules {
             faces,
             supplier_guard,
             actions,
+            action_events,
             manual_audio_events,
         })
+    }
+
+    /// The events of the action `name`, with their frames.
+    pub fn action_events(&self, name: &str) -> &[(u32, EventDef)] {
+        self.action_events.get(name).map_or(&[], Vec::as_slice)
     }
 
     /// The selector value of the face `name`, as a `face` command shows it.

@@ -811,6 +811,14 @@ pub(crate) const KINDS: &[Kind] = &[
                  takes over.",
             ),
             field("teleports", Shape::Boolean, false, "Cut the presentation at the transition."),
+            field(
+                "events",
+                Shape::Events,
+                false,
+                "For a `clip` or a `wrapper`: what happens at frames of the clip while this action plays, in each \
+                 repetition. `sound` names a manual `audio_event`; `run` queues commands like the `run` of a `script`. \
+                 `frame` is above 0 and below the period of the clip. At most 256.",
+            ),
             field("layer", Shape::Layer, false, "When the action is available."),
         ],
     },

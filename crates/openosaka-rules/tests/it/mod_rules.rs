@@ -120,6 +120,41 @@ fn api4_registries_refuse_ambiguous_or_required_edits() {
     }
 }
 
+/// The events of an action are checked as it is declared, and a change of them blames the mod that made it.
+#[test]
+fn the_events_of_an_action_are_checked() {
+    let action = |events: &str| {
+        registry_mod(
+            "dance",
+            &format!(
+                r#"data:extend {{
+                  {{ type = "audio_event", name = "dance:beat", sound = "beat", trigger = "manual" }},
+                  {{ type = "action", name = "dance:dance", kind = "clip", group = "d", zero_root = false,
+                    events = {{ {events} }} }} }}"#
+            ),
+        )
+    };
+    let good = action(r#"{ frame = 9, sound = "dance:beat" }, { frame = 4, run = function(a) end }"#);
+    let ruleset = Ruleset::with_mods(std::slice::from_ref(&good)).expect("the events load");
+    let frames: Vec<u32> = ruleset.timed_frames().map(|timed| timed.frame).collect();
+    assert_eq!(frames, [4, 9]);
+    for (events, expected) in [
+        (r#"{ frame = 0, sound = "dance:beat" }"#, "must be positive"),
+        (r#"{ frame = 4 }"#, "either `sound` or `run`"),
+        (r#"{ frame = 4, sound = "dance:beat", run = function(a) end }"#, "either `sound` or `run`"),
+        (r#"{ frame = 4, sound = "dance:baet" }"#, "`dance:baet`, which is no `audio_event`"),
+        (r#"{ frame = 4, script = "dance:x" }"#, "script"),
+    ] {
+        let error = refusal(&[action(events)]).to_string();
+        assert!(error.contains(expected), "{events}: {error}");
+    }
+    let walk = r#"data:extend { { type = "action", name = "bad:walk", kind = "walk", group = "d", rate = 1,
+        events = { { frame = 4, run = function(a) end } } } }"#;
+    assert!(refusal(&[registry_mod("bad", walk)]).to_string().contains("events"));
+    let change = r#"data:modify { type = "action", name = "dance:dance", events = { { frame = 4 } } }"#;
+    assert_eq!(refusal(&[good, registry_mod("patch", change)]).mod_id(), Some("patch"));
+}
+
 /// A key written out in a call on the facts is checked when the rules load, though the function has not run.
 #[test]
 fn a_misspelled_key_of_a_fact_is_refused_when_the_rules_load() {

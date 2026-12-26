@@ -2,6 +2,7 @@
 //! the actor.
 
 use super::{Declared, check_name, rule_function};
+use crate::action_events::{Play, events_of};
 use crate::read::{self, only_fields};
 use crate::registry;
 use crate::stage::Prototype;
@@ -62,6 +63,32 @@ pub struct ScriptDef {
     pub run: RuleFunction,
     /// What selecting the script does to the actor.
     pub effect: Selection,
+}
+
+/// What an event of an action does.
+#[derive(Debug, Clone)]
+pub enum EventDef {
+    /// Plays the manual audio event of this name.
+    Sound(Arc<str>),
+    /// Runs the script, whose name is the action's.
+    Script(ScriptDef),
+}
+
+/// The events of the action `prototype`, each with its frame, in the order declared.
+pub(super) fn action_events(prototype: &Prototype) -> Result<Vec<(u32, EventDef)>, ScriptError> {
+    let what = format!("action `{}`", prototype.name);
+    let events = events_of(&prototype.table, &what)?.into_iter().map(|(frame, play)| {
+        let event = match play {
+            Play::Sound(sound) => EventDef::Sound(sound.into()),
+            Play::Run(function) => EventDef::Script(ScriptDef {
+                name: prototype.name.as_str().into(),
+                run: RuleFunction { function, mod_file: prototype.mod_file_of("events").cloned() },
+                effect: Selection::Other,
+            }),
+        };
+        (frame, event)
+    });
+    Ok(events.collect())
 }
 
 impl Declared {

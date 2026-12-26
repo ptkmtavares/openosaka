@@ -24,6 +24,7 @@ mod controller;
 mod controller_idle;
 mod ending;
 mod fidelity;
+mod mod_actions;
 mod persistence;
 mod predicate;
 mod root;

@@ -7,6 +7,7 @@
 //! [`Params`] is at most [`MAX_PARAMS`] tokens in an array, so a [`Command`](super::Command) is a plain `Copy` value and
 //! queueing one allocates nothing.
 use crate::controller::parse_float_prefix;
+use crate::walk::Facing;
 use openosaka_core::text::StackText;
 use openosaka_rules::tokens;
 use std::fmt::{self, Write as _};
@@ -235,6 +236,32 @@ impl Params {
         params.tokens[..tokens.len()].copy_from_slice(tokens);
         params.len = tokens.len();
         Ok(params)
+    }
+}
+
+impl Params {
+    /// The way a clip has her face as it starts: after its length, [`HEADING`](tokens::HEADING) and degrees or
+    /// [`TOWARD`](tokens::TOWARD), an `x` and a `z`.
+    pub(crate) fn facing(&self) -> Option<Facing> {
+        let at =
+            self.iter().skip(1).position(|token| matches!(token.as_text(), Some(tokens::HEADING | tokens::TOWARD)))?
+                + 1;
+        let number = |after: usize| self.get(at + after).map(Token::number);
+        Some(if self[at].as_text() == Some(tokens::HEADING) {
+            Facing::Heading(number(1)?.to_radians())
+        } else {
+            Facing::Toward(number(1)?, number(2)?)
+        })
+    }
+
+    /// Whether the tokens name a way to face without the numbers it takes, or before the length of the clip.
+    pub(crate) fn has_broken_facing(&self) -> bool {
+        let named = self.iter().position(|token| matches!(token.as_text(), Some(tokens::HEADING | tokens::TOWARD)));
+        named.is_some_and(|at| {
+            let wanted = if self[at].as_text() == Some(tokens::HEADING) { 1 } else { 2 };
+            let numbers = &self[at + 1..];
+            at == 0 || numbers.len() != wanted || numbers.iter().any(|token| token.routine_float().is_none())
+        })
     }
 }
 

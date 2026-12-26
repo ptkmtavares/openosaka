@@ -146,17 +146,37 @@ fn effect_named(assets: &dyn Assets, sound: &str) -> bool {
     !sound.eq_ignore_ascii_case(MUSIC_MEMBER) && assets.canonical_name(&logical) == Some(logical.as_str())
 }
 
-fn marker_problem(name: &str, clip: &str) -> String {
-    format!("animation_marker `{name}` must name clip `{clip}` exactly and a frame below its period")
+/// A frame of a clip at which the rules do something: an `animation_marker`, or an event of an `action`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimedFrame<'a> {
+    /// The type of the prototype.
+    pub kind: &'static str,
+    /// Its name.
+    pub name: &'a str,
+    /// The clip group.
+    pub clip: &'a str,
+    /// The frame.
+    pub frame: u32,
 }
 
-fn marker_valid(assets: &dyn Assets, clip: &str, frame: u32) -> bool {
-    let logical = format!("anims/{clip}");
-    assets.canonical_name(&logical) == Some(logical.as_str())
-        && assets
-            .animation(clip)
-            .and_then(|clip| clip.controller_period())
-            .is_some_and(|period| f64::from(frame) < f64::from(period))
+impl TimedFrame<'_> {
+    /// What is wrong when [`Self::fits`] is false.
+    pub fn problem(&self) -> String {
+        let Self { kind, name, clip, frame } = self;
+        format!(
+            "{kind} `{name}` must name clip `{clip}` exactly, and its frame {frame} must be below the clip's period"
+        )
+    }
+
+    /// Whether `assets` holds the clip under this exact name, with the frame below its period.
+    pub fn fits(&self, assets: &dyn Assets) -> bool {
+        let logical = format!("anims/{}", self.clip);
+        assets.canonical_name(&logical) == Some(logical.as_str())
+            && assets
+                .animation(self.clip)
+                .and_then(|clip| clip.controller_period())
+                .is_some_and(|period| f64::from(self.frame) < f64::from(period))
+    }
 }
 
 impl Ruleset {
@@ -230,13 +250,10 @@ impl Ruleset {
         let touches = self.touches();
         let edited =
             |kind: &str, name: &str| touches.iter().rev().find(|touch| touch.kind == kind && touch.name == name);
-        for marker in &tables.animation_markers {
-            let Some(change) = edited("animation_marker", &marker.name) else { continue };
-            if !marker_valid(assets, &marker.clip, marker.frame) {
-                missing.push(MissingAsset {
-                    owner: change.owner.clone(),
-                    what: marker_problem(&marker.name, &marker.clip),
-                });
+        for timed in self.timed_frames() {
+            let Some(change) = edited(timed.kind, timed.name) else { continue };
+            if !timed.fits(assets) {
+                missing.push(MissingAsset { owner: change.owner.clone(), what: timed.problem() });
             }
         }
         for event in &tables.audio_events {
@@ -543,12 +560,32 @@ impl Ruleset {
         })
     }
 
+    /// Every frame of a clip the rules do something at.
+    pub fn timed_frames(&self) -> impl Iterator<Item = TimedFrame<'_>> {
+        let tables = self.tables();
+        let markers = tables.animation_markers.iter().map(|marker| TimedFrame {
+            kind: "animation_marker",
+            name: &marker.name,
+            clip: &marker.clip,
+            frame: marker.frame,
+        });
+        let events = tables.actions.iter().flat_map(|action| {
+            action.event_frames.iter().map(|&frame| TimedFrame {
+                kind: "action",
+                name: &action.name,
+                clip: &action.group,
+                frame,
+            })
+        });
+        markers.chain(events)
+    }
+
     pub(crate) fn marker_replacement_owner(&self, store: &ContentStore, missing: &MissingAsset) -> Option<String> {
-        for marker in &self.tables().animation_markers {
-            if missing.what != marker_problem(&marker.name, &marker.clip) {
+        for timed in self.timed_frames() {
+            if missing.what != timed.problem() {
                 continue;
             }
-            let logical = format!("anims/{}", marker.clip);
+            let logical = format!("anims/{}", timed.clip);
             let openosaka_content::Origin::Mod(replacement) = store.origin(&logical)? else { return None };
             let owner_at = store.mods().iter().position(|info| info.id == missing.owner)?;
             let mut provider = replacement.to_owned();
@@ -560,7 +597,7 @@ impl Ruleset {
                 }
                 let current = reduced.as_ref().unwrap_or(store);
                 let earlier = current.without_mods(&[(&provider, "checking the replaced clip")]).ok()?;
-                if marker_valid(&ContentAssets::new(&earlier, self), &marker.clip, marker.frame) {
+                if timed.fits(&ContentAssets::new(&earlier, self)) {
                     return Some(replacement.to_owned());
                 }
                 let openosaka_content::Origin::Mod(next) = earlier.origin(&logical)? else { return None };

@@ -13,6 +13,11 @@ pub const INFINITE: &str = "infinit";
 pub const LAST: &str = "last";
 /// A clip or a walk that goes on from where its command last stopped.
 pub const CONTINUE: &str = "continue";
+/// The way she faces as a clip starts, in degrees about the vertical: 0 looks along `z`, 90 along `x`. Not in the
+/// original.
+pub const HEADING: &str = "heading";
+/// The `x` and `z` she faces as a clip starts. Not in the original.
+pub const TOWARD: &str = "toward";
 /// What ends a time given in milliseconds, as in `500t`.
 pub const MILLISECONDS: char = 't';
 /// The `changeAcce` that draws the accessories to wear.

@@ -185,6 +185,39 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Draws a way from 1 to `ways`, never the one the counter `name` holds, which it queues remembering. The counter is
+    /// read past what this script already queued for it, so that two calls in a row differ too.
+    fn another(&self, name: &str, ways: f64) -> mlua::Result<i64> {
+        const MAX_WAYS: f64 = 32_767.0;
+        let refuse = |why: String| Err(mlua::Error::runtime(format!("`a.another(\"{name}\", {ways})` {why}")));
+        if ways.fract() != 0.0 || !(1.0..=MAX_WAYS).contains(&ways) {
+            return refuse("draws from 1 to a whole number, at most 32767".to_owned());
+        }
+        let stored = self.counter(name)?;
+        let max = self.actor.facts.counters.max(name).unwrap_or(0);
+        if f64::from(max) < ways {
+            return refuse(format!("needs a counter whose `max` is at least {ways}, and this one's is {max}"));
+        }
+        let queued: i64 = self
+            .out
+            .borrow()
+            .iter()
+            .filter(|command| command.name.counter().is_some_and(|key| **key == *name))
+            .filter_map(|command| command.params.iter().next())
+            .map(|delta| delta.number() as i64)
+            .sum();
+        let (last, ways) = (i64::from(stored) + queued, ways as i64);
+        let draw = i64::from(self.rng.borrow_mut().next_u15());
+        let way = if ways > 1 && (1..=ways).contains(&last) {
+            let way = 1 + draw % (ways - 1);
+            way + i64::from(way >= last)
+        } else {
+            1 + draw % ways
+        };
+        self.count(name, (way - last) as f64)?;
+        Ok(way)
+    }
+
     /// Queues the walk group to `(x, z)`.
     fn walk(&self, x: f32, z: f32, blend: &str) -> mlua::Result<()> {
         let blend = blend_of(blend)?;
@@ -231,7 +264,7 @@ impl ActionState<'_> {
 /// Refuses parameters the controller would fail on when it reaches the command: a number that is not finite or is past
 /// the largest whole number a binary32 counts exactly (the `wait` action's own limit), `face` steps that are not a face
 /// cue, a `blend` without a length of at least one tick (the pose is divided by it), and, for a clip of `clip_period`
-/// frames, a repeat count its frame bound cannot hold.
+/// frames, a repeat count its frame bound cannot hold, and a way to face without its numbers.
 fn check_params(name: &str, params: Params, clip_period: Option<f32>) -> mlua::Result<()> {
     const MAX_NUMBER: f32 = 16_777_216.0;
     let bad = params.iter().any(|token| {
@@ -243,6 +276,7 @@ fn check_params(name: &str, params: Params, clip_period: Option<f32>) -> mlua::R
         || (name == tokens::FACE && !valid_face(params))
         || (name == tokens::BLEND && params.get(1).map_or(0.0, Token::number) < 1.0)
         || clip_period.is_some_and(|period| Clip::new(period).set_params(&params).is_err())
+        || params.has_broken_facing()
     {
         return Err(mlua::Error::runtime(format!("`{name}` has a parameter the game cannot run: {params:?}")));
     }
@@ -372,7 +406,7 @@ impl ActionApi {
     fn new(lua: &Lua, actor: &Actor<'_>) -> mlua::Result<Self> {
         let ambient = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
         let shared = Rc::new(Ambient::new("`a` can be used only during the call of the script it was given to"));
-        let a = lua.create_table_with_capacity(0, 39)?;
+        let a = lua.create_table_with_capacity(0, 40)?;
         populate(&a, &scalars(&actor.facts))?;
         populate(&a, &own_scalars(actor))?;
         add_shared(lua, &shared, &a, "a")?;
@@ -426,6 +460,7 @@ impl ActionApi {
                 Some(delta) => state.count(&name, delta).map(|()| None),
             })?,
         )?;
+        a.set("another", function(lua, &ambient, |state, (name, ways): (Word, f64)| state.another(&name, ways))?)?;
         a.set("give", function(lua, &ambient, |state, key: Word| state.give(&key))?)?;
         a.set(
             "walk",

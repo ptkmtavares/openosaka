@@ -1,6 +1,7 @@
 //! Items, accessories, registered actions, garments, body variants and the actor's body.
 
 use super::TableDefs;
+use crate::action_events::events_of;
 use crate::layer::Layer;
 use crate::read::{
     self, flag, only_fields, required_flag, required_number, required_text, required_whole, table, text, text_pair,
@@ -141,6 +142,8 @@ pub struct ActionDef {
     pub layer: Layer,
     /// Whether the action takes Osaka out of the scene or brings her back.
     pub teleports: bool,
+    /// The frames of its clip its `events` happen at, each once, in order; what they do is in the rules.
+    pub event_frames: Vec<u32>,
 }
 
 /// A material and the texture it shows.
@@ -343,7 +346,7 @@ pub(super) fn declare_action(
     let (kind, fields): (_, &[&str]) = match kind.as_str() {
         "clip" => (
             ActionKindDef::Clip { zero_root: required_flag(prototype, "zero_root", what)? },
-            &["group", "zero_root", "teleports"],
+            &["group", "zero_root", "teleports", "events"],
         ),
         "walk" => {
             let rate = required_number(prototype, "rate", what)? as f32;
@@ -360,7 +363,7 @@ pub(super) fn declare_action(
                 child: required_text(prototype, "child", what)?,
                 at_set: required_flag(prototype, "at_set", what)?,
             },
-            &["group", "zero_root", "parent", "child", "at_set", "teleports"],
+            &["group", "zero_root", "parent", "child", "at_set", "teleports", "events"],
         ),
         "wait" => (ActionKindDef::Wait, &[]),
         "fade" => (ActionKindDef::Fade, &[]),
@@ -408,7 +411,10 @@ pub(super) fn declare_action(
         return Err(declared_twice(what));
     }
     let teleports = flag(prototype, "teleports", what)?.unwrap_or(false);
-    defs.actions.push(ActionDef { name: name.to_owned(), group, kind, layer, teleports });
+    let mut event_frames: Vec<u32> = events_of(prototype, what)?.into_iter().map(|(frame, _)| frame).collect();
+    event_frames.sort_unstable();
+    event_frames.dedup();
+    defs.actions.push(ActionDef { name: name.to_owned(), group, kind, layer, teleports, event_frames });
     Ok(())
 }
 

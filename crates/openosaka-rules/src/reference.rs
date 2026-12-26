@@ -6,7 +6,7 @@ use crate::layer::Layer;
 use crate::registry::{Field, KINDS, Kind, Shape, keeps_order, namespaced};
 use crate::ruleset::Ruleset;
 use crate::tables::{ActionDef, ActionKindDef, CallbackName};
-use crate::tokens::{BLEND, CONTINUE, FACE, IN, INFINITE, LAST, MILLISECONDS, OUT, SELECT};
+use crate::tokens::{BLEND, CONTINUE, FACE, HEADING, IN, INFINITE, LAST, MILLISECONDS, OUT, SELECT, TOWARD};
 use std::fmt::Write;
 
 /// One member of `f` or `a`: its name, its Luau type and what it means.
@@ -160,6 +160,12 @@ pub const ACTOR: &[Member] = &[
     member("draw", "() -> number", "A draw from 0 to 1 from the random stream."),
     member("rand", "() -> number", "A raw 15-bit draw from the random stream."),
     member(
+        "another",
+        "(counter: string, ways: number) -> number",
+        "Draws a whole number from 1 to `ways`, never the one it answered last, which the `counter` remembers from one \
+         run to the next. Its `max` is at least `ways`, up to 32767.",
+    ),
+    member(
         "rolled",
         "(command: string, modulus: number, offset: number) -> ()",
         "Queues `command` with a draw modulo `modulus`, plus `offset`, as its parameter. `modulus` is not zero.",
@@ -204,6 +210,9 @@ fn describe(shape: Shape) -> String {
         Shape::Texts(count) => format!("list of {count} strings"),
         Shape::Words => "list of strings".to_owned(),
         Shape::OptionDefault => "boolean or string".to_owned(),
+        Shape::Events => {
+            "list of `{ frame = number, sound = string }` or `{ frame = number, run = (a: Actor) -> () }`".to_owned()
+        }
     }
 }
 
@@ -219,6 +228,7 @@ fn luau_type(shape: Shape) -> String {
         Shape::Rows(..) => "{ { number } }".to_owned(),
         Shape::Texts(_) | Shape::Words => "{ string }".to_owned(),
         Shape::OptionDefault => "boolean | string".to_owned(),
+        Shape::Events => "{ { frame: number, sound: string?, run: ((a: Actor) -> ())? } }".to_owned(),
         Shape::CueKey => {
             openosaka_content::CUES.iter().map(|(key, _)| format!("\"{key}\"")).collect::<Vec<_>>().join(" | ")
         }
@@ -271,7 +281,9 @@ fn parameters(kind: &ActionKindDef) -> String {
         ActionKindDef::Clip { .. } | ActionKindDef::Wrapper { .. } => format!(
             "Optionally how long the clip plays, once without: a number of times, `\"500{MILLISECONDS}\"` for \
              milliseconds, `\"{INFINITE}\"` until something interrupts it, or `\"{LAST}\"` for its last frame alone. Then \
-             optionally `\"{CONTINUE}\"`, to go on from where the command last stopped."
+             optionally `\"{CONTINUE}\"`, to go on from where the command last stopped. After the length, `\"{HEADING}\"` and \
+             degrees turn her on her spot as the clip starts, 0 looking along `z` and 90 along `x`, or `\"{TOWARD}\"`, an \
+             `x` and a `z` turn her to that point; a clip with `zero_root` keeps its own place."
         ),
         ActionKindDef::Walk { .. } => format!(
             "`x` and `z`, the room position she walks to. Then optionally `\"{CONTINUE}\"`, to go on from the walk before \

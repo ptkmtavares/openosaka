@@ -27,7 +27,7 @@ use openosaka_content::{
     BUILD_API, BuildRecord, ContentError, ContentStore, MANIFEST_FILE, ModelAsset, PLACES_FILE, Places, SourceHash,
 };
 use openosaka_core::fs::replace_dir;
-use openosaka_rules::{Assets, Ruleset};
+use openosaka_rules::Ruleset;
 use openosaka_sim::{Tables, controller::has_inconsistent_game_clip_periods};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -796,19 +796,10 @@ fn write_layer(
     let effective = ruleset.as_ref().unwrap_or_else(|| Ruleset::builtin());
     let assets = rules_in::Staged::new(id, store, effective, &models, &outputs, staging, &decorations);
     if let Some(ruleset) = &ruleset {
-        for marker in &ruleset.tables().animation_markers {
-            let logical = format!("anims/{}", marker.clip);
-            if outputs.iter().any(|(name, _)| name.eq_ignore_ascii_case(&logical))
-                && (assets.canonical_name(&logical) != Some(logical.as_str())
-                    || !assets
-                        .animation(&marker.clip)
-                        .and_then(|clip| clip.controller_period())
-                        .is_some_and(|period| f64::from(marker.frame) < f64::from(period)))
-            {
-                return Err(reject(format!(
-                    "rules: animation_marker `{}` is invalid for replacement clip `{}`",
-                    marker.name, marker.clip
-                )));
+        for timed in ruleset.timed_frames() {
+            let logical = format!("anims/{}", timed.clip);
+            if outputs.iter().any(|(name, _)| name.eq_ignore_ascii_case(&logical)) && !timed.fits(&assets) {
+                return Err(reject(format!("rules: {}", timed.problem())));
             }
         }
     }

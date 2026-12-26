@@ -3,9 +3,11 @@
 use openosaka_content::ModRules;
 use openosaka_rules::ScriptError;
 use openosaka_rules::stage::SourceFile;
+use openosaka_rules::tables::{CounterDef, CounterReset};
 use openosaka_sim::Rng;
 use openosaka_sim::action::{ActionOrigin, Actor, Command, ExpansionError, expand_script};
 use openosaka_sim::choice::{Facts, pick};
+use openosaka_sim::counters::Counters;
 use openosaka_sim::declared::Rules;
 use openosaka_sim::supplier::History;
 use std::sync::LazyLock;
@@ -465,4 +467,43 @@ fn the_documented_facts_and_actor_members_exist() {
         let body = format!("if a.{} == nil then error(\"missing\") end", member.name);
         run_script(&body).unwrap_or_else(|error| panic!("a.{} is documented but missing: {error}", member.name));
     }
+}
+
+/// `a.another` draws every way but the one before, which its counter remembers, also twice in one script.
+#[test]
+fn another_way_is_never_the_one_before() {
+    let rules = load(
+        r#"data:extend {
+          { type = "script", name = "probe", run = function(a)
+            local first = a.another("tuner:way", 3)
+            assert(a.another("tuner:way", 3) ~= first) end },
+          { type = "script", name = "one", run = function(a) assert(a.another("tuner:way", 1) == 1) end },
+          { type = "script", name = "many", run = function(a) a.another("tuner:way", 9) end },
+          { type = "script", name = "half", run = function(a) a.another("tuner:way", 1.5) end },
+        }"#,
+    )
+    .expect("the rules load");
+    let def = CounterDef { name: "tuner:way".to_owned(), max: 5, reset: CounterReset::Never };
+    let mut rng = Rng::new(7);
+    let mut last = 0;
+    let mut seen = [0; 4];
+    for _ in 0..200 {
+        let saved = [openosaka_content::save::SavedCounter { name: "tuner:way", value: last, day: 0 }];
+        let counters = Counters::from_save(std::slice::from_ref(&def), &saved);
+        let base = actor(&rules);
+        let actor = Actor { facts: Facts { counters: &counters, ..base.facts }, ..base };
+        let queued = expand_script("probe", &actor, &mut rng).expect("the script runs");
+        for command in &queued {
+            let way = last as i32 + command.params[0].number() as i32;
+            assert!((1..=3).contains(&way) && way != last as i32, "{last} -> {way}");
+            last = way as u32;
+            seen[last as usize] += 1;
+        }
+        expand_script("one", &actor, &mut rng).expect("one way is always the same");
+        for (key, expected) in [("many", "`max` is at least 9"), ("half", "whole number")] {
+            let error = expand_script(key, &actor, &mut rng).expect_err("refused").to_string();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+    assert!(seen[1..].iter().all(|&times| times > 80), "{seen:?}");
 }

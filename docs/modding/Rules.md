@@ -61,8 +61,9 @@ an error that names the file.
 
 ## A choice of your own
 
-A stage holds at most 32 records, and `supplier_awake_main`, the usual one, has room for few more, shared by every mod.
-A mod with several behaviours takes one place there and picks among them in a choice of its own:
+A stage holds at most 128 records, shared by every mod, and each one a mod adds to `supplier_awake_main`, the usual one,
+makes all the others rarer. A mod with several behaviours takes one place there and picks among them in a choice of its
+own:
 
 ```lua
 data:extend {
@@ -87,7 +88,7 @@ original layer with no `when` and a fixed weight, which can have `key = ""`.
 The [Rules reference](Rules-Reference.md) lists the prototypes and fields the game exposes. The game checks these
 limits when rules load:
 
-- A choice has 1 to 8 stages and a stage 1 to 32 records. The fixed weights of a stage add up to at most 32767.
+- A choice has 1 to 8 stages and a stage 1 to 128 records. The fixed weights of a stage add up to at most 32767.
 - Every stage keeps one record of the original layer with no `when` and a fixed weight, so a pick always has an answer.
 - A gate and a choice must carry a `source`: free text that says where the value comes from.
 - A record gives `key`, a script or `""` for none, or `choice`, another choice to pick from when the record wins. A
@@ -151,6 +152,52 @@ data:extend {
   its command is reached, without taking the place of an actor action.
 - An `animation_marker` identifies a frame on a character clip. A `marker_script` binds it to a script. See
   [Animation markers](Animations.md#animation-markers) for the fields and an example.
+
+### Events of an action
+
+What a `clip` or `wrapper` action does at frames of its clip goes in its `events`:
+
+```lua
+data:extend {
+  { type = "audio_event", name = "dance:tap", sound = "dance--tap", trigger = "manual" },
+  { type = "action", name = "dance:steps", kind = "clip", group = "dance--steps", zero_root = false,
+    events = {
+      { frame = 24, sound = "dance:tap" },
+      { frame = 48, sound = "dance:tap" },
+      { frame = 60, run = function(a) a.say("dance:hey", 900) end },
+    } },
+}
+```
+
+- `frame` is above 0 and below the period of the clip. An event happens in every repetition.
+- `sound` plays a manual `audio_event`. `run` receives the actor like the `run` of a script. A sound, a face, a balloon,
+  a light, a camera shot, a prop, an accessory, a gift and a counter take effect on that frame; an action it queues waits
+  for its turn.
+- The events belong to the action: the game's action with the same clip has none of them. An
+  [animation marker](Animations.md#animation-markers) belongs to the clip, whatever action plays it.
+
+### Where a clip plays and which way she faces
+
+A clip with `zero_root = false` starts where she stands, facing the way she arrived. Send her somewhere first and the
+same clip plays all over the room: `a.walk_drawn(blend)` walks to a spot the game draws, clear of the furniture, as her
+own dances do.
+
+After the length of the clip, `"heading"` and degrees turn her on her spot as it starts: 0 looks along `z` and 90 along
+`x`. `"toward"` with an `x` and a `z` turns her to a point. The camera stands at about `x` 950 and `z` 850 until the
+player moves it, so this dances anywhere, facing the player:
+
+```lua
+data:extend {
+  { type = "script", name = "dance:anywhere", run = function(a)
+    a.walk_drawn("both")
+    a.emit("blend", 0, 20)
+    a.emit("dance:steps", 4, "toward", 950, 850)
+  end },
+}
+```
+
+Do not animate `osakaRoot` to room positions in such a clip. One that does belongs to a single spot, and so does one that
+meets furniture or an object standing in the room: give it `zero_root = true`, which ignores the heading.
 
 Remove or change references before you remove the entry they name. References in data fields are checked when a mod
 loads. A name computed by a script is checked when that command runs.
@@ -281,6 +328,24 @@ data:extend {
   quit is kept for when they are back, as with [reactions](#reactions).
 - See the values with `openosaka save show` or in `world_state`, and set one with
   `openosaka save grant NAME --count my-mod:days=2`.
+
+### A pick that does not repeat
+
+`a.another(counter, ways)` draws a whole number from 1 to `ways` and never answers the one it answered last, which the
+counter remembers:
+
+```lua
+local JOKES = { "my-mod:joke-cat", "my-mod:joke-soup", "my-mod:joke-train" }
+data:extend {
+  { type = "counter", name = "my-mod:joke", max = #JOKES },
+  { type = "script", name = "my-mod:tell", run = function(a)
+      a.say(JOKES[a.another("my-mod:joke", #JOKES)], 3000)
+      a.emit("stand", "3000t")
+    end },
+}
+```
+
+Every other way is as likely as the next. With one way it is always 1. The `max` of the counter is at least `ways`.
 
 ## Options
 

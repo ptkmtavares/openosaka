@@ -9,7 +9,7 @@ use crate::action::{Params, Token};
 use crate::callbacks::CallbackEvent;
 use crate::controller::{Action, Clip, ControllerError};
 use crate::root::{RootAccumulator, contribution};
-use crate::walk::{Walk, capture_root, chain_matrix, wrap_query};
+use crate::walk::{Walk, capture_root, chain_matrix, facing_root, wrap_query};
 use openosaka_content::{ClipGroup, ModelAsset};
 use openosaka_core::curve::CachedCurve;
 use openosaka_core::math::Mat4;
@@ -699,7 +699,12 @@ impl Action for ClipAction {
     fn set(&mut self, params: &Params, actor: &mut ActorState<'_>) -> Result<(), ControllerError> {
         self.clip.set_params(params)?;
         let continued = params.get(1).and_then(Token::as_text) == Some(tokens::CONTINUE);
-        (self.position, self.yaw) = setter_root(continued, self.zero_root, &self.stored, actor)?;
+        (self.position, self.yaw) = match params.facing() {
+            Some(facing) if !self.zero_root => {
+                facing_root(&actor.instance, actor.pose.root_chain().into_iter(), &self.stored, facing)
+            }
+            _ => setter_root(continued, self.zero_root, &self.stored, actor)?,
+        };
         Ok(())
     }
     fn prepare(&mut self, blending: bool, actor: &mut ActorState<'_>) {

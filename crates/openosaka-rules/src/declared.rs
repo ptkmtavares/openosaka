@@ -31,7 +31,7 @@ pub use decor::{AmbienceDef, DecorCondition, WindDef};
 pub use reaction::ReactionDef;
 pub use replace::ReplaceDef;
 pub use rules::{FALLBACK, Rules, SECOND_SUPPLIER, SUPPLIER_ASLEEP, SUPPLIER_AWAKE, SUPPLIER_GUARD};
-pub use script::{ScriptDef, Selection};
+pub use script::{EventDef, ScriptDef, Selection};
 
 use crate::layer::Layer;
 use crate::read;
