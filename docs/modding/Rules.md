@@ -858,7 +858,8 @@ local library = require("library")
 library.gesture("my-mod:wave", "my-mod--wave")
 ```
 
-- What `require` answers cannot be changed, and it has everything the other mod's files put there.
+- What `require` answers is a copy that cannot be changed, with everything the other mod's files put there. Change a rule
+  that mod declared with `data:modify`, and declare a rule from a table it exports with `data:extend`.
 - A function runs with the globals and the `places` of the mod that wrote it, on behalf of the one that calls it: what it
   declares belongs to the caller and takes the caller's names, and an error in it names the caller.
 - The other mod must be installed and before this one in the load order, as for any prerequisite. Its author keeps the

@@ -877,7 +877,11 @@ fn a_mod_reads_the_exports_of_a_mod_it_requires() {
               data:extend { { type = "action", name = name, kind = "clip", group = group, zero_root = false } }
               return made
             end
-            exports.spots = { near = { 1, 2 } }"#,
+            exports.spots = { near = { 1, 2 } }
+            exports.spots.self = exports.spots
+            exports.lamp = { type = "item", name = "libraryLamp", class = "room", price = 5 }
+            data:extend { exports.lamp }
+            exports.template = { type = "item", name = "readerLamp", class = "room", price = 7 }"#,
         )],
     );
     let load = |requires: &[&str], source: &str| {
@@ -889,8 +893,15 @@ fn a_mod_reads_the_exports_of_a_mod_it_requires() {
     };
     let used = r#"local library = require("library")
         library.pose("reader:wave", "osakaStand01")
-        assert(library.spots.near[2] == 2)"#;
+        assert(library.spots.near[2] == 2 and library.spots.self == library.spots)
+        assert(require("library") == library and library.lamp.price == 5)
+        data:modify { type = "item", name = "libraryLamp", price = 6 }
+        data:extend { library.template }
+        data:modify { type = "item", name = "readerLamp", price = 8 }"#;
     let ruleset = load(&["library"], used).expect("the exports are read");
+    // What a mod exports and declares stays a rule others can change.
+    let price = |name: &str| ruleset.tables().items.iter().find(|item| item.name == name).map(|item| item.price);
+    assert_eq!([price("libraryLamp"), price("readerLamp")], [Some(6), Some(8)]);
     assert!(ruleset.tables().actions.iter().any(|action| action.name == "reader:wave"));
     for (requires, source, expected) in [
         (&[][..], used, "does not require `library`"),

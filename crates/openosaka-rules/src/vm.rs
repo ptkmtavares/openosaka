@@ -14,9 +14,11 @@
 //! the state, and anything else is lost with the world and breaks "same seed, same result".
 
 use mlua::chunk::ChunkMode;
-use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
+use mlua::{FromLua, Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use openosaka_content::{ModRules, Places};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::ffi::c_void;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -145,26 +147,44 @@ pub struct Vm {
     env: Table,
     /// The environment of each mod whose files have run, by mod id.
     mods: Rc<RefCell<Vec<(String, Table)>>>,
+    /// What `require` answers for each mod asked for, by mod id.
+    exports: Rc<RefCell<Vec<(String, Table)>>>,
     budget: Rc<Budget>,
 }
 
-/// Freezes `table` and every table it holds, so that what a mod exports stays as it left it.
-fn freeze(table: &Table) -> mlua::Result<()> {
-    let mut open = vec![table.clone()];
-    while let Some(table) = open.pop() {
+/// A copy of `table` and of every table it holds that nothing can change. The tables themselves stay the mod's: one it
+/// also declared as a rule can still be modified. A table that is read-only already is shared.
+fn frozen_copy(lua: &Lua, table: &Table) -> mlua::Result<Table> {
+    fn copy_of(
+        lua: &Lua,
+        held: Value,
+        copies: &mut HashMap<*const c_void, Table>,
+        open: &mut Vec<(Table, Table)>,
+    ) -> mlua::Result<Value> {
+        let Value::Table(table) = held else { return Ok(held) };
         if table.is_readonly() {
-            continue;
+            return Ok(Value::Table(table));
         }
-        table.set_readonly(true);
+        if let Some(copy) = copies.get(&table.to_pointer()) {
+            return Ok(Value::Table(copy.clone()));
+        }
+        let copy = lua.create_table()?;
+        copies.insert(table.to_pointer(), copy.clone());
+        open.push((table, copy.clone()));
+        Ok(Value::Table(copy))
+    }
+
+    let (mut copies, mut open) = (HashMap::new(), Vec::new());
+    let whole = copy_of(lua, Value::Table(table.clone()), &mut copies, &mut open)?;
+    while let Some((table, copy)) = open.pop() {
         for pair in table.pairs::<Value, Value>() {
             let (key, value) = pair?;
-            open.extend([key, value].into_iter().filter_map(|held| match held {
-                Value::Table(inner) => Some(inner),
-                _ => None,
-            }));
+            let key = copy_of(lua, key, &mut copies, &mut open)?;
+            copy.raw_set(key, copy_of(lua, value, &mut copies, &mut open)?)?;
         }
+        copy.set_readonly(true);
     }
-    Ok(())
+    Table::from_lua(whole, lua)
 }
 
 /// A frozen table that fails with `message` and the name on the read of a field it lacks.
@@ -216,7 +236,7 @@ impl Vm {
             Ok(VmState::Continue)
         });
         let env = Self::environment(&lua).map_err(setup)?;
-        Ok(Self { lua, env, mods: Rc::default(), budget })
+        Ok(Self { lua, env, mods: Rc::default(), exports: Rc::default(), budget })
     }
 
     /// The environment of the rules: the allowed base functions, the frozen libraries and `f32`.
@@ -289,22 +309,26 @@ impl Vm {
 
     /// The function `require` of the mod `owner`. The mods it requires come before it, so their files have all run.
     fn require_for(&self, owner: &ModRules) -> mlua::Result<Function> {
-        let mods = Rc::clone(&self.mods);
+        let (mods, answers) = (Rc::clone(&self.mods), Rc::clone(&self.exports));
         let (reader, allowed) = (owner.id.clone(), owner.requires.clone());
-        self.lua.create_function(move |_, wanted: String| {
+        self.lua.create_function(move |lua, wanted: String| {
             if !allowed.contains(&wanted) {
                 return Err(mlua::Error::runtime(format!(
                     "require(\"{wanted}\"): the mod.toml of `{reader}` does not require `{wanted}`: add `[[requires]]` \
                      with `id = \"{wanted}\"`"
                 )));
             }
+            if let Some((_, answer)) = answers.borrow().iter().find(|(id, _)| *id == wanted) {
+                return Ok(answer.clone());
+            }
             let provider = mods.borrow().iter().find(|(id, _)| *id == wanted).map(|(_, env)| env.clone());
             let exports = provider.map(|env| env.raw_get::<Value>("exports")).transpose()?;
             let Some(Value::Table(exports)) = exports else {
                 return Err(mlua::Error::runtime(format!("require(\"{wanted}\"): the mod `{wanted}` exports nothing")));
             };
-            freeze(&exports)?;
-            Ok(exports)
+            let answer = frozen_copy(lua, &exports)?;
+            answers.borrow_mut().push((wanted, answer.clone()));
+            Ok(answer)
         })
     }
 

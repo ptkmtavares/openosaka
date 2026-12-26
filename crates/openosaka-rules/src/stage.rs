@@ -414,7 +414,7 @@ impl DataStage {
             let store = Rc::clone(&store);
             let over = Rc::clone(&ended);
             vm.lua()
-                .create_function(move |_, (_data, argument): (Value, Table)| {
+                .create_function(move |lua, (_data, argument): (Value, Table)| {
                     if over.get() {
                         return Err(mlua::Error::runtime("the data stage is over: nothing can be declared"));
                     }
@@ -423,7 +423,12 @@ impl DataStage {
                         for prototype in
                             tables(&argument, operation).map_err(|e| mlua::Error::runtime(e.to_string()))?
                         {
-                            run(&mut store, &prototype)?;
+                            // What another mod exports is read-only, and a rule made of it can change.
+                            let copy = prototype
+                                .is_readonly()
+                                .then(|| lua.create_table_from(prototype.pairs::<Value, Value>().flatten()))
+                                .transpose()?;
+                            run(&mut store, copy.as_ref().unwrap_or(&prototype))?;
                         }
                         Ok(())
                     } else {
