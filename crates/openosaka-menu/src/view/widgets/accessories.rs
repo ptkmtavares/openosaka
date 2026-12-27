@@ -19,7 +19,7 @@ pub(crate) fn eye(ui: &mut Ui, style: &Style, label: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(25.0, 25.0), Sense::click());
     shapes::fill(ui.painter(), rect, 12.5, if response.hovered() { p.frame2 } else { p.tab_idle });
     ui.painter().rect_stroke(rect, 12.5, Stroke::new(2.0, p.rim), StrokeKind::Inside);
-    icons::paint_icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), icons::EYE, p.ink, 1.0);
+    icons::paint_icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), icons::EYE, p.on_tab, 1.0);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     response
 }
@@ -33,7 +33,7 @@ const HINT_GAP: f32 = 10.0;
 /// Draws the footer key hints centred in the available width. Only the hints that fit on one line are drawn, as the
 /// design wraps the rest out of its clipped row.
 pub(crate) fn foot_hints(ui: &mut Ui, style: &Style, hints: &[(&str, &str)]) -> Response {
-    let ink = style.palette.on_frame.gamma_multiply(0.92);
+    let ink = style.palette.on_frame;
     let height = 15.0 * style.text;
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let mut laid = Vec::with_capacity(hints.len());
@@ -84,7 +84,7 @@ pub(crate) fn toast_tone(
 ) -> (Response, Option<Response>) {
     let p = style.palette;
     let g = style.galley(ui, text, &tokens::BUTTON, p.toast_ink, (ui.available_width() - 100.0).max(1.0));
-    let action = undo.map(|label| style.galley(ui, label, &tokens::BUTTON, p.gold, f32::INFINITY));
+    let action = undo.map(|label| style.galley(ui, label, &tokens::BUTTON, p.toast_link, f32::INFINITY));
     let extra = action.as_ref().map_or(0.0, |g| g.size().x + 9.0);
     let (rect, response) = ui.allocate_exact_size(g.size() + vec2(49.0 + extra, 12.0), Sense::hover());
     shapes::toast_rings(ui.painter(), rect, rect.height() / 2.0, p.rim, p.card, p.toast);
@@ -92,15 +92,15 @@ pub(crate) fn toast_tone(
         ui.painter(),
         Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(12.0, 12.0)),
         if matches!(tone, Tone::Info) { icons::INFO } else { icons::CHECK },
-        if matches!(tone, Tone::Info) { p.star } else { p.gold },
+        if matches!(tone, Tone::Info) { p.toast_info } else { p.toast_ok },
         1.0,
     );
     ui.painter().galley(rect.min + vec2(35.0, 6.0), g, p.toast_ink);
     let action_response = action.zip(undo).map(|(g, label)| {
         let r = Rect::from_center_size(pos2(rect.right() - 14.0 - g.size().x / 2.0, rect.center().y), g.size());
         let action_response = ui.interact(r, response.id.with("undo"), Sense::click());
-        ui.painter().galley_with_override_text_color(r.min, g, p.gold);
-        ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, p.gold));
+        ui.painter().galley_with_override_text_color(r.min, g, p.toast_link);
+        ui.painter().line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, p.toast_link));
         action_response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
         action_response
     });

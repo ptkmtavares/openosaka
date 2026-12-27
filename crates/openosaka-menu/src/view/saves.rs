@@ -237,7 +237,7 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
     if playing {
         pills.push(PillSpec {
             text: "Playing",
-            fill: p.crimson,
+            fill: p.action,
             ink: tokens::fixed::PAPER,
             icon: Some(PillIcon::Star),
             dashed: false,

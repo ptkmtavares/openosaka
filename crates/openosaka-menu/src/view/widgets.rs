@@ -95,9 +95,10 @@ fn button_with(
     let lipped = enabled
         && matches!(kind, ButtonKind::Raised | ButtonKind::Primary | ButtonKind::SolidDanger | ButtonKind::Plum);
     let (mut fill, mut ink, mut rim) = match kind {
-        ButtonKind::Primary => (if response.hovered() { p.crimson2 } else { p.crimson }, fixed::PAPER, p.rim),
+        ButtonKind::Primary | ButtonKind::SolidDanger => {
+            (if response.hovered() { p.action2 } else { p.action }, fixed::PAPER, p.rim)
+        }
         ButtonKind::Danger => (if response.hovered() { p.hover } else { p.danger_bg }, p.danger, p.danger),
-        ButtonKind::SolidDanger => (p.danger, fixed::PAPER, p.rim),
         ButtonKind::Plum => (if response.hovered() { p.plum2 } else { p.plum }, fixed::PAPER, p.rim),
         ButtonKind::Quiet => (if response.hovered() { p.hover } else { p.card2 }, p.ink, p.line),
         _ => (if response.hovered() { p.hover } else { p.card2 }, p.ink, p.rim),
@@ -145,7 +146,7 @@ const TAB_STAR_SPACE: f32 = 16.0;
 pub(crate) fn tab_counted(ui: &mut Ui, style: &Style, label: &str, selected: bool, count: Option<u32>) -> Response {
     let p = style.palette;
     let galley = style.galley(ui, label, &tokens::TAB, p.ink, f32::INFINITY);
-    let count_galley = count.map(|n| style.galley(ui, &n.to_string(), &tokens::COUNT, fixed::PAPER, f32::INFINITY));
+    let count_galley = count.map(|n| style.galley(ui, &n.to_string(), &tokens::COUNT, p.on_count, f32::INFINITY));
     let badge_width = count_galley.as_ref().map_or(0.0, |g| (g.size().x + 8.0 + 3.0).max(16.0));
     let star = if selected { TAB_STAR_SPACE } else { 0.0 };
     let gap = if count.is_some() { 6.0 } else { 0.0 };
@@ -182,14 +183,14 @@ pub(crate) fn tab_counted(ui: &mut Ui, style: &Style, label: &str, selected: boo
         );
         x += TAB_STAR_SPACE;
     }
-    let ink = p.ink;
+    let ink = if selected { p.ink } else { p.on_tab };
     ui.painter().galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley.clone(), ink);
     if let Some(count_galley) = count_galley {
         let badge =
             egui::Rect::from_min_size(pos2(x + galley.size().x + gap, rect.center().y - 8.0), vec2(badge_width, 16.0));
         shapes::fill(ui.painter(), badge, 8.0, p.warn);
         ui.painter().rect_stroke(badge, 8.0, Stroke::new(tokens::STROKE_THIN, p.rim), StrokeKind::Inside);
-        ui.painter().galley(badge.center() - count_galley.size() / 2.0, count_galley, fixed::PAPER);
+        ui.painter().galley(badge.center() - count_galley.size() / 2.0, count_galley, p.on_count);
     }
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, label));
     response

@@ -34,14 +34,14 @@ pub(crate) struct Palette {
     pub(crate) frame2: Color32,
     /// The outline of every shape.
     pub(crate) rim: Color32,
-    /// The star's fill.
-    pub(crate) star: Color32,
     /// The hard shadow.
     pub(crate) shadow: Color32,
-    /// Primary action red.
+    /// The red of marks without text: the bar of a selected row, a drop line.
     pub(crate) crimson: Color32,
-    /// Pressed primary action red.
-    pub(crate) crimson2: Color32,
+    /// The red fill of the main and the confirming buttons.
+    pub(crate) action: Color32,
+    /// The same fill under the pointer.
+    pub(crate) action2: Color32,
     /// Highlight yellow.
     pub(crate) gold: Color32,
     /// Text-safe yellow.
@@ -70,8 +70,10 @@ pub(crate) struct Palette {
     pub(crate) hover: Color32,
     /// The scrim behind the panel.
     pub(crate) scrim: Color32,
-    /// Text on the frame.
+    /// Text and outlines on the frame.
     pub(crate) on_frame: Color32,
+    /// Text and icons on an idle tab.
+    pub(crate) on_tab: Color32,
     /// An idle tab.
     pub(crate) tab_idle: Color32,
     /// The keyboard focus ring.
@@ -80,6 +82,14 @@ pub(crate) struct Palette {
     pub(crate) toast: Color32,
     /// The toast's text.
     pub(crate) toast_ink: Color32,
+    /// The toast's action, such as Undo.
+    pub(crate) toast_link: Color32,
+    /// The check mark of a toast.
+    pub(crate) toast_ok: Color32,
+    /// The information icon of a toast.
+    pub(crate) toast_info: Color32,
+    /// The count on a warning or wood fill.
+    pub(crate) on_count: Color32,
     /// The fill of a warning note.
     pub(crate) warn_bg: Color32,
     /// The fill of a danger note.
@@ -94,7 +104,7 @@ pub(crate) struct Palette {
 pub(crate) const LIGHT: Palette = Palette {
     ink: hex(0x211C1A),
     ink2: hex(0x5E544E),
-    ink3: hex(0x8A7F75),
+    ink3: hex(0x716860),
     card: hex(0xFFF7E2),
     card2: hex(0xFFFDF7),
     subtle: hex(0xEFE7D4),
@@ -102,29 +112,34 @@ pub(crate) const LIGHT: Palette = Palette {
     frame: hex(0x5C82CF),
     frame2: hex(0x4A6DB8),
     rim: hex(0x2A3248),
-    star: hex(0x7E9BDB),
     shadow: hex(0x211C1A),
     crimson: hex(0xC4161C),
-    crimson2: hex(0x941218),
+    action: hex(0xC4161C),
+    action2: hex(0x941218),
     gold: hex(0xFFD22B),
     gold2: hex(0xD99B00),
-    rose: hex(0xC94865),
-    sage: hex(0x4E7D5B),
-    oak: hex(0xB57F47),
-    warn: hex(0xB85C00),
+    rose: hex(0xC04560),
+    sage: hex(0x457051),
+    oak: hex(0x8B6135),
+    warn: hex(0xA45100),
     danger: hex(0xB81D24),
-    info: hex(0x3B66B8),
+    info: hex(0x3963B3),
     money: hex(0xA83B39),
     plum: hex(0x45405F),
     plum2: hex(0x36324B),
     sel: hex(0xFDEBB8),
     hover: hex(0xF6EDD6),
     scrim: hex(0x181D2A),
-    on_frame: hex(0xFFF7E2),
+    on_frame: hex(0x1A1614),
+    on_tab: hex(0xFFF7E2),
     tab_idle: hex(0x4A6DB8),
     focus: hex(0x211C1A),
     toast: hex(0x211C1A),
     toast_ink: hex(0xFFF7E2),
+    toast_link: hex(0xFFD22B),
+    toast_ok: hex(0xFFD22B),
+    toast_info: hex(0x7E9BDB),
+    on_count: hex(0xFFF7E2),
     warn_bg: hex(0xFBE6CF),
     danger_bg: hex(0xF8DCD9),
     info_bg: hex(0xDDE6F6),
@@ -135,7 +150,7 @@ pub(crate) const LIGHT: Palette = Palette {
 pub(crate) const DARK: Palette = Palette {
     ink: hex(0xF6F1E7),
     ink2: hex(0xB3AB9E),
-    ink3: hex(0x8B8579),
+    ink3: hex(0xA49E92),
     card: hex(0x1B202E),
     card2: hex(0x202636),
     subtle: hex(0x2A3145),
@@ -143,10 +158,10 @@ pub(crate) const DARK: Palette = Palette {
     frame: hex(0x4B6DB5),
     frame2: hex(0x3B5797),
     rim: hex(0x0C0F17),
-    star: hex(0x7E9BDB),
     shadow: hex(0x3A4F86),
     crimson: hex(0xE5484D),
-    crimson2: hex(0xB92E34),
+    action: hex(0xC93E43),
+    action2: hex(0xB92E34),
     gold: hex(0xFFD23F),
     gold2: hex(0xFFD23F),
     rose: hex(0xEE6E8A),
@@ -161,11 +176,16 @@ pub(crate) const DARK: Palette = Palette {
     sel: hex(0x3A3524),
     hover: hex(0x252C3E),
     scrim: hex(0x05070C),
-    on_frame: hex(0xF6F1E7),
+    on_frame: hex(0xFFFDF7),
+    on_tab: hex(0xF6F1E7),
     tab_idle: hex(0x3B5797),
     focus: hex(0xFFD23F),
     toast: hex(0xF6F1E7),
     toast_ink: hex(0x211C1A),
+    toast_link: hex(0x3B66B8),
+    toast_ok: hex(0x4E7D5B),
+    toast_info: hex(0x3B66B8),
+    on_count: hex(0x211C1A),
     warn_bg: hex(0x3A2C1C),
     danger_bg: hex(0x3C1F22),
     info_bg: hex(0x1E2A44),
@@ -611,6 +631,49 @@ mod tests {
     fn frame_blue_is_the_brand_blue() {
         assert_eq!(LIGHT.frame, Color32::from_rgb(0x5C, 0x82, 0xCF));
         assert_eq!(DARK.frame, Color32::from_rgb(0x4B, 0x6D, 0xB5));
+    }
+
+    /// WCAG 2 contrast ratio of two opaque colours.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |colour: Color32| {
+            let linear = egui::Rgba::from(colour);
+            0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn text_is_readable_on_every_fill_it_is_drawn_on() {
+        for (theme, p) in [("light", &LIGHT), ("dark", &DARK)] {
+            let rows = [p.card, p.card2, p.sel, p.hover];
+            let check = |name: &str, text: Color32, fills: &[Color32]| {
+                for fill in fills {
+                    let ratio = contrast(text, *fill);
+                    assert!(ratio >= 4.5, "{theme}: {name} on {fill:?} is {ratio:.2}:1");
+                }
+            };
+            for (name, text) in [("ink", p.ink), ("ink2", p.ink2)] {
+                check(name, text, &rows);
+                check(name, text, &[p.subtle]);
+            }
+            for (name, text) in [("ink3", p.ink3), ("oak", p.oak), ("money", p.money)] {
+                check(name, text, &rows);
+            }
+            check("rose", p.rose, &[p.card, p.card2]);
+            check("sage", p.sage, &[p.card, p.card2, p.ok_bg]);
+            check("info", p.info, &[p.card, p.card2, p.hover, p.info_bg]);
+            check("warn", p.warn, &[p.warn_bg]);
+            check("danger", p.danger, &[p.card2, p.hover, p.danger_bg]);
+            check("button label", fixed::PAPER, &[p.action, p.action2, p.plum, p.plum2]);
+            check("on_frame", p.on_frame, &[p.frame]);
+            check("on_tab", p.on_tab, &[p.tab_idle, p.frame2]);
+            check("on_count", p.on_count, &[p.warn, p.oak]);
+            check("toast", p.toast_ink, &[p.toast]);
+            check("toast_link", p.toast_link, &[p.toast]);
+            check("on gold", fixed::ON_GOLD, &[p.gold]);
+            check("hint on gold", fixed::HINT_ON_GOLD, &[p.gold]);
+        }
     }
 
     #[test]

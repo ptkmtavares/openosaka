@@ -170,7 +170,7 @@ pub(super) fn code_parts(k: &Key, value: Option<&toml::Value>, p: &Palette) -> V
     let mut parts = vec![(k.name.to_owned(), p.ink), (" = ".to_owned(), p.ink)];
     match value {
         Some(string @ toml::Value::String(_)) => parts.push((string.to_string(), p.sage)),
-        Some(toml::Value::Boolean(b)) => parts.push((b.to_string(), p.crimson)),
+        Some(toml::Value::Boolean(b)) => parts.push((b.to_string(), p.rose)),
         Some(toml::Value::Array(items)) => {
             parts.push(("[".to_owned(), p.ink));
             for (i, item) in items.iter().enumerate() {
@@ -232,7 +232,7 @@ mod tests {
         let p = &tokens::LIGHT;
         for (name, value, colour) in [
             ("display.resolution", toml::Value::String("big".into()), p.sage),
-            ("audio.enabled", toml::Value::Boolean(true), p.crimson),
+            ("audio.enabled", toml::Value::Boolean(true), p.rose),
             ("audio.volume", toml::Value::Integer(50), p.info),
         ] {
             let setting = key(name).expect("registry key");

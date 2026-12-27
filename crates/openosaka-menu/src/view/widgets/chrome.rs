@@ -1,6 +1,6 @@
 //! Header save pill and pending ticket.
 use crate::{
-    tokens::{self, fixed},
+    tokens,
     view::{icons, shapes, style::Style},
 };
 use egui::{Align2, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, emath::Rot2, pos2, vec2};
@@ -100,10 +100,10 @@ pub(crate) fn ticket(ui: &mut Ui, style: &Style, label: &str, count: usize, bump
     let p = style.palette;
     let pending = count > 0;
     let text = if pending { label } else { "Everything applied" };
-    let ink = p.ink;
+    let ink = if pending { p.ink } else { p.on_frame };
     let g = style.galley(ui, text, &tokens::BUTTON, ink, f32::INFINITY);
     let chip_width = pending
-        .then(|| style.galley(ui, &count.to_string(), &tokens::COUNT, fixed::PAPER, f32::INFINITY).size().x)
+        .then(|| style.galley(ui, &count.to_string(), &tokens::COUNT, p.on_count, f32::INFINITY).size().x)
         .map(|text_width| (text_width + 3.0).max(CHIP_H));
     let chip_space = chip_width.map_or(0.0, |w| w + TICKET_GAP);
     let width = TICKET_LEAD + chip_space + TICKET_ICON + TICKET_GAP + g.size().x + TICKET_TRAIL;
@@ -152,7 +152,7 @@ pub(crate) fn ticket(ui: &mut Ui, style: &Style, label: &str, count: usize, bump
             p.oak,
             Stroke::new(tokens::STROKE_THIN * pose.scale, p.rim),
         ));
-        paint_text(painter, style, &tokens::COUNT, &count.to_string(), fixed::PAPER, map(chip_rect.center()), &pose);
+        paint_text(painter, style, &tokens::COUNT, &count.to_string(), p.on_count, map(chip_rect.center()), &pose);
         x += chip_width + TICKET_GAP;
     }
     icons::paint_icon_rotated(
