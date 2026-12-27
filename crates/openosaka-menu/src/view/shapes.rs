@@ -315,24 +315,70 @@ pub(crate) fn rim(painter: &Painter, rect: Rect, radius: f32, colour: Color32, w
     painter.rect_stroke(rect, radius, Stroke::new(width, colour), StrokeKind::Inside);
 }
 
-/// Draws a dashed rounded rectangle inside its bounds.
+/// Length of a dash and of the gap after it. A rim stretches both a little to hold a whole number of them.
+const DASH: [f32; 2] = [4.0, 3.0];
+/// Segments of the arc of one rounded corner of a dashed rim.
+const DASH_CORNER_STEPS: usize = 8;
+/// Points closer than this are one point: a line between them has no direction.
+const NEAR: f32 = 1e-3;
+
+/// Draws a dashed rounded rectangle inside its bounds. Each dash is one line that follows the corners, so its width is
+/// the same all along, and the four corners mirror each other.
 pub(crate) fn dashed_rim(painter: &Painter, rect: Rect, radius: f32, stroke: Stroke) {
-    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
-    let centers = [
-        pos2(rect.right() - r, rect.top() + r),
-        pos2(rect.right() - r, rect.bottom() - r),
-        pos2(rect.left() + r, rect.bottom() - r),
-        pos2(rect.left() + r, rect.top() + r),
-    ];
-    let mut path = Vec::with_capacity(21);
-    for (corner, center) in centers.into_iter().enumerate() {
-        for step in 0..=4 {
-            let angle = (-90.0 + corner as f32 * 90.0 + step as f32 * 22.5).to_radians();
-            path.push(center + vec2(angle.cos(), angle.sin()) * (r - stroke.width / 2.0).max(0.0));
-        }
+    // egui puts a straight line on whole pixels. The curves start from the same place, so no dash steps aside.
+    let mut rect = rect.shrink(stroke.width / 2.0);
+    for side in [&mut rect.min.x, &mut rect.min.y, &mut rect.max.x, &mut rect.max.y] {
+        stroke.round_center_to_pixel(painter.pixels_per_point(), side);
     }
-    path.push(path[0]);
-    painter.extend(Shape::dashed_line(&path, stroke, 4.0, 3.0));
+    let radius = (radius - stroke.width / 2.0).min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+    let centres = rect.shrink(radius);
+    // Clockwise from the middle of the top side, where a gap is.
+    let mut path = Vec::with_capacity(4 * (DASH_CORNER_STEPS + 1) + 2);
+    path.push(rect.center_top());
+    for (corner, centre) in
+        [centres.right_top(), centres.right_bottom(), centres.left_bottom(), centres.left_top()].into_iter().enumerate()
+    {
+        path.extend((0..=DASH_CORNER_STEPS).map(|step| {
+            let quarters = corner as f32 - 1.0 + step as f32 / DASH_CORNER_STEPS as f32;
+            centre + Vec2::angled(quarters * std::f32::consts::FRAC_PI_2) * radius
+        }));
+    }
+    path.push(rect.center_top());
+    // A rim that is a whole circle has no straight sides between its corners.
+    path.dedup_by(|a, b| a.distance(*b) < NEAR);
+    let mut length = 0.0;
+    let mut walked = Vec::with_capacity(path.len());
+    walked.push(0.0);
+    walked.extend(path.windows(2).map(|ends| {
+        length += ends[0].distance(ends[1]);
+        length
+    }));
+    let at = |distance: f32| {
+        let next = walked.partition_point(|&walked| walked < distance).clamp(1, path.len() - 1);
+        let (from, to) = (walked[next - 1], walked[next]);
+        path[next - 1].lerp(path[next], (distance - from) / (to - from))
+    };
+    let [dash, gap] = DASH;
+    // An even number, so that the bottom has a gap in its middle too.
+    let count = 2 * (length / (2.0 * (dash + gap))).round().max(1.0) as usize;
+    let step = length / count as f32;
+    let half = step * dash / (dash + gap) / 2.0;
+    for index in 0..count {
+        let middle = (index as f32 + 0.5) * step;
+        let (from, to) = (middle - half, middle + half);
+        let first = walked.partition_point(|&walked| walked <= from + NEAR);
+        let last = walked.partition_point(|&walked| walked < to - NEAR);
+        let ends = [at(from), at(to)];
+        if first >= last {
+            painter.line_segment(ends, stroke);
+            continue;
+        }
+        let mut points = Vec::with_capacity(last - first + 2);
+        points.push(ends[0]);
+        points.extend_from_slice(&path[first..last]);
+        points.push(ends[1]);
+        painter.add(Shape::line(points, stroke));
+    }
 }
 
 /// Fills a rounded rectangle that gets its rim drawn inside it, stopping a pixel inside `rect`.
