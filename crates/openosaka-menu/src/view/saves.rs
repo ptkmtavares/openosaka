@@ -276,7 +276,7 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
             let money = yen(current.map_or(balance, |p| p.balance));
             let saved = ago(row.modified);
             if current.map_or(cleared, |p| p.cleared) {
-                (money, format!("{count} items ·"), Some(format!("· saved {saved}")))
+                (money, format!("{count} items ·"), Some(format!("saved {saved}")))
             } else {
                 let completion = current.map_or_else(|| percent(count, items), |p| format!("{:.2}%", p.completion));
                 (money, format!("{count} items · {completion} · saved {saved}"), None)
@@ -336,7 +336,7 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
             let g = ctx.style.ellipsis(ui, &meta, &tokens::SAVE_META, p.ink3, clip.width());
             let after_stamp = after_stamp.as_ref().map(|text| {
                 let room = clip.width() - g.size().x - 2.0 * STAMP_GAP - shapes::STAMP;
-                (text, ctx.style.ellipsis(ui, text, &tokens::SAVE_META, p.ink3, room.max(0.0)))
+                (text, ctx.style.ellipsis(ui, &format!("· {text}"), &tokens::SAVE_META, p.ink3, room.max(0.0)))
             });
             // The card is a grid of two rows beside the 38 px thumb: the rows share what the thumb needs beyond their
             // lines, and each line sits in the middle of its row.
@@ -344,7 +344,7 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
             let spare = ((SAVE_THUMB - SAVE_ROW_GAP - name_line - g.size().y) / 2.0).max(0.0);
             let name_centre = SAVE_CARD_PAD + (name_line + spare) / 2.0;
             let meta_centre = SAVE_CARD_PAD + name_line + spare + SAVE_ROW_GAP + (g.size().y + spare) / 2.0;
-            let cut = name.elided || g.elided;
+            let cut = name.elided || g.elided || after_stamp.as_ref().is_some_and(|(_, g)| g.elided);
             painter.galley(pos2(left, rect.top() + name_centre - name.size().y / 2.0), name, p.ink);
             let mut x = end + 5.0;
             for pill in &pills {
@@ -359,8 +359,8 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
                 painter.galley(pos2(x, rect.top() + meta_centre - g.size().y / 2.0), g.clone(), p.ink3);
             }
             r.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, row.name.as_str()));
-            widgets::full_on_hover(r, cut || after_stamp.is_some(), || match &after_stamp {
-                Some((after, _)) => format!("{}\n{meta} Cleared {after}", row.name),
+            widgets::full_on_hover(r, cut, || match &after_stamp {
+                Some((after, _)) => format!("{}\n{meta} {after}", row.name),
                 None => format!("{}\n{meta}", row.name),
             })
         })

@@ -1,7 +1,7 @@
 //! Header save pill and pending ticket.
 use crate::{
     tokens,
-    view::{icons, shapes, style::Style, widgets},
+    view::{icons, shapes, style::Style},
 };
 use egui::{Align2, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, emath::Rot2, pos2, vec2};
 
@@ -61,7 +61,6 @@ pub(crate) fn save_pill_with(
     ui.painter().rect_filled(tag_rect, tag_rect.height() / 2.0, p.subtle);
     ui.painter().galley(tag_rect.min + vec2(TAG_PAD, 1.0), tag_g, p.ink2);
     ui.painter().galley(pos2(tag_rect.right() + PILL_GAP, rect.center().y - name_g.size().y / 2.0), name_g, p.ink);
-    let mut cleared = false;
     if let Some((money_g, percent)) = numbers {
         let reached_x = rect.right() - border - PILL_PAD_RIGHT - reached_width(&percent);
         let money_x = reached_x - PILL_GAP - money_g.size().x;
@@ -69,15 +68,12 @@ pub(crate) fn save_pill_with(
             Some(percent) => {
                 ui.painter().galley(pos2(reached_x, rect.center().y - percent.size().y / 2.0), percent, p.ink2);
             }
-            None => {
-                cleared = true;
-                shapes::stamp(ui.painter(), pos2(reached_x + shapes::STAMP / 2.0, rect.center().y), p.rose);
-            }
+            None => shapes::stamp(ui.painter(), pos2(reached_x + shapes::STAMP / 2.0, rect.center().y), p.rose),
         }
         ui.painter().galley(pos2(money_x, rect.center().y - money_g.size().y / 2.0), money_g, p.money);
     }
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-    widgets::full_on_hover(response, cleared, || "Cleared".to_owned())
+    response
 }
 
 /// Height of the ticket's count chip. Source: the menu design.
