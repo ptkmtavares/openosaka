@@ -60,13 +60,13 @@ impl Container {
         }
     }
 
-    /// The encoder arguments of the pictures, BT.709 so that players show the game's colours. Both pairs of speed and
-    /// CRF favour time over size: on frames of the game they stay within 0.001 SSIM of `medium` at CRF 18 (H.264) and
-    /// of `good` with `cpu-used` 2 at CRF 30 (VP9), which make files a quarter to a third smaller but take two to four
-    /// times as long.
+    /// The encoder arguments of the pictures, BT.709 so that players show the game's colours. On frames of the game,
+    /// H.264 `faster` stays within 0.002 SSIM of `medium` for files of the same size in two thirds of the time, and the
+    /// VP9 arguments stay within 0.001 SSIM of `good` with `cpu-used` 2 at CRF 30, which makes files a quarter smaller
+    /// but takes four times as long.
     fn video_codec(self) -> &'static [&'static str] {
         match self {
-            Self::Mp4 | Self::Mkv => &["-c:v", "libx264", "-preset", "veryfast", "-crf", "16"],
+            Self::Mp4 | Self::Mkv => &["-c:v", "libx264", "-preset", "faster", "-crf", "18"],
             Self::Webm => &[
                 "-c:v",
                 "libvpx-vp9",
