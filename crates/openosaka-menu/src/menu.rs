@@ -1151,6 +1151,44 @@ mod tests {
         assert!(player.menu.state.dialog.as_ref().is_some_and(|dialog| dialog.anchor.is_none()));
     }
 
+    #[test]
+    fn the_bubble_follows_its_control_when_the_window_changes_size() {
+        let mut menu = open_menu();
+        let mut now = Instant::now();
+        // Two frames, then where the control of the open bubble and the bubble are.
+        let mut at = |menu: &mut Menu, width: f32, height: f32, events: Vec<Event>| {
+            for events in [events, Vec::new()] {
+                now += Duration::from_millis(1000);
+                let area = Area { x: 0.0, y: 0.0, width, height };
+                menu.run(RawInput { events, ..Default::default() }, area, now).textures.clear();
+            }
+            let control = menu.state.dialog.as_ref()?.anchor?;
+            let context = &menu.ui.as_ref()?.context;
+            let control = context.read_response(control)?.rect;
+            let bubble = context.memory(|memory| memory.area_rect(egui::Id::unique("menu-dialog")))?;
+            Some((control, bubble))
+        };
+        at(&mut menu, 1280.0, 960.0, Vec::new());
+        menu.record_text(true);
+        at(&mut menu, 1280.0, 960.0, Vec::new());
+        let quit = menu.texts().iter().find(|run| run.text == "Quit").expect("the foot has Quit").clone();
+        let pos = egui::pos2(quit.left + 4.0, quit.top + quit.height / 2.0);
+        let button =
+            |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        for events in [vec![Event::PointerMoved(pos)], vec![button(true), button(false)]] {
+            at(&mut menu, 1280.0, 960.0, events);
+        }
+        for (width, height) in [(1280.0, 960.0), (640.0, 960.0), (1600.0, 700.0), (700.0, 1500.0), (1280.0, 960.0)] {
+            let (control, bubble) = at(&mut menu, width, height, Vec::new()).expect("Quit opened a bubble");
+            let gap = control.top() - bubble.bottom();
+            assert!((0.0..=30.0).contains(&gap), "{width} by {height}: {gap} between {bubble} and {control}");
+            assert!(
+                bubble.x_range().contains(control.center().x),
+                "{width} by {height}: {bubble} is not over {control}"
+            );
+        }
+    }
+
     /// The cursor the pointer at `at` (points of the 800 by 600 test area at 1.25) asks for on the page `page`.
     fn cursor_at(page: Page, at: egui::Pos2) -> egui::CursorIcon {
         let mut menu = open_menu();

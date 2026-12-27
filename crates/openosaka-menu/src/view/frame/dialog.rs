@@ -46,7 +46,7 @@ pub(super) struct Bubble<'a> {
     pub(super) state: &'a State,
     /// The panel the bubble stays inside.
     pub(super) panel: Rect,
-    /// Rectangles of the controls, by id, from the previous frame.
+    /// Where the controls were when they were last pressed, by id, for one that is not drawn any more.
     pub(super) anchors: &'a HashMap<Id, Rect>,
     /// Whether the dialog was already open on the previous frame.
     pub(super) seen: bool,
@@ -82,12 +82,12 @@ pub(super) fn show(
         model::BubbleSide::Above => BubbleSide::Above,
         model::BubbleSide::Below => BubbleSide::Below,
     });
-    let placement = shapes::place_bubble(
-        panel,
-        vec2(width, height),
-        dialog.anchor.and_then(|id| anchors.get(&id).copied()),
-        previous,
-    );
+    // The panel is drawn before the bubble, so egui knows where the control is in this frame, also while the window
+    // changes its size.
+    let anchor = dialog
+        .anchor
+        .and_then(|id| egui.read_response(id).map(|control| control.rect).or_else(|| anchors.get(&id).copied()));
+    let placement = shapes::place_bubble(panel, vec2(width, height), anchor, previous);
     let inside = panel.shrink(tokens::STROKE_RIM);
     let scrim_area =
         egui::Area::new(Id::unique("menu-dialog-scrim")).order(Order::Foreground).fixed_pos(inside.min).fade_in(false);

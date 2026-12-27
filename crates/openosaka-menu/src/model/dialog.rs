@@ -66,7 +66,7 @@ pub(crate) struct Button {
     /// Whether the button receives initial focus.
     pub(crate) focus: bool,
 }
-/// Bubble content. `side` is set once by the view and kept while open.
+/// Bubble content. `side` is set by the view and kept while the bubble is open and the window keeps its size.
 #[derive(Debug, Clone)]
 pub(crate) struct Dialog {
     /// Dialog heading.
