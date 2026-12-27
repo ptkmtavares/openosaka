@@ -112,7 +112,7 @@ pub(super) fn convert_texture_bytes(logical: &str, ext: &str, bytes: &[u8]) -> R
         Kind::Texture => {
             let threads = std::thread::available_parallelism().map_or(1, NonZero::get).min(MAX_ENCODER_THREADS);
             let pixels = TexturePixels { width: image.width, height: image.height, rgba: image.rgba };
-            encode_compressed(&pixels, threads as u32)?
+            encode_compressed(&pixels, threads)?
         }
         Kind::Ui => encode_lossless_rgba_no_mips(image.width, image.height, &image.rgba)?,
         Kind::ClipMask(_) => {

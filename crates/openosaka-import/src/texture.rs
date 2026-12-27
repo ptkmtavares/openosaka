@@ -260,9 +260,28 @@ pub fn encode_lossless_r8_no_mips(width: u32, height: u32, values: &[u8]) -> Res
     lossless(VK_FORMAT_R8_UNORM, &[0], width, height, values, false)
 }
 
-/// Raw UASTC 4x4 blocks of one image (no mips, RDO off, linear). Each block is encoded on its own, so `threads` changes
-/// how long it takes and not a byte of the result.
-fn uastc_blocks(rgba: &[u8], width: u32, height: u32, threads: u32) -> Result<Vec<u8>> {
+/// Raw UASTC 4x4 blocks of one image (no mips, RDO off, linear), encoded in at most `threads` bands of whole block rows,
+/// each on its own thread. A block is encoded from its own texels alone, so the bands change how long it takes and not a
+/// byte of the result.
+fn uastc_blocks(rgba: &[u8], width: u32, height: u32, threads: usize) -> Result<Vec<u8>> {
+    let band_rows = (height.div_ceil(BC7_BLOCK_SIDE) as usize).div_ceil(threads) * BC7_BLOCK_SIDE as usize;
+    let mut bands = rgba.chunks(width as usize * RGBA_BYTES * band_rows);
+    let Some(first) = bands.next() else { return Ok(Vec::new()) };
+    let encode = |band: &[u8]| uastc_band(band, width, (band.len() / (width as usize * RGBA_BYTES)) as u32);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = bands.map(|band| scope.spawn(move || encode(band))).collect();
+        let mut blocks = encode(first)?;
+        for worker in workers {
+            blocks.extend(worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
+        }
+        Ok(blocks)
+    })
+}
+
+/// [`uastc_blocks`] of one band. The compressor runs on the calling thread only: the thread pool of `basis-universal` sets
+/// its stop flag without its lock, so a pool with a second thread can miss the signal and never finish.
+/// Source: `job_pool::~job_pool` in `basisu_enc.cpp`.
+fn uastc_band(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
     encoder_init();
     let mut params = CompressorParams::new();
     params.set_basis_format(BasisTextureFormat::UASTC4x4);
@@ -270,7 +289,7 @@ fn uastc_blocks(rgba: &[u8], width: u32, height: u32, threads: u32) -> Result<Ve
     params.set_generate_mipmaps(false);
     params.set_uastc_quality_level(UASTC_QUALITY);
     params.source_image_mut(0).init(rgba, width, height, 4);
-    let mut compressor = Compressor::new(threads);
+    let mut compressor = Compressor::new(1);
     // SAFETY: parameters come from the safe builder with a fully initialised source image.
     unsafe {
         if !compressor.init(&params) {
@@ -315,7 +334,7 @@ pub fn encode_texture(pixels: &TexturePixels, has_alpha: bool) -> Result<Vec<u8>
 
 /// UASTC LDR with or without alpha, or lossless RGBA when UASTC is below its minimum PSNR. A texture with alpha whose sides
 /// are not whole blocks is lossless too: the renderer could not upload it compressed, so UASTC would only cost quality.
-pub(crate) fn encode_compressed(pixels: &TexturePixels, threads: u32) -> Result<Vec<u8>> {
+pub(crate) fn encode_compressed(pixels: &TexturePixels, threads: usize) -> Result<Vec<u8>> {
     let (w, h) = (pixels.width, pixels.height);
     let alpha = pixels.rgba.as_chunks::<RGBA_BYTES>().0.iter().any(|texel| texel[3] != u8::MAX);
     if alpha && !(w.is_multiple_of(BC7_BLOCK_SIDE) && h.is_multiple_of(BC7_BLOCK_SIDE)) {
@@ -371,17 +390,18 @@ mod tests {
 
     #[test]
     fn the_encoder_writes_the_same_file_on_any_number_of_threads() {
-        let (width, height) = (96, 64);
+        // The last row of blocks is cut, and with it the last band.
+        let (width, height) = (96u32, 62u32);
         let rgba = (0..width * height)
             .flat_map(|at| {
                 let (x, y) = (at % width, at / width);
-                [(x * 2) as u8, (y * 3) as u8, (x + y) as u8, (x * 5).min(255) as u8]
+                [(x * 2) as u8, (y * 3) as u8, (x + y) as u8, u8::MAX]
             })
             .collect();
         let pixels = TexturePixels { width, height, rgba };
         let alone = encode_compressed(&pixels, 1).unwrap();
         assert_eq!(alone[12..16], VK_FORMAT_UNDEFINED.to_le_bytes(), "compressed, or the case proves nothing");
-        for threads in [2, 7] {
+        for threads in [2, 7, 64] {
             assert!(encode_compressed(&pixels, threads).unwrap() == alone, "{threads} threads");
         }
     }
