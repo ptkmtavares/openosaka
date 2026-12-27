@@ -212,6 +212,20 @@ pub enum BlendQueueId {
     Speech(usize),
 }
 
+/// How a draw follows a window that shows more than the 4:3 canvas (`display.fit`). In a 4:3 window
+/// an anchored draw is where it is on the canvas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CanvasPlace {
+    /// Keeps its place and size on the canvas, in the middle of the window.
+    Canvas,
+    /// Keeps its size, but stands as far from the middle of the window as it would from the middle of the canvas, in
+    /// proportion to the height: at `1.0` it follows the window's top edge, at `-1.0` the bottom one, past them it is out
+    /// of the window. Drawn in front of the 3D view whatever its depth.
+    Anchored(f32),
+    /// Covers the whole window, in front of the 3D view whatever its depth.
+    Cover,
+}
+
 /// One submesh draw with every value the renderer uploads for it: the unit of a [`PreparedScene`].
 #[derive(Clone)]
 pub struct PreparedDraw<'scene, 'source> {
@@ -281,6 +295,8 @@ pub struct PreparedDraw<'scene, 'source> {
     /// frame retained across a canvas aspect change rescales its clip-X row ([`PreparedScene::reproject`]). `false`
     /// for overlay-camera draws and other phases.
     pub perspective_projection: bool,
+    /// How the draw follows a window larger than the canvas.
+    pub place: CanvasPlace,
     /// World matrix of the draw (row-vector layout, row-major: translation in elements 12..15).
     pub world: Mat4,
     /// Rows of [`PreparedScene::palette_rows`] holding this draw's bone palette; empty for unskinned draws.
@@ -673,6 +689,7 @@ impl GeneratedModel {
             matrix_register_base: ShaderFamily::OverlayFlat.matrix_register_base(),
             matrix_rows: shader_rows(matrix),
             perspective_projection: false,
+            place: CanvasPlace::Canvas,
             world,
             palette_rows: 0..0,
             material_rgba: self.material.rgba,

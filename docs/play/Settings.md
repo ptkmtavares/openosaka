@@ -269,7 +269,7 @@ The size and fit of the picture, for the window and the wallpaper.
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
 | `display.resolution` | shared | `big` | Canvas of the original: `small` 640x480, `medium` 800x600, `big` 1280x1024. |
-| `display.fit` | shared | `expand-both` | `letterbox` adds black bars; `expand-horizontal`, `expand-vertical` and `expand-both` reveal more of the 3D scene on wider, taller or any surface. The interface stays centred at the original aspect. |
+| `display.fit` | shared | `expand-both` | `letterbox` adds black bars; `expand-horizontal`, `expand-vertical` and `expand-both` reveal more of the 3D scene on wider, taller or any surface. The interface stays centred at the original aspect; the ending's credits roll over the whole height. |
 | `display.ui_scale` | shared | `proportional` | `proportional` lays the 2D interface out in a logical 480-high viewport; `original` uses canvas pixels. |
 
 ### `[interface]`

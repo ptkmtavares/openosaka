@@ -7,10 +7,12 @@ use super::shop as tv_overlay;
 use crate::Catalog;
 use crate::scene::BlendQueueId;
 use crate::scene::{
-    AutonomousScene, CachedClip, CameraMatrices, ClipGroup, FAR_PLANE, GENERATED_VERTEX_STRIDE, GeneratedModel, Mat4,
-    OverlayCamera, PoseState, PreparedDraw, PreparedScene, QUEUE_BUCKET_COUNT, QueuePass, SOURCE_EPSILON, SceneAssets,
-    SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, contract, depth_bucket, math,
+    AutonomousScene, CachedClip, CameraMatrices, CanvasPlace, ClipGroup, FAR_PLANE, GENERATED_VERTEX_STRIDE,
+    GeneratedModel, Mat4, NodeReference, OverlayCamera, PoseState, PreparedDraw, PreparedScene, QUEUE_BUCKET_COUNT,
+    QueuePass, SOURCE_EPSILON, SceneAssets, SceneError, ShaderFamily, TextureLoader, UV_BYTES, Vec3, contract,
+    depth_bucket, math,
 };
+use openosaka_content::{ScalarTrack, TargetKind};
 use std::sync::LazyLock;
 
 /// Initial capacity of the scratch that holds the `ENDROLL` group's material transparency samples (a size hint only).
@@ -39,6 +41,16 @@ const MASK_NODE: &str = "endingMask";
 /// The credit material whose `byte[+0x60]` transparent marker is set from the start (live census: only the two
 /// `gradUpperShape`/`gradBottomShape` nodes; LIKELY written by `0041b4f0` through `00469cb0`).
 const STATIC_TRANSPARENT_MATERIAL: &str = "gradation";
+
+/// Mesh node of the black quad behind the credits; it is as large as the canvas.
+const BACKDROP_NODE: &str = "backgroundEndRollShape";
+/// Half the height of the canvas in the credits' units. Source: the quad of `backgroundEndRollShape`, 640 by 480.
+const CANVAS_HALF_HEIGHT: f32 = 240.0;
+/// Height of a line of the credits in their units. Lines with no more than one blank line between them stay together.
+/// Source: the line quads of the `ENDROLL` model.
+const LINE_HEIGHT: f32 = 32.0;
+/// Transform component of the translation in Y, in the scalars of a node and in the clip.
+const TRANSLATION_Y: usize = 1;
 
 /// Loads the four end images (`model/texture03.bin`, the textures the credits materials rebind to). The gradation is
 /// sampled clamped: it goes from transparent to nearly black, and repeated it would blend its dark edge into the
@@ -111,11 +123,108 @@ pub(crate) struct EndingScene<'source> {
 /// grown. `main` goes after the room (main pass); `indicator` uses the overlay camera (indicator pass).
 #[derive(Default)]
 pub(crate) struct EndingWorkspace<'source> {
-    roll_nodes: Vec<tv_overlay::MeshNode<'source>>,
+    roll_nodes: Vec<RollNode<'source>>,
     smoke_nodes: Vec<tv_overlay::MeshNode<'source>>,
     smoke_globals: Vec<Mat4>,
     pub(crate) main: Vec<PreparedDraw<'source, 'source>>,
     pub(crate) indicator: Vec<PreparedDraw<'source, 'source>>,
+}
+
+/// A mesh node of the credits and how it follows a window taller than the canvas.
+struct RollNode<'source> {
+    node: tv_overlay::MeshNode<'source>,
+    /// What the height of the node, as a fraction of half the canvas, lacks to its [`CanvasPlace::Anchored`] height;
+    /// `None` for the backdrop, which covers the window.
+    anchor: Option<f32>,
+}
+
+impl<'source> RollNode<'source> {
+    /// The mesh nodes of the credits in model order. `clip` moves them.
+    fn all(assets: &'source SceneAssets, asset: usize, clip: &ClipGroup) -> Result<Vec<Self>, SceneError> {
+        let model = &assets.assets[asset].model;
+        let mut nodes = Vec::new();
+        let mut lines = Vec::new();
+        for (index, node) in tv_overlay::mesh_nodes(assets, asset).into_iter().enumerate() {
+            let (scene_index, name, mesh) = node;
+            let mut own_y = 0.0;
+            let mut group = scene_index;
+            while let Some(parent) = model.nodes[group].parent {
+                if let NodeReference::Transform(transform) = model.nodes[group].reference {
+                    own_y += model.transforms[transform].scalars[TRANSLATION_Y];
+                }
+                group = parent;
+            }
+            let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+            let mut gradation = false;
+            for submesh in &model.meshes[mesh].submeshes {
+                gradation |= model.materials[submesh.material_index].name == STATIC_TRANSPARENT_MATERIAL;
+                let geometry = &model.geometries[submesh.geometry_index];
+                for vertex in geometry.vertex_bytes.chunks_exact(geometry.stride as usize) {
+                    let Some(&y) = vertex.get(4..).and_then(|bytes| bytes.first_chunk()) else {
+                        return Err(contract(format!("ENDROLL/{name} has vertices without a position")));
+                    };
+                    let y = f32::from_le_bytes(y);
+                    (low, high) = (low.min(y), high.max(y));
+                }
+            }
+            let (low, high) = (low + own_y, high + own_y);
+            // The gradations fade the text in and out at the window's edges.
+            let anchor = gradation.then(|| (low + high).signum() - own_y / CANVAS_HALF_HEIGHT);
+            if !gradation && name != BACKDROP_NODE {
+                lines.push(CreditLine { index, group, own_y, low, high });
+            }
+            nodes.push(Self { node, anchor });
+        }
+        let end_of = |group: usize| {
+            let moves = |track: &&ScalarTrack| {
+                track.target_kind == TargetKind::Node
+                    && track.component as usize == TRANSLATION_Y
+                    && track.target == model.nodes[group].name
+            };
+            let last = clip.tracks.iter().find(moves).and_then(|track| track.segments.last());
+            last.map_or(0.0, |segment| segment.base + segment.delta)
+        };
+        anchor_lines(&mut lines, end_of, |line, anchor| nodes[line].anchor = Some(anchor));
+        Ok(nodes)
+    }
+}
+
+/// A line of the credits, in the units of the group that carries it.
+struct CreditLine {
+    /// Its place among the credits' nodes.
+    index: usize,
+    /// The root node the clip moves it with.
+    group: usize,
+    /// Height of the line's own node in the group.
+    own_y: f32,
+    low: f32,
+    high: f32,
+}
+
+/// Gives `anchor` what each line's node height lacks to the height its block is anchored at ([`RollNode::anchor`]).
+/// The lines of a block share it, so that they keep their distances. It is zero, the middle of the window, where the
+/// block comes to rest: a group with a single block rests at its own height, one that rolls several with its lowest at
+/// the clip's end, where `end_of` tells the group's height.
+fn anchor_lines(lines: &mut [CreditLine], end_of: impl Fn(usize) -> f32, mut anchor: impl FnMut(usize, f32)) {
+    lines.sort_unstable_by(|a, b| a.group.cmp(&b.group).then(a.low.total_cmp(&b.low)));
+    for group in lines.chunk_by(|a, b| a.group == b.group) {
+        let mut rest = None;
+        let mut start = 0;
+        while start < group.len() {
+            let (low, mut high, mut end) = (group[start].low, group[start].high, start + 1);
+            while let Some(line) = group.get(end).filter(|line| line.low - high <= LINE_HEIGHT) {
+                high = high.max(line.high);
+                end += 1;
+            }
+            let middle = (low + high) / 2.0;
+            let alone = start == 0 && end == group.len();
+            let rest = *rest.get_or_insert_with(|| if alone { middle } else { middle + end_of(group[0].group) });
+            for line in &group[start..end] {
+                anchor(line.index, (middle - rest - line.own_y) / CANVAS_HALF_HEIGHT);
+            }
+            start = end;
+        }
+    }
 }
 
 /// Asset indices of the ending's models and the credit queue state of the pass.
@@ -172,7 +281,7 @@ impl<'source> EndingScene<'source> {
         // The main pass draws every puff with the whole smoke model at most; the indicator pass the credits' meshes and the
         // mask.
         let work = EndingWorkspace {
-            roll_nodes: tv_overlay::mesh_nodes(assets, roll_asset),
+            roll_nodes: RollNode::all(assets, roll_asset, clip)?,
             smoke_nodes: tv_overlay::mesh_nodes(assets, smoke_asset),
             smoke_globals: Vec::new(),
             main: Vec::with_capacity(SMOKE_PUFFS * assets.demand(smoke_asset).0),
@@ -477,7 +586,7 @@ impl<'source> AutonomousScene<'source> {
         // E hides its whole subtree (the mask included) when its gate is off (FadeIn exit).
         if overlay.root && overlay.credits {
             let root = credits_root(overlay.viewport.1);
-            for &(scene_index, name, mesh) in &work.roll_nodes {
+            for &RollNode { node: (scene_index, name, mesh), anchor } in &work.roll_nodes {
                 let Some(world) = self.roll_world(roll_asset, scene_index, &root)? else { continue };
                 let enqueue_ordinal = queued_credits;
                 queued_credits += 1;
@@ -512,7 +621,11 @@ impl<'source> AutonomousScene<'source> {
                     .iter()
                     .find(|(target, _)| *target == material)
                     .map(|(_, transparency)| 1.0 - transparency);
+                let place = anchor.map_or(CanvasPlace::Cover, |anchor| {
+                    CanvasPlace::Anchored(world[12 + TRANSLATION_Y] * projection[5] + anchor)
+                });
                 for draw in &mut work.indicator[start..] {
+                    draw.place = place;
                     draw.context_slot = 1;
                     draw.queue_sequence = enqueue_ordinal;
                     draw.bucket = bucket;
@@ -567,6 +680,7 @@ fn push_mask<'source>(
         material_rgba: [0.0, 0.0, 0.0, alpha],
         light_index: 1,
         generated: true,
+        place: CanvasPlace::Cover,
         ..MASK.draw(MASK_NODE, world, &matrix, white)
     });
     Ok(())
@@ -604,6 +718,43 @@ mod tests {
             for (index, (actual, expected)) in world.into_iter().zip(expected).enumerate() {
                 assert!((actual - expected).abs() < 1.0e-5, "{name} matrix element {index}: {actual} != {expected}");
             }
+        }
+    }
+
+    #[test]
+    fn blocks_keep_their_lines_together_and_rest_in_the_middle() {
+        const TITLE: usize = 0;
+        const ROLL: usize = 7;
+        // (group, own height, low, high): a title whose second line hangs from a raised node, and a roll of a two-line
+        // block and a last one that the clip leaves 24 units below the middle.
+        let shapes = [
+            (ROLL, 0.0, -32.0, 0.0),
+            (TITLE, 0.0, -36.0, 28.0),
+            (ROLL, 0.0, -1016.0, -984.0),
+            (TITLE, 40.0, 54.0, 84.0),
+            (ROLL, 0.0, -64.0, -32.0),
+        ];
+        let mut lines: Vec<_> = shapes
+            .iter()
+            .enumerate()
+            .map(|(index, &(group, own_y, low, high))| CreditLine { index, group, own_y, low, high })
+            .collect();
+        let mut anchors = [f32::NAN; 5];
+        let end_of = |group| if group == ROLL { 976.0 } else { 300.0 };
+        anchor_lines(&mut lines, end_of, |line, anchor| anchors[line] = anchor);
+        // Where each line is anchored, in units, with its group at a height.
+        let height = |line: usize, group_y: f32| (group_y + shapes[line].1) + anchors[line] * CANVAS_HALF_HEIGHT;
+        for (name, line, group_y, expected) in [
+            ("title at rest", 1, 0.0, 0.0),
+            ("raised title line at rest", 3, 0.0, 0.0),
+            ("title parked above the canvas", 3, 300.0, 300.0),
+            ("last block at the clip's end", 2, 976.0, 0.0),
+            ("last block before", 2, 776.0, -200.0),
+            ("first line of the first block", 0, 0.0, -8.0),
+            ("second line of the first block", 4, 0.0, -8.0),
+        ] {
+            let actual = height(line, group_y);
+            assert!((actual - expected).abs() < 1.0e-3, "{name}: {actual} != {expected}");
         }
     }
 

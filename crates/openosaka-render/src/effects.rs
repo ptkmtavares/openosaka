@@ -421,7 +421,7 @@ mod tests {
         GeometryDef, MaterialDef, MeshDef, ModelAsset, PrimitiveMode, ShaderKind, SubmeshDef,
     };
     use openosaka_content::{Origin, vertex_layout};
-    use openosaka_scene::scene::{QueuePass, ShaderFamily, VertexSource};
+    use openosaka_scene::scene::{CanvasPlace, QueuePass, ShaderFamily, VertexSource};
     use wgpu::util::DeviceExt;
 
     use super::*;
@@ -871,6 +871,7 @@ mod tests {
                 matrix_register_base: 0,
                 matrix_rows: [[0.0; 4]; 4],
                 perspective_projection: false,
+                place: CanvasPlace::Canvas,
                 world: [0.0; 16],
                 palette_rows: 0..0,
                 material_rgba: [1.0; 4],

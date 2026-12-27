@@ -296,7 +296,7 @@ mod tests {
                     [first_entry as u32 * 3, light_index as u32, 0, 0],
                     "{context}: indices"
                 );
-                assert_eq!(row(10), [clip_scale[0], clip_scale[1], 0.0, 0.0], "{context}: clip-space scale");
+                assert_eq!(row(10), [clip_scale[0], clip_scale[1], 0.0, 1.0], "{context}: clip-space scale");
                 assert!(storage[..offset].iter().all(|byte| *byte == 0xa5));
                 assert!(
                     storage[offset + DRAW_BLOCK_BYTES as usize..].iter().all(|byte| *byte == 0xa5),

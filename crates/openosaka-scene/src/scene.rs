@@ -46,7 +46,7 @@ pub(crate) use prepared::{
     PRIMITIVE_TRIANGLE_STRIP, RetainedUi, SpeechAnchor, UV_BYTES, UiKind, shader_family, shader_rows,
 };
 pub use prepared::{
-    BlendQueueId, MAX_MOD_LIGHTS, ModLights, PreparedCard, PreparedDraw, PreparedLight, PreparedModLight,
+    BlendQueueId, CanvasPlace, MAX_MOD_LIGHTS, ModLights, PreparedCard, PreparedDraw, PreparedLight, PreparedModLight,
     PreparedScene, PreparedScreen, QueuePass, Reprojection, ShaderFamily, UiLayout, VertexSource,
 };
 pub(crate) use queue::{

@@ -8,6 +8,7 @@ use super::{
 use crate::Catalog;
 use crate::animation::{TEXTURE_CHANNEL_COMPONENTS, TEXTURE_CHANNEL_FIRST_COMPONENT};
 use crate::error::contract;
+use crate::scene::CanvasPlace;
 use openosaka_content::contract::ShopShader;
 use std::sync::LazyLock;
 
@@ -195,6 +196,7 @@ pub(crate) fn push_mesh_draws<'source>(
             matrix_register_base: shader_family.matrix_register_base(),
             matrix_rows: shader_rows(if shader_family == ShaderFamily::Skin3 { projection } else { &matrix }),
             perspective_projection: false,
+            place: CanvasPlace::Canvas,
             world,
             palette_rows: 0..0,
             material_rgba: material.rgba,

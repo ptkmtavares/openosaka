@@ -19,7 +19,7 @@ struct DrawBlock {
     // x: first row in the bound bone palette window; y: light index; z: how the draw receives room shadows (0: it does
     // not; see `Receiver::kind`); w: 0.
     indices: vec4<u32>,
-    // xy: clip-space scale (1.0 on each axis that is not expanded; above it for the ending's full-surface fills).
+    // How the draw lands on the target (see `raster_row`). xy: clip-space scale; z: shift in Y; w: factor of the depth.
     raster: vec4<f32>,
     material_extra: vec4<f32>,
     // Rows from the space of `PixelLitOutput::lit_position` to the world, for room shadows.
@@ -80,7 +80,8 @@ fn transform_position(value: vec4<f32>) -> vec4<f32> {
 }
 
 fn raster_position(clip: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(clip.xy * draw.raster.xy + frame.raster_origin.xy * clip.w, clip.zw);
+    let shift = frame.raster_origin.xy + vec2<f32>(0.0, draw.raster.z);
+    return vec4<f32>(clip.xy * draw.raster.xy + shift * clip.w, clip.z * draw.raster.w, clip.w);
 }
 
 fn presented_diffuse(color: vec4<f32>) -> vec4<f32> {

@@ -7,7 +7,7 @@ use super::{CameraMatrices, Mat4};
 use crate::PreparedCard;
 use crate::overlay::ending::EndingFrame;
 use crate::overlay::shop::OverlayCamera;
-use crate::scene::{BlendQueueId, FAR_PLANE, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT};
+use crate::scene::{BlendQueueId, CanvasPlace, FAR_PLANE, QUEUE_BUCKET_COUNT, QUEUE_CONTEXT_SLOT};
 
 impl<'source> AutonomousScene<'source> {
     /// Builds draw data from the current pass without advancing camera or solver state.
@@ -234,6 +234,7 @@ impl<'source> AutonomousScene<'source> {
                     matrix_register_base: template.shader_family.matrix_register_base(),
                     matrix_rows: shader_rows(&matrix),
                     perspective_projection: true,
+                    place: CanvasPlace::Canvas,
                     world,
                     palette_rows: palette_start..palette_end,
                     material_rgba: [

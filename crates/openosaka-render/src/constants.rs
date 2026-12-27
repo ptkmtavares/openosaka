@@ -1,6 +1,6 @@
 use std::{num::NonZeroU64, ops::Range};
 
-use openosaka_scene::scene::{MAX_MOD_LIGHTS, PreparedDraw, PreparedScene};
+use openosaka_scene::scene::{CanvasPlace, MAX_MOD_LIGHTS, PreparedDraw, PreparedScene};
 
 use crate::{
     RenderError,
@@ -12,9 +12,9 @@ use crate::{
 };
 use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
 
-/// Clip-space scale of the flat fills that cover the whole target (the ending's mask and the credits' backdrop). The
-/// backdrop is exactly as large as the canvas, and with the half pixel shift of `raster_origin` its top edge leaves the
-/// first row of pixels to the room behind it; twice the size covers every row at any extent.
+/// Clip-space scale of the draws that cover the whole target ([`CanvasPlace::Cover`]). The credits' backdrop is exactly
+/// as large as the canvas, and with the half pixel shift of `raster_origin` its top edge leaves the first row of pixels
+/// to the room behind it; twice the size covers every row at any extent.
 const FILL_CLIP_SCALE: [f32; 2] = [2.0; 2];
 
 /// Bytes in one constant row: a `vec4<f32>`.
@@ -43,7 +43,7 @@ const DRAW_UV: usize = DRAW_OBJECT_LIGHT + ROW_BYTES;
 /// Offset of the index words: the first palette row of the draw, the index of its light, how it receives room shadows,
 /// and one unused word.
 const DRAW_INDICES: usize = DRAW_UV + 2 * ROW_BYTES;
-/// Offset of the raster row: clip-space XY scale to fit the surface (`[1.0; 2]` for unscaled draws).
+/// Offset of the raster row ([`raster_row`]).
 const DRAW_RASTER: usize = DRAW_INDICES + ROW_BYTES;
 /// The material colour added independently of the room's ambient visibility.
 const DRAW_MATERIAL_EXTRA: usize = DRAW_RASTER + ROW_BYTES;
@@ -508,13 +508,6 @@ impl UniformSlots {
             .map_err(|_| RenderError("uniform stride does not fit host address space".into()))?;
         for (index, draw) in scene.draws.iter().enumerate() {
             let window = self.palette_windows[index] as usize / ROW_BYTES;
-            // Scale the credits text with the canvas, but keep its backdrop and the ending fade mask covering the
-            // whole target. Scaling those fills would leave the expanded room visible around them.
-            let clip_scale = if matches!(draw.source_transform_name, "endingMask" | "backgroundEndRollShape") {
-                FILL_CLIP_SCALE
-            } else {
-                clip_scale
-            };
             let offset = index.checked_mul(stride).ok_or_else(|| RenderError("uniform slot offset overflow".into()))?;
             let dest = self
                 .draw_scratch
@@ -690,6 +683,17 @@ pub(crate) fn write_frame_constants(
     Ok(())
 }
 
+/// How a draw at `place` lands on a target that shows the canvas at `clip_scale`: its clip-space XY scale, its shift
+/// in Y and the factor of its depth, which at zero puts it on the near plane, in front of the 3D view.
+fn raster_row(place: CanvasPlace, clip_scale: [f32; 2]) -> [f32; 4] {
+    let [x, y] = clip_scale;
+    match place {
+        CanvasPlace::Canvas => [x, y, 0.0, 1.0],
+        CanvasPlace::Anchored(height) => [x, y, height * (1.0 - y), 0.0],
+        CanvasPlace::Cover => [FILL_CLIP_SCALE[0], FILL_CLIP_SCALE[1], 0.0, 0.0],
+    }
+}
+
 /// The block of `draw` into `dest` (the `DrawBlock`, `DRAW_BLOCK_BYTES` long; the rest of the slot is left alone).
 /// `palette_origin` is the first row of the palette window the draw is drawn with (see [`palette_windows`]);
 /// `receiver` is how the draw receives room shadows (`Receiver::kind`, 0 for not at all) and `lit_to_world` its rows to
@@ -728,8 +732,34 @@ pub(crate) fn write_draw_block(
     put_words(dest, DRAW_OBJECT_LIGHT, draw.object_light_position)?;
     put_rows(dest, DRAW_UV, &draw.uv_rows)?;
     put_bytes(dest, DRAW_INDICES, [palette_row, light_index, receiver, 0].map(u32::to_ne_bytes))?;
-    put_words(dest, DRAW_RASTER, [clip_scale[0], clip_scale[1], 0.0, 0.0])?;
+    put_words(dest, DRAW_RASTER, raster_row(draw.place, clip_scale))?;
     put_words(dest, DRAW_MATERIAL_EXTRA, extra)?;
     put_rows(dest, DRAW_LIT_TO_WORLD, &lit_to_world)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Clip-space height and depth of a point under the raster row of `place` on a target that shows the canvas at `scale`.
+    fn land(place: CanvasPlace, scale: [f32; 2], y: f32, z: f32) -> (f32, f32) {
+        let row = raster_row(place, scale);
+        (y * row[1] + row[2], z * row[3])
+    }
+
+    #[test]
+    fn places_follow_a_window_taller_than_the_canvas() {
+        const TALL: [f32; 2] = [1.0, 0.25];
+        for (name, place, scale, y, expected) in [
+            ("canvas shrinks to the middle", CanvasPlace::Canvas, TALL, 1.0, (0.25, 0.5)),
+            ("edge follows the window's", CanvasPlace::Anchored(1.0), TALL, 1.0, (1.0, 0.0)),
+            ("text at rest stays in the middle", CanvasPlace::Anchored(0.0), TALL, 0.5, (0.125, 0.0)),
+            ("text outside the canvas is outside the window", CanvasPlace::Anchored(-1.25), TALL, -1.25, (-1.25, 0.0)),
+            ("the canvas itself moves nothing", CanvasPlace::Anchored(-0.5), [1.0; 2], -0.375, (-0.375, 0.0)),
+            ("a fill covers past the edge", CanvasPlace::Cover, TALL, 1.0, (2.0, 0.0)),
+        ] {
+            assert_eq!(land(place, scale, y, 0.5), expected, "{name}");
+        }
+    }
 }

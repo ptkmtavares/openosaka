@@ -7,7 +7,7 @@ use super::{
     SceneState, ShaderFamily, VertexSource, argb_rgba, contract, depth_bucket, math, primitive, same_f32_words,
     same_vec4_words, shader_family, shader_rows, source_name_matches,
 };
-use crate::scene::Asset;
+use crate::scene::{Asset, CanvasPlace};
 use openosaka_content::{GeometryDef, MaterialDef};
 use std::collections::HashMap;
 
@@ -288,6 +288,7 @@ impl<'source> SceneState<'source> {
             matrix_register_base: shader_family.matrix_register_base(),
             matrix_rows: shader_rows(&matrix),
             perspective_projection: false,
+            place: CanvasPlace::Canvas,
             world: queued.world,
             palette_rows: palette_start..palette_end,
             // SDK 46a951..46a973 overwrites alpha immediately before c78 upload.

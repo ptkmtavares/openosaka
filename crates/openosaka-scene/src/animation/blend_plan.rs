@@ -1,6 +1,6 @@
 use super::blend;
 use crate::camera::CameraMatrices;
-use crate::scene::{BlendQueueId, PreparedDraw, PreparedScene, SceneAssets, shader_rows};
+use crate::scene::{BlendQueueId, CanvasPlace, PreparedDraw, PreparedScene, SceneAssets, shader_rows};
 use openosaka_core::math::{self, Mat4};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -350,6 +350,10 @@ impl BlendPlan {
             };
             draw.world = world;
             draw.material_rgba = blend::mix_all(&a.material_rgba, &b.material_rgba, t);
+            draw.place = match (a.place, b.place) {
+                (CanvasPlace::Anchored(a), CanvasPlace::Anchored(b)) => CanvasPlace::Anchored(blend::mix(a, b, t)),
+                (_, place) => place,
+            };
         }
         if let (Some(overlay), Some(a), Some(b)) = (out.overlay.as_mut(), from.overlay.as_ref(), to.overlay.as_ref()) {
             overlay.pv_rows = blend::mix_rows(&a.pv_rows, &b.pv_rows, t);
@@ -479,6 +483,7 @@ mod tests {
             matrix_register_base: 0,
             matrix_rows: [[0.0; 4]; 4],
             perspective_projection: true,
+            place: CanvasPlace::Canvas,
             world: math::IDENTITY,
             palette_rows: 0..0,
             material_rgba: [1.0; 4],
