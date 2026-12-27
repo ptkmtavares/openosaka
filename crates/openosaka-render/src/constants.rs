@@ -12,6 +12,11 @@ use crate::{
 };
 use openosaka_config::DEFAULT_BRIGHTNESS_PERCENT;
 
+/// Clip-space scale of the flat fills that cover the whole target (the ending's mask and the credits' backdrop). The
+/// backdrop is exactly as large as the canvas, and with the half pixel shift of `raster_origin` its top edge leaves the
+/// first row of pixels to the room behind it; twice the size covers every row at any extent.
+const FILL_CLIP_SCALE: [f32; 2] = [2.0; 2];
+
 /// Bytes in one constant row: a `vec4<f32>`.
 pub(crate) const ROW_BYTES: usize = 16;
 /// Rows in one matrix block: a 4x4 matrix.
@@ -506,7 +511,7 @@ impl UniformSlots {
             // Scale the credits text with the canvas, but keep its backdrop and the ending fade mask covering the
             // whole target. Scaling those fills would leave the expanded room visible around them.
             let clip_scale = if matches!(draw.source_transform_name, "endingMask" | "backgroundEndRollShape") {
-                [1.0; 2]
+                FILL_CLIP_SCALE
             } else {
                 clip_scale
             };

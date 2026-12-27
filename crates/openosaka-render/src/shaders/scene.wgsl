@@ -19,7 +19,7 @@ struct DrawBlock {
     // x: first row in the bound bone palette window; y: light index; z: how the draw receives room shadows (0: it does
     // not; see `Receiver::kind`); w: 0.
     indices: vec4<u32>,
-    // xy: clip-space scale (1.0 on each axis that is not expanded, and for full-surface ending fills).
+    // xy: clip-space scale (1.0 on each axis that is not expanded; above it for the ending's full-surface fills).
     raster: vec4<f32>,
     material_extra: vec4<f32>,
     // Rows from the space of `PixelLitOutput::lit_position` to the world, for room shadows.
