@@ -689,7 +689,7 @@ pub(super) fn sticky_section(ui: &mut Ui, style: &Style, headers: &[SectionAncho
     let (place, title, note) = &headers[current];
     let height = place.height();
     let pushed = headers.get(current + 1).map_or(0.0, |(next, ..)| (next.top() - clip.top() - height).min(0.0));
-    let at = Rect::from_min_size(pos2(place.left(), clip.top() + pushed), place.size());
+    let at = Rect::from_min_size(pos2(place.left(), super::layout::list_top(ui) + pushed), place.size());
     let mut over = ui.new_child(UiBuilder::new().id_salt("sticky-section").max_rect(at));
     over.set_clip_rect(clip);
     section(&mut over, style, title, *note, page);
@@ -977,32 +977,39 @@ mod tests {
         let mut state = fixture();
         let more = (0..12).map(|i| row(&format!("save-{i}"), SaveCondition::NeedsRecovery, true));
         state.saves.as_mut().expect("the fixture has saves").extend(more);
-        let egui = egui::Context::default();
-        egui.set_fonts(crate::fonts::definitions());
-        let size = vec2(1280.0, 480.0);
-        let run = |events| draw(&egui, &state, false, size, 1.0, &tokens::LIGHT, events).2;
-        let headings = ["THIS GAME", "money and items belong to the save"];
-        let before = run(Vec::new());
-        let over_list = egui::Event::PointerMoved(pos2(100.0, 200.0));
-        let down = egui::Event::MouseWheel {
-            source: egui::MouseWheelSource::Wheel,
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(0.0, -40.0),
-            phase: egui::TouchPhase::Move,
-            modifiers: egui::Modifiers::NONE,
-        };
-        run(vec![over_list, down]);
-        let mut after = Vec::new();
-        for _ in 0..30 {
-            after = run(Vec::new());
-        }
-        assert!(
-            place_of(&after, "OTHER SAVES · 16").top() < place_of(&before, "OTHER SAVES · 16").top() - 20.0,
-            "the list scrolled"
-        );
-        for heading in headings {
-            let (before, after) = (place_of(&before, heading), place_of(&after, heading));
-            assert!((before.left() - after.left()).abs() < 0.1, "`{heading}` moved from {before} to {after}");
+        // Scales that leave the top of the list between two of the steps egui rounds to.
+        for scale in [1.0, 1.1, 1.3, 1.7, 2.1, 2.7] {
+            let egui = egui::Context::default();
+            egui.set_fonts(crate::fonts::definitions());
+            egui.set_zoom_factor(scale);
+            let size = vec2(1280.0, 480.0);
+            let run = |events| draw(&egui, &state, false, size, 1.0, &tokens::LIGHT, events).2;
+            let headings = ["THIS GAME", "money and items belong to the save"];
+            let before = run(Vec::new());
+            let over_list = egui::Event::PointerMoved(pos2(100.0, 200.0));
+            let down = egui::Event::MouseWheel {
+                source: egui::MouseWheelSource::Wheel,
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -40.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            };
+            run(vec![over_list, down]);
+            let mut after = Vec::new();
+            for _ in 0..30 {
+                after = run(Vec::new());
+            }
+            assert!(
+                place_of(&after, "OTHER SAVES · 16").top() < place_of(&before, "OTHER SAVES · 16").top() - 20.0,
+                "the list scrolled"
+            );
+            for heading in headings {
+                let (before, after) = (place_of(&before, heading), place_of(&after, heading));
+                assert!(
+                    before.min.distance(after.min) < 1e-3,
+                    "scale {scale}: `{heading}` moved from {before} to {after}, which can be another physical pixel"
+                );
+            }
         }
     }
 

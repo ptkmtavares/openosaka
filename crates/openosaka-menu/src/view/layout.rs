@@ -1,6 +1,6 @@
 //! Layout in 480-high logical pixels.
 use crate::{tokens, view::style::Style};
-use egui::{CornerRadius, Id, Painter, Rect, Vec2, pos2, vec2};
+use egui::{CornerRadius, Id, Painter, Rect, Vec2, emath::GuiRounding as _, pos2, vec2};
 /// Padding of the spread inside its rim: the pages start this far from the rim, so a selection
 /// bar at a row's left edge is not under it.
 pub(crate) const SPREAD_PAD: f32 = 2.0;
@@ -137,6 +137,13 @@ fn round(ui: &egui::Ui, point: egui::Pos2) -> egui::Pos2 {
 /// that follows a column rule.
 pub(crate) fn snap(ui: &egui::Ui, rect: egui::Rect) -> egui::Rect {
     egui::Rect::from_min_max(round(ui, rect.min), round(ui, rect.max))
+}
+
+/// Where the content of a scrolled list begins while the list is at its start. egui puts it on a whole physical pixel, so
+/// a heading that stays there has to use this top instead of the list's own, or its text moves by a pixel when the list
+/// starts to scroll.
+pub(crate) fn list_top(ui: &egui::Ui) -> f32 {
+    ui.clip_rect().top().round_to_pixels(ui.pixels_per_point()).round_ui()
 }
 
 /// The panel rectangle in logical viewport coordinates.

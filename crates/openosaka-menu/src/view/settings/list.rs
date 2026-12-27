@@ -126,7 +126,8 @@ pub(super) fn list_page(ui: &mut Ui, ctx: &mut Ctx<'_>) {
             {
                 ctx.push(Action::ScrollSpy(group));
             }
-            let rect = Rect::from_min_size(clip.min, vec2(clip.width(), HEADER_H));
+            let rect =
+                Rect::from_min_size(pos2(clip.left(), crate::view::layout::list_top(ui)), vec2(clip.width(), HEADER_H));
             let mut over = ui.new_child(UiBuilder::new().max_rect(rect));
             let bottom = next_top.map_or(clip.bottom(), |top| top.min(clip.bottom()));
             over.set_clip_rect(Rect::from_min_max(clip.min, pos2(clip.right(), bottom)));
