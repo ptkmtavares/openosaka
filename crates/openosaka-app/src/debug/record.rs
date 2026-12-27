@@ -732,8 +732,9 @@ mod tests {
         fs::write(full.join(SOUND_FILE), b"mine").unwrap();
         let file = scratch.join("plain");
         fs::write(&file, b"mine").unwrap();
-        // The name is appended as text, as it arrives on the command line: under the `\\?\` path of a Windows scratch
-        // directory, `join` drops the trailing separator of `v1.0/`.
+        // A Windows scratch directory is a `\\?\` path: `join` drops a trailing separator there, so the name is appended
+        // as text, and `/` is no separator there, so the trailing one is the platform's.
+        let dotted = ["v1.0", std::path::MAIN_SEPARATOR_STR].concat();
         let path = |name: &str| {
             let mut path = scratch.join("").into_os_string();
             path.push(name);
@@ -747,7 +748,7 @@ mod tests {
             ("a.webm", true, video("a.webm", Container::Webm)),
             ("a.mp4", false, folder("a")),
             ("frames", true, folder("frames")),
-            ("v1.0/", true, folder("v1.0/")),
+            (&dotted, true, folder(&dotted)),
             ("a.avi", true, Err("unknown film type")),
             ("taken.mp4", true, Err("does not overwrite")),
             ("taken.mp4", false, Err("does not overwrite")),
