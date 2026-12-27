@@ -115,10 +115,10 @@ pub fn load_content_members(store: &openosaka_content::ContentStore) -> Result<V
 }
 
 /// What decoding the ending track needs, copied out of the store: the store is borrowed and a thread needs owned
-/// data, and reading the file is the only part that touches the store. [`MusicSource::decode`] then runs anywhere.
+/// data. [`MusicSource::decode`] then reads and decodes the file anywhere.
 pub struct MusicSource {
-    /// The track of the layer that provides it, or the error reading it.
-    bytes: Result<Vec<u8>, ContentError>,
+    /// The file of the layer that provides the track, or why there is none.
+    path: Result<PathBuf, ContentError>,
     /// The layer that provides the track, when the store knows it.
     origin: Option<Origin<String>>,
     /// The content directory the layers below a mod are opened from (see [`recover_below`]).
@@ -128,11 +128,12 @@ pub struct MusicSource {
 }
 
 impl MusicSource {
-    /// Reads the ending track (about 2 MiB of Opus) from the layer of `store` that provides it.
+    /// Finds the ending track in the layer of `store` that provides it. The file (about 2 MiB of Opus) is not read here,
+    /// so the caller does not wait for the disk.
     pub fn from_store(store: &openosaka_content::ContentStore) -> Self {
         let logical = format!("sounds/{MUSIC_MEMBER}");
         Self {
-            bytes: store.read_bytes(&logical, "opus"),
+            path: store.resource_path(&logical, "opus"),
             origin: store.origin(&logical).map(|origin| match origin {
                 Origin::Base => Origin::Base,
                 Origin::Mod(id) => Origin::Mod(id.to_owned()),
@@ -142,10 +143,11 @@ impl MusicSource {
         }
     }
 
-    /// Decodes [`MUSIC_MEMBER`], the ending track, with the loading rules of [`load_content_members`]: a mod's track
-    /// that fails falls back to the layers below it, the base track that fails is an error.
+    /// Reads and decodes [`MUSIC_MEMBER`], the ending track, with the loading rules of [`load_content_members`]: a mod's
+    /// track that fails falls back to the layers below it, the base track that fails is an error.
     pub fn decode(self) -> Result<Member, AudioError> {
-        let Self { bytes, origin, content_dir, mods_dir } = self;
+        let Self { path, origin, content_dir, mods_dir } = self;
+        let bytes = path.and_then(|path| Ok(std::fs::read(path)?));
         let error = match bytes.map_err(AudioError::from).and_then(|bytes| decode_member(MUSIC_MEMBER, &bytes)) {
             Ok(member) => return Ok(member),
             Err(error) => error,

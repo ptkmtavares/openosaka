@@ -510,7 +510,7 @@ impl ContentStore {
     }
 
     /// Where a resource's file is, after checking its logical path and file extension.
-    fn resource_path(&self, logical: &str, expected_ext: &str) -> Result<PathBuf> {
+    pub fn resource_path(&self, logical: &str, expected_ext: &str) -> Result<PathBuf> {
         if !is_safe_relative(logical) {
             return Err(ContentError::Contract(format!("unsafe logical resource path {logical:?}")));
         }

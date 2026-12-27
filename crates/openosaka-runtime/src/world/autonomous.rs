@@ -222,7 +222,7 @@ pub struct Autonomous<'s> {
 }
 
 /// Starts the decode of the ending track on its own thread unless a device is closed (nothing would play it) or the
-/// track is loaded or already decoding. The pass thread only reads the track file here.
+/// track is loaded or already decoding. That thread also reads the track's file.
 #[cfg(feature = "audio")]
 fn request_music(audio: &mut openosaka_audio::Audio, content: Option<&openosaka_content::ContentStore>) {
     let Some(content) = content else { return };
