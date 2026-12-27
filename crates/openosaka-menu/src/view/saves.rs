@@ -681,14 +681,15 @@ pub(super) fn section(ui: &mut Ui, style: &Style, title: &str, aside: Option<&st
 /// A section heading's place in a list: where it is, its title and its note.
 pub(super) type SectionAnchor<'a> = (Rect, String, Option<&'a str>);
 /// The header of the section in view stays at the top of the list, and the next
-/// one pushes it up as it arrives.
+/// one pushes it up as it arrives. It keeps the left edge and the width it has in the list: a vertical scroll area clips
+/// only from top to bottom, so the clip rectangle can be wider than the list.
 pub(super) fn sticky_section(ui: &mut Ui, style: &Style, headers: &[SectionAnchor<'_>], page: Option<Rect>) {
     let clip = ui.clip_rect();
     let Some(current) = headers.iter().rposition(|(rect, ..)| rect.top() < clip.top() - 0.5) else { return };
-    let (_, title, note) = &headers[current];
-    let height = headers[current].0.height();
+    let (place, title, note) = &headers[current];
+    let height = place.height();
     let pushed = headers.get(current + 1).map_or(0.0, |(next, ..)| (next.top() - clip.top() - height).min(0.0));
-    let at = Rect::from_min_size(pos2(clip.left(), clip.top() + pushed), vec2(clip.width(), height));
+    let at = Rect::from_min_size(pos2(place.left(), clip.top() + pushed), place.size());
     let mut over = ui.new_child(UiBuilder::new().id_salt("sticky-section").max_rect(at));
     over.set_clip_rect(clip);
     section(&mut over, style, title, *note, page);
@@ -877,7 +878,10 @@ mod tests {
         (actions, anchors)
     }
 
-    /// As [`frame`], with every line of text the page drew.
+    /// Every line of text a page drew and where.
+    type Lines = Vec<(String, Rect)>;
+
+    /// As [`frame`], with every line of text the page drew and where.
     fn draw(
         egui: &egui::Context,
         state: &State,
@@ -886,7 +890,7 @@ mod tests {
         text: f32,
         palette: &'static tokens::Palette,
         events: Vec<egui::Event>,
-    ) -> (Vec<Action>, HashMap<Id, Rect>, Vec<String>) {
+    ) -> (Vec<Action>, HashMap<Id, Rect>, Lines) {
         let mut tweens = Tweens::default();
         let mut actions = Vec::new();
         let mut anchors = HashMap::new();
@@ -931,7 +935,7 @@ mod tests {
             .shapes
             .iter()
             .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                egui::Shape::Text(text) => Some((text.galley.text().to_owned(), text.visual_bounding_rect())),
                 _ => None,
             })
             .collect();
@@ -951,7 +955,8 @@ mod tests {
             let egui = egui::Context::default();
             egui.set_fonts(crate::fonts::definitions());
             let (_, _, lines) = draw(&egui, &state, false, vec2(1280.0, 480.0), text, &tokens::LIGHT, Vec::new());
-            let percents: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('%')).collect();
+            let percents: Vec<&str> =
+                lines.iter().map(|(line, _)| line.as_str()).filter(|line| line.contains('%')).collect();
             assert_eq!(percents, expected, "{selected} open, text {text}");
         }
     }
@@ -960,6 +965,45 @@ mod tests {
     fn the_list_hides_the_percent_of_a_cleared_save_and_its_page_shows_it() {
         check_percents("done", &["3 items · 100.00% · saved unknown", "33.33%"]);
         check_percents("full", &["3 items · 100.00% · saved unknown", "100.00%"]);
+    }
+
+    /// Where the page draws `line` for the last time: the heading that stays at the top is drawn over the list.
+    fn place_of(lines: &Lines, line: &str) -> Rect {
+        lines.iter().rfind(|(text, _)| text == line).unwrap_or_else(|| panic!("`{line}` is drawn")).1
+    }
+
+    #[test]
+    fn a_heading_that_stays_at_the_top_keeps_its_place_across_the_list() {
+        let mut state = fixture();
+        let more = (0..12).map(|i| row(&format!("save-{i}"), SaveCondition::NeedsRecovery, true));
+        state.saves.as_mut().expect("the fixture has saves").extend(more);
+        let egui = egui::Context::default();
+        egui.set_fonts(crate::fonts::definitions());
+        let size = vec2(1280.0, 480.0);
+        let run = |events| draw(&egui, &state, false, size, 1.0, &tokens::LIGHT, events).2;
+        let headings = ["THIS GAME", "money and items belong to the save"];
+        let before = run(Vec::new());
+        let over_list = egui::Event::PointerMoved(pos2(100.0, 200.0));
+        let down = egui::Event::MouseWheel {
+            source: egui::MouseWheelSource::Wheel,
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -40.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(vec![over_list, down]);
+        let mut after = Vec::new();
+        for _ in 0..30 {
+            after = run(Vec::new());
+        }
+        assert!(
+            place_of(&after, "OTHER SAVES · 16").top() < place_of(&before, "OTHER SAVES · 16").top() - 20.0,
+            "the list scrolled"
+        );
+        for heading in headings {
+            let (before, after) = (place_of(&before, heading), place_of(&after, heading));
+            assert!((before.left() - after.left()).abs() < 0.1, "`{heading}` moved from {before} to {after}");
+        }
     }
 
     fn click_events(at: egui::Pos2) -> Vec<Vec<egui::Event>> {
