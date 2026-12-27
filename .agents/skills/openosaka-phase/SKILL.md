@@ -5,7 +5,7 @@ description: Use when planning or executing a workspace re-architecture phase, c
 
 # Running a re-architecture phase
 
-Re-architecture is a means to improve a concrete design, not a deliverable in itself. Rebuild incrementally, preserve original gameplay and keep the tree green after each commit. A good phase leaves fewer assumptions, clearer ownership and more confidence in future changes.
+Re-architecture is a means to improve a concrete design, not a deliverable in itself. Rebuild incrementally, preserve original gameplay and keep every commit building and passing its own crates' tests. A good phase leaves fewer assumptions, clearer ownership and more confidence in future changes.
 
 ## Establish scope and baseline
 
@@ -31,9 +31,16 @@ Re-architecture is a means to improve a concrete design, not a deliverable in it
 
 ## Execute one logical step per commit
 
-Read the relevant code, implement the focused change, update affected behavior tests and documentation, then verify. Do not mix drive-by formatting or unrelated cleanup into the step. Keep each commit independently understandable and green.
+Read the relevant code, implement the focused change, update affected behavior tests and documentation, then verify. Do not mix drive-by formatting or unrelated cleanup into the step. Keep each commit independently understandable.
 
-Before each commit run:
+Before each commit run, for the crates it changes and the ones that use a changed interface:
+
+```sh
+cargo clippy -p <crate> --all-targets --locked -- -D warnings
+cargo nextest run -p <crate> --locked
+```
+
+On the last commit of the series run the full gate:
 
 ```sh
 cargo fmt --all --check
@@ -50,7 +57,7 @@ Also run:
 
 For an original-layer structural phase, run the equivalence guard before the first commit and after every commit, comparing against the immutable pre-phase baseline. Traces/captures must be identical, allocations unchanged and performance within noise unless an approved step explicitly changes the performance contract. Use the same workloads and investigate the first divergence. A successful build is not evidence of fidelity.
 
-Do not commit a step as verified when a mandatory check fails or cannot be run. Fix the problem or leave the step uncommitted and report the blocker; only the maintainer can authorize a deviation. Use focused checks during iteration but do not substitute them for the final required gates.
+Do not commit a step as verified when a mandatory check fails or cannot be run. Fix the problem or leave the step uncommitted and report the blocker; only the maintainer can authorize a deviation. The checks of one commit do not replace the full gate at the end of the series: fix what it finds before handing over.
 
 ## Keep the architecture true
 

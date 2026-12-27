@@ -5,10 +5,19 @@ Design: [ARCHITECTURE.md](ARCHITECTURE.md). Vocabulary: [GLOSSARY.md](GLOSSARY.m
 
 ## Clarify before changing
 
-Before implementing a user-requested change, ask numbered questions in one round, each with a recommended answer worded so "yes" accepts it, through the harness ask tool when there is one (`ask`, `AskUserQuestion`), else in chat; wait for the answers before editing.
+Ask before implementing when the answer changes what a player sees or hears, the scope, compatibility or a cost the player pays. Ask one round of numbered questions, each with a recommended answer worded so "yes" accepts it, through the harness ask tool when there is one (`ask`, `AskUserQuestion`), else in chat; wait for the answers before editing.
 
+- Decide technical questions yourself, and state the choice and its reason in one sentence. The approvals this file names (original layer, features, dependencies) still apply.
 - Look up repository, compiler, test and `--help` facts yourself; never ask the user for them.
 - Read-only investigations, requests the user exempts, and an orchestrator's brief that relays the maintainer's answers need no questions.
+
+## What done means
+
+- Fix the cause in the system that owns it. A special case for one pose, item or clip is not a fix. If the real fix is blocked, say what blocks it and ask.
+- Fix the class, not the instance: check the sibling items and clips, the window and the wallpaper, both menu themes and every backend the change reaches. Report which ones you checked.
+- For taste and wording, change only what the request names. List other ideas at the end.
+- Look before you report. A visual fix is done when you have seen frames of the reported situation from the current build, in the situations of [ARCHITECTURE.md](ARCHITECTURE.md#where-visual-defects-hide) it can reach. Say what you could not see or hear.
+- Work added to a step or a frame reports CPU, GPU, memory and allocations before and after (`openosaka debug bench`). A regression needs maintainer approval.
 
 ## Boundaries
 
@@ -41,9 +50,8 @@ Workspace rules; brackets name the enforcing check where applicable. Load `skill
 - Suppress a lint only with `#[expect(..., reason = "...")]` [clippy `allow_attributes`].
 - Prefer safe Rust. Every `unsafe` block has a `// SAFETY:` comment establishing its invariants [clippy]; unsafe functions document caller obligations in `# Safety`.
 - Libraries never print to stdout; binaries own stdout, diagnostics go to stderr [clippy `print_stdout`].
-- A module with children is `foo.rs` plus `foo/`, never `mod.rs` [clippy `mod_module_files`].
 - Private by default; `pub` only for the crate's interface [rustc `unreachable_pub`].
-- Files stay at or under 1000 lines, counted before the trailing test module; the test module has its own 1000 [tidy `source_files_stay_small`]. Modules are at most three deep under `src/` [tidy `modules_are_at_most_three_deep`]. A directory holding one file that fits in its parent file is merged into it [tidy `no_lone_child_directories`]. Split by concept: a module name says what it owns, never `helpers`, `misc` or `part2`.
+- `openosaka-tidy` and Clippy enforce the module layout: `foo.rs` plus `foo/`, 1000 lines a file, three levels deep. Split by concept: a module name says what it owns, never `helpers`, `misc` or `part2`.
 - No glob imports except `use super::*;` in `mod tests` [clippy `wildcard_imports`].
 - No platform, GPU or windowing types in `openosaka-core`, `-content`, `-sim`, `-scene` [tidy `INTERNAL` graph]. `wgpu` is the shared renderer: Vulkan first, GL/GLES fallback, WGSL shaders, backend-specific logic at the backend boundary.
 - Deep modules with small interfaces and explicit ownership. Prefer concrete types; introduce abstractions only for demonstrated variation, a meaningful shared contract, a boundary or a measured need. Validate external data at the boundary and keep authoritative state in one place. Borrow where natural, own where necessary.
@@ -53,10 +61,8 @@ Workspace rules; brackets name the enforcing check where applicable. Load `skill
 - Simulation steps, scene updates and rendering reuse resources and buffers without steady-state allocations. Justify complex optimizations with representative measurements. Window and wallpaper reuse the same simulation and renderer. The wallpaper's update cadence is independent of presentation: it sleeps instead of polling, presents only when useful, throttles when hidden or idle, and reuses GPU resources.
 - A crate's developer tooling (audits, reference replay) lives in its `src/debug.rs` and `src/debug/`, not spread over the modules it reads.
 - Game logic transcribed from the original reads like the game. A state with named values is an `enum`, and absence is `Option`; preserve raw representations at format boundaries where required. A field is named by the role our code demonstrates, and its `///` ends with `Source: <where in the original>`; with no demonstrated role it keeps the source name and says `Role unknown. Source: ...`. Resolve static dispatch keys once; keep open-ended mod identifiers extensible. `skill://openosaka-game-logic`.
-- `f32` constants are decimal literals (the shortest that round-trips); reserve `f32::from_bits` for NaN payloads and exact-pattern test fixtures. A semantic constant used by several modules is defined once (`openosaka_sim::original` for the original's arithmetic). Evidence is one trailing `Source:` sentence in the item's `///`; obsolete migration history and stale measurements are deleted, not the rationale for current decisions.
-- `openosaka-core::math` is portable scalar Rust with the bits of the SSE code it replaced, except the reciprocal and the reciprocal square root: those are the exact `1.0 / x` and `1.0 / x.sqrt()`, never the `RCPSS`/`RSQRTSS` estimate instructions, whose bits differ between Intel and AMD.
 
-API design, algorithms, ownership, performance and Rust idioms: `skill://openosaka-code`.
+API design, algorithms, ownership, performance, numerics (`f32` literals, `openosaka-core::math`) and Rust idioms: `skill://openosaka-code`.
 
 ## Writing
 
@@ -104,7 +110,8 @@ Tier 1 builds with the `test` profile of `Cargo.toml` and tier 2 and fidelity wi
 ## Work and delivery
 
 - Each re-architecture phase runs on its own local branch from `main`, named after what it does (`rearch/<topic>`, never a number), with its plan in `knowledge/rearchitecture/`. How to run one: `skill://openosaka-phase`.
-- Small, ordered commits, one logical change each, the tree green after every one. Do not commit a step as verified when a mandatory check fails or is blocked; report the blocker and obtain maintainer approval for any deviation. Subjects follow Conventional Commits (`type(scope): description`, scope = crate without `openosaka-`, or `docs`; `!` for breaking); the body says why and how it was verified. Run `cargo fmt --all` first.
+- Small, ordered commits, one logical change each. Every commit passes Clippy and the tests of the crates it changes; `cargo fmt`, workspace Clippy and all of tier 1 run once, on the last commit of the series. Do not commit a step as verified when a mandatory check fails or is blocked; report the blocker and obtain maintainer approval for any deviation. Subjects follow Conventional Commits (`type(scope): description`, scope = crate without `openosaka-`, or `docs`; `!` for breaking); the body says why and how it was verified.
+- Saves and settings files written by any release keep loading: a change to either format still reads the earlier form. The mod API may break: raise `MOD_API`, so an older mod is refused with the version it needs, and update the mod guide instead of adding a shim.
 - Commit messages and committed files are published: never name the maintainer's machine (hardware models, device or output names, compositor, user names, absolute or local script paths). Say "a discrete GPU", "the default output device", "two outputs"; numbers are fine.
 - Local commits are allowed. NEVER push, publish, release, deploy or open external requests without explicit authorization. Dependabot uses `build(deps)`, `build(toolchain)` and `ci(deps)`.
 - Make the smallest complete change and preserve unrelated user changes. Before concluding, check affected callers, tests and docs, and report changed paths, evidence, limitations and a commit message.

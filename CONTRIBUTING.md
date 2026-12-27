@@ -89,10 +89,13 @@ profile (save) format, the imported content, the mod format (`mod.toml` and its 
 
 While the version is `0.y.z` the project is in initial development and follows
 [Cargo's convention](https://doc.rust-lang.org/cargo/reference/semver.html) for it: a release that breaks any of the
-above (a setting renamed, a save or mod that no longer loads, content that must be imported again) raises `y`
+above (a command renamed, a mod that no longer loads, content that must be imported again) raises `y`
 (`0.1.0` to `0.2.0`), and its release notes say what to do; any other release raises `z`. A release candidate carries
 a pre-release suffix (`0.2.0-rc.1`), which `release.yml` publishes as a pre-release. `1.0.0` is the first release whose
-settings, save and mod formats are meant to stay; from then on only a major version breaks them.
+command line, mod format and imported content are meant to stay; from then on only a major version breaks them.
+
+Saves and settings files are held to more: every release reads those written by an earlier one. A renamed setting is
+still read under its old name, and a changed save format still loads the old one.
 
 ## Cargo features
 

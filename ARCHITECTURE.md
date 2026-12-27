@@ -141,6 +141,21 @@ Policy details live where they run:
   presentation options. Every CLI command parses in every build; compiled-out requests warn and exit nonzero
   when there is nothing else to run.
 
+## Where visual defects hide
+
+A scene that looks right standing still can fail in these situations. Check the ones a change can reach.
+
+| Situation | What to look at |
+|---|---|
+| Blend from one clip to the next | Hair and dress keep their motion; shadows keep their shape |
+| The actor tied to a prop (chair, Segway, kotatsu) | Hands, seat and prop move together, also while entering and leaving the action |
+| Leaving by the door, teleporting, coming back | No trail between the two places; the shadow leaves with the actor |
+| Lamp on and off, dusk and dawn | Shadows and colours change without a jump |
+| Another window size, aspect ratio or text size | Overlays, menu spacing and anything at the edge of the view |
+| High `game.speed` | Cloth, limbs and frame time |
+| Window unfocused, covered or clipped | Sound, pause and the first frame after returning |
+| Empty and full room, mods that replace the body or the room | Occlusion, clothes, accessories and contacts |
+
 ## Where to change X
 
 | Change | Start here |
@@ -149,6 +164,13 @@ Policy details live where they run:
 | Original formats or mod conversion | [`import`](crates/openosaka-import/src/lib.rs); native contracts live in [`content`](crates/openosaka-content/src/lib.rs) |
 | Setting or `--set` option | [`config::keys`](crates/openosaka-config/src/keys.rs), one module per section in `keys/`; use the shared settings CLI arguments |
 | Preset (a named group of settings) | [`config::presets`](crates/openosaka-config/src/presets.rs); the built-in `original` is its `ORIGINAL_TEXT`, and `default` is derived from it |
+| Menu page, widget or label | [`menu`](crates/openosaka-menu/src/lib.rs): state in `model`, names in `catalog`, drawing in `view`; the app answers its requests |
+| Hair, dress or body contacts | [`scene::physics`](crates/openosaka-scene/src/physics.rs) |
+| Room shadows | [`render::shadow`](crates/openosaka-render/src/shadow.rs) |
+| Room lighting and time of day | [`world.luau`](crates/openosaka-rules/rules/world.luau) for the values, [`sim::world`](crates/openosaka-sim/src/world.rs) for the blend by hour; the lights of mods are [`lights`](crates/openosaka-scene/src/scene/autonomous/lights.rs) in `scene` |
+| Sound cue | [`sound.luau`](crates/openosaka-rules/rules/sound.luau) for the game, [`menu_audio`](crates/openosaka-app/src/simulate/window/menu_audio.rs) for the menu; playback in [`audio`](crates/openosaka-audio/src/lib.rs) |
+| Gate, choice, item table or action script | the built-in files in [`rules/`](crates/openosaka-rules/rules), read by [`rules`](crates/openosaka-rules/src/lib.rs) |
+| Save contents or named saves | [`persistence`](crates/openosaka-runtime/src/persistence.rs) and [`saves`](crates/openosaka-runtime/src/saves.rs) in `runtime`; the format in [`native_save`](crates/openosaka-content/src/native_save.rs) |
 | Animation, contact or overlay | [`scene`](crates/openosaka-scene/src/lib.rs); presentation transitions start in [`runtime::world`](crates/openosaka-runtime/src/world.rs) |
 | New debug command that changes the world | [`Session::command`](crates/openosaka-runtime/src/world/session.rs), then the [`debug` adapter](crates/openosaka-app/src/debug.rs) |
 | Audit or original reference replay | [`runtime::debug`](crates/openosaka-runtime/src/debug.rs) or [`scene::debug`](crates/openosaka-scene/src/debug.rs) |
