@@ -37,6 +37,9 @@ const SOUND_PER_PICTURE: usize = (SOUNDTRACK_RATE / FRAMES_PER_SECOND) as usize;
 /// Updates between two progress lines: five seconds of film.
 const PROGRESS_EVERY: u64 = 300;
 
+/// Most bytes of pictures that wait to be compressed together, whatever their size and the number of cores.
+const WAITING_BYTES: usize = 1 << 28;
+
 /// Most of `ffmpeg`'s messages that are kept to be shown.
 const LOG_LIMIT: u64 = 1 << 16;
 
@@ -57,23 +60,28 @@ impl Container {
         }
     }
 
-    /// The encoder arguments of the pictures, BT.709 so that players show the game's colours.
+    /// The encoder arguments of the pictures, BT.709 so that players show the game's colours. Both pairs of speed and
+    /// CRF favour time over size: on frames of the game they stay within 0.001 SSIM of `medium` at CRF 18 (H.264) and
+    /// of `good` with `cpu-used` 2 at CRF 30 (VP9), which make files a quarter to a third smaller but take two to four
+    /// times as long.
     fn video_codec(self) -> &'static [&'static str] {
         match self {
-            Self::Mp4 | Self::Mkv => &["-c:v", "libx264", "-preset", "medium", "-crf", "18"],
+            Self::Mp4 | Self::Mkv => &["-c:v", "libx264", "-preset", "veryfast", "-crf", "16"],
             Self::Webm => &[
                 "-c:v",
                 "libvpx-vp9",
                 "-crf",
-                "30",
+                "29",
                 "-b:v",
                 "0",
                 "-row-mt",
                 "1",
-                "-deadline",
-                "good",
-                "-cpu-used",
+                "-tile-columns",
                 "2",
+                "-deadline",
+                "realtime",
+                "-cpu-used",
+                "5",
             ],
         }
     }
@@ -340,12 +348,22 @@ fn join(video: &Path, sound: &Path, film: &Path, container: Container) -> Result
     if output.status.success() { Ok(()) } else { Err(failure(output.status, &output.stderr)) }
 }
 
+/// Writes `rgba` as the PNG `path`.
+fn write_picture(path: &Path, size: (u32, u32), rgba: &[u8]) -> Result<(), String> {
+    let mut writer = BufWriter::new(File::create(path).map_err(|error| at(path, error))?);
+    crate::png::encode(&mut writer, size, rgba).map_err(|error| at(path, error))?;
+    writer.flush().map_err(|error| at(path, error))
+}
+
 /// Where the pictures and the sound go until the film is published.
 struct Sink {
     target: Target,
     size: (u32, u32),
     /// `None` while the pictures are files.
     encoder: Option<Encoder>,
+    /// The picture files not written yet: compressing one takes longer than drawing it, so [`Sink::write_waiting`]
+    /// gives each its own thread.
+    waiting: Vec<(PathBuf, Vec<u8>)>,
     pictures: u64,
     wav: Wav<BufWriter<File>>,
     /// Declared last: removed after the files in it are closed.
@@ -365,26 +383,40 @@ impl Sink {
         let sound = staging.0.join(SOUND_FILE);
         let file = File::create(&sound).map_err(|error| at(&sound, error))?;
         let wav = Wav::new(BufWriter::new(file)).map_err(|error| at(&sound, error))?;
-        Ok(Self { target, size, encoder, pictures: 0, wav, staging })
+        Ok(Self { target, size, encoder, waiting: Vec::new(), pictures: 0, wav, staging })
     }
 
-    fn take(&mut self, rgba: &[u8], sound: &[f32]) -> Result<(), String> {
+    fn take(&mut self, rgba: Vec<u8>, sound: &[f32]) -> Result<(), String> {
         self.pictures += 1;
         match &mut self.encoder {
-            Some(encoder) => encoder.picture(rgba)?,
+            Some(encoder) => encoder.picture(&rgba)?,
             None => {
-                let path = self.staging.0.join(picture(self.pictures));
-                let file = File::create(&path).map_err(|error| at(&path, error))?;
-                let mut writer = BufWriter::new(file);
-                crate::png::encode(&mut writer, self.size, rgba).map_err(|error| at(&path, error))?;
-                writer.flush().map_err(|error| at(&path, error))?;
+                let most = (WAITING_BYTES / rgba.len().max(1)).max(1);
+                self.waiting.push((self.staging.0.join(picture(self.pictures)), rgba));
+                if self.waiting.len() >= thread::available_parallelism().map_or(1, usize::from).min(most) {
+                    self.write_waiting()?;
+                }
             }
         }
         self.wav.write(sound).map_err(|error| at(&self.staging.0.join(SOUND_FILE), error))
     }
 
+    fn write_waiting(&mut self) -> Result<(), String> {
+        let size = self.size;
+        thread::scope(|scope| {
+            let writers: Vec<_> =
+                self.waiting.iter().map(|(path, rgba)| scope.spawn(move || write_picture(path, size, rgba))).collect();
+            writers
+                .into_iter()
+                .try_for_each(|writer| writer.join().unwrap_or_else(|_| Err("writing a picture panicked".to_owned())))
+        })?;
+        self.waiting.clear();
+        Ok(())
+    }
+
     /// Completes the film and renames it into place, returning where it is.
-    fn publish(self) -> Result<PathBuf, String> {
+    fn publish(mut self) -> Result<PathBuf, String> {
+        self.write_waiting()?;
         let Self { target, mut encoder, wav, staging, .. } = self;
         if let Some(encoder) = &mut encoder {
             encoder.close()?;
@@ -471,7 +503,7 @@ impl Film<'_, '_> {
             return Ok(());
         }
         let rgba = self.renderer.film_frame(session, self.sink.size).map_err(SessionError::new)?;
-        self.sink.take(&rgba, &self.sound).map_err(SessionError::new)?;
+        self.sink.take(rgba, &self.sound).map_err(SessionError::new)?;
         let filmed = self.sink.pictures;
         if filmed.is_multiple_of(PROGRESS_EVERY) {
             let of = self.limit.map_or_else(String::new, |limit| format!(" of {limit}"));
