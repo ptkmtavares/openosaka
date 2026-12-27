@@ -40,13 +40,16 @@ pub(super) fn show(ui: &mut Ui, ctx: &mut Ctx<'_>, head: Rect) -> bool {
         .new_child(UiBuilder::new().max_rect(rest).layout(Layout::right_to_left(Align::Center)).id_salt("head-right"));
     right.spacing_mut().item_spacing.x = GAP;
     if let Some(snapshot) = &state.snapshot {
-        let numbers = state.playing.as_ref().map(|p| (yen(p.balance), format!("{:.2}%", p.completion)));
+        let numbers =
+            state.playing.as_ref().map(|p| (yen(p.balance), (!p.cleared).then(|| format!("{:.2}%", p.completion))));
         let response = chrome::save_pill_with(
             &mut right,
             style,
             snapshot.save.as_str(),
             "Save",
-            numbers.as_ref().map(|(money, completion)| (money.as_str(), completion.as_str())),
+            numbers.as_ref().map(|(money, percent)| {
+                (money.as_str(), percent.as_deref().map_or(chrome::Reached::Cleared, chrome::Reached::Percent))
+            }),
         );
         ctx.on_click(&response, || Action::GotoSave);
     }

@@ -14,6 +14,8 @@ pub(crate) enum StickerClass {
     Accessory,
     /// Room item.
     Room,
+    /// Osaka's new television, the prize of a finished game.
+    NewTelevision,
 }
 /// What is printed on a sticker: the picture of the item when a mod provides one, else the artwork of its class.
 #[derive(Clone, Copy)]
@@ -71,6 +73,13 @@ pub(crate) fn sticker_hover(
 
 /// Opacity of the class icon on a sticker. Source: the menu design.
 const ICON_OPACITY: f32 = 0.6;
+/// How a sticker is held: its size against its place, its turn in radians and the eased hover its shadow follows.
+struct Pose {
+    scale: f32,
+    angle: f32,
+    hover: f32,
+}
+
 /// Paints a paper class sticker in `rect`. `hover` is an eased value from zero to one.
 pub(crate) fn sticker(
     painter: &egui::Painter,
@@ -81,10 +90,23 @@ pub(crate) fn sticker(
     reverse: bool,
     dormant: bool,
 ) {
+    let pose = Pose {
+        scale: 1.0 + (tokens::STICKER_SCALE - 1.0) * hover,
+        angle: tokens::STICKER_DEG.to_radians() * hover * if reverse { 1.0 } else { -1.0 },
+        hover,
+    };
+    paint_sticker(painter, style, rect.translate(vec2(0.0, -tokens::STICKER_LIFT * hover)), art, &pose, dormant);
+}
+
+/// Paints a sticker stuck in `rect` for good, turned by `degrees` clockwise.
+pub(crate) fn stuck_sticker(painter: &egui::Painter, style: &Style, rect: Rect, art: StickerArt, degrees: f32) {
+    paint_sticker(painter, style, rect, art, &Pose { scale: 1.0, angle: degrees.to_radians(), hover: 0.0 }, false);
+}
+
+fn paint_sticker(painter: &egui::Painter, style: &Style, rect: Rect, art: StickerArt, pose: &Pose, dormant: bool) {
     let p = style.palette;
-    let scale = 1.0 + (tokens::STICKER_SCALE - 1.0) * hover;
-    let center = rect.center() - vec2(0.0, tokens::STICKER_LIFT * hover);
-    let angle = tokens::STICKER_DEG.to_radians() * hover * if reverse { 1.0 } else { -1.0 };
+    let &Pose { scale, angle, hover } = pose;
+    let center = rect.center();
     if let (Some(texture), false) = (art.picture, dormant) {
         picture(painter, texture, Rect::from_center_size(center, rect.size() * scale), angle, hover, p.rim);
         return;
@@ -101,6 +123,7 @@ pub(crate) fn sticker(
         StickerClass::Clothes => icons::DRESS,
         StickerClass::Accessory => icons::CAP,
         StickerClass::Room => icons::HOUSE,
+        StickerClass::NewTelevision => icons::TELEVISION,
     };
     icons::paint_icon_rotated(
         painter,

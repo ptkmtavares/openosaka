@@ -219,6 +219,9 @@ const SAVE_ROW_GAP: f32 = 1.0;
 /// Centre of a save card's money, from the card's top: the padding and half the thumb.
 const SAVE_CARD_CENTRE: f32 = SAVE_CARD_PAD + SAVE_THUMB / 2.0;
 
+/// Gap on each side of the stamp in the second line of a save card.
+const STAMP_GAP: f32 = 3.0;
+
 fn balance(row: &SaveRow) -> u32 {
     match row.condition {
         SaveCondition::Ready { balance, .. } => balance,
@@ -265,17 +268,21 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
     if holds_mod_items {
         pills.push(PillSpec { text: "", fill: p.subtle, ink: p.ink2, icon: Some(PillIcon::Box), dashed: false });
     }
-    let (money, meta) = match row.condition {
-        SaveCondition::Ready { balance, owned, items } => {
+    // The second line, and what follows the stamp in it when the game was finished.
+    let (money, meta, after_stamp) = match row.condition {
+        SaveCondition::Ready { balance, owned, items, cleared } => {
             let current = playing.then_some(ctx.state.playing.as_ref()).flatten();
             let count = current.map_or(owned, |p| p.owned.items.len());
-            let completion = current.map_or_else(|| percent(count, items), |p| format!("{:.2}%", p.completion));
-            (
-                yen(current.map_or(balance, |p| p.balance)),
-                format!("{count} items · {completion} · saved {}", ago(row.modified)),
-            )
+            let money = yen(current.map_or(balance, |p| p.balance));
+            let saved = ago(row.modified);
+            if current.map_or(cleared, |p| p.cleared) {
+                (money, format!("{count} items ·"), Some(format!("· saved {saved}")))
+            } else {
+                let completion = current.map_or_else(|| percent(count, items), |p| format!("{:.2}%", p.completion));
+                (money, format!("{count} items · {completion} · saved {saved}"), None)
+            }
         }
-        _ => ("no balance".to_owned(), format!("saved {}", ago(row.modified))),
+        _ => ("no balance".to_owned(), format!("saved {}", ago(row.modified)), None),
     };
     let r = ui
         .push_id(("save", row.name.as_str()), |ui| {
@@ -327,6 +334,10 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
             let name = ctx.style.ellipsis(ui, row.name.as_str(), &tokens::SAVE_NAME, p.ink, name_room);
             let end = left + name.size().x;
             let g = ctx.style.ellipsis(ui, &meta, &tokens::SAVE_META, p.ink3, clip.width());
+            let after_stamp = after_stamp.as_ref().map(|text| {
+                let room = clip.width() - g.size().x - 2.0 * STAMP_GAP - shapes::STAMP;
+                (text, ctx.style.ellipsis(ui, text, &tokens::SAVE_META, p.ink3, room.max(0.0)))
+            });
             // The card is a grid of two rows beside the 38 px thumb: the rows share what the thumb needs beyond their
             // lines, and each line sits in the middle of its row.
             let name_line = name.size().y.max(PILL_HEIGHT);
@@ -340,9 +351,18 @@ fn card(ui: &mut Ui, ctx: &mut Ctx<'_>, row: &SaveRow) {
                 x += paint_pill(ui, &painter, ctx.style, pos2(x, rect.top() + name_centre - PILL_HEIGHT / 2.0), pill)
                     + 5.0;
             }
+            let mut x = left + g.size().x + STAMP_GAP;
             painter.galley(pos2(left, rect.top() + meta_centre - g.size().y / 2.0), g, p.ink3);
+            if let Some((_, g)) = &after_stamp {
+                shapes::stamp(&painter, pos2(x + shapes::STAMP / 2.0, rect.top() + meta_centre), p.rose);
+                x += shapes::STAMP + STAMP_GAP;
+                painter.galley(pos2(x, rect.top() + meta_centre - g.size().y / 2.0), g.clone(), p.ink3);
+            }
             r.widget_info(|| WidgetInfo::selected(Role::ListItem, true, selected, row.name.as_str()));
-            widgets::full_on_hover(r, cut, || format!("{}\n{meta}", row.name))
+            widgets::full_on_hover(r, cut || after_stamp.is_some(), || match &after_stamp {
+                Some((after, _)) => format!("{}\n{meta} Cleared {after}", row.name),
+                None => format!("{}\n{meta}", row.name),
+            })
         })
         .inner;
     ctx.anchor(&r);
@@ -473,8 +493,10 @@ fn detail(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
                 ctx.on_click(&r, || Action::ShelfOpen(row.name.clone()));
             }
         }
-        if let SaveCondition::Ready { balance, owned, items } = row.condition {
+        if let SaveCondition::Ready { balance, owned, items, cleared } = row.condition {
             let current = playing.then_some(ctx.state.playing.as_ref()).flatten();
+            let prize =
+                current.map_or(cleared, |p| p.cleared).then(|| ctx.art(NEW_TELEVISION, StickerClass::NewTelevision));
             stats(
                 ui,
                 ctx.style,
@@ -482,6 +504,7 @@ fn detail(ui: &mut Ui, ctx: &mut Ctx<'_>, rect: Rect) {
                 current.map_or(owned, |p| p.owned.items.len()),
                 items,
                 current.map(|p| p.completion),
+                prize,
             );
         }
         if let Some(owned) = owned
@@ -676,7 +699,25 @@ const STAT_HEIGHT: f32 = 62.0;
 /// Space below the cards and below the sticker row. Source: the menu design.
 const STAT_MARGIN: f32 = 10.0;
 
-fn stats(ui: &mut Ui, style: &Style, balance: u32, owned: usize, total: usize, completion: Option<f32>) {
+/// The key of the item that is Osaka's new television, whose picture a mod may bring. Source: receiver `ending`.
+const NEW_TELEVISION: &str = "ending";
+/// Largest side of the television stuck on the Completion card.
+const PRIZE_SIDE: f32 = 48.0;
+/// How far the television hangs over the right and the top edge of the Completion card.
+const PRIZE_OVERHANG: egui::Vec2 = vec2(7.0, 13.0);
+/// Turn of the television, in degrees.
+const PRIZE_DEGREES: f32 = 8.0;
+
+/// The Money and Completion cards. `prize` is stuck on the corner of Completion.
+fn stats(
+    ui: &mut Ui,
+    style: &Style,
+    balance: u32,
+    owned: usize,
+    total: usize,
+    completion: Option<f32>,
+    prize: Option<cards::StickerArt>,
+) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, STAT_HEIGHT), Sense::hover());
     let gap = 8.0;
@@ -693,7 +734,7 @@ fn stats(ui: &mut Ui, style: &Style, balance: u32, owned: usize, total: usize, c
         ui.painter().rect_stroke(card, 10.0, Stroke::new(2.0, style.palette.line), StrokeKind::Inside);
         let heading = style.galley(ui, label, &tokens::MICRO, style.palette.ink3, card.width() - 16.0);
         ui.painter().galley(card.min + vec2(9.0, 7.0), heading, style.palette.ink3);
-        ui.painter().text(
+        let number = ui.painter().text(
             card.min + vec2(9.0, 22.0),
             Align2::LEFT_TOP,
             value,
@@ -707,6 +748,14 @@ fn stats(ui: &mut Ui, style: &Style, balance: u32, owned: usize, total: usize, c
                 pos2(card.right() - 9.0, card.bottom() - 6.0),
             );
             controls::progress_bar(&mut ui.new_child(UiBuilder::new().max_rect(bar)), style, fraction);
+            if let Some(art) = prize {
+                // On a narrow card with large text the television shrinks rather than cover the number.
+                let right = card.right() + PRIZE_OVERHANG.x;
+                let side = PRIZE_SIDE.min(right - number.right());
+                let place =
+                    Rect::from_min_size(pos2(right - side, card.top() - PRIZE_OVERHANG.y), egui::Vec2::splat(side));
+                cards::stuck_sticker(ui.painter(), style, place, art, PRIZE_DEGREES);
+            }
         }
     }
     ui.add_space(STAT_MARGIN);
@@ -788,12 +837,18 @@ mod tests {
             platform: Platform::X11,
             build: Build { sound: true, mods: true, wallpaper: true },
             save: name("default"),
-            playing: Some(Playing { balance: 1234567, completion: 50.0, day_seconds: 0.0, owned: owned.clone() }),
+            playing: Some(Playing {
+                balance: 1234567,
+                completion: 50.0,
+                cleared: false,
+                day_seconds: 0.0,
+                owned: owned.clone(),
+            }),
             catalogue,
         });
         state.saves = Some(vec![
-            row("default", SaveCondition::Ready { balance: 100, owned: 1, items: 2 }, true),
-            row("other", SaveCondition::Ready { balance: 900, owned: 1, items: 2 }, true),
+            row("default", SaveCondition::Ready { balance: 100, owned: 1, items: 2, cleared: false }, true),
+            row("other", SaveCondition::Ready { balance: 900, owned: 1, items: 2, cleared: false }, true),
             row("recover", SaveCondition::NeedsRecovery, true),
             row("broken", SaveCondition::Damaged("bad file".into()), false),
             row("newer", SaveCondition::NewerVersion(9), false),
@@ -818,6 +873,20 @@ mod tests {
         palette: &'static tokens::Palette,
         events: Vec<egui::Event>,
     ) -> (Vec<Action>, HashMap<Id, Rect>) {
+        let (actions, anchors, _) = draw(egui, state, shelf, size, text, palette, events);
+        (actions, anchors)
+    }
+
+    /// As [`frame`], with every line of text the page drew.
+    fn draw(
+        egui: &egui::Context,
+        state: &State,
+        shelf: bool,
+        size: egui::Vec2,
+        text: f32,
+        palette: &'static tokens::Palette,
+        events: Vec<egui::Event>,
+    ) -> (Vec<Action>, HashMap<Id, Rect>, Vec<String>) {
         let mut tweens = Tweens::default();
         let mut actions = Vec::new();
         let mut anchors = HashMap::new();
@@ -858,7 +927,39 @@ mod tests {
         });
         assert!(!output.shapes.is_empty());
         output.textures_delta.clear();
-        (actions, anchors)
+        let lines = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
+        (actions, anchors, lines)
+    }
+
+    /// The lines with a percent that the page draws while `selected` is open, of a cleared save with 1 of 3 items and
+    /// one that is not cleared with all of them.
+    fn check_percents(selected: &str, expected: &[&str]) {
+        let mut state = fixture();
+        state.saves = Some(vec![
+            row("done", SaveCondition::Ready { balance: 0, owned: 1, items: 3, cleared: true }, true),
+            row("full", SaveCondition::Ready { balance: 0, owned: 3, items: 3, cleared: false }, true),
+        ]);
+        state.selected_save = Some(name(selected));
+        for text in [0.55, 1.3] {
+            let egui = egui::Context::default();
+            egui.set_fonts(crate::fonts::definitions());
+            let (_, _, lines) = draw(&egui, &state, false, vec2(1280.0, 480.0), text, &tokens::LIGHT, Vec::new());
+            let percents: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('%')).collect();
+            assert_eq!(percents, expected, "{selected} open, text {text}");
+        }
+    }
+
+    #[test]
+    fn the_list_hides_the_percent_of_a_cleared_save_and_its_page_shows_it() {
+        check_percents("done", &["3 items · 100.00% · saved unknown", "33.33%"]);
+        check_percents("full", &["3 items · 100.00% · saved unknown", "100.00%"]);
     }
 
     fn click_events(at: egui::Pos2) -> Vec<Vec<egui::Event>> {
@@ -907,8 +1008,10 @@ mod tests {
             for text in [0.55, 0.85, 1.3] {
                 for palette in [&tokens::LIGHT, &tokens::DARK] {
                     for shelf in [false, true] {
-                        for selected in ["default", "other", "recover", "broken", "newer"] {
+                        for selected in ["default", "other", "recover", "broken", "newer", "done"] {
                             let mut state = fixture();
+                            let done = SaveCondition::Ready { balance: 0, owned: 2, items: 2, cleared: true };
+                            state.saves.as_mut().expect("the fixture has saves").push(row("done", done, true));
                             state.selected_save = Some(name(selected));
                             if shelf {
                                 state.shelf =

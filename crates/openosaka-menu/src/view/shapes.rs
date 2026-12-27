@@ -1,5 +1,5 @@
 //! Shapes shared by menu surfaces and controls.
-use crate::tokens;
+use crate::{tokens, view::icons};
 use egui::{
     Color32, ColorImage, Context, Mesh, Painter, Pos2, Rect, Stroke, StrokeKind, TextureHandle, TextureOptions,
     TextureWrapMode, Vec2,
@@ -98,6 +98,22 @@ pub(crate) fn star(painter: &Painter, center: Pos2, radius: f32, rotation: f32, 
         ring(&mut mesh, (half - feather / 2.0, outline.color), (half + feather / 2.0, clear(outline.color)));
     }
     painter.add(Shape::mesh(mesh));
+}
+
+/// Diameter of the stamp of a finished game.
+pub(crate) const STAMP: f32 = 15.0;
+/// Width of the stamp's ring.
+const STAMP_RING: f32 = 1.5;
+/// Side of the kanji in the stamp, as a share of the diameter: its corners stay inside the ring.
+const STAMP_KANJI: f32 = 0.6;
+/// How far the stamp leans to the left, in degrees, as one pressed by hand.
+const STAMP_LEAN: f32 = 10.0;
+
+/// Paints the stamp of a finished game, 完 in a ring, centred on `center`.
+pub(crate) fn stamp(painter: &Painter, center: Pos2, colour: Color32) {
+    painter.circle_stroke(center, (STAMP - STAMP_RING) / 2.0, Stroke::new(STAMP_RING, colour));
+    let kanji = Rect::from_center_size(center, Vec2::splat(STAMP * STAMP_KANJI));
+    icons::paint_icon_rotated(painter, kanji, icons::COMPLETE, colour, 1.0, -STAMP_LEAN.to_radians());
 }
 
 /// Outer radius of the star marker of rail items and pills: 11.5 of the 24 units of its box, at 9 pixels.

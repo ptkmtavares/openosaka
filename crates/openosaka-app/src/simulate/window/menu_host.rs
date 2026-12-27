@@ -89,7 +89,13 @@ impl<'s> MenuHost<'s> {
 
     /// What the save that plays holds at the pause, for the menu.
     fn playing(balance: u32, completion: f32, day_seconds: f32, items: OwnedItems) -> Reply {
-        Reply::Playing(Playing { balance, completion, day_seconds, owned: menu_data::owned(items) })
+        Reply::Playing(Playing {
+            balance,
+            completion,
+            cleared: items.cleared,
+            day_seconds,
+            owned: menu_data::owned(items),
+        })
     }
 }
 

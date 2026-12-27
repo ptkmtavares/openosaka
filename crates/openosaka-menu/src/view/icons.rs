@@ -222,6 +222,26 @@ pub(crate) const POWER: &[Part] = &[
         false,
     ),
 ];
+/// The kanji 完, "complete". Its strokes reach the same distance from the centre on opposite sides, so that it sits in
+/// the middle of the ring drawn around it.
+pub(crate) const COMPLETE: &[Part] = &[
+    Part::Path(&[M(12.0, 2.6), L(12.0, 5.8)], 2.3, false),
+    Part::Path(&[M(3.4, 9.4), L(3.4, 5.8), L(20.6, 5.8), L(20.6, 9.4)], 2.3, false),
+    Part::Path(&[M(7.6, 10.2), L(16.4, 10.2)], 2.3, false),
+    Part::Path(&[M(3.4, 14.4), L(20.6, 14.4)], 2.3, false),
+    Part::Path(&[M(9.2, 14.4), C(9.0, 18.2, 7.2, 20.4, 3.4, 21.4)], 2.3, false),
+    Part::Path(
+        &[M(14.6, 14.4), L(14.6, 19.4), C(14.6, 20.8, 15.2, 21.4, 16.6, 21.4), L(20.6, 21.4), L(20.6, 18.6)],
+        2.3,
+        false,
+    ),
+];
+/// A flat television on its two feet.
+pub(crate) const TELEVISION: &[Part] = &[
+    Part::Path(&[M(2.6, 5.0), L(21.4, 5.0), L(21.4, 16.0), L(2.6, 16.0), Z], 2.6, false),
+    Part::Path(&[M(8.0, 16.0), L(8.0, 20.0), M(5.6, 20.0), L(10.0, 20.0)], 2.6, false),
+    Part::Path(&[M(16.0, 16.0), L(16.0, 20.0), M(14.0, 20.0), L(18.4, 20.0)], 2.6, false),
+];
 /// Six-dot drag grip in its original 10 by 14 coordinate box.
 pub(crate) const GRIP: &[Part] = &[
     Part::Circle(3.0, 3.0, 1.3, 0.0, false),

@@ -1079,6 +1079,7 @@ mod tests {
         shown.playing = Some(host::Playing {
             balance: 0,
             completion: 0.0,
+            cleared: false,
             day_seconds: 0.0,
             owned: host::Owned {
                 items: shown.catalogue.iter().map(|item| item.key.clone()).collect(),

@@ -103,6 +103,8 @@ my-items/
   menu adds a hard shadow under it and tilts it when the pointer is over it.
 - `mod build` stores it lossless, as any `ui/` image. The picture is read when the menu first needs it and released when
   the menu closes.
+- `ui/sticker_ending` is the picture of Osaka's new television, which the menu sticks on the Completion card of a save
+  whose game was finished. Without it the menu draws a television on the paper disc.
 - An item without a picture keeps its class sticker, and so does an item the save keeps for a mod that is not applied.
   A mod that is turned off, stale or left out gives no pictures. The key is the item's, so a mod can give a picture to
   an item it adds as well as to one of the base content.

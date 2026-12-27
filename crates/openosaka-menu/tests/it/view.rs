@@ -39,7 +39,7 @@ fn lists(menu: &mut Menu) {
         .filter_map(|name| SaveName::new(name).ok())
         .map(|name| SaveRow {
             name,
-            condition: SaveCondition::Ready { balance: 100, owned: 1, items: 3 },
+            condition: SaveCondition::Ready { balance: 100, owned: 1, items: 3, cleared: false },
             backup: false,
             in_use: false,
             modified: None,

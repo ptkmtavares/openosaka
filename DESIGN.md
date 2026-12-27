@@ -187,7 +187,7 @@ Inside the menu:
 | `sel`, `hover` | The selected and the hovered row |
 | `crimson` | The bar of the selected row and the line where a dragged row will drop |
 | `action`, `action2` | The main button and the one that confirms a loss, at rest and under the pointer |
-| `rose` | Japanese names beside a heading, and the dot of a value changed from its default |
+| `rose` | Japanese names beside a heading, the stamp of a finished game, and the dot of a value changed from its default |
 | `sage` | It applies now, it worked |
 | `oak` | It waits for the next start, always with a dashed outline |
 | `plum` | Quit |
@@ -413,6 +413,11 @@ the hand: a clear silhouette, a confident outline, one odd detail. Another techn
 
 A speech bubble is a rounded box with a curved tail, both edges bending the same way. It opens above the control that
 asked, or below when there is no room, and keeps that side while it is open. With no control to point at, it has no tail.
+
+A finished game has two marks. In the list and at the head, a small stamp takes the place of the completion percent: 完 in
+a ring, in `rose`, leaning 10 degrees to the left. It says that the game was finished and not how. The save's own page
+keeps the percent and has Osaka's new television stuck on the corner of the Completion card. A save at 100% that has not
+seen the ending has neither.
 
 Icons live on a 24-unit square with strokes of 2.5 to 3.4 units and round caps and joins, or as solid shapes with rounded
 corners. They are drawn in code in `crates/openosaka-menu/src/view/icons.rs`; an icon font or a thin line set does not

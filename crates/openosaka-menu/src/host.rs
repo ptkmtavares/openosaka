@@ -353,6 +353,8 @@ pub struct Playing {
     pub balance: u32,
     /// Share of the priced items owned, 0.0 to 100.0.
     pub completion: f32,
+    /// The game was finished: Osaka has her new television.
+    pub cleared: bool,
     /// Seconds of the game day: the room clock the theme follows.
     pub day_seconds: f32,
     /// The items it owns.
@@ -418,6 +420,8 @@ pub enum SaveCondition {
         owned: usize,
         /// How many items the game sells.
         items: usize,
+        /// The game was finished: Osaka has her new television.
+        cleared: bool,
     },
     /// There is no primary but there is a backup: a recovery restores it.
     NeedsRecovery,

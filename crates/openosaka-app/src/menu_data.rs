@@ -52,9 +52,12 @@ pub(crate) fn saves_replies(saves: &Saves<'_>) -> Vec<Reply> {
 
 fn save_row(info: SaveInfo) -> SaveRow {
     let condition = match info.condition {
-        Condition::Ready(progress) => {
-            SaveCondition::Ready { balance: progress.balance, owned: progress.priced_owned, items: progress.priced }
-        }
+        Condition::Ready(progress) => SaveCondition::Ready {
+            balance: progress.balance,
+            owned: progress.priced_owned,
+            items: progress.priced,
+            cleared: progress.cleared,
+        },
         Condition::NeedsRecovery => SaveCondition::NeedsRecovery,
         Condition::Damaged(reason) => SaveCondition::Damaged(reason),
         Condition::NewerVersion(version) => SaveCondition::NewerVersion(version),
@@ -201,7 +204,8 @@ pub(crate) fn mods_replies(_content: &Path, _mods: &Path, _chosen: &BTreeMap<Str
 }
 
 /// What the debug tools open the menu on: `settings` as they are, nothing forced, and a save that plays with this
-/// balance and completion at this time of the day, owning the priced ones among `items`.
+/// balance and completion at this time of the day, owning the priced ones among `items` and cleared when `ending` is one
+/// of them.
 #[cfg(feature = "debug")]
 pub(crate) fn debug_snapshot<'a>(
     settings: &Settings,
@@ -213,8 +217,13 @@ pub(crate) fn debug_snapshot<'a>(
 ) -> Snapshot {
     let catalogue = catalogue(tables);
     let (wallpaper, wallpaper_own) = wallpaper_view(settings);
+    let mut cleared = false;
     let owned = Owned {
-        items: items.filter(|key| catalogue.iter().any(|item| item.key == *key)).map(str::to_owned).collect(),
+        items: items
+            .inspect(|&key| cleared |= key == "ending")
+            .filter(|key| catalogue.iter().any(|item| item.key == *key))
+            .map(str::to_owned)
+            .collect(),
         kept: Vec::new(),
     };
     Snapshot {
@@ -228,7 +237,7 @@ pub(crate) fn debug_snapshot<'a>(
             wallpaper: cfg!(feature = "wallpaper"),
         },
         save: settings.game.save.clone(),
-        playing: Some(Playing { balance, completion, day_seconds, owned }),
+        playing: Some(Playing { balance, completion, cleared, day_seconds, owned }),
         catalogue,
         ops: Vec::new(),
         mods_at_start: None,

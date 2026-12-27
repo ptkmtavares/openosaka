@@ -1290,7 +1290,7 @@ mod tests {
             .iter()
             .map(|name| SaveRow {
                 name: name.clone(),
-                condition: crate::host::SaveCondition::Ready { balance: 0, owned: 3, items: 3 },
+                condition: crate::host::SaveCondition::Ready { balance: 0, owned: 3, items: 3, cleared: false },
                 backup: false,
                 in_use: false,
                 modified: None,
@@ -1531,7 +1531,7 @@ mod tests {
     fn save_row(name: &str) -> SaveRow {
         SaveRow {
             name: SaveName::new(name).expect("valid name"),
-            condition: crate::host::SaveCondition::Ready { balance: 0, owned: 0, items: 0 },
+            condition: crate::host::SaveCondition::Ready { balance: 0, owned: 0, items: 0, cleared: false },
             backup: false,
             in_use: false,
             modified: None,

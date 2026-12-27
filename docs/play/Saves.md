@@ -45,6 +45,9 @@ The first time you play, the game makes a save called `default` when the run end
 before it can play, so a mistyped name stops the game with an error instead of starting a new game under that name.
 Renaming the save that plays updates `game.save` for you.
 
+In the menu, a save whose game you finished shows the stamp 完 ("complete") where the others show their completion
+percent. A save that owns everything and has not seen the ending still shows 100.00%.
+
 ## Osaka's routine between visits
 
 In modern pacing, a normal close records a separate routine for the current save. When you return, the clock

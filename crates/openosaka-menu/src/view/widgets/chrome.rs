@@ -1,7 +1,7 @@
 //! Header save pill and pending ticket.
 use crate::{
     tokens,
-    view::{icons, shapes, style::Style},
+    view::{icons, shapes, style::Style, widgets},
 };
 use egui::{Align2, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, emath::Rot2, pos2, vec2};
 
@@ -14,25 +14,38 @@ const PILL_PAD_RIGHT: f32 = 11.0;
 /// Horizontal padding of the pill's `Save` tag. Source: the menu design.
 const TAG_PAD: f32 = 7.0;
 
+/// How far the game of a save has got.
+#[derive(Clone, Copy)]
+pub(crate) enum Reached<'a> {
+    /// The completion percent.
+    Percent(&'a str),
+    /// The game was finished: a stamp takes the place of the percent.
+    Cleared,
+}
+
 /// The header's save-name pill with the numbers left out while the save's values are unknown.
 pub(crate) fn save_pill_with(
     ui: &mut Ui,
     style: &Style,
     name: &str,
     tag: &str,
-    numbers: Option<(&str, &str)>,
+    numbers: Option<(&str, Reached<'_>)>,
 ) -> Response {
     let p = style.palette;
     let border = tokens::STROKE_CONTROL;
     let tag_g = style.galley(ui, tag, &tokens::FACT, p.ink2, f32::INFINITY);
-    let numbers = numbers.map(|(money, completion)| {
-        (
-            style.galley(ui, money, &tokens::CODE, p.money, f32::INFINITY),
-            style.galley(ui, completion, &tokens::CODE, p.ink2, f32::INFINITY),
-        )
+    let numbers = numbers.map(|(money, reached)| {
+        let percent = match reached {
+            Reached::Percent(percent) => Some(style.galley(ui, percent, &tokens::CODE, p.ink2, f32::INFINITY)),
+            Reached::Cleared => None,
+        };
+        (style.galley(ui, money, &tokens::CODE, p.money, f32::INFINITY), percent)
     });
+    let reached_width = |percent: &Option<std::sync::Arc<egui::Galley>>| {
+        percent.as_ref().map_or(shapes::STAMP, |percent| percent.size().x)
+    };
     let name_g = style.galley(ui, name, &tokens::BUTTON, p.ink, f32::INFINITY);
-    let numbers_width = numbers.as_ref().map_or(0.0, |(m, c)| 2.0 * PILL_GAP + m.size().x + c.size().x);
+    let numbers_width = numbers.as_ref().map_or(0.0, |(m, c)| 2.0 * PILL_GAP + m.size().x + reached_width(c));
     let fixed_width =
         2.0 * border + PILL_PAD_LEFT + PILL_PAD_RIGHT + tag_g.size().x + 2.0 * TAG_PAD + PILL_GAP + numbers_width;
     let width = (fixed_width + name_g.size().x).min(ui.available_width());
@@ -48,15 +61,23 @@ pub(crate) fn save_pill_with(
     ui.painter().rect_filled(tag_rect, tag_rect.height() / 2.0, p.subtle);
     ui.painter().galley(tag_rect.min + vec2(TAG_PAD, 1.0), tag_g, p.ink2);
     ui.painter().galley(pos2(tag_rect.right() + PILL_GAP, rect.center().y - name_g.size().y / 2.0), name_g, p.ink);
-    if let Some((money_g, completion_g)) = numbers {
-        let right = rect.right() - border - PILL_PAD_RIGHT;
-        let completion_x = right - completion_g.size().x;
-        let money_x = completion_x - PILL_GAP - money_g.size().x;
-        ui.painter().galley(pos2(completion_x, rect.center().y - completion_g.size().y / 2.0), completion_g, p.ink2);
+    let mut cleared = false;
+    if let Some((money_g, percent)) = numbers {
+        let reached_x = rect.right() - border - PILL_PAD_RIGHT - reached_width(&percent);
+        let money_x = reached_x - PILL_GAP - money_g.size().x;
+        match percent {
+            Some(percent) => {
+                ui.painter().galley(pos2(reached_x, rect.center().y - percent.size().y / 2.0), percent, p.ink2);
+            }
+            None => {
+                cleared = true;
+                shapes::stamp(ui.painter(), pos2(reached_x + shapes::STAMP / 2.0, rect.center().y), p.rose);
+            }
+        }
         ui.painter().galley(pos2(money_x, rect.center().y - money_g.size().y / 2.0), money_g, p.money);
     }
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-    response
+    widgets::full_on_hover(response, cleared, || "Cleared".to_owned())
 }
 
 /// Height of the ticket's count chip. Source: the menu design.

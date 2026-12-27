@@ -44,6 +44,8 @@ pub struct Progress {
     pub priced_owned: usize,
     /// How many items the game sells.
     pub priced: usize,
+    /// The game was finished: see [`OwnedItems::cleared`].
+    pub cleared: bool,
 }
 
 /// What a save's primary file is.
@@ -72,7 +74,14 @@ pub struct OwnedItems {
     pub gifts: Vec<String>,
     /// The keys of owned items that no installed ruleset declares: a mod's items the save keeps until the mod is back.
     pub kept: Vec<String>,
+    /// Osaka has the new television: she took the shop's last offer, which plays the ending. The completion percent
+    /// cannot tell, because it is already full before that offer and falls again when she eats a snack.
+    pub cleared: bool,
 }
+
+/// The item of the shop's last offer. The television of the room is the new one while she owns it. Source: receiver
+/// `ending`, vtable `004e5550`; the gates of `Tv` and `tv2003lcdvc`, `004452a0`.
+const ENDING: &str = "ending";
 
 impl OwnedItems {
     /// What `items` holds, as the registry of `tables` names it. Source: `Items::active` (the supplier activation
@@ -97,6 +106,7 @@ impl OwnedItems {
                 .filter(|(_, status)| *status == OWNED_STATUS)
                 .map(|(key, _)| key.clone())
                 .collect(),
+            cleared: items.active(ENDING),
         }
     }
 }
@@ -561,13 +571,14 @@ fn holds_save(dir: &Path) -> bool {
 fn progress_of(tables: &Tables<'_>, image: &[u8]) -> Condition {
     match parse_native_save(image) {
         Ok(save) => {
-            let items = from_save(tables, &save.items);
+            let items = OwnedItems::of(tables, &from_save(tables, &save.items));
             Condition::Ready(Progress {
                 balance: save.balance,
                 owned: save.items.iter().filter(|item| item.status == OWNED_STATUS).count(),
                 items: save.items.len(),
-                priced_owned: OwnedItems::of(tables, &items).items.len(),
+                priced_owned: items.items.len(),
                 priced: tables.receivers().iter().filter(|&&(key, _, price)| tables.is_collectible(key, price)).count(),
+                cleared: items.cleared,
             })
         }
         Err(error) => Condition::Damaged(error.to_string()),
@@ -646,6 +657,38 @@ mod tests {
         assert_eq!(names(&saves), ["c", "d", "fresh"]);
         assert!(!saves.dir_of(&name("a")).exists(), "the folder goes with the save");
         assert_eq!(balance(&saves, "c"), 100, "a copy does not depend on its source");
+    }
+
+    /// A save that owns every item but those of `left_out`.
+    fn seed_owning_all_but(saves: &Saves<'_>, save: &str, left_out: &[&str]) {
+        let state = from_save(tables(), &[]);
+        let mut items = state.saved_items();
+        for item in &mut items {
+            item.status = u32::from(!left_out.iter().any(|key| item.key.matches_ansi_cstr(key.as_bytes())));
+        }
+        let progress = ProgressView { camera_words: STOCK, balance: 0, items: &items, counters: &[] };
+        let image = encode_native_save(&progress).unwrap();
+        install_profile_image(tables(), &saves.dir_of(&name(save)), &image).unwrap();
+    }
+
+    /// The items sold that are still missing, and whether the save was cleared.
+    fn check_cleared(left_out: &[&str], missing: usize, cleared: bool) {
+        let (_scratch, saves) = saves("saves-cleared");
+        seed_owning_all_but(&saves, "a", left_out);
+        match saves.info(&name("a")).unwrap().condition {
+            Condition::Ready(progress) => {
+                assert_eq!(progress.priced - progress.priced_owned, missing, "without {left_out:?}");
+                assert_eq!(progress.cleared, cleared, "without {left_out:?}");
+            }
+            other => panic!("without {left_out:?}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_save_is_cleared_by_the_ending_and_not_by_the_completion() {
+        check_cleared(&["ending"], 0, false);
+        check_cleared(&[], 0, true);
+        check_cleared(&["milk", "iceCream"], 2, true);
     }
 
     #[test]

@@ -933,7 +933,13 @@ mod tests {
                                 trailing: 0.0,
                             },
                         );
-                        chrome::save_pill_with(ui, &style, "A very long save name", "save", Some(("100", "30%")));
+                        chrome::save_pill_with(
+                            ui,
+                            &style,
+                            "A very long save name",
+                            "save",
+                            Some(("100", chrome::Reached::Percent("30%"))),
+                        );
                         chrome::ticket(ui, &style, "Pending", 0, None);
                         let placement = shapes::place_bubble(
                             egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(640.0, 480.0)),
