@@ -218,7 +218,9 @@ pub(crate) struct BubblePlacement {
     /// Side to retain until the dialog closes.
     pub(crate) side: BubbleSide,
 }
-/// Places a bubble using the previous frame's anchor, retaining an already chosen side.
+/// Least distance from a side of a bubble to the tip of its tail: closer, the tail would leave from the round corner.
+const TAIL_MARGIN: f32 = 20.0;
+/// Places a bubble beside `anchor`, retaining an already chosen side.
 pub(crate) fn place_bubble(panel: Rect, size: Vec2, anchor: Option<Rect>, side: Option<BubbleSide>) -> BubblePlacement {
     let margin = 8.0;
     let gap = tokens::BUBBLE_TAIL + 3.0;
@@ -235,7 +237,7 @@ pub(crate) fn place_bubble(panel: Rect, size: Vec2, anchor: Option<Rect>, side: 
         };
         BubblePlacement {
             rect: Rect::from_min_size(pos2(x, y), size),
-            tip_x: Some((anchor.center().x - x).max(18.0).min(size.x - 30.0)),
+            tip_x: Some((anchor.center().x - x).max(TAIL_MARGIN).min(size.x - TAIL_MARGIN)),
             side,
         }
     } else {
@@ -246,139 +248,6 @@ pub(crate) fn place_bubble(panel: Rect, size: Vec2, anchor: Option<Rect>, side: 
         }
     }
 }
-/// Draws the crescent tail and its clipped shadow. `tip_x` is relative to the body.
-pub(crate) fn bubble_tail(
-    painter: &Painter,
-    body: Rect,
-    tip_x: f32,
-    side: BubbleSide,
-    fill: Color32,
-    rim: Color32,
-    shadow: Color32,
-) {
-    // `y = 0` of the tail is the outer edge of the body's rim, and `body` includes the rim.
-    let origin = pos2(body.left() + tip_x - 2.0, if side == BubbleSide::Above { body.bottom() } else { body.top() });
-    let sign = if side == BubbleSide::Above { 1.0 } else { -1.0 };
-    let bez = |a: Pos2, b: Pos2, c: Pos2, d: Pos2, t: f32| {
-        let u = 1.0 - t;
-        pos2(
-            u * u * u * a.x + 3.0 * u * u * t * b.x + 3.0 * u * t * t * c.x + t * t * t * d.x,
-            u * u * u * a.y + 3.0 * u * u * t * b.y + 3.0 * u * t * t * c.y + t * t * t * d.y,
-        )
-    };
-    let mut left = Vec::with_capacity(18);
-    let mut right = Vec::with_capacity(18);
-    // Each edge starts inside the body on the line its first curve leaves along, so the outline has no kink where it
-    // crosses the rim.
-    left.push(tail_edge_start(pos2(6.0, 0.0), pos2(6.0, 8.0)));
-    right.push(tail_edge_start(pos2(24.0, 0.0), pos2(18.0, 9.0)));
-    for i in 0..=16 {
-        let t = i as f32 / 16.0;
-        left.push(bez(pos2(6.0, 0.0), pos2(6.0, 8.0), pos2(5.0, 14.0), pos2(2.0, 19.0), t));
-        right.push(bez(pos2(24.0, 0.0), pos2(18.0, 9.0), pos2(10.0, 15.0), pos2(2.0, 19.0), t));
-    }
-    let transform = |p: Pos2| origin + vec2(p.x, p.y * sign);
-    let draw = |painter: &Painter, shift: Vec2, colour: Color32| {
-        let mut mesh = Mesh::default();
-        for (&a, &b) in left.iter().zip(&right) {
-            mesh.colored_vertex(transform(a) + shift, colour);
-            mesh.colored_vertex(transform(b) + shift, colour);
-        }
-        for i in 0..(left.len() - 1) as u32 {
-            let k = i * 2;
-            mesh.add_triangle(k, k + 1, k + 2);
-            mesh.add_triangle(k + 1, k + 3, k + 2);
-        }
-        painter.add(Shape::mesh(mesh));
-    };
-    let clip = if sign > 0.0 {
-        Rect::from_min_max(pos2(painter.clip_rect().left(), origin.y), painter.clip_rect().max)
-    } else {
-        Rect::from_min_max(painter.clip_rect().min, pos2(painter.clip_rect().right(), origin.y))
-    };
-    draw(&painter.with_clip_rect(clip), vec2(tokens::SHADOW_FLOAT, tokens::SHADOW_FLOAT), shadow);
-    draw(painter, Vec2::ZERO, fill);
-    // The outline stops at the inner edge of the rim, where the body's own outline continues it.
-    let inner = tokens::STROKE_RIM;
-    let inside_rim = Rect::from_min_max(
-        if sign > 0.0 { pos2(clip.left(), origin.y - inner) } else { clip.min },
-        if sign > 0.0 { clip.max } else { pos2(clip.right(), origin.y + inner) },
-    );
-    for edge in [&left, &right] {
-        let points = edge.iter().copied().map(transform).collect();
-        painter.with_clip_rect(inside_rim).add(PathShape::line(points, Stroke::new(tokens::STROKE_RIM, rim)));
-    }
-    // `stroke-linejoin: round` where the two edges meet.
-    painter.circle_filled(transform(pos2(2.0, 19.0)), tokens::STROKE_RIM / 2.0, rim);
-    // Where each tail edge leaves the body's rim the two outlines would meet in a sharp notch on the outside and in a
-    // sharp corner on the inside; a fillet on each makes the rim flow into the edge.
-    let half = tokens::STROKE_RIM / 2.0;
-    for (start, control, away) in [(pos2(24.0, 0.0), pos2(18.0, 9.0), 1.0), (pos2(6.0, 0.0), pos2(6.0, 8.0), -1.0)] {
-        // A fillet also covers the soft pixels along the outline's edge, which its straight side would leave half
-        // covered: a thin dark seam beside the outline outside, a thin red line inside.
-        let extra = FEATHER_PIXELS / painter.pixels_per_point();
-        for (offset, rim_y, colour, painter) in
-            [(half, 0.0, rim, painter.clone()), (-half, -inner, fill, painter.with_clip_rect(inside_rim))]
-        {
-            let mut mesh = Mesh::default();
-            for point in tail_fillet(start, control, away, offset, rim_y, extra) {
-                mesh.colored_vertex(transform(point), colour);
-            }
-            for i in 1..(mesh.vertices.len() as u32 - 1) {
-                mesh.add_triangle(0, i, i + 1);
-            }
-            painter.add(Shape::mesh(mesh));
-        }
-    }
-}
-/// The point of a tail edge that leaves `start` towards `control`, extended backwards to a line inside the body.
-fn tail_edge_start(start: Pos2, control: Pos2) -> Pos2 {
-    start + (control - start) * (TAIL_EDGE_TOP / (control.y - start.y))
-}
-/// Height, above the outer edge of the rim, where a tail edge starts: the body's padding is deeper than the rim.
-const TAIL_EDGE_TOP: f32 = -4.0;
-/// Distance along each outline from the notch to where a tail fillet leaves it.
-const TAIL_FILLET_REACH: f32 = 7.0;
-/// Points of the fillet between an edge of the body's rim (the line `y = rim_y`) and an edge of the tail outline, as a
-/// fan from the corner where they meet: the tail outline leaves `start` towards `control`, and `offset` moves its edge
-/// away from the tail's middle (positive) or towards it (negative). The fan covers the corner up to an arc tangent to
-/// both edges. `away` is `1.0` for the edge on the right of the tail, `-1.0` for the one on the left. `extra` widens the
-/// fan by a strip of that width along the tail edge, towards the middle of the tail.
-fn tail_fillet(start: Pos2, control: Pos2, away: f32, offset: f32, rim_y: f32, extra: f32) -> Vec<Pos2> {
-    let along_tail = (control - start).normalized();
-    let edge = start + vec2(along_tail.y, -along_tail.x) * (away * offset);
-    let corner = edge + along_tail * ((rim_y - edge.y) / along_tail.y);
-    let along_rim = vec2(away, 0.0);
-    let half_angle = along_rim.dot(along_tail).clamp(-1.0, 1.0).acos() / 2.0;
-    let radius = TAIL_FILLET_REACH * half_angle.tan();
-    let centre = corner + (along_rim + along_tail).normalized() * (radius / half_angle.sin());
-    let (from, to) =
-        (corner + along_rim * TAIL_FILLET_REACH - centre, corner + along_tail * TAIL_FILLET_REACH - centre);
-    let (a0, a1) = (from.y.atan2(from.x), to.y.atan2(to.x));
-    let mut sweep = a1 - a0;
-    if sweep > std::f32::consts::PI {
-        sweep -= std::f32::consts::TAU;
-    } else if sweep < -std::f32::consts::PI {
-        sweep += std::f32::consts::TAU;
-    }
-    let mut points = vec![corner];
-    for step in 0..=FILLET_STEPS {
-        let angle = a0 + sweep * step as f32 / FILLET_STEPS as f32;
-        points.push(centre + vec2(angle.cos(), angle.sin()) * radius);
-    }
-    if extra > 0.0 {
-        // A strip of this width along the outline's edge, towards the middle of the tail, from the end of the arc back
-        // to the corner.
-        let towards_middle = -vec2(along_tail.y, -along_tail.x) * away;
-        let end = corner + along_tail * TAIL_FILLET_REACH;
-        points.extend([end + towards_middle * extra, corner + towards_middle * extra]);
-    }
-    points
-}
-/// Width, in physical pixels, of the soft edge a stroke has beyond its geometry.
-const FEATHER_PIXELS: f32 = 1.5;
-/// Segments of a tail fillet's arc.
-const FILLET_STEPS: usize = 8;
 /// Texels per logical pixel of the halftone tile, so the dot keeps its round, crisp edge at any scale.
 const HALFTONE_TEXELS: usize = 8;
 /// Radius up to which a halftone dot is solid, in logical pixels .
@@ -548,7 +417,7 @@ mod tests {
         let a = Rect::from_min_size(pos2(5.0, 10.0), vec2(10.0, 10.0));
         let b = place_bubble(panel, vec2(330.0, 100.0), Some(a), None);
         assert_eq!(b.side, BubbleSide::Below);
-        assert_eq!(b.tip_x, Some(18.0));
+        assert_eq!(b.tip_x, Some(TAIL_MARGIN));
         let c = place_bubble(panel, vec2(330.0, 150.0), Some(a), Some(BubbleSide::Below));
         assert_eq!(c.side, BubbleSide::Below);
     }
@@ -591,37 +460,5 @@ mod tests {
         assert!((bounds.left() - (control.left() - 0.75)).abs() < 1.1);
         assert!((bounds.right() - (control.right() + 0.75)).abs() < 1.1);
         assert!((bounds.bottom() - (control.bottom() + 3.75)).abs() < 1.1);
-    }
-    #[test]
-    fn bubble_placements_tessellate_on_both_sides_and_at_right_edge() {
-        let panel = Rect::from_min_size(Pos2::ZERO, vec2(640.0, 480.0));
-        for (anchor, expected) in [
-            (Rect::from_min_size(pos2(200.0, 250.0), vec2(20.0, 20.0)), BubbleSide::Above),
-            (Rect::from_min_size(pos2(200.0, 20.0), vec2(20.0, 20.0)), BubbleSide::Below),
-            (Rect::from_min_size(pos2(620.0, 250.0), vec2(20.0, 20.0)), BubbleSide::Above),
-        ] {
-            let placement = place_bubble(panel, vec2(330.0, 100.0), Some(anchor), None);
-            assert_eq!(placement.side, expected);
-            assert!(placement.rect.right() <= panel.right() - 8.0);
-            let ctx = Context::default();
-            let mut output = ctx.run_ui(Default::default(), |ui| {
-                bubble_tail(
-                    ui.painter(),
-                    placement.rect,
-                    placement.tip_x.expect("anchored bubbles have a tail"),
-                    placement.side,
-                    Color32::WHITE,
-                    Color32::BLACK,
-                    Color32::GRAY,
-                );
-            });
-            output.textures_delta.clear();
-            let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
-            assert!(
-                primitives
-                    .iter()
-                    .any(|p| matches!(&p.primitive, egui::epaint::Primitive::Mesh(m) if !m.indices.is_empty()))
-            );
-        }
     }
 }

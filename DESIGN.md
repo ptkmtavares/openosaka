@@ -412,7 +412,8 @@ It has enough work already, so a new page or feature looks for its own shape fir
 the hand: a clear silhouette, a confident outline, one odd detail. Another technique works too when the idea is about it.
 
 A speech bubble is a rounded box with a curved tail, both edges bending the same way. It opens above the control that
-asked, or below when there is no room, and keeps that side while it is open. With no control to point at, it has no tail.
+asked, or below when there is no room, and keeps that side while it is open; a new window size chooses again. Its tail
+leans the other way near the right end. With no control to point at, it has no tail.
 
 A finished game has two marks. In the list and at the head, a small stamp takes the place of the completion percent: 完 in
 a ring, in `rose`, leaning 10 degrees to the left. It says that the game was finished and not how. The save's own page
@@ -648,7 +649,8 @@ These are the controls that exist. Use them for the jobs they do, and design a n
 | Segmented control, links, progress bar | `@crates/openosaka-menu/src/view/widgets/controls.rs` | Segments filter or sort a list, or switch a card between two modes. The values of a setting are options |
 | Shelf tiles, save and mod rows, status pills | `@crates/openosaka-menu/src/view/widgets/cards.rs` | An item without a picture gets a paper disc with the icon of its class |
 | Speech bubble dialog | `@crates/openosaka-menu/src/view/frame/dialog.rs` | Buttons sit at the right, Cancel first. Focus stays inside, and Escape or a click outside closes it |
-| Star, bubble tail, lip, shadow, halftone | `@crates/openosaka-menu/src/view/shapes.rs` | Drawing helpers. A new shape joins them here |
+| Star, lip, shadow, halftone | `@crates/openosaka-menu/src/view/shapes.rs` | Drawing helpers. A new shape joins them here |
+| Speech bubble and its tail | `@crates/openosaka-menu/src/view/overlays.rs` | One outline for the body and the tail |
 
 One `action` button per view, so the main step is never in doubt. Delete and Remove are outlined in `danger` where they
 are offered, and a dialog that confirms a loss names what goes. An option the machine or the build cannot use stays
