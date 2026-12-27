@@ -59,7 +59,7 @@ fn ktx2_seeds() -> Vec<Vec<u8>> {
     let build = |logical: &str, png: Vec<u8>| texture(&scratch, logical, "seed.png", &png).expect("a valid seed");
     let mask = Img::from_fn(16, 16, png::ColorType::Grayscale, |x, y| [(x * 15 + y) as u8]).png();
     vec![
-        build("textures/x", gradient(16, 12, true).png()),
+        build("textures/x", gradient(18, 12, true).png()),
         build("textures/x", gradient(16, 16, false).png()),
         build("ui/clip_16", mask),
     ]
@@ -156,22 +156,53 @@ fn riff_of(fmt: &[u8], data: &[u8]) -> Vec<u8> {
 const ZERO_RATE: &str = "sample rate 0 Hz: use a rate from 1 to 192000 Hz";
 
 #[test]
-fn png_with_alpha_becomes_lossless_ktx2() {
+fn png_with_alpha_and_sides_that_are_not_whole_blocks_becomes_lossless_ktx2() {
     let scratch = Scratch::new("alpha");
-    let image = gradient(32, 24, true);
+    let image = gradient(30, 24, true);
     let out = texture(&scratch, "textures/skin", "skin.png", &image.png()).expect("convert");
     let (format, levels) = ktx2_format(&out);
     assert_eq!(format, Some(ktx2::Format::R8G8B8A8_UNORM));
-    assert_eq!(levels, 6, "full mip chain of 32x24");
+    assert_eq!(levels, 5, "full mip chain of 30x24");
     let texture = decode_ktx2_rgba(&out).expect("the runtime loader reads it");
-    assert_eq!((texture.width, texture.height), (32, 24));
-    assert_eq!(texture.base_rgba(), image.data.as_slice(), "alpha textures are bit-exact");
+    assert_eq!((texture.width, texture.height), (30, 24));
+    assert_eq!(texture.base_rgba(), image.data.as_slice(), "every texel is exact");
+}
+
+#[test]
+fn png_with_alpha_is_compressed_when_it_looks_the_same() {
+    use openosaka_content::{TextureImage, TextureLevels};
+    let scratch = Scratch::new("alpha-bc7");
+    // A disc with a soft edge in the middle of empty space, as a sprite is drawn.
+    let disc = Img::from_fn(64, 48, png::ColorType::Rgba, |x, y| {
+        let from_middle = (x as f32 - 31.5).hypot(y as f32 - 23.5);
+        [200, 120, 60, ((18.0 - from_middle) * 40.0).clamp(0.0, 255.0) as u8]
+    });
+    let out = texture(&scratch, "textures/disc", "disc.png", &disc.png()).expect("convert");
+    assert_eq!(ktx2_format(&out).0, None, "UASTC has no VkFormat");
+    let decoded = decode_ktx2_rgba(&out).expect("the runtime loader reads it");
+    let alpha = |rgba: &[u8], x: usize, y: usize| rgba[(y * 64 + x) * 4 + 3];
+    assert_eq!(alpha(decoded.base_rgba(), 0, 0), 0, "empty space stays empty");
+    assert_eq!(alpha(decoded.base_rgba(), 31, 23), 255, "the middle stays opaque");
+    for (index, (made, drawn)) in decoded.base_rgba().iter().zip(&disc.data).skip(3).step_by(4).enumerate() {
+        assert!(made.abs_diff(*drawn) <= 16, "texel {index}: alpha {made} for {drawn}");
+    }
+    let image = TextureImage::from_ktx2(out).expect("loader");
+    assert!(image.alpha, "the runtime still draws it as a texture with alpha");
+    assert_eq!(image.transcode_bc7(TextureLevels::Base).expect("transcodes").mips[0].len(), 16 * 12 * 16);
+
+    // One texel of unrelated colour and alpha beside the other: no block format holds it, and empty space around it
+    // must not hide that.
+    let noise = |x: u32, y: u32| (x * 7919 + y * 104_729).wrapping_mul(2_654_435_761).to_le_bytes();
+    let speckled = Img::from_fn(64, 64, png::ColorType::Rgba, |x, y| if x < 8 && y < 8 { noise(x, y) } else { [0; 4] });
+    let out = texture(&scratch, "textures/noise", "noise.png", &speckled.png()).expect("convert");
+    assert_eq!(ktx2_format(&out).0, Some(ktx2::Format::R8G8B8A8_UNORM), "noise stays lossless");
+    assert_eq!(decode_ktx2_rgba(&out).expect("loader").base_rgba(), speckled.data.as_slice());
 }
 
 #[test]
 fn png_keeps_its_pixels_and_the_extension_is_matched_without_regard_to_case() {
     let scratch = Scratch::new("lossless");
-    let image = gradient(20, 12, true);
+    let image = gradient(18, 12, true);
     let bytes = image.png();
     for name in ["x.png", "X.PNG"] {
         let out = texture(&scratch, "textures/x", name, &bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -223,7 +254,7 @@ fn a_uastc_mod_texture_transcodes_to_bc7_blocks_when_its_sides_are_whole_blocks(
     let odd = TextureImage::from_ktx2(texture(&scratch, "textures/odd", "odd.png", &odd).expect("convert odd"))
         .expect("loader");
     assert!(!odd.can_transcode_bc7() && odd.transcode_bc7(TextureLevels::Base).is_err());
-    let alpha = gradient(32, 24, true).png();
+    let alpha = gradient(30, 24, true).png();
     let alpha = TextureImage::from_ktx2(texture(&scratch, "textures/skin", "skin.png", &alpha).expect("convert"))
         .expect("loader");
     assert!(!alpha.can_transcode_bc7());

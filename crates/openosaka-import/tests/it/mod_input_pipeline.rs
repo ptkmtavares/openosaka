@@ -54,7 +54,8 @@ fn png_and_ktx2_same_logical_rejected() {
 #[test]
 fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
     let scratch = Scratch::synthetic("build");
-    let alpha = gradient(32, 32, true);
+    // A side that is not a multiple of 4 keeps a texture with alpha exact.
+    let alpha = gradient(30, 32, true);
     let opaque = Img::from_fn(64, 64, png::ColorType::Rgb, |x, y| [(x * 4) as u8, (y * 4) as u8, 100]);
     let source = scratch.src("inputs");
     write_mod(
@@ -98,7 +99,7 @@ fn mod_build_converts_every_input_format_and_the_runtime_loads_them() {
     store.load_texture("sub/deep").expect("nested texture");
     let overlay = store.read_bytes("ui/overlay", "ktx2").expect("ui image");
     assert_eq!(ktx2_format(&overlay), (Some(ktx2::Format::R8G8B8A8_UNORM), 1));
-    assert_eq!(decode_ktx2_rgba(&overlay).expect("loader").width, 32);
+    assert_eq!(decode_ktx2_rgba(&overlay).expect("loader").width, 30);
     for name in ["beep", "tone_stereo"] {
         let sound = store.load_sound(name).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(sound.sample_rate, 48_000, "{name}");

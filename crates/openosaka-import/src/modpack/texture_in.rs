@@ -6,26 +6,27 @@
 //! the world was assembled cannot fall back); they are checked from the header, before any pixel is decoded. Every result is proven with the runtime's own KTX2 loader.
 //!
 //! Pixels are the decoded 8-bit RGBA of the file (colour profiles, gamma chunks and 16-bit depth are dropped; only the
-//! first frame of an animation is read). Under `textures/`, any texel with alpha below 255 gives lossless
-//! `R8G8B8A8` with a full mip chain, otherwise UASTC LDR with mips (lossless when UASTC would be below 40 dB).
-//! Unlike this pixel-based rule, original TGA textures use their source bit depth to select alpha encoding.
+//! first frame of an animation is read). Under `textures/` they give UASTC LDR with a full mip chain, with alpha or
+//! without, or lossless `R8G8B8A8` with one where UASTC would show or bring nothing (`encode_compressed`). The original's
+//! own textures with alpha are imported lossless.
 //! Under `ui/` the pixels are used exactly: lossless, one level; `ui/clip_<size>`
 //! is the single-channel mask, taken from the luminance of the image.
 
 use super::reject;
 use crate::original::tga::TexturePixels;
-use crate::texture::{encode_lossless_r8_no_mips, encode_lossless_rgba_no_mips, encode_texture};
+use crate::texture::{encode_compressed, encode_lossless_r8_no_mips, encode_lossless_rgba_no_mips};
 use crate::{ImportError, Result};
 use openosaka_content::texture::{MAX_DECODED_BYTES, decode_ktx2_rgba};
 use openosaka_content::ui::decode_clip_mask;
 use std::io::Cursor;
+use std::num::NonZero;
 use std::path::Path;
 
 /// Largest side of a mod texture, in pixels. Below the loader's `MAX_DIMENSION` because many GPUs cap
 /// `max_texture_dimension_2d` at 8192, and an upload failure after the world was assembled cannot fall back.
 pub(super) const MOD_MAX_DIMENSION: u32 = 8192;
-/// Alpha of a fully opaque texel. Any texel below it makes a `textures/` image lossless (the runtime's own rule).
-const OPAQUE_ALPHA: u8 = 255;
+/// Threads one texture is encoded on at most; past these the smaller mip levels keep the others waiting.
+const MAX_ENCODER_THREADS: usize = 8;
 /// The eight bytes every PNG file starts with.
 const PNG_SIGNATURE: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
 /// Prefix of a `ui/clip_<size>` name, matched case-insensitively.
@@ -59,7 +60,7 @@ const DFD_TEXEL_DIMENSIONS_LEN: usize = 4;
 /// What the runtime does with the image, by the folder of its logical name.
 #[derive(Clone, Copy)]
 enum Kind {
-    /// `textures/<name>`: mipmapped, UASTC unless it has alpha.
+    /// `textures/<name>`: mipmapped, UASTC unless that changes how it looks.
     Texture,
     /// `ui/<name>`: exact pixels, one level.
     Ui,
@@ -109,8 +110,9 @@ pub(super) fn convert_texture_bytes(logical: &str, ext: &str, bytes: &[u8]) -> R
     let image = decode(bytes)?;
     let ktx2 = match kind {
         Kind::Texture => {
-            let has_alpha = image.rgba.as_chunks::<4>().0.iter().any(|texel| texel[3] != OPAQUE_ALPHA);
-            encode_texture(&TexturePixels { width: image.width, height: image.height, rgba: image.rgba }, has_alpha)?
+            let threads = std::thread::available_parallelism().map_or(1, NonZero::get).min(MAX_ENCODER_THREADS);
+            let pixels = TexturePixels { width: image.width, height: image.height, rgba: image.rgba };
+            encode_compressed(&pixels, threads as u32)?
         }
         Kind::Ui => encode_lossless_rgba_no_mips(image.width, image.height, &image.rgba)?,
         Kind::ClipMask(_) => {

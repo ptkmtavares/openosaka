@@ -38,7 +38,7 @@ the images the game uses.
 | Location | Converted to |
 |---|---|
 | `textures/` and every pixel opaque | UASTC (a compressed texture format) with a full chain of mipmaps. If UASTC would fall below 40 dB PSNR (very noisy images) the image is stored lossless instead. |
-| `textures/` and any pixel with alpha below 255 | Lossless RGBA8 with a full chain of mipmaps. |
+| `textures/` and any pixel with alpha below 255 | UASTC with alpha and a full chain of mipmaps. The image is stored lossless instead if a side is not a multiple of 4, or if its visible pixels would fall below 36 dB PSNR (thin lettering, noise). |
 | `ui/<name>` | Lossless RGBA8, one level, no mipmaps (the pixels are used exactly as drawn). |
 | `ui/clip_<n>` | One-channel mask, lossless, one level. The value is the luminance of the image. |
 
@@ -79,8 +79,11 @@ these hold:
 - Its width and height are both multiples of 4.
 - The graphics card supports BC7, and the renderer is not a software one.
 
-Any other texture is uploaded as plain pixels. That includes a texture stored lossless (any pixel with alpha, or a very
-noisy image) and one with another size. Give your textures sides that are multiples of 4 to get the saving.
+Any other texture is uploaded as plain pixels. That includes a texture stored lossless and one with another size. Give
+your textures sides that are multiples of 4 to get the saving.
+
+To keep a texture exact, whatever its content, provide it as a KTX2 file in `R8G8B8A8_UNORM`: `mod build` copies it
+unchanged.
 
 ## Item pictures in the menu: `ui/sticker_<key>`
 

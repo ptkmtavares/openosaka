@@ -49,7 +49,7 @@ impl DecodedTexture {
 }
 
 /// Side of a BC7 block in texels (a block is a 4x4 tile, like UASTC's).
-const BC7_BLOCK_SIDE: u32 = 4;
+pub const BC7_BLOCK_SIDE: u32 = 4;
 /// Bytes of a BC7 block, and of the UASTC block it is made from (both are 128 bits).
 const BC7_BLOCK_BYTES: u64 = 16;
 
@@ -101,7 +101,7 @@ impl TextureImage {
         let (reader, header, (width, height)) = open_ktx2(&bytes)?;
         let uastc = matches!((header.format, reader.color_model()), (None, Some(ktx2::ColorModel::UASTC)));
         let alpha = match (header.format, reader.color_model()) {
-            (Some(ktx2::Format::R8G8B8A8_UNORM), _) => has_alpha(&bytes)?,
+            (Some(ktx2::Format::R8G8B8A8_UNORM), _) => rgba_has_alpha(&bytes)?,
             (None, Some(ktx2::ColorModel::UASTC)) => {
                 let rgb_only = reader.dfd_blocks().iter().any(|b| match b {
                     ktx2::dfd::Block::Basic(basic) => {
@@ -111,7 +111,7 @@ impl TextureImage {
                     }
                     _ => false,
                 });
-                if rgb_only { false } else { has_alpha(&bytes)? }
+                if rgb_only { false } else { uastc_has_alpha(&bytes)? }
             }
             (fmt, model) => {
                 return Err(ContentError::Format(format!("unsupported ktx2 format {fmt:?} (color model {model:?})")));
@@ -211,9 +211,48 @@ fn open_ktx2(bytes: &[u8]) -> Result<OpenedKtx2<'_>> {
     Ok((reader, header, size))
 }
 
-fn has_alpha(bytes: &[u8]) -> Result<bool> {
-    let decoded = decode_ktx2_rgba_levels(bytes, TextureLevels::Base)?;
-    Ok(decoded.base_rgba().as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX))
+/// Whether a texel of `rgba` has an alpha below 255.
+fn any_alpha(rgba: &[u8]) -> bool {
+    rgba.as_chunks::<4>().0.iter().any(|texel| texel[3] != u8::MAX)
+}
+
+fn rgba_has_alpha(bytes: &[u8]) -> Result<bool> {
+    Ok(any_alpha(decode_ktx2_rgba_levels(bytes, TextureLevels::Base)?.base_rgba()))
+}
+
+/// Whether level 0 of a UASTC file has a texel with alpha below 255. Goes one row of blocks at a time and stops at the
+/// first such texel: a drawing on empty space, the usual texture with alpha, has one in its first rows.
+fn uastc_has_alpha(bytes: &[u8]) -> Result<bool> {
+    let (reader, header, (width, height)) = open_ktx2(bytes)?;
+    let level = reader.levels().next().ok_or_else(|| ContentError::Format("ktx2 has no level 0".into()))?;
+    let (bx, by) = (width.div_ceil(BC7_BLOCK_SIDE), height.div_ceil(BC7_BLOCK_SIDE));
+    let row_bytes = u64::from(bx) * BC7_BLOCK_BYTES;
+    let expected = row_bytes * u64::from(by);
+    charge(&mut 0, expected)?;
+    let raw = decompress_level(header.supercompression_scheme, level, expected)?;
+    let mut rgba = vec![0u8; (width * BC7_BLOCK_SIDE * 4) as usize];
+    for (row, blocks) in (0u32..).zip(raw.chunks_exact(row_bytes as usize)) {
+        let rows = (height - row * BC7_BLOCK_SIDE).min(BC7_BLOCK_SIDE);
+        let texels = &mut rgba[..(width * rows * 4) as usize];
+        transcode_blocks(blocks, (bx, 1), (width, rows), basisu::TargetFormat::Rgba32, texels)
+            .ok_or_else(|| ContentError::Format(format!("ktx2 UASTC transcode failed at block row {row}")))?;
+        if any_alpha(texels) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Transcodes the `bx` by `by` UASTC blocks in `raw`, which cover `width` by `height` texels, to `target` in `out`; `None` when they are not valid.
+fn transcode_blocks(
+    raw: &[u8],
+    (bx, by): (u32, u32),
+    (width, height): (u32, u32),
+    target: basisu::TargetFormat,
+    out: &mut [u8],
+) -> Option<()> {
+    let flags = basisu::DecodeFlags::NONE.bits();
+    basisu::dispatch::transcode_uastc(raw, false, bx, by, width, height, target.as_i32(), flags, out).map(drop)
 }
 
 fn validate_2d_header(header: &ktx2::Header) -> Result<(u32, u32)> {
@@ -338,18 +377,8 @@ pub fn decode_ktx2_rgba_levels(bytes: &[u8], levels: TextureLevels) -> Result<De
                 charge(&mut budget, expected_blocks + rgba_bytes)?;
                 let raw = decompress_level(header.supercompression_scheme, level, expected_blocks)?;
                 let mut rgba = vec![0u8; (lw as usize) * (lh as usize) * 4];
-                basisu::dispatch::transcode_uastc(
-                    &raw,
-                    false,
-                    bx,
-                    by,
-                    lw,
-                    lh,
-                    basisu::TargetFormat::Rgba32.as_i32(),
-                    basisu::DecodeFlags::NONE.bits(),
-                    &mut rgba,
-                )
-                .ok_or_else(|| ContentError::Format(format!("ktx2 UASTC transcode failed at mip {i}")))?;
+                transcode_blocks(&raw, (bx, by), (lw, lh), basisu::TargetFormat::Rgba32, &mut rgba)
+                    .ok_or_else(|| ContentError::Format(format!("ktx2 UASTC transcode failed at mip {i}")))?;
                 mips.push(rgba);
             }
         }
@@ -387,18 +416,8 @@ fn transcode_ktx2_bc7(bytes: &[u8], levels: TextureLevels) -> Result<Bc7Texture>
         charge(&mut budget, 2 * block_bytes)?;
         let raw = decompress_level(header.supercompression_scheme, level, block_bytes)?;
         let mut blocks = vec![0u8; raw.len()];
-        basisu::dispatch::transcode_uastc(
-            &raw,
-            false,
-            bx,
-            by,
-            lw,
-            lh,
-            basisu::TargetFormat::Bc7Rgba.as_i32(),
-            basisu::DecodeFlags::NONE.bits(),
-            &mut blocks,
-        )
-        .ok_or_else(|| ContentError::Format(format!("ktx2 UASTC to BC7 transcode failed at mip {i}")))?;
+        transcode_blocks(&raw, (bx, by), (lw, lh), basisu::TargetFormat::Bc7Rgba, &mut blocks)
+            .ok_or_else(|| ContentError::Format(format!("ktx2 UASTC to BC7 transcode failed at mip {i}")))?;
         mips.push(blocks);
     }
     Ok(Bc7Texture { width, height, mips })

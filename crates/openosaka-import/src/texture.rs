@@ -1,5 +1,6 @@
-//! TGA pixels -> KTX2. Opaque (24 bpp) textures become UASTC LDR 4x4 + Zstd; everything lossless
-//! (32 bpp, UI, masks) becomes `R8G8B8A8_UNORM` / `R8_UNORM` + Zstd. All linear, top-left origin, full mip chain.
+//! Pixels -> KTX2. Opaque (24 bpp) textures of the original and the model textures of a mod, with alpha or without,
+//! become UASTC LDR 4x4 + Zstd; everything lossless (32 bpp textures of the original, UI, masks) becomes
+//! `R8G8B8A8_UNORM` / `R8_UNORM` + Zstd. All linear, top-left origin, full mip chain.
 //!
 //! Mip chain: our own 2x2 box filter (odd sizes clamp the edge texel), identical for every format. For UASTC each
 //! level is encoded on its own (the encoder's mipmap generator is not used), RDO off, default quality.
@@ -10,13 +11,18 @@ use crate::model::U32_BYTES;
 use crate::original::tga::TexturePixels;
 use crate::{ImportError, Result};
 use basis_universal::{BasisTextureFormat, ColorSpace, Compressor, CompressorParams, encoder_init};
+use openosaka_content::texture::BC7_BLOCK_SIDE;
 use std::borrow::Cow;
 
 const VK_FORMAT_UNDEFINED: u32 = 0;
 const VK_FORMAT_R8_UNORM: u32 = 9;
 const VK_FORMAT_R8G8B8A8_UNORM: u32 = 37;
-/// Minimum level-0 RGB PSNR for UASTC output; noisy textures below it are stored lossless instead.
+/// Minimum level-0 PSNR ([`uastc_psnr_db`]) for UASTC output; noisy textures below it are stored lossless instead.
 pub(crate) const UASTC_MIN_PSNR_DB: f64 = 40.0;
+/// [`UASTC_MIN_PSNR_DB`] of a texture with alpha. Lower, because only its visible texels are measured: a drawing's
+/// outline weighs more than in an opaque picture. Soft shapes and outlined drawings of 36 dB and above look the same
+/// magnified four times, and thin lettering, which falls below, stays lossless.
+const UASTC_ALPHA_MIN_PSNR_DB: f64 = 36.0;
 const ZSTD_LEVEL: i32 = 12;
 /// UASTC pack level 3 ("Slow"). `set_uastc_quality_level` ORs into the constructor's default flags (level 2 = 0b10),
 /// so 3 gives effective level 3; 4 would OR to 6 (undefined), hence 3 is the highest usable value.
@@ -60,6 +66,10 @@ const KHR_TRANSFER_LINEAR: u32 = 1;
 const UASTC_TEXEL_DIM_MINUS_ONE: u32 = 3;
 /// UASTC block bit length minus one (128 bits), the sample's `bitLength` field in the DFD.
 const UASTC_SAMPLE_BITS_MINUS_ONE: u32 = 127;
+/// KHR `channelType` of a UASTC sample without alpha (`KHR_DF_CHANNEL_UASTC_RGB`).
+const KHR_CHANNEL_UASTC_RGB: u32 = 0;
+/// KHR `channelType` of a UASTC sample with alpha (`KHR_DF_CHANNEL_UASTC_RGBA`).
+const KHR_CHANNEL_UASTC_RGBA: u32 = 3;
 /// DFD `totalSize` word, in bytes.
 const DFD_TOTAL_SIZE_LEN: u32 = 4;
 /// Basic descriptor block header of a KHR DFD, in bytes, before the sample records.
@@ -131,8 +141,9 @@ fn dfd_unorm8(channel_ids: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-/// UASTC LDR 4x4 RGB DFD, linear.
-fn dfd_uastc() -> Vec<u8> {
+/// UASTC LDR 4x4 DFD, linear, RGBA with `alpha` and RGB without.
+fn dfd_uastc(alpha: bool) -> Vec<u8> {
+    let channel = if alpha { KHR_CHANNEL_UASTC_RGBA } else { KHR_CHANNEL_UASTC_RGB };
     [
         DFD_TOTAL_SIZE_LEN + DFD_BLOCK_HEADER_LEN + DFD_SAMPLE_LEN,
         0,
@@ -141,7 +152,7 @@ fn dfd_uastc() -> Vec<u8> {
         UASTC_TEXEL_DIM_MINUS_ONE | UASTC_TEXEL_DIM_MINUS_ONE << 8,
         UASTC_BLOCK_BYTES as u32,
         0,
-        UASTC_SAMPLE_BITS_MINUS_ONE << 16,
+        UASTC_SAMPLE_BITS_MINUS_ONE << 16 | channel << 24,
         0,
         0,
         u32::MAX,
@@ -249,8 +260,9 @@ pub fn encode_lossless_r8_no_mips(width: u32, height: u32, values: &[u8]) -> Res
     lossless(VK_FORMAT_R8_UNORM, &[0], width, height, values, false)
 }
 
-/// Raw UASTC 4x4 blocks of one image (no mips, RDO off, linear).
-fn uastc_blocks(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+/// Raw UASTC 4x4 blocks of one image (no mips, RDO off, linear). Each block is encoded on its own, so `threads` changes
+/// how long it takes and not a byte of the result.
+fn uastc_blocks(rgba: &[u8], width: u32, height: u32, threads: u32) -> Result<Vec<u8>> {
     encoder_init();
     let mut params = CompressorParams::new();
     params.set_basis_format(BasisTextureFormat::UASTC4x4);
@@ -258,7 +270,7 @@ fn uastc_blocks(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
     params.set_generate_mipmaps(false);
     params.set_uastc_quality_level(UASTC_QUALITY);
     params.source_image_mut(0).init(rgba, width, height, 4);
-    let mut compressor = Compressor::new(1);
+    let mut compressor = Compressor::new(threads);
     // SAFETY: parameters come from the safe builder with a fully initialised source image.
     unsafe {
         if !compressor.init(&params) {
@@ -294,24 +306,39 @@ fn uastc_blocks(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
 /// KTX2 for a decoded TGA: lossless RGBA when `has_alpha` (32 bpp source), UASTC LDR otherwise
 /// (falling back to lossless RGBA when UASTC is below `UASTC_MIN_PSNR_DB`).
 pub fn encode_texture(pixels: &TexturePixels, has_alpha: bool) -> Result<Vec<u8>> {
-    let (w, h) = (pixels.width, pixels.height);
     if has_alpha {
+        return encode_lossless_rgba(pixels.width, pixels.height, &pixels.rgba);
+    }
+    // The importer encodes one texture per thread.
+    encode_compressed(pixels, 1)
+}
+
+/// UASTC LDR with or without alpha, or lossless RGBA when UASTC is below its minimum PSNR. A texture with alpha whose sides
+/// are not whole blocks is lossless too: the renderer could not upload it compressed, so UASTC would only cost quality.
+pub(crate) fn encode_compressed(pixels: &TexturePixels, threads: u32) -> Result<Vec<u8>> {
+    let (w, h) = (pixels.width, pixels.height);
+    let alpha = pixels.rgba.as_chunks::<RGBA_BYTES>().0.iter().any(|texel| texel[3] != u8::MAX);
+    if alpha && !(w.is_multiple_of(BC7_BLOCK_SIDE) && h.is_multiple_of(BC7_BLOCK_SIDE)) {
         return encode_lossless_rgba(w, h, &pixels.rgba);
     }
+    let floor = if alpha { UASTC_ALPHA_MIN_PSNR_DB } else { UASTC_MIN_PSNR_DB };
     check_size(w, h, pixels.rgba.len(), RGBA_BYTES)?;
-    let mut levels = vec![Level { data: Cow::Owned(uastc_blocks(&pixels.rgba, w, h)?) }];
-    let dfd = dfd_uastc();
+    let mut levels = vec![Level { data: Cow::Owned(uastc_blocks(&pixels.rgba, w, h, threads)?) }];
+    let dfd = dfd_uastc(alpha);
     let first_level = write_ktx2(VK_FORMAT_UNDEFINED, 1, w, h, &dfd, &levels)?;
-    if uastc_psnr_db(&first_level, &pixels.rgba)? < UASTC_MIN_PSNR_DB {
+    if uastc_psnr_db(&first_level, &pixels.rgba)? < floor {
         return encode_lossless_rgba(w, h, &pixels.rgba);
     }
     for (lw, lh, data) in mip_chain(w, h, &pixels.rgba, RGBA_BYTES, true).into_iter().skip(1) {
-        levels.push(Level { data: Cow::Owned(uastc_blocks(&data, lw, lh)?) });
+        levels.push(Level { data: Cow::Owned(uastc_blocks(&data, lw, lh, threads)?) });
     }
     if levels.len() == 1 { Ok(first_level) } else { write_ktx2(VK_FORMAT_UNDEFINED, 1, w, h, &dfd, &levels) }
 }
 
-/// RGB PSNR of the transcoded level 0 against the source.
+/// PSNR of the transcoded level 0 against the source, as drawn: each texel is blended over black and over white, and the
+/// larger difference of each channel counts. The colour of a transparent texel does not show, so it is no error, and a
+/// texel transparent in both is left out: empty space around a drawing would hide what happened to its edges. An opaque
+/// image is measured on its RGB.
 fn uastc_psnr_db(ktx: &[u8], rgba: &[u8]) -> Result<f64> {
     let transcoder = basisu::Transcoder::new(ktx).map_err(|e| ImportError::Encode(format!("basisu open: {e:?}")))?;
     let decoded = transcoder
@@ -320,20 +347,44 @@ fn uastc_psnr_db(ktx: &[u8], rgba: &[u8]) -> Result<f64> {
     if decoded.len() != rgba.len() {
         return Err(ImportError::Contract("transcoded size differs from source".into()));
     }
-    let mut squared = 0f64;
+    let white = f64::from(u8::MAX);
+    let (mut squared, mut visible) = (0f64, 0usize);
     for (a, b) in rgba.as_chunks::<RGBA_BYTES>().0.iter().zip(decoded.as_chunks::<RGBA_BYTES>().0) {
+        let [alpha_a, alpha_b] = [a[3], b[3]].map(|alpha| f64::from(alpha) / white);
+        if alpha_a == 0.0 && alpha_b == 0.0 {
+            continue;
+        }
+        visible += 1;
         for c in 0..3 {
-            let d = f64::from(a[c]) - f64::from(b[c]);
-            squared += d * d;
+            let over_black = f64::from(a[c]) * alpha_a - f64::from(b[c]) * alpha_b;
+            let over_white = over_black - white * (alpha_a - alpha_b);
+            squared += over_black.abs().max(over_white.abs()).powi(2);
         }
     }
-    let mse = squared / (rgba.len() / RGBA_BYTES * 3) as f64;
+    let mse = squared / (visible.max(1) * 3) as f64;
     Ok(if mse == 0.0 { f64::INFINITY } else { 10.0 * (255.0f64 * 255.0 / mse).log10() })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_encoder_writes_the_same_file_on_any_number_of_threads() {
+        let (width, height) = (96, 64);
+        let rgba = (0..width * height)
+            .flat_map(|at| {
+                let (x, y) = (at % width, at / width);
+                [(x * 2) as u8, (y * 3) as u8, (x + y) as u8, (x * 5).min(255) as u8]
+            })
+            .collect();
+        let pixels = TexturePixels { width, height, rgba };
+        let alone = encode_compressed(&pixels, 1).unwrap();
+        assert_eq!(alone[12..16], VK_FORMAT_UNDEFINED.to_le_bytes(), "compressed, or the case proves nothing");
+        for threads in [2, 7] {
+            assert!(encode_compressed(&pixels, threads).unwrap() == alone, "{threads} threads");
+        }
+    }
 
     #[test]
     fn oversized_dimensions_are_rejected_without_overflow() {
