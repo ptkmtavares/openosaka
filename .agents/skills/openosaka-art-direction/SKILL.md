@@ -54,10 +54,14 @@ subject. Read `assets/brand/BRAND.md` for the creative philosophy and the offici
 Open only the playbooks relevant to the work. Invoke `openosaka-writing` for text people read; this skill owns the artistic
 brief and the writing skill owns voice, editorial rules and factual accuracy.
 
-Use `assets/brand/tokens.json` and `assets/brand/BRAND.md` when available for exact brand artwork and values. In a clone
-without them, use the published [README images](../../../README.md) and [brand exports](../../../assets/brand/) for visual
-comparison. Observations from exports are references, not exact specifications. Obtain a required unavailable master or token
-rather than reconstructing an official value from pixels. Lack of local brand masters does not prevent unrelated creative work.
+[DESIGN.md](../../../DESIGN.md) records the marks and the menu as they are, and its "Room to invent" says what to keep, what
+to reuse and what is open. Treat its colors, shapes and layouts as a starting point for new work, not as the full
+vocabulary. Update it in the same change as the menu's tokens or components. Use
+`assets/brand/tokens.json` and `assets/brand/BRAND.md` when available for brand artwork and the values DESIGN.md leaves out.
+In a clone without them, use the published [README images](../../../README.md) and
+[brand exports](../../../assets/brand/) for visual comparison. Observations from exports are references, not exact
+specifications. Obtain a required unavailable master or token rather than reconstructing an official value from pixels.
+Lack of local brand masters does not prevent unrelated creative work.
 
 ## Produce and verify
 

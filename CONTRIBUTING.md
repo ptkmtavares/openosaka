@@ -7,6 +7,7 @@ written. Changes to what OpenOsaka adds on top are reviewed as pull requests.
 
 - [AGENTS.md](AGENTS.md): the rules the code follows, for people and coding agents alike.
 - [ARCHITECTURE.md](ARCHITECTURE.md): crate layout and data flow.
+- [DESIGN.md](DESIGN.md): the visual identity and the design of the menu.
 - [GLOSSARY.md](GLOSSARY.md): the project's terms.
 
 Contributions are accepted under the project's license, the [GNU GPL, version 3 or later](LICENSE), with no separate
