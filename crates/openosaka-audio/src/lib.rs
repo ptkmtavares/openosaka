@@ -156,6 +156,8 @@ pub struct Audio {
     /// When the engine last found nothing playing, while it still finds nothing: the stream pauses
     /// [`AUDIO_IDLE_PAUSE`] after it and the device closes [`AUDIO_IDLE_CLOSE`] after it. `None` while a voice plays.
     idle_since: Cell<Option<Instant>>,
+    /// The frontend expects a cue at any moment (see [`Audio::expect_cue`]).
+    cue_expected: Cell<bool>,
     /// Dropping a `Player` stops its sound.
     voices: RefCell<Vec<Voice>>,
     /// The music a muted engine would be playing: its tracks go on in time, and the engine starts them again at the
@@ -447,6 +449,7 @@ impl Audio {
             pulled: None,
             device: None,
             idle_since: Cell::new(None),
+            cue_expected: Cell::new(false),
             voices: RefCell::new(Vec::new()),
             silent: RefCell::new(Vec::new()),
         }
@@ -680,6 +683,13 @@ impl Audio {
         }
     }
 
+    /// Says whether a cue may be asked for at any moment, in answer to the player. While one is, a silent device pauses
+    /// but does not close: opening it again takes long enough to hold up the frame that answers the click. A muted engine
+    /// plays no cue, so its device closes all the same.
+    pub fn expect_cue(&self, expected: bool) {
+        self.cue_expected.set(expected);
+    }
+
     /// Lets the output wind down once nothing has played for a while: the stream pauses after `AUDIO_IDLE_PAUSE` (3 s)
     /// and the device closes after `AUDIO_IDLE_CLOSE` (30 s) (the next voice resumes or opens it
     /// again). `now` is the caller's clock; a frontend calls this after every pass, and while the game is paused for as
@@ -699,7 +709,7 @@ impl Audio {
             self.idle_since.set(None);
             return Some(VOICE_POLL);
         }
-        let held = voices.iter().any(|voice| !voice.player.empty());
+        let held = voices.iter().any(|voice| !voice.player.empty()) || (self.cue_expected.get() && !self.muted.get());
         let since = self.idle_since.get().unwrap_or(now);
         self.idle_since.set(Some(since));
         let quiet = now.saturating_duration_since(since);
@@ -1358,6 +1368,31 @@ mod tests {
             assert_eq!(audio.playing(), 1);
             audio.play_cue("kettei");
             assert_eq!(rig.opens.get(), 1, "an open device is not opened again");
+        }
+
+        #[test]
+        fn a_device_stays_open_while_a_cue_is_expected_unless_the_engine_is_muted() {
+            let rig = rig(VoicePolicy::Parallel, false);
+            let audio = &rig.audio;
+            let start = Instant::now();
+            audio.expect_cue(true);
+            audio.idle(start);
+            audio.idle(start + 10 * AUDIO_IDLE_CLOSE);
+            assert!(!audio.stream_running() && !audio.stream_closed(), "it pauses, and stays open");
+            assert!(audio.play_cue("kettei"));
+            assert_eq!(rig.opens.get(), 0, "the cue did not have to open the device");
+            audio.stop_all();
+            audio.idle(start + 11 * AUDIO_IDLE_CLOSE);
+            audio.expect_cue(false);
+            audio.idle(start + 12 * AUDIO_IDLE_CLOSE);
+            assert!(audio.stream_closed(), "nothing expected: the long silence closes it");
+
+            assert!(audio.play_cue("kettei"));
+            audio.expect_cue(true);
+            audio.set_muted(true, start + 13 * AUDIO_IDLE_CLOSE);
+            audio.idle(start + 13 * AUDIO_IDLE_CLOSE);
+            audio.idle(start + 14 * AUDIO_IDLE_CLOSE);
+            assert!(audio.stream_closed(), "a muted engine plays no cue");
         }
 
         #[test]

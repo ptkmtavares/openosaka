@@ -351,7 +351,10 @@ impl Autonomous<'_> {
     /// long from now a call can change something, `None` when nothing will until a voice starts.
     #[cfg(feature = "audio")]
     pub(super) fn settle_audio(&self) -> Option<std::time::Duration> {
-        self.audio.engine.as_ref().and_then(|audio| audio.idle(audio.now()))
+        let audio = self.audio.engine.as_ref()?;
+        // The ending's offer waits for the click without a limit, longer than the engine keeps a silent device open.
+        audio.expect_cue(self.sim.shop().open);
+        audio.idle(audio.now())
     }
 
     /// Without the `audio` feature there is no engine to settle.
