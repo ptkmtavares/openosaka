@@ -1,5 +1,14 @@
 //! Vector icons in a 24-unit coordinate space.
-use egui::{Color32, Painter, Pos2, Rect, Stroke, epaint::PathShape, pos2, vec2};
+use egui::{
+    Color32, Mesh, Painter, Pos2, Rect, Vec2,
+    cache::{ComputerMut, FrameCache},
+    emath::Rot2,
+    pos2, vec2,
+};
+use std::{
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 /// A path command in the icon's coordinate system.
 #[derive(Clone, Copy)]
 pub(crate) enum Command {
@@ -30,9 +39,9 @@ const TRIANGLE_ROUND: f32 = 2.2;
 const OCTAGON_ROUND: f32 = 2.2;
 /// Corner radius of the bars and dots drawn on the symbols; they are 2 wide, so this is a nearly full round.
 const BAR_ROUND: f32 = 0.8;
-/// Search magnifier.
+/// Search magnifier. The handle starts far enough out that its soft end does not show inside the lens.
 pub(crate) const SEARCH: &[Part] =
-    &[Part::Circle(10.5, 10.5, 6.5, 3.0, false), Part::Path(&[M(15.5, 15.5), L(21.0, 21.0)], 3.0, false)];
+    &[Part::Circle(10.5, 10.5, 8.0, 3.0, false), Part::Path(&[M(17.0, 17.0), L(21.0, 21.0)], 3.0, false)];
 /// Check mark.
 pub(crate) const CHECK: &[Part] = &[Part::Path(&[M(5.0, 12.5), L(9.5, 17.0), L(19.0, 7.5)], 3.2, false)];
 /// Visibility eye.
@@ -270,118 +279,198 @@ pub(crate) fn paint_icon_rotated(
 pub(crate) fn paint_grip(painter: &Painter, rect: Rect, colour: Color32) {
     paint_box(painter, rect, GRIP, colour, 1.0, 0.0, vec2(10.0, 14.0));
 }
-fn paint_box(painter: &Painter, rect: Rect, icon: &[Part], colour: Color32, stroke: f32, angle: f32, size: egui::Vec2) {
-    let scale = (rect.width() / size.x).min(rect.height() / size.y);
-    let rotation = egui::emath::Rot2::from_angle(angle);
-    let p = |x: f32, y: f32| rect.center() + rotation * ((vec2(x, y) - size * 0.5) * scale);
-    for part in icon {
-        match part {
-            Part::Circle(x, y, r, w, paper) => {
-                let color = if *paper { crate::tokens::fixed::PAPER } else { colour };
-                if *w == 0.0 {
-                    painter.circle_filled(p(*x, *y), r * scale, color);
-                } else {
-                    painter.circle_stroke(p(*x, *y), r * scale, Stroke::new(w * scale * stroke, color));
-                }
-            }
-            Part::Round(commands, radius, paper) => {
-                let color = if *paper { crate::tokens::fixed::PAPER } else { colour };
-                let mut polygon: Vec<Pos2> = Vec::new();
-                for command in *commands {
-                    match *command {
-                        M(x, y) | L(x, y) => polygon.push(p(x, y)),
-                        C(..) => {}
-                        Z => {
-                            if let Some(rounded) = rounded_polygon(&polygon, radius * scale) {
-                                painter.add(egui::Shape::convex_polygon(rounded, color, Stroke::NONE));
-                            }
-                            polygon.clear();
-                        }
-                    }
-                }
-            }
-            Part::Path(commands, w, paper) if *w != 0.0 => {
-                let color = if *paper { crate::tokens::fixed::PAPER } else { colour };
-                stroke_commands(painter, commands, &p, w * scale * stroke, color);
-            }
-            Part::Path(commands, _, paper) => {
-                // A filled path: the flattened outline of each subpath is a convex polygon.
-                let color = if *paper { crate::tokens::fixed::PAPER } else { colour };
-                let mut points: Vec<Pos2> = Vec::new();
-                let mut current = Pos2::ZERO;
-                let fill = |points: &mut Vec<Pos2>| {
-                    if points.len() >= 3 {
-                        painter.add(egui::Shape::convex_polygon(std::mem::take(points), color, Stroke::NONE));
-                    }
-                    points.clear();
-                };
-                for command in *commands {
-                    match *command {
-                        M(x, y) => {
-                            fill(&mut points);
-                            current = p(x, y);
-                            points.push(current);
-                        }
-                        L(x, y) => {
-                            current = p(x, y);
-                            points.push(current);
-                        }
-                        C(x1, y1, x2, y2, x3, y3) => {
-                            let (a, b, c, d) = (current, p(x1, y1), p(x2, y2), p(x3, y3));
-                            points.extend(
-                                (1..=CURVE_STEPS).map(|i| cubic_point(a, b, c, d, i as f32 / CURVE_STEPS as f32)),
-                            );
-                            current = d;
-                        }
-                        Z => fill(&mut points),
-                    }
-                }
-                fill(&mut points);
-            }
-        }
+fn paint_box(painter: &Painter, rect: Rect, icon: &[Part], colour: Color32, stroke: f32, angle: f32, size: Vec2) {
+    let pixels = painter.pixels_per_point();
+    let place = Place {
+        centre: rect.center() * pixels,
+        turn: Rot2::from_angle(angle),
+        scale: (rect.width() / size.x).min(rect.height() / size.y) * pixels,
+        size,
+    };
+    let drawing = Drawing { icon, place, stroke, colour, pixels };
+    let mesh = painter.ctx().memory_mut(|memory| Arc::clone(memory.caches.cache::<Drawings>().get(drawing)));
+    painter.add(mesh);
+}
+
+/// The icons of the last frame. One that has not moved or changed is not drawn again.
+type Drawings = FrameCache<Arc<Mesh>, Rasterizer>;
+
+/// Draws the icons that [`Drawings`] does not hold.
+#[derive(Default)]
+struct Rasterizer;
+
+impl ComputerMut<Drawing<'_>, Arc<Mesh>> for Rasterizer {
+    fn compute(&mut self, drawing: Drawing<'_>) -> Arc<Mesh> {
+        let Drawing { icon, place, stroke, colour, pixels } = drawing;
+        Arc::new(Mask::new(icon, &place, stroke).mesh(colour, pixels))
     }
 }
 
-/// Strokes a path one command at a time, with a disc at every corner and end. The icons have round joins and round
-/// caps; a polyline stroke would put a long miter spike on a sharp
-/// corner such as the tip of the eye.
-fn stroke_commands(
-    painter: &Painter,
-    commands: &[Command],
-    p: &impl Fn(f32, f32) -> Pos2,
-    width: f32,
+/// Everything the mesh of an icon depends on.
+#[derive(Clone, Copy)]
+struct Drawing<'a> {
+    icon: &'a [Part],
+    place: Place,
+    stroke: f32,
     colour: Color32,
-) {
-    let stroke = Stroke::new(width, colour);
-    let disc = |at: Pos2| painter.circle_filled(at, width * 0.5, colour);
-    let (mut current, mut start) = (Pos2::ZERO, Pos2::ZERO);
+    /// Physical pixels to a point.
+    pixels: f32,
+}
+
+impl Hash for Drawing<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self { icon, place: Place { centre, turn, scale, size }, stroke, colour, pixels } = self;
+        // The icons are constants, so an address names one.
+        std::ptr::hash(*icon, state);
+        let along = *turn * vec2(1.0, 0.0);
+        [centre.x, centre.y, along.x, along.y, *scale, size.x, size.y, *stroke, *pixels].map(f32::to_bits).hash(state);
+        colour.hash(state);
+    }
+}
+
+/// Where an icon goes, in physical pixels.
+#[derive(Clone, Copy)]
+struct Place {
+    centre: Pos2,
+    turn: Rot2,
+    /// Physical pixels per icon unit.
+    scale: f32,
+    /// The box the icon is drawn in, in icon units.
+    size: Vec2,
+}
+
+impl Place {
+    fn at(&self, x: f32, y: f32) -> Pos2 {
+        self.centre + self.turn * ((vec2(x, y) - self.size * 0.5) * self.scale)
+    }
+}
+
+/// How much of each physical pixel an icon covers. The strokes and shapes of an icon overlap, and a pixel counts the
+/// one that covers it most, so a translucent icon has one tone and its joints do not show.
+struct Mask {
+    /// The pixel of the first cell.
+    left: f32,
+    top: f32,
+    columns: usize,
+    /// Row by row, from 0 to 1: the icon's own color, and the paper color over it.
+    cells: Vec<[f32; 2]>,
+}
+
+impl Mask {
+    fn new(icon: &[Part], place: &Place, stroke: f32) -> Self {
+        // No part leaves the box by a whole unit; one more pixel holds the soft edge.
+        let half = (place.size * 0.5 + Vec2::splat(1.0)) * place.scale;
+        let Vec2 { x: cos, y: sin } = (place.turn * vec2(1.0, 0.0)).abs();
+        let half = vec2(half.x * cos + half.y * sin, half.x * sin + half.y * cos) + Vec2::splat(1.0);
+        let (min, max) = ((place.centre - half).floor(), (place.centre + half).ceil());
+        let [columns, rows] = [max.x - min.x, max.y - min.y].map(|length| length as usize);
+        let mut mask = Self { left: min.x, top: min.y, columns, cells: vec![[0.0; 2]; columns * rows] };
+        for part in icon {
+            mask.part(part, place, stroke);
+        }
+        mask
+    }
+
+    fn part(&mut self, part: &Part, place: &Place, stroke: f32) {
+        match *part {
+            Part::Circle(x, y, radius, width, paper) => {
+                let (centre, radius, half) = (place.at(x, y), radius * place.scale, width * place.scale * stroke * 0.5);
+                let bounds = Rect::from_center_size(centre, Vec2::splat(2.0 * (radius + half)));
+                self.cover(bounds, paper, |at| {
+                    let out = at.distance(centre) - radius;
+                    if width == 0.0 { out } else { out.abs() - half }
+                });
+            }
+            Part::Path(commands, width, paper) if width != 0.0 => {
+                let half = width * place.scale * stroke * 0.5;
+                flatten(commands, place, |points| {
+                    for ends in points.windows(2) {
+                        let (from, to) = on_pixels(ends[0], ends[1], 2.0 * half);
+                        self.cover(Rect::from_two_pos(from, to).expand(half), paper, |at| {
+                            distance_to_line(at, from, to) - half
+                        });
+                    }
+                });
+            }
+            Part::Path(commands, _, paper) => flatten(commands, place, |points| self.polygon(points, 0.0, paper)),
+            Part::Round(commands, radius, paper) => flatten(commands, place, |points| {
+                // The last point repeats the first.
+                let corners = &points[..points.len() - 1];
+                let radius = radius * place.scale;
+                self.polygon(&pulled_in(corners, radius), radius, paper);
+            }),
+        }
+    }
+
+    /// Covers the polygon `points` grown by `radius`, which rounds its corners.
+    fn polygon(&mut self, points: &[Pos2], radius: f32, paper: bool) {
+        self.cover(Rect::from_points(points).expand(radius), paper, |at| distance_to_polygon(at, points) - radius);
+    }
+
+    /// Covers a shape inside `bounds`. `distance` is how far a point is outside its edge, negative inside, and the edge
+    /// is one pixel soft.
+    fn cover(&mut self, bounds: Rect, paper: bool, distance: impl Fn(Pos2) -> f32) {
+        let rows = self.cells.len() / self.columns;
+        let range = |from: f32, to: f32, start: f32, count: usize| {
+            ((from - 1.0 - start).max(0.0) as usize).min(count)
+                ..((to + 1.0 - start).ceil().max(0.0) as usize).min(count)
+        };
+        for row in range(bounds.top(), bounds.bottom(), self.top, rows) {
+            for column in range(bounds.left(), bounds.right(), self.left, self.columns) {
+                let middle = pos2(self.left + column as f32 + 0.5, self.top + row as f32 + 0.5);
+                let cell = &mut self.cells[row * self.columns + column][usize::from(paper)];
+                *cell = cell.max((0.5 - distance(middle)).clamp(0.0, 1.0));
+            }
+        }
+    }
+
+    /// The icon in `colour`, as rectangles of whole pixels that never overlap: one for each run of a row with one tone.
+    fn mesh(&self, colour: Color32, pixels: f32) -> Mesh {
+        let mut mesh = Mesh::default();
+        for (row, cells) in self.cells.chunks(self.columns).enumerate() {
+            let mut column = 0;
+            for run in cells.chunk_by(|a, b| a == b) {
+                let start = column;
+                column += run.len();
+                let [own, paper] = run[0];
+                if own == 0.0 && paper == 0.0 {
+                    continue;
+                }
+                let tone =
+                    colour.gamma_multiply(own * (1.0 - paper)) + crate::tokens::fixed::PAPER.gamma_multiply(paper);
+                let corner = |column: usize, row: usize| {
+                    pos2((self.left + column as f32) / pixels, (self.top + row as f32) / pixels)
+                };
+                mesh.add_colored_rect(Rect::from_min_max(corner(start, row), corner(column, row + 1)), tone);
+            }
+        }
+        mesh
+    }
+}
+
+/// Calls `subpath` with the points of each subpath, its curves cut into lines. A closed one repeats its first point.
+fn flatten(commands: &[Command], place: &Place, mut subpath: impl FnMut(&[Pos2])) {
+    let mut points: Vec<Pos2> = Vec::new();
     for command in commands {
         match *command {
             M(x, y) => {
-                current = p(x, y);
-                start = current;
-                disc(current);
+                if points.len() > 1 {
+                    subpath(&points);
+                }
+                points.clear();
+                points.push(place.at(x, y));
             }
-            L(x, y) => {
-                let next = p(x, y);
-                painter.line_segment([current, next], stroke);
-                disc(next);
-                current = next;
-            }
+            L(x, y) => points.push(place.at(x, y)),
             C(x1, y1, x2, y2, x3, y3) => {
-                let (a, b, c, d) = (current, p(x1, y1), p(x2, y2), p(x3, y3));
-                let mut points = Vec::with_capacity(CURVE_STEPS + 1);
-                points.push(a);
-                points.extend((1..=CURVE_STEPS).map(|i| cubic_point(a, b, c, d, i as f32 / CURVE_STEPS as f32)));
-                painter.add(PathShape::line(points, stroke));
-                disc(d);
-                current = d;
+                let from = points.last().copied().unwrap_or_default();
+                let (b, c, d) = (place.at(x1, y1), place.at(x2, y2), place.at(x3, y3));
+                points.extend((1..=CURVE_STEPS).map(|i| cubic_point(from, b, c, d, i as f32 / CURVE_STEPS as f32)));
             }
-            Z => {
-                painter.line_segment([current, start], stroke);
-                current = start;
-            }
+            Z => points.extend(points.first().copied()),
         }
+    }
+    if points.len() > 1 {
+        subpath(&points);
     }
 }
 
@@ -397,68 +486,56 @@ fn cubic_point(a: Pos2, b: Pos2, c: Pos2, d: Pos2, t: f32) -> Pos2 {
     )
 }
 
-/// The outline of a convex polygon with every corner rounded by `radius`: the polygon is pulled in by the radius and
-/// each corner becomes an arc around its pulled-in vertex.
-fn rounded_polygon(points: &[Pos2], radius: f32) -> Option<Vec<Pos2>> {
-    let count = points.len();
-    if count < 3 {
-        return None;
+/// The line between `from` and `to`, moved by at most half a pixel when it is upright or level, so that a stroke of
+/// `width` has sharp sides.
+fn on_pixels(mut from: Pos2, mut to: Pos2, width: f32) -> (Pos2, Pos2) {
+    let odd = width.round() as u32 % 2 == 1;
+    let middle = |at: f32| if odd { at.floor() + 0.5 } else { at.round() };
+    if (from.x - to.x).abs() < 1e-3 {
+        from.x = middle(from.x);
+        to.x = from.x;
+    } else if (from.y - to.y).abs() < 1e-3 {
+        from.y = middle(from.y);
+        to.y = from.y;
     }
-    let area: f32 =
-        (0..count).map(|i| points[i].x * points[(i + 1) % count].y - points[(i + 1) % count].x * points[i].y).sum();
-    let sign = if area > 0.0 { 1.0 } else { -1.0 };
-    // The inward normal of the edge from `a` to `b`.
-    let inward = |a: Pos2, b: Pos2| {
-        let d = (b - a).normalized();
-        vec2(-d.y, d.x) * sign
-    };
-    let mut out = Vec::with_capacity(count * (ARC_STEPS + 1));
-    for i in 0..count {
-        let (before, vertex, after) = (points[(i + count - 1) % count], points[i], points[(i + 1) % count]);
-        let (n1, n2) = (inward(before, vertex), inward(vertex, after));
-        let centre = vertex + (n1 + n2) * (radius / (1.0 + n1.dot(n2)));
-        let (a1, a2) = ((-n1.y).atan2(-n1.x), (-n2.y).atan2(-n2.x));
-        let mut sweep = a2 - a1;
-        if sweep > std::f32::consts::PI {
-            sweep -= std::f32::consts::TAU;
-        } else if sweep < -std::f32::consts::PI {
-            sweep += std::f32::consts::TAU;
-        }
-        for step in 0..=ARC_STEPS {
-            let angle = a1 + sweep * step as f32 / ARC_STEPS as f32;
-            out.push(centre + vec2(angle.cos(), angle.sin()) * radius);
-        }
-    }
-    Some(out)
+    (from, to)
 }
 
-/// Segments of one rounded corner.
-const ARC_STEPS: usize = 6;
+/// How far `at` is from the line between `from` and `to`.
+fn distance_to_line(at: Pos2, from: Pos2, to: Pos2) -> f32 {
+    let (along, away) = (to - from, at - from);
+    let length = along.length_sq();
+    let t = if length > 0.0 { (away.dot(along) / length).clamp(0.0, 1.0) } else { 0.0 };
+    (away - along * t).length()
+}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rounded_corners_stay_inside_the_polygon_and_cut_its_corners() {
-        let square = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0), pos2(0.0, 10.0)];
-        let rounded = rounded_polygon(&square, 2.0).expect("a square rounds");
-        assert_eq!(rounded.len(), 4 * (ARC_STEPS + 1));
-        assert!(rounded.iter().all(|point| (-1e-3..=10.001).contains(&point.x) && (-1e-3..=10.001).contains(&point.y)));
-        let nearest_corner = rounded.iter().map(|point| point.distance(pos2(0.0, 0.0))).fold(f32::MAX, f32::min);
-        assert!(
-            (nearest_corner - 2.0 * (2.0_f32.sqrt() - 1.0)).abs() < 1e-3,
-            "the arc is {nearest_corner} from the corner"
-        );
-        // The winding of the input does not matter.
-        let mut reversed = square;
-        reversed.reverse();
-        let other = rounded_polygon(&reversed, 2.0).expect("a reversed square rounds");
-        assert!(other.iter().all(|point| (-1e-3..=10.001).contains(&point.x) && (-1e-3..=10.001).contains(&point.y)));
+/// How far `at` is outside the polygon `points`, negative inside.
+fn distance_to_polygon(at: Pos2, points: &[Pos2]) -> f32 {
+    let (mut distance, mut inside) = (f32::INFINITY, false);
+    let mut from = points[points.len() - 1];
+    for &to in points {
+        distance = distance.min(distance_to_line(at, from, to));
+        // A ray to the right crosses the edges of the polygon an odd number of times from the inside.
+        if (from.y > at.y) != (to.y > at.y) && at.x < from.x + (at.y - from.y) / (to.y - from.y) * (to.x - from.x) {
+            inside = !inside;
+        }
+        from = to;
     }
+    if inside { -distance } else { distance }
+}
 
-    #[test]
-    fn a_polygon_with_fewer_than_three_points_has_no_outline() {
-        assert!(rounded_polygon(&[pos2(0.0, 0.0), pos2(1.0, 0.0)], 1.0).is_none());
-    }
+/// The convex polygon `points` with every edge moved inwards by `radius`.
+fn pulled_in(points: &[Pos2], radius: f32) -> Vec<Pos2> {
+    let count = points.len();
+    let area: f32 =
+        (0..count).map(|i| points[i].x * points[(i + 1) % count].y - points[(i + 1) % count].x * points[i].y).sum();
+    // The inward normal of the edge from `a` to `b`.
+    let inward = |a: Pos2, b: Pos2| (b - a).normalized().rot90() * -area.signum();
+    (0..count)
+        .map(|i| {
+            let (before, corner, after) = (points[(i + count - 1) % count], points[i], points[(i + 1) % count]);
+            let (n1, n2) = (inward(before, corner), inward(corner, after));
+            corner + (n1 + n2) * (radius / (1.0 + n1.dot(n2)))
+        })
+        .collect()
 }
