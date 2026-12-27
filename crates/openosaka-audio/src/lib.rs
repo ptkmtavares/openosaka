@@ -505,12 +505,12 @@ impl Audio {
         self.muted.get()
     }
 
-    /// Whether `key` resolves (via [`CUES`] or directly by member name) to a loaded sound buffer.
+    /// Whether `key` resolves (via [`CUES`](openosaka_content::CUES) or directly by member name) to a loaded sound buffer.
     pub fn has_cue(&self, key: &str) -> bool {
         self.buffer(cue_member(key).unwrap_or(key)).is_some()
     }
 
-    /// Source `PlayCue`: resolves [`CUES`] first, then direct member names, except the ending music.
+    /// Source `PlayCue`: resolves [`CUES`](openosaka_content::CUES) first, then direct member names, except the ending music.
     /// Returns false for a disabled engine, unknown key, or the ending music member.
     pub fn play_cue(&self, key: &str) -> bool {
         let name = cue_member(key).unwrap_or(key);
