@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
+use std::thread::{Scope, ScopedJoinHandle};
 
 use openosaka_content::{native_save::encode_native_save, save::ProgressView};
 use openosaka_scene::Catalog;
@@ -25,6 +26,7 @@ use super::input::CameraPointer;
 use super::lighting::LampTransition;
 use super::passes::interaction;
 use super::profile::{self, ProfileError};
+use super::save_thread::{self, SaveQueue};
 use super::shared::{CanvasMove, Frame, MenuCommand, MenuValues};
 use super::transition::{PoseBoundary, Step, Transition};
 use crate::journal::{EntryKind, Journal, MenuEntry, PointerInput, PokeTarget};
@@ -192,8 +194,11 @@ pub struct Autonomous<'s> {
     pub(super) calendar: Option<super::localtime::Calendar>,
     /// The audio engine and its bookkeeping.
     pub(super) audio: Audio<'s>,
-    /// Session-long profile writer; `None` is stateless. Moved here once, on the owner thread.
+    /// Session-long profile writer; `None` is stateless, or the writer is with the thread behind `save_queue`. Moved
+    /// here once, on the owner thread.
     pub(super) store: Option<ProfileStore>,
+    /// Where the saves of a run played in real time go (see [`Autonomous::save_on_thread`]); `None` writes them in place.
+    pub(super) save_queue: Option<SaveQueue>,
     /// Publishes the routine record next to the save at the end of the run; `None` when the run is not a routine.
     pub(super) routine: Option<super::routine::Publisher>,
     /// The scene constants of the source plus the camera settings of this run.
@@ -285,7 +290,7 @@ fn play_ambiences(audio: &Audio<'_>, sim: &Simulation<'_>) {
 #[cfg(not(feature = "audio"))]
 fn play_ambiences(_audio: &Audio<'_>, _sim: &Simulation<'_>) {}
 
-impl Autonomous<'_> {
+impl<'s> Autonomous<'s> {
     #[cfg(feature = "audio")]
     /// Pauses or resumes the audio engine, if one is open; applied with every pause request.
     pub fn set_audio_paused(&self, paused: bool) {
@@ -564,13 +569,47 @@ impl Autonomous<'_> {
         Ok(())
     }
 
-    /// Encodes and commits one progression snapshot (consumed by the encoder's output buffer). The image keeps the
-    /// preserved unknown (mod) records after the receivers.
+    /// Hands the profile to a thread of `scope` that writes the saves the updates ask for, so that no update waits for
+    /// the disk. [`Autonomous::end_save_thread`] takes it back before [`Autonomous::finish`]. `None` without a profile.
+    pub(super) fn save_on_thread<'scope>(
+        &mut self,
+        scope: &'scope Scope<'scope, '_>,
+    ) -> Result<Option<ScopedJoinHandle<'scope, ProfileStore>>, WorldError>
+    where
+        's: 'scope,
+    {
+        let Some(store) = self.store.take() else { return Ok(None) };
+        let (tables, setup) = (self.tables, self.setup);
+        let (queue, thread) =
+            save_thread::spawn(scope, store, move |bytes| profile::validate_image(tables, bytes, setup))
+                .map_err(WorldError::SaveThread)?;
+        self.save_queue = Some(queue);
+        Ok(Some(thread))
+    }
+
+    /// Waits until every queued save is written and takes the profile back from `thread`.
+    ///
+    /// # Errors
+    ///
+    /// A queued save could not be written.
+    pub(super) fn end_save_thread(&mut self, thread: ScopedJoinHandle<'_, ProfileStore>) -> Result<(), WorldError> {
+        let Some(SaveQueue { images, failure }) = self.save_queue.take() else { return Ok(()) };
+        drop(images);
+        self.store = Some(thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+        failure.try_recv().map_or(Ok(()), |error| Err(ProfileError::from(error).into()))
+    }
+
+    /// Encodes one progression snapshot (consumed by the encoder's output buffer) and commits it, or queues it when a
+    /// thread writes the saves. The image keeps the preserved unknown (mod) records after the receivers.
     fn write(&mut self, progress: &SavedProgress<'_>) -> Result<(), ProfileError> {
-        if self.store.is_none() {
+        if self.store.is_none() && self.save_queue.is_none() {
             return Ok(());
         }
         let image = self.encode(progress)?;
+        if let Some(queue) = &self.save_queue {
+            queue.push(image);
+            return Ok(());
+        }
         let Some(store) = self.store.as_mut() else { return Ok(()) };
         let setup = self.setup;
         let tables = self.tables;
@@ -777,8 +816,12 @@ impl Autonomous<'_> {
         }
     }
 
-    /// Saves before the callback's camera update, preserving the committed camera at the source boundary.
+    /// Saves before the callback's camera update, preserving the committed camera at the source boundary. A save that
+    /// the save thread could not write ends the run here, as one written in place does.
     fn save_requested_progress(&mut self) -> Result<(), WorldError> {
+        if let Some(error) = self.save_queue.as_ref().and_then(SaveQueue::failure) {
+            return Err(ProfileError::from(error).into());
+        }
         if let Some(progress) = self.sim.take_save_request() {
             let written = self.write(&progress);
             self.sim.recycle_save_request(progress);

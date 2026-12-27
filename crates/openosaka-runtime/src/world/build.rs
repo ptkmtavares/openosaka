@@ -280,6 +280,7 @@ impl<'s> WorldInput<'s> {
                 lifetime: std::marker::PhantomData,
             },
             store: self.store,
+            save_queue: None,
             journal,
             routine: self.routine.as_ref().and_then(routine::Launch::publisher),
             setup: self.setup,

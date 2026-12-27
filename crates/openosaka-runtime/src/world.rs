@@ -18,6 +18,7 @@ pub(crate) mod physics;
 mod profile;
 mod reload;
 mod routine;
+mod save_thread;
 pub mod session;
 mod shared;
 mod sound_events;

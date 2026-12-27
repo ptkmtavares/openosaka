@@ -43,6 +43,8 @@ pub enum WorldError {
     Canvas(CanvasError),
     /// The profile could not be opened, read or validated.
     Profile(ProfileError),
+    /// The thread that writes the saves could not start.
+    SaveThread(std::io::Error),
     /// The final progression could not be saved when the run ended.
     FinalSave(ProfileError),
     /// An engine pass failed.
@@ -76,6 +78,7 @@ impl fmt::Display for WorldError {
             Self::Audio(error) => error.fmt(f),
             Self::Canvas(error) => error.fmt(f),
             Self::Profile(error) => error.fmt(f),
+            Self::SaveThread(error) => write!(f, "starting the save thread: {error}"),
             Self::FinalSave(error) => write!(f, "final save: {error}"),
             Self::Pass(error) => write!(f, "engine pass: {error}"),
             Self::Contract(what) => f.write_str(what),
@@ -101,6 +104,7 @@ impl std::error::Error for WorldError {
             #[cfg(feature = "audio")]
             Self::Audio(error) => Some(error),
             Self::Canvas(error) => Some(error),
+            Self::SaveThread(error) => Some(error),
             Self::Profile(error) | Self::FinalSave(error) => Some(error),
             Self::Pass(error) => Some(error.as_ref()),
             Self::Directed(error) => Some(error),

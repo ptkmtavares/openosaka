@@ -48,7 +48,8 @@ pub fn modern_passes<'s>(
 }
 
 /// After the loop ends (stop requested, or the frontend is gone) the world waits for the frontend's
-/// [`Shared::finish`] verdict, then saves the final progression unless that end was fatal.
+/// [`Shared::finish`] verdict, then saves the final progression unless that end was fatal. The saves the updates ask for
+/// are written by a thread of this run; those already queued are written whatever the end is.
 fn run_passes<'s>(
     input: WorldInput<'s>,
     shared: &Shared<'s>,
@@ -61,26 +62,32 @@ fn run_passes<'s>(
     let director = input.director.take();
     let assets = input.assets;
     let mods = input.mods();
-    let mut world = input.build()?;
-    shared.publish(world.initial_frame()?);
-    // A frontend that is already gone ends the run before its first pass; the journal records the end either way.
-    if wake(Wake::Pass) {
-        match director {
-            Some(director) => {
-                let mut session = Session::adopt(world, assets, mods);
-                drive_directed(&mut session, director, shared, wake, clock)?;
-                world = session.into_world();
+    thread::scope(|scope| {
+        let mut world = input.build()?;
+        let saves = world.save_on_thread(scope)?;
+        shared.publish(world.initial_frame()?);
+        // A frontend that is already gone ends the run before its first pass; the journal records the end either way.
+        if wake(Wake::Pass) {
+            match director {
+                Some(director) => {
+                    let mut session = Session::adopt(world, assets, mods);
+                    drive_directed(&mut session, director, shared, wake, clock)?;
+                    world = session.into_world();
+                }
+                None => drive_passes(&mut world, shared, wake, clock, capture_after, background)?,
             }
-            None => drive_passes(&mut world, shared, wake, clock, capture_after, background)?,
         }
-    }
-    world.journal_end("quit", None);
-    // Every frontend calls `Shared::finish` right after its loop returns.
-    shared.wait_for_stop();
-    if shared.fatal.load(Ordering::Acquire) {
-        return Ok(());
-    }
-    world.finish().map_err(WorldError::FinalSave)
+        world.journal_end("quit", None);
+        // Every frontend calls `Shared::finish` right after its loop returns.
+        shared.wait_for_stop();
+        if let Some(saves) = saves {
+            world.end_save_thread(saves)?;
+        }
+        if shared.fatal.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        world.finish().map_err(WorldError::FinalSave)
+    })
 }
 
 /// Runs the fixed-step clock and publishes frames until the frontend stops.

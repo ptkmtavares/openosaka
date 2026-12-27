@@ -101,8 +101,9 @@ sequenceDiagram
 ```
 
 - Modern pacing launches `openosaka_runtime::spawn_passes` in the app and both wallpaper frontends. The world is built
-  on its owner thread; the frontend only consumes published `Frame`s. Original pacing runs the world on the app event
-  loop and advances one callback per presented frame.
+  on its owner thread; the frontend only consumes published `Frame`s. The saves the updates ask for are written by a
+  thread of that run, so a busy disk does not stop the game; the save at the end waits for them. Original pacing runs
+  the world on the app event loop, saves there, and advances one callback per presented frame.
 - `Session::with` is the scoped, caller-paced driver. `step` advances time, `command` applies inputs, and
   `state`, `drain_events`, `physics` and `frame` observe the same world. The MCP server forwards requests to a single
   owner thread; only JSON-RPC reaches stdout. Replay consumes the recorded inputs and checks its RNG and pose digests.
