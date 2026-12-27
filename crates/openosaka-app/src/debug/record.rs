@@ -732,8 +732,15 @@ mod tests {
         fs::write(full.join(SOUND_FILE), b"mine").unwrap();
         let file = scratch.join("plain");
         fs::write(&file, b"mine").unwrap();
-        let video = |name: &str, container| Ok(Target::Video(scratch.join(name), container));
-        let folder = |name: &str| Ok(Target::Folder(scratch.join(name)));
+        // The name is appended as text, as it arrives on the command line: under the `\\?\` path of a Windows scratch
+        // directory, `join` drops the trailing separator of `v1.0/`.
+        let path = |name: &str| {
+            let mut path = scratch.join("").into_os_string();
+            path.push(name);
+            PathBuf::from(path)
+        };
+        let video = |name: &str, container| Ok(Target::Video(path(name), container));
+        let folder = |name: &str| Ok(Target::Folder(path(name)));
         for (name, encoder, expected) in [
             ("a.mp4", true, video("a.mp4", Container::Mp4)),
             ("a.MKV", true, video("a.MKV", Container::Mkv)),
@@ -747,7 +754,7 @@ mod tests {
             ("full", true, Err("does not overwrite")),
             ("plain", true, Err("is not a folder")),
         ] {
-            let found = target(&scratch.join(name), encoder);
+            let found = target(&path(name), encoder);
             match expected {
                 Ok(expected) => assert_eq!(found, Ok(expected), "{name}"),
                 Err(needle) => assert!(found.as_ref().is_err_and(|error| error.contains(needle)), "{name}: {found:?}"),
