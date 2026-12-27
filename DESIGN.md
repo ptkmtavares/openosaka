@@ -39,11 +39,10 @@ needs, even when nothing here looks like it.
 | Reuse | A control the menu already has: switch, option, row, field, dialog | Same job, same control, so the player learns it once |
 | Invent | Screens, layouts, shapes, colors, motifs, lettering, illustration, transitions, and controls for a job the menu does not have yet | Open. A different answer is welcome when the subject gives it a reason |
 
-Start from the subject and ask what it is like in real life. Her room and the TV shop hold more than stars: price tags,
-delivery slips, a remote control, the pattern of the kotatsu quilt, the green meander on the wall, a cardboard box, the
-light of the lamp at night. A record of purchases could be a receipt that keeps unrolling. Her day could be a strip of
-photos, a map of the room, or one large clock. These show how far an idea can go; they are not planned features, and the
-best idea is probably not in the list.
+Start from the subject. Ask what it is in the life of the person in that room, what the player feels on reaching it, and
+what form it would take if this menu did not exist. Look at the running game and at the real thing before drawing. This
+file suggests no motifs for new work on purpose: a suggestion would turn into the next habit. Set aside the first idea
+that comes to mind if it would come to anyone, and look for the one that only fits here.
 
 An invention makes sense when it passes three questions:
 
@@ -201,10 +200,9 @@ Inside the menu:
 The menu is light from 6:00 to 18:00 on the room's clock and dark at night, unless `interface.menu_theme` fixes one.
 README images do the same: the light theme shows the room by day and the dark theme shows it at night.
 
-The palette can grow. A new subject may bring a color of its own, or a whole scheme: the pink of her chair, the blue of
-the kotatsu quilt, whatever a summer page needs. Inside the menu, give the color a role and a name, a value for each
-theme, and readable text on it. Reusing a color with a fixed meaning for something else, such as red for a harmless
-button, is what confuses people.
+The palette can grow. A new subject may bring a color of its own, or a whole scheme. Inside the menu, give the color a
+role and a name, a value for each theme, and readable text on it. A color that already has a meaning in the menu keeps
+it.
 
 ### Contrast
 
@@ -351,9 +349,9 @@ Distances are small and set by eye for each component; there is no 4 or 8 point 
 competes with the room for the screen. Inside a page, separate groups with a heading and a hairline before you reach for
 another box.
 
-Two pages suit things that are picked from a list. Content of another nature deserves another layout: a timeline, an
-album, a plan of the room, one big picture with a few words, objects scattered on a table. The item shelf already does
-this and takes the whole spread. Whatever the shape, keep the way out in the same place and make it work at 640 by 480.
+Two pages suit things that are picked from a list. Content of another nature deserves a layout that comes from how it is
+read, and it can take the whole spread, as the item shelf does. Whatever the shape, keep the way out in the same place
+and make it work at 640 by 480.
 
 Long values never push the layout. A value that does not fit beside its label drops to a second line, a longer one ends
 in an ellipsis, and the whole text shows on hover.
@@ -376,8 +374,7 @@ A dialog also dims the panel under it. A toast has neither shadow nor lip: an in
 A halftone of small dots, 7 points apart at 14% opacity, gives the blue frame its printed texture. Keep it off the pages,
 where people read.
 
-Paper can do more than cast a shadow. It folds, curls, overlaps, gets taped, torn along a perforation or stacked in a
-pile. An illustration or a scene can use real light, gradients and texture when its subject calls for them.
+New work can build depth in another way, with real light, gradients and texture included, when its subject calls for it.
 
 ## Shapes
 
@@ -411,10 +408,8 @@ uses it for "here": the badge names the open tab, a small one marks the rail ite
 chosen option, and one is the thumb of every slider. The badge leans back 12 degrees and the title star a little; stars
 inside controls stand upright.
 
-It has enough work already, so a new page or feature should look for its own shape first. A price tag has a hole and a
-string, a coupon has a dashed edge, a delivery stamp is round and a little crooked, a milk carton has a folded top. What
-ties them to the rest is the hand: a clear silhouette, a confident outline, soft corners, one odd detail. Thin lines, bare
-geometry or a photographic object can work too when the idea is about that.
+It has enough work already, so a new page or feature looks for its own shape first. What can tie that shape to the rest is
+the hand: a clear silhouette, a confident outline, one odd detail. Another technique works too when the idea is about it.
 
 A speech bubble is a rounded box with a curved tail, both edges bending the same way. It opens above the control that
 asked, or below when there is no room, and keeps that side while it is open. With no control to point at, it has no tail.
@@ -480,8 +475,8 @@ In the menu, each movement answers something the player did:
 An open menu at rest is still. The one repeating movement is the outline of a key cap, which blinks while it waits for a
 key. A redraw of the same page does not replay its entrance.
 
-A new object can move in its own way: a receipt feeds out, a drawer sticks before it opens, a page turns. Keep frequent
-actions as quick as the ones above and spend longer moments on rare ones. Every new movement needs a still version.
+A new object can move in its own way, taken from what it is and what it weighs. Keep frequent actions as quick as the
+ones above and spend longer moments on rare ones. Every new movement needs a still version.
 
 `interface.menu_motion = "reduced"` replaces the slide with a 150 ms fade and removes the turns, pops and flights. What
 they told the player stays as an outline: a gold ring marks the counter that grew and the mod that moved.
@@ -639,8 +634,7 @@ The values name the `light` palette; the dark theme takes the same role from `da
 with ink text, so its link and icons have colors of their own. Text on gold is ink in both themes. A variant lists what
 differs from its base.
 
-These are the controls that exist. Use them for the jobs they do, and design a new one when none fits: a dial for the time
-of day may say more than another slider.
+These are the controls that exist. Use them for the jobs they do, and design a new one when none fits.
 
 | Component | Source | How it behaves |
 | --- | --- | --- |
@@ -701,11 +695,12 @@ characters. The [README](README.md#license) has the terms.
 - Do keep the same control for the same job, and spend the invention where the content is new.
 - Do draw both themes, and look at them over a bright and a dark room.
 - Do try the longest real value, Japanese text, 130% text and a 640 by 480 window.
-- Do give each picture one idea. A kotatsu offer can look like a catalog page; a quiet evening can be a quiet picture.
+- Do give each picture one idea.
 - Do say in the handoff what you invented and why, so the next person can build on it.
 - Don't scatter stars, dots or Japanese to make something feel like OpenOsaka. A page without any of them can be the most
   faithful one.
-- Don't fall back on what every app looks like: glass cards, purple gradients, a grid of equal boxes with thin icons.
+- Don't fall back on a look that would suit any other app.
+- Don't add a sample idea for new work to this file. Describe what exists, and give the reason that led to it.
 - Don't use scanlines, pixel fonts or film grain as a shortcut to nostalgia. Use them when the subject is a screen.
 - Don't redraw or recolor the marks, or put the 大 bubble on a button or a heading.
 - Don't restyle the original panel, or outline things inside the 3D room as if they were stickers.
