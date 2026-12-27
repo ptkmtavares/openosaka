@@ -179,14 +179,14 @@ Placed at each gadget. A `Handle` clip takes it, a `Release` clip puts it back.
 | `osakaPunchingBag04` | `punchingBag04` | 860 | Reaches out and pushes the bag with one hand. |
 | `osakaPunchingBag05` | `punchingBag05` | 10 | Stands at the bag. |
 | `osakaSegwayOn00` | `segwayOn00` | 330 | Steps up onto the Segway. |
-| `osakaSegwayOn01` | `segwayOn01` | 30 | Stands on the Segway, taking hold. |
+| `osakaSegwayOn01` | `segwayOn01` | 30 | Stands beside the Segway and takes hold of it, to carry it. |
 | `osakaSegway00` | `segway00` | 10 | Stands on it with her hands on the handlebar. |
 | `osakaSegway01` | `segway01` | 10 | Rides forward, hands out. |
 | `osakaSegway02` | `segway02` | 10 | Rides, hands in front. |
 | `osakaSegway03` | `segway03` | 10 | Rides with one arm stretched out. |
-| `osakaSegway05` | `segway05` | 10 | Rides forward. |
+| `osakaSegway05` | `segway05` | 10 | Walks with the Segway in her arms. |
 | `osakaSegway04` | `segway04` | 810 | Spins around on it, waving one arm high. |
-| `osakaSegway06` | `segway06` | 800 | Spins around on it with both arms out. |
+| `osakaSegway06` | `segway06` | 800 | Holds the Segway up in her arms and turns about with it, her face straining. |
 | `osakaSegwayOff02` | `segwayOff02` | 360 | Steps down off the Segway. |
 | `osakaSegwayOff03` | `segwayOff03` | 30 | Lets go of the Segway. |
 
