@@ -89,6 +89,7 @@ How to evaluate, add or upgrade one: `skill://openosaka-deps`.
 - Drive, capture, compare, benchmark and audit the game with `openosaka debug` (bare `openosaka debug` prints the recipes), never an ad-hoc script; a missing capability is a new `Session` command, MCP tool or `debug` subcommand.
 - Replace incidental frame/save/wait-based pins with meaningful contract tests; delete an old test only after equivalent coverage exists. Exact outputs remain valid when required by an independent format, numerical or fidelity contract. Never weaken a test or re-pin incidental outputs to pass a refactor.
 - For table-driven tests, one `check(..)` helper per behavior and one named row per case; combine near-duplicate cases, not unrelated contracts. No fixed `thread::sleep` in tier 1 (drive time through the API, or poll with a deadline); a tier-1 test over two seconds is shrunk.
+- A test stays in the repository when it protects something important that later work can plausibly break. Check a finished one-off (a shape, an icon, a color, a constant, a layout) with a temporary test or a captured frame, and delete the check before the commit.
 
 What is worth testing, and what to delete: `skill://openosaka-tests`.
 

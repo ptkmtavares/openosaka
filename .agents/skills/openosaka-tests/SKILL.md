@@ -11,11 +11,15 @@ Code: `skill://openosaka-code`. Original behavior and release equivalence: `skil
 
 ## Choose what to protect
 
+Before keeping a test, name the later change that would break it and what the player, a save or a mod would lose. With no plausible answer it is a temporary check: write it, run it, report what it showed, and delete it before the commit. Drawing geometry, icons, colors, constants and layout that nobody is going to revisit are temporary checks; look at a frame of them too.
+
+These are worth keeping:
+
 - Gameplay through the public interface: actions, economy, shop, items, endings, event order and pause/time semantics. Same seed plus same inputs within a build must reach the same relevant state and event sequence.
 - Format and mod contracts: valid/invalid input, boundary lengths, version handling, round trips, unknown data preservation, ordering and mod layering. Persistence: failed or interrupted writes, corrupt files never overwritten, unknown items from removed mods retained. Model crash/failure cases accurately; a successful normal write is not evidence of crash safety.
 - User-visible CLI contracts: exit codes, `warning:`/`error:` prefixes, `compiled_out`, and MCP stdout isolation. Validate structured output semantically; exact text only where it is a real compatibility contract.
 - Internal invariants that guard meaningful failures: numeric bounds, data structure consistency, state transitions, algorithm equivalence, cache invalidation and unsafe preconditions. Prefer the smallest relevant scope; do not drive the entire game to test a small parser or numerical primitive.
-- Add a minimal regression for each bug where feasible. Derive the expectation from the contract, independent calculation or trustworthy evidence; confirm that the test fails before the fix (or demonstrate the old failure another way). A new test that passes both versions may still be valuable but does not establish regression coverage by itself.
+- Regressions: a minimal one for each bug that another change could bring back. Derive the expectation from the contract, independent calculation or trustworthy evidence; confirm that the test fails before the fix (or demonstrate the old failure another way). A new test that passes both versions may still be valuable but does not establish regression coverage by itself.
 
 ## Test design
 

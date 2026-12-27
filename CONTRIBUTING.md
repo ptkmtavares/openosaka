@@ -39,8 +39,9 @@ developer suite `debug`. `openosaka PATH...` opens paths. `openosaka --version` 
 ## Checks
 
 Prefer small interfaces, direct implementations and explicit ownership. Justify new abstractions and dependencies by the
-problem they solve. Add regression tests for fixes where feasible; test contracts and meaningful invariants rather than
-implementation shape. For performance changes, compare representative workloads before and after with `openosaka debug bench`.
+problem they solve. Keep a regression test for a bug that later work could bring back, and check a one-off with a
+temporary test; test contracts and meaningful invariants rather than implementation shape. For performance changes,
+compare representative workloads before and after with `openosaka debug bench`.
 For changes to original-layer implementation that preserve gameplay, use the equivalence guard in
 [openosaka-game-logic](.agents/skills/openosaka-game-logic/SKILL.md).
 
