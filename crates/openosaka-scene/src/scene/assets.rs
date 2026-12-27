@@ -50,9 +50,10 @@ pub struct NamedTexture {
     /// Shop, ending, menu and mask image (UI textures and `WHITETEX`): the renderer always samples it at level 0,
     /// whatever the `mipmaps` setting.
     pub ui: bool,
-    /// Menu image: the renderer samples it clamped to its edge instead of repeated, as its quads cut glyphs and
-    /// buttons out of an atlas whose opposite edge is another picture. The shop scrolls and rotates its textures past
-    /// 0..1 and needs the repeat.
+    /// The renderer samples it clamped to its edge instead of repeated: a menu image, whose quads cut glyphs and
+    /// buttons out of an atlas whose opposite edge is another picture, a speech image, or the gradation of the credits,
+    /// whose opposite edges are transparent and dark. The shop scrolls and rotates its textures past 0..1 and needs the
+    /// repeat.
     pub edge_clamped: bool,
 }
 /// The skeleton transform a material's bone slot reads: `transform` of the model of `asset`.
@@ -225,6 +226,10 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
         self.index.insert(name.to_owned(), index);
         self.mark_ui(index);
         Ok(Some(index))
+    }
+    /// Marks the texture at `index` [`NamedTexture::edge_clamped`].
+    pub(crate) fn clamp_edges(&mut self, index: usize) {
+        self.list[index].edge_clamped = true;
     }
     fn mark_ui(&mut self, index: usize) {
         if self.ui_scope {

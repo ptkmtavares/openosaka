@@ -539,11 +539,12 @@ mod tests {
         assert!(assets.textures.iter().any(|texture| texture.ui) && assets.textures.iter().any(|texture| !texture.ui));
     }
 
-    /// Only the menu's textures are sampled clamped to their edge: the shop scrolls and rotates its textures past 0..1 and
-    /// the scene's tile, which a clamp would smear.
+    /// Of the models' textures only the menu's are sampled clamped to their edge: the shop scrolls and rotates its textures
+    /// past 0..1 and the scene's tile, which a clamp would smear. Of the end images only the gradation is, whose two edges
+    /// must not blend into each other.
     #[test]
     #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
-    fn only_the_menu_textures_are_flagged_edge_clamped() {
+    fn only_the_menu_textures_and_the_credits_gradation_are_flagged_edge_clamped() {
         let catalog = catalog();
         let names: Vec<_> = catalog
             .autonomous_models()
@@ -565,6 +566,10 @@ mod tests {
             }
         }
         assert!(assets.textures.iter().any(|texture| texture.edge_clamped));
+        for name in ["END_CONGRATULATIONS", "END_GRADATION", "END_STAFF1", "END_STAFF2"] {
+            let texture = assets.textures.iter().find(|texture| texture.name == name).expect("an end image");
+            assert_eq!(texture.edge_clamped, name == "END_GRADATION", "{name}");
+        }
     }
 
     /// The prepared scene of the static OSAKA pose, with the TV shop open when `shop`; `run` draws it. A scene borrows its

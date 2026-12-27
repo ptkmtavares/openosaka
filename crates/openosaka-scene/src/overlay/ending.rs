@@ -40,10 +40,15 @@ const MASK_NODE: &str = "endingMask";
 /// `gradUpperShape`/`gradBottomShape` nodes; LIKELY written by `0041b4f0` through `00469cb0`).
 const STATIC_TRANSPARENT_MATERIAL: &str = "gradation";
 
-/// Loads the four end images (`model/texture03.bin`, the textures the credits materials rebind to).
+/// Loads the four end images (`model/texture03.bin`, the textures the credits materials rebind to). The gradation is
+/// sampled clamped: it goes from transparent to nearly black, and repeated it would blend its dark edge into the
+/// transparent one, a dark line across the text where the fade starts.
 pub(crate) fn load_end_textures(catalog: &Catalog<'_>, textures: &mut TextureLoader<'_, '_>) -> Result<(), SceneError> {
     for &name in catalog.end_textures() {
-        textures.load(name)?;
+        let index = textures.load(name)?;
+        if catalog.end_texture(STATIC_TRANSPARENT_MATERIAL) == Some(name) {
+            textures.clamp_edges(index);
+        }
     }
     Ok(())
 }
