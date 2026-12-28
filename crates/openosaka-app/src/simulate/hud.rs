@@ -486,11 +486,12 @@ impl App<'_, '_> {
     }
 
     /// The panel's UI viewport and model-unit scale. The original lays it out by canvas width (`0042a8b0`);
-    /// the proportional UI fits the panel to the 480-high reference, so the scale is its height over 480.
+    /// the proportional UI fits the panel to the 480-high reference, so the scale is its height over 480. In a clipped
+    /// window that would leave the panel's corners outside the bubble, and the original's own scale keeps them inside.
     pub(super) fn layout(&self) -> Layout {
         let scale = match self.visual.ui_scale {
-            UiScale::Original => menu_source_scale(self.catalog, self.ui_viewport),
-            UiScale::Proportional => self.ui_viewport.1 as f32 / LOGICAL_VIEWPORT_HEIGHT as f32,
+            UiScale::Proportional if !self.clip => self.ui_viewport.1 as f32 / LOGICAL_VIEWPORT_HEIGHT as f32,
+            UiScale::Proportional | UiScale::Original => menu_source_scale(self.catalog, self.ui_viewport),
         };
         Layout { viewport: self.ui_viewport, scale }
     }
