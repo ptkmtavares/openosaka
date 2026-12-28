@@ -143,6 +143,54 @@ fn idle_after_open_and_resume_after_release() {
     frame(&mut menu, rect, now + Duration::from_secs(11), RawInput::default());
     assert!(frame(&mut menu, rect, now + Duration::from_secs(12), RawInput::default()).0 > 0);
 }
+/// Left and right ends of what a frame shows, in window pixels, or `None` when it shows nothing in the window.
+fn shown_span(menu: &mut Menu, area: Area, now: Instant) -> Option<(f32, f32)> {
+    let mut frame = menu.run(RawInput::default(), area, now);
+    frame.textures.clear();
+    let mut span: Option<(f32, f32)> = None;
+    for primitive in &frame.primitives {
+        let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive else { continue };
+        let ends = |(low, high): (f32, f32), x: f32| (low.min(x), high.max(x));
+        let Some(drawn) = mesh
+            .vertices
+            .iter()
+            .map(|vertex| vertex.pos.x)
+            .fold(None, |span: Option<(f32, f32)>, x| Some(ends(span.unwrap_or((x, x)), x)))
+        else {
+            continue;
+        };
+        let left = drawn.0.max(primitive.clip_rect.left()).max(0.0) * frame.pixels_per_point;
+        let right = drawn.1.min(primitive.clip_rect.right()) * frame.pixels_per_point;
+        if left < right {
+            span = Some(ends(ends(span.unwrap_or((left, right)), left), right));
+        }
+    }
+    span
+}
+/// The menu of a clipped window is laid out in an area that begins inside the window. It slides in from the window's edge
+/// and out to it, and is not cut at the edge of its area.
+#[test]
+fn the_menu_slides_through_the_window_and_not_only_through_its_area() {
+    let rect = Area { x: 200.0, y: 150.0, width: 640.0, height: 480.0 };
+    let mut snapshot = fixture(100, MenuTheme::Light);
+    // Without the dimming, which covers the window, only the menu itself is drawn.
+    snapshot.settings.interface.menu_dim = 0;
+    let mut menu = Menu::new();
+    menu.open(snapshot);
+    let now = Instant::now();
+    let at = |ms: u64| now + Duration::from_millis(ms);
+    // egui shows an area from its second frame on.
+    shown_span(&mut menu, rect, at(0));
+    assert_eq!(shown_span(&mut menu, rect, at(0)), None, "it starts outside the window");
+    let (left, right) = shown_span(&mut menu, rect, at(30)).expect("it is on its way");
+    assert!(left < 1.0 && right > rect.x, "sliding in it reaches from the window's edge: {left}..{right}");
+    let settled = shown_span(&mut menu, rect, at(2000)).expect("it is open");
+    assert!(settled.0 >= rect.x && settled.1 <= rect.x + rect.width, "at rest it is in its area: {settled:?}");
+    menu.close();
+    shown_span(&mut menu, rect, at(2010));
+    let (left, _) = shown_span(&mut menu, rect, at(2070)).expect("it is on its way out");
+    assert!(left < 1.0, "sliding out it is not cut at its area: {left}");
+}
 #[test]
 fn a_pointer_in_window_pixels_presses_what_is_under_it_at_any_scale() {
     // The Saves tab sits at (219, 48) points; a window twice the design size shows it at twice the pixels.

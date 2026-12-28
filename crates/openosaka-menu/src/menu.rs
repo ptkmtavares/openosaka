@@ -431,7 +431,10 @@ impl Menu {
             ui.context.data(|data| data.get_temp(egui::Id::unique(capture::KEEP_ID))).unwrap_or_default();
         let bound = self.capture.take(&mut input.events, modifiers, self.state.capture, &keep);
         ui.context.set_zoom_factor(scale / native_scale);
-        input.screen_rect = Some(logical);
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, surface / scale);
+        // egui cuts what it draws at this rectangle. The panel slides through the whole window; at rest the menu and what
+        // egui places by itself, such as the text of a hover, stay in the area.
+        input.screen_rect = Some(if sliding { window } else { logical });
         ui.view.events(&mut self.state, &mut self.tweens, now, reduced);
         let mut actions: Vec<Action> = bound.map(Action::Bind).into_iter().collect();
         let mut src = None;
@@ -475,16 +478,18 @@ impl Menu {
                 }
             });
             let scrim = dim * visibility * peek_fade;
-            let backdrop = egui::Rect::from_min_size(egui::Pos2::ZERO, surface / scale);
             let mut painter = context.layer_painter(egui::LayerId::background());
             // The layer is clipped to the area the menu is laid out in until told otherwise.
-            painter.set_clip_rect(backdrop);
-            painter.rect_filled(backdrop, 0.0, style.palette.scrim.gamma_multiply(scrim));
+            painter.set_clip_rect(window);
+            painter.rect_filled(window, 0.0, style.palette.scrim.gamma_multiply(scrim));
             let panel_opacity = if reduced { visibility * peek_fade } else { peek_fade };
             let offset = if reduced {
                 0.0
             } else {
-                tokens::PANEL_SLIDE_FROM_X * (logical.width() - 2.0 * tokens::PANEL_INSET_X) * (1.0 - visibility)
+                // From outside the window, also where the area begins inside it.
+                let from =
+                    tokens::PANEL_SLIDE_FROM_X * (logical.width() - 2.0 * tokens::PANEL_INSET_X) - logical.left();
+                from * (1.0 - visibility)
             };
             ui.view.show(
                 context,
