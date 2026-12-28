@@ -108,7 +108,7 @@ impl Ctx<'_> {
     pub(crate) fn art(&mut self, key: &str, class: widgets::cards::StickerClass) -> widgets::cards::StickerArt {
         let picture = self.stickers.texture(key);
         if picture.is_none()
-            && !self.state.stickers.contains_key(key)
+            && !self.state.stickers_asked.contains(key)
             && !self.wanted.iter().any(|wanted| wanted == key)
         {
             self.wanted.push(key.to_owned());

@@ -464,9 +464,8 @@ impl App<'_, '_> {
             Request::Saves(request) => self.menu_saves(request),
             Request::Mods(request) => self.menu_mods(request),
             Request::Presets(request) => self.menu_presets(request),
-            Request::Stickers(keys) => {
-                let reply = menu_data::stickers_reply(&self.content_dir, &self.startup_settings.mods_dir(), &keys);
-                self.reply(reply);
+            Request::Stickers { keys, shipped } => {
+                self.reply(menu_data::stickers_reply(self.content, &keys, shipped));
             }
             Request::SoundDevices => {
                 // Listing the devices asks every audio system, which can take a moment: off the event loop.
@@ -721,7 +720,7 @@ impl App<'_, '_> {
         use openosaka_import::modpack::{self, RelativeOrder};
         use openosaka_menu::host::Relative;
 
-        let (content, mods) = (self.content_dir.clone(), self.startup_settings.mods_dir());
+        let (content, mods) = (self.content.content_dir().to_path_buf(), self.startup_settings.mods_dir());
         let replies = match request {
             ModsRequest::List => menu_data::mods_replies(&content, &mods, &self.settings.mod_options),
             ModsRequest::SetOption(name, word) => {

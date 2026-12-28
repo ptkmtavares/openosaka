@@ -96,7 +96,8 @@ closes.
 **Lock position** is on.
 
 How the menu looks is set by the [`[interface]`](Settings.md#interface) keys: colours (`interface.menu_theme`),
-motion (`interface.menu_motion`), the darkening of the room (`interface.menu_dim`), text size and the key hints.
+motion (`interface.menu_motion`), the darkening of the room (`interface.menu_dim`), text size, the key hints and the
+item stickers (`interface.item_stickers`).
 
 Menu sounds follow the game's volume and mute settings. Changing tab, section or filter, and row each have their own
 sound, from the fullest for a tab to the lightest for a row. Sliders give feedback as their value changes during a drag,

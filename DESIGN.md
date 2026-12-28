@@ -681,6 +681,7 @@ it, straighten its letters, swap 大 for another character or add a glow.
 | `@assets/brand/icons/favicon.ico` | Browser tabs |
 | `@assets/brand/splash/splash-openosaka.png` | The emblem of the startup window, shown at half its pixel size |
 | `@assets/brand/banner-light.png`, `@assets/brand/banner-dark.png` | The horizontal logo in place, with item stickers |
+| `@assets/brand/stickers/` | The item stickers of the menu, one file for each item key, 128 pixels a side |
 
 Never rebuild a mark from pixels or let a model redraw it. If no published file fits, ask in an issue for an export.
 

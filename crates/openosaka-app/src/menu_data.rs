@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use openosaka_config::{Settings, presets};
+use openosaka_content::ContentStore;
 #[cfg(feature = "debug")]
 use openosaka_menu::host::{Build, Platform, Playing, Snapshot};
 use openosaka_menu::host::{CatalogueItem, ItemClass, Owned, PresetRow, Reply, SaveCondition, SaveRow};
@@ -13,33 +14,41 @@ use openosaka_runtime::saves::{Condition, OwnedItems, SaveInfo, Saves};
 use openosaka_sim::Tables;
 use openosaka_sim::items::ItemKind;
 
-/// The pictures of the items `keys` that the content (the base and the mods applied) holds as `ui/sticker_<key>`. An
-/// item with no picture, or one that does not decode, is left out and the menu keeps its class sticker.
-pub(crate) fn stickers_reply(content: &Path, mods: &Path, keys: &[String]) -> Reply {
+/// The pictures of the items `keys`: the one `content` (the base and the mods applied) holds as `ui/sticker_<key>`, else,
+/// when `shipped`, the one OpenOsaka ships. An item with no picture, or one that does not decode, is left out and the menu
+/// keeps its class sticker. The menu asks as items scroll into view, so the caller passes the content it has open.
+pub(crate) fn stickers_reply(content: &ContentStore, keys: &[String], shipped: bool) -> Reply {
     use openosaka_menu::host::{STICKER_IMAGE_PREFIX, StickerImage};
 
-    let store = match openosaka_content::ContentStore::open_with_mods(content, mods) {
-        Ok(store) => store,
-        Err(error) => {
-            openosaka_runtime::warning!("window", "the item pictures could not be read: {error}");
-            return Reply::Stickers(Vec::new());
-        }
-    };
-    let images = keys.iter().filter_map(|key| {
+    let of_content = |key: &str| {
         let name = format!("{STICKER_IMAGE_PREFIX}{key}");
-        store.origin(&name)?;
-        match store.load_ui_image(&name) {
+        content.origin(&name)?;
+        match content.load_ui_image(&name) {
             Ok(texture) => {
                 let rgba = texture.mips.into_iter().next()?;
-                Some(StickerImage { key: key.clone(), size: [texture.width as usize, texture.height as usize], rgba })
+                Some(StickerImage {
+                    key: key.to_owned(),
+                    size: [texture.width as usize, texture.height as usize],
+                    rgba,
+                })
             }
             Err(error) => {
                 openosaka_runtime::warning!("window", "the picture `{name}` does not read: {error}");
                 None
             }
         }
-    });
-    Reply::Stickers(images.collect())
+    };
+    let of_openosaka = |key: &str| {
+        crate::stickers::shipped(key).unwrap_or_else(|error| {
+            openosaka_runtime::warning!("window", "the shipped picture of `{key}` does not read: {error}");
+            None
+        })
+    };
+    Reply::Stickers(
+        keys.iter()
+            .filter_map(|key| of_content(key).or_else(|| shipped.then(|| of_openosaka(key)).flatten()))
+            .collect(),
+    )
 }
 
 /// Every save of `saves`, as the menu shows it. A directory that cannot be read gives an empty list and the reason.

@@ -22,7 +22,7 @@ Ask before implementing when the answer changes what a player sees or hears, the
 ## Boundaries
 
 - English for code, identifiers, comments, logs, CLI/help/error text, commit messages and published files; talk to the user in their language.
-- Published: `.agents/`, `.cargo/`, `.config/`, `.github/`, `crates/`, `docs/`, `assets/brand/` README images, desktop icons and the shipped splash, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitattributes`, `.gitignore`, `LICENSE`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `ARCHITECTURE.md`, `DESIGN.md`, `GLOSSARY.md`.
+- Published: `.agents/`, `.cargo/`, `.config/`, `.github/`, `crates/`, `docs/`, `assets/brand/` README images, desktop icons, the shipped splash and the menu's item stickers, `book.toml`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.gitattributes`, `.gitignore`, `LICENSE`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `ARCHITECTURE.md`, `DESIGN.md`, `GLOSSARY.md`.
 - Local-only (may not exist on GitHub): `knowledge/`, `reverse/`, `reference/`, `original/`, `tools/`, `vendor/`, `dist/`, `TODO.md`, `.omp/`, `.superpowers/`, `.runtime/`. Code, tests, builds, CI and published docs never depend on them; CI runs Cargo directly. Notes, specs and reviews go to `knowledge/`.
 - `docs/` is the mdBook user documentation only (`docs/play/`, `docs/modding/`, published to GitHub Pages): link pages by their `.md` name and list every new page in `docs/SUMMARY.md`.
 - When local reverse-engineering trees exist, `.omp/RULES.md` is normative for reverse-engineering and evidence.

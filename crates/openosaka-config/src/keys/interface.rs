@@ -61,4 +61,12 @@ pub(super) static KEYS: &[Key] = &[
         |s| s.interface.key_hints
     )
     .frontend(Group::Menu),
+    bool_key!(
+        "interface.item_stickers",
+        Scope::Window,
+        "true",
+        "Show a picture of each shop item in the in-game menu; off shows the symbol of its class. A mod's picture always shows.",
+        |s| s.interface.item_stickers
+    )
+    .frontend(Group::Menu),
 ];

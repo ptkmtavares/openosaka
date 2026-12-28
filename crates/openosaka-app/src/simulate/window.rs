@@ -225,7 +225,6 @@ pub(in crate::simulate) fn windowed<'s>(
             startup_settings: settings.clone(),
             persistence: options.persistence.clone(),
             proxy: app_proxy,
-            content_dir: options.content.clone(),
             splash: Splash {
                 active: splash.map(|image| {
                     StartupSplash::new(image, began + Duration::from_millis(settings.window.startup_hud_ms.into()))
@@ -341,8 +340,6 @@ pub(super) struct App<'w, 's> {
     pub(super) persistence: Option<Persistence>,
     /// Wakes the event loop for a settings file the menu started to watch.
     proxy: EventLoopProxy<Event>,
-    /// The imported content directory, which the mod list and the item pictures read.
-    pub(super) content_dir: PathBuf,
     pub(super) splash: Splash,
     pub(super) cursor: Cursor,
     /// The settings document the menu edits and the overrides that stay on top of it.
@@ -356,7 +353,7 @@ pub(super) struct App<'w, 's> {
     retry_clip: Option<openosaka_config::reload::Change>,
     /// The content directory and the mods directory: the settings file may not live in or alias either.
     pub(super) protected: Vec<PathBuf>,
-    /// The imported content (cursors, clip masks).
+    /// The imported content with the mods applied (cursors, clip masks, item pictures).
     pub(super) content: &'s openosaka_content::ContentStore,
     /// A pending Initialize was applied at startup; the key is cleared once the first frame presented.
     pub(super) clear_initialize: bool,

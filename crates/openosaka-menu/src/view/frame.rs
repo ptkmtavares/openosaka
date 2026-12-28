@@ -158,7 +158,7 @@ impl FrameView {
         if self.halftone.is_none() {
             self.halftone = Some(Halftone::new(egui));
         }
-        self.stickers.sync(egui, &state.stickers);
+        self.stickers.sync(egui, state);
         let panel = layout::panel(area.size()).translate(area.min.to_vec2() + vec2(offset, 0.0));
         // The side a bubble took fits the window it opened in.
         if self.panel.is_some_and(|last| last.size() != panel.size())

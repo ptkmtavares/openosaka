@@ -112,4 +112,16 @@ pub(super) static ENTRIES: &[Entry] = &[
         avail: None,
         confirm: None,
     },
+    Entry {
+        key: "interface.item_stickers",
+        group: Group::Interface,
+        section: Some("This menu"),
+        label: "Item stickers",
+        about: "A picture of each item on the shelf and on the saves. Off shows the symbol of its class. A picture that a mod brings always shows.",
+        options: &[],
+        basics: false,
+        needs: None,
+        avail: None,
+        confirm: None,
+    },
 ];

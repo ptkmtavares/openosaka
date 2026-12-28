@@ -283,6 +283,7 @@ How the OpenOsaka in-game menu looks. The wallpaper has no menu and ignores thes
 | `interface.menu_dim` | window | `35` | How much the room darkens behind the menu, `0` to `60` percent. |
 | `interface.text_size` | window | `100` | Text size of the menu, `55` to `130` percent. |
 | `interface.key_hints` | window | `true` | Show the key hints at the foot of the menu. |
+| `interface.item_stickers` | window | `true` | Show a picture of each shop item in the menu; `false` shows the symbol of its class. A picture that a mod brings always shows. |
 
 ### `[graphics]`
 

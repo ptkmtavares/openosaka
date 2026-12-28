@@ -51,7 +51,12 @@ pub enum Request {
         suggested: String,
     },
     /// The pictures of these items. Answered with [`Reply::Stickers`], which leaves out an item that has no picture.
-    Stickers(Vec<String>),
+    Stickers {
+        /// The items' keys.
+        keys: Vec<String>,
+        /// Whether an item without a picture of a mod gets the one OpenOsaka ships (`interface.item_stickers`).
+        shipped: bool,
+    },
     /// The graphics cards of this machine. Answered with [`Reply::Gpus`], which may take a moment.
     Gpus,
     /// The screens of this machine. Answered with [`Reply::Screens`].
@@ -230,7 +235,8 @@ pub enum Reply {
     Playing(Playing),
     /// A sentence for the toast that the menu did not ask for.
     Notice(String),
-    /// The pictures that were asked for with [`Request::Stickers`] and exist.
+    /// The pictures that were asked for with [`Request::Stickers`] and exist. The menu keeps no copy of the pixels once
+    /// they are uploaded.
     Stickers(Vec<StickerImage>),
     /// The graphics cards that [`Request::Gpus`] found, each once.
     Gpus(Vec<GpuCard>),

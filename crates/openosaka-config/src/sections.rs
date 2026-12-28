@@ -69,6 +69,8 @@ pub struct InterfaceSettings {
     pub text_size: u8,
     /// `interface.key_hints`: show the key hints at the foot of the menu.
     pub key_hints: bool,
+    /// `interface.item_stickers`: show the pictures of the shop's items that OpenOsaka ships.
+    pub item_stickers: bool,
 }
 
 impl Default for InterfaceSettings {
@@ -79,6 +81,7 @@ impl Default for InterfaceSettings {
             menu_dim: DEFAULT_MENU_DIM_PERCENT,
             text_size: DEFAULT_TEXT_SIZE_PERCENT,
             key_hints: true,
+            item_stickers: true,
         }
     }
 }

@@ -534,8 +534,8 @@ data:extend {
   without one shows its card.
 - An `item_handle` holds a clip of an item's model at its first frame while the shop shows the item. Its name is the
   model, such as `LIGHTSABER`, and `group` is the clip group.
-- The OpenOsaka menu shows an item as a sticker on the shelf and on a save's sticker row: the paper disc of its class
-  until the mod brings `ui/sticker_<item name>.png`, a 128 pixel square image
+- The OpenOsaka menu shows an item as a sticker on the shelf and on a save's sticker row: for an item a mod adds, the
+  paper disc of its class until the mod brings `ui/sticker_<item name>.png`, a 128 pixel square image
   ([Textures-and-UI](Textures-and-UI.md), "Item pictures in the menu").
 - `end_texture` lists the images the ending loads, and `end_material` binds a material of the credits to one of them. A
   material that no `end_material` names keeps the image of its model, and a name that matches no material does nothing.

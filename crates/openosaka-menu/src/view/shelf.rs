@@ -288,9 +288,11 @@ fn tiles<'a>(ui: &mut Ui, ctx: &mut Ctx<'_>, items: impl Iterator<Item = TileIte
         let id = Id::unique(("shelf-hover", key));
         let active = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let hover = cards::sticker_hover(ctx.tweens, id, active, false, ctx.style.reduced_motion, ctx.now);
-        let art = if dormant { class.into() } else { ctx.art(key, class) };
         let (row, column) = (index / columns, index % columns);
         let corner = origin + vec2(column as f32 * (width + GRID_GAP), row as f32 * (tile_height + GRID_GAP));
+        // Only a tile in view asks for its picture: a full shelf is several times what the window shows.
+        let in_view = ui.is_rect_visible(Rect::from_min_size(corner, vec2(width, tile_height.max(TILE_MIN_WIDTH))));
+        let art = if dormant || !in_view { class.into() } else { ctx.art(key, class) };
         let mut cell = ui
             .new_child(UiBuilder::new().id_salt(key).max_rect(Rect::from_min_size(corner, vec2(width, f32::INFINITY))));
         let r = cards::shelf_tile(

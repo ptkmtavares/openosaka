@@ -1055,59 +1055,86 @@ mod tests {
         player.menu.forget_textures();
         let mut redrawn = player.menu.run_idle(area, player.at);
         let whole = redrawn.textures.set.values().flatten().filter(|delta| delta.pos.is_none()).count();
-        assert!(whole >= 2, "the font atlas and the picture are uploaded whole, got {whole}");
+        assert!(whole >= 1, "the font atlas is uploaded whole");
         assert_eq!(player.menu.state.tab, tab);
         redrawn.textures.clear();
     }
 
-    fn sticker_requests(menu: &mut Menu) -> Vec<Vec<String>> {
+    /// The pictures asked for since the last call, as `(keys, shipped)`.
+    fn sticker_requests(menu: &mut Menu) -> Vec<(Vec<String>, bool)> {
         menu.take_requests()
             .filter_map(|request| match request {
-                Request::Stickers(keys) => Some(keys),
+                Request::Stickers { keys, shipped } => Some((keys, shipped)),
                 _ => None,
             })
             .collect()
     }
 
-    #[test]
-    fn the_shelf_asks_once_for_the_pictures_it_draws_and_not_again_for_one_that_does_not_exist() {
+    /// A menu on the shelf of a save that owns the items `keys`.
+    fn shelf_of(keys: &[String]) -> Player {
         let mut player = Player::new();
         let mut shown = snapshot();
-        shown.catalogue = ["akazukinCap", "bodyBlade", "chair"]
+        shown.catalogue = keys
+            .iter()
             .map(|key| host::CatalogueItem {
                 label: None,
-                key: key.into(),
+                key: key.clone(),
                 class: host::ItemClass::Accessory,
                 price: 100,
             })
-            .to_vec();
+            .collect();
         shown.playing = Some(host::Playing {
             balance: 0,
             completion: 0.0,
             cleared: false,
             day_seconds: 0.0,
-            owned: host::Owned {
-                items: shown.catalogue.iter().map(|item| item.key.clone()).collect(),
-                kept: Vec::new(),
-            },
+            owned: host::Owned { items: keys.to_vec(), kept: Vec::new() },
         });
         player.menu.open(shown);
         player.menu.goto(Page::Shelf);
         player.frames(Vec::new());
         player.frames(Vec::new());
-        assert_eq!(
-            sticker_requests(&mut player.menu),
-            [["akazukinCap", "bodyBlade", "chair"].map(String::from).to_vec()]
-        );
+        player
+    }
+
+    fn picture(key: &str) -> host::StickerImage {
+        host::StickerImage { key: key.into(), size: [1, 1], rgba: vec![255; 4] }
+    }
+
+    #[test]
+    fn a_long_shelf_asks_only_for_the_pictures_in_view() {
+        let keys: Vec<String> = (0..90).map(|index| format!("item{index:02}")).collect();
+        let mut player = shelf_of(&keys);
+        let asked: Vec<String> = sticker_requests(&mut player.menu).into_iter().flat_map(|(asked, _)| asked).collect();
+        assert!(asked.contains(&keys[0]) && !asked.contains(&keys[89]), "{asked:?}");
+        assert!(asked.len() < keys.len() / 2, "{} of {}", asked.len(), keys.len());
+    }
+
+    #[test]
+    fn turning_the_shipped_pictures_off_or_on_asks_for_every_picture_again() {
+        let keys = ["akazukinCap", "bodyBlade"].map(String::from);
+        let mut player = shelf_of(&keys);
+        assert_eq!(sticker_requests(&mut player.menu), [(keys.to_vec(), true)]);
+        player.menu.reply(Reply::Stickers(vec![picture("akazukinCap"), picture("bodyBlade")]));
+        player.frames(Vec::new());
+        for shipped in [false, true] {
+            player.menu.state.values.insert("interface.item_stickers", Some(shipped.into()));
+            player.frames(Vec::new());
+            assert_eq!(sticker_requests(&mut player.menu), [(keys.to_vec(), shipped)]);
+        }
+    }
+
+    #[test]
+    fn the_shelf_asks_once_for_the_pictures_it_draws_and_not_again_for_one_that_does_not_exist() {
+        let keys = ["akazukinCap", "bodyBlade", "chair"].map(String::from);
+        let mut player = shelf_of(&keys);
+        assert_eq!(sticker_requests(&mut player.menu), [(keys.to_vec(), true)]);
 
         // Two of the three have a picture; the third never comes and is not asked for again.
-        let picture = |key: &str| host::StickerImage { key: key.into(), size: [1, 1], rgba: vec![255; 4] };
         player.menu.reply(Reply::Stickers(vec![picture("akazukinCap"), picture("bodyBlade")]));
         player.frames(Vec::new());
         player.frames(Vec::new());
         assert!(sticker_requests(&mut player.menu).is_empty(), "every item is known now, with or without a picture");
-        assert!(player.menu.state.stickers["akazukinCap"].is_some());
-        assert!(player.menu.state.stickers["chair"].is_none());
     }
 
     #[test]

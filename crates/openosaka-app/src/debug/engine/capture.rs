@@ -2,6 +2,7 @@
 use std::time::{Duration, Instant};
 
 use openosaka_config::Settings;
+use openosaka_content::ContentStore;
 use openosaka_menu::host::{ModsRequest, PresetsRequest, Request, SavesRequest};
 use openosaka_menu::{Area, Menu, Page, PointerEvent, TextRun, WidgetInfo};
 use openosaka_render::{
@@ -376,7 +377,10 @@ impl<'s> Capture<'s> {
                         menu_data::mods_replies(&content, &mods, &self.settings.mod_options)
                     }
                     Request::Presets(PresetsRequest::List) => menu_data::presets_replies(&presets),
-                    Request::Stickers(keys) => vec![menu_data::stickers_reply(&content, &mods, &keys)],
+                    Request::Stickers { keys, shipped } => {
+                        let store = ContentStore::open_with_mods(&content, &mods).map_err(|error| error.to_string())?;
+                        vec![menu_data::stickers_reply(&store, &keys, shipped)]
+                    }
                     Request::Gpus => vec![menu_data::gpus_reply(self.settings.graphics.backend)],
                     Request::Screens => vec![openosaka_menu::host::Reply::Screens(Vec::new())],
                     Request::SoundDevices => vec![menu_data::sound_devices_reply()],

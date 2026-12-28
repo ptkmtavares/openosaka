@@ -61,6 +61,8 @@ mod save_cmd;
 #[cfg(feature = "window")]
 mod shape;
 mod simulate;
+#[cfg(feature = "window")]
+mod stickers;
 #[cfg(feature = "wizard")]
 mod wizard;
 #[cfg(all(windows, any(feature = "window", feature = "wizard")))]

@@ -700,7 +700,7 @@ const STAT_HEIGHT: f32 = 62.0;
 /// Space below the cards and below the sticker row. Source: the menu design.
 const STAT_MARGIN: f32 = 10.0;
 
-/// The key of the item that is Osaka's new television, whose picture a mod may bring. Source: receiver `ending`.
+/// The key of the item that is Osaka's new television. Source: receiver `ending`.
 const NEW_TELEVISION: &str = "ending";
 /// Largest side of the television stuck on the Completion card.
 const PRIZE_SIDE: f32 = 48.0;

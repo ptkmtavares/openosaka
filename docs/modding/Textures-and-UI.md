@@ -87,10 +87,11 @@ unchanged.
 
 ## Item pictures in the menu: `ui/sticker_<key>`
 
-The OpenOsaka menu prints a sticker for every item a save owns, on the sticker row of a save and on the item shelf. An
-item has no picture of its own in the base content, so the menu draws a paper disc with the icon of its class
-(clothes, accessory or room). A mod gives an item a picture with the UI image `ui/sticker_<key>`, where `<key>` is the
-item's key in the game's catalogue (`clothCheerLeader`, `senpuki`):
+The OpenOsaka menu prints a sticker for every item a save owns, on the sticker row of a save and on the item shelf.
+OpenOsaka ships a picture for each item of the game. An item that a mod adds has none, so the menu draws a paper disc
+with the icon of its class (clothes, accessory or room). A mod gives an item a picture with the UI image
+`ui/sticker_<key>`, where `<key>` is the item's key in the game's catalogue (`clothCheerLeader`, `senpuki`). It takes the
+place of the shipped one, also when `interface.item_stickers` is off:
 
 ```text
 my-items/
@@ -104,10 +105,10 @@ my-items/
 - `mod build` stores it lossless, as any `ui/` image. The picture is read when the menu first needs it and released when
   the menu closes.
 - `ui/sticker_ending` is the picture of Osaka's new television, which the menu sticks on the Completion card of a save
-  whose game was finished. Without it the menu draws a television on the paper disc.
+  whose game was finished.
 - An item without a picture keeps its class sticker, and so does an item the save keeps for a mod that is not applied.
   A mod that is turned off, stale or left out gives no pictures. The key is the item's, so a mod can give a picture to
-  an item it adds as well as to one of the base content.
+  an item it adds as well as to one of the game.
 - The base game and the other windows read nothing of this: it only changes the menu.
 
 ## Using a new texture on a material

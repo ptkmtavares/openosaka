@@ -28,7 +28,6 @@ use egui::Id;
 use openosaka_config::SaveName;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 /// The active page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -385,8 +384,10 @@ pub(crate) struct State {
     pub(crate) save_items: HashMap<SaveName, Vec<String>>,
     /// Saves whose items could not be read: the icons do not wait for them.
     owned_failed: std::collections::HashSet<SaveName>,
-    /// The pictures of items: asked for once each, `None` for an item that has none.
-    pub(crate) stickers: HashMap<String, Option<Arc<StickerImage>>>,
+    /// The items whose pictures were asked for: each is asked for once, also one that has none.
+    pub(crate) stickers_asked: std::collections::HashSet<String>,
+    /// The pictures that arrived and wait for the next frame, which uploads them and drops the pixels.
+    pub(crate) sticker_images: Vec<StickerImage>,
     /// The graphics cards of this machine: `None` until the host answers.
     pub(crate) gpus: Option<Vec<crate::host::GpuCard>>,
     /// The cards were asked for.
@@ -474,7 +475,8 @@ impl State {
             mod_filter: ModFilter::All,
             save_items: HashMap::new(),
             owned_failed: std::collections::HashSet::new(),
-            stickers: HashMap::new(),
+            stickers_asked: std::collections::HashSet::new(),
+            sticker_images: Vec::new(),
             gpus: None,
             gpus_asked: false,
             sound_devices: None,
@@ -557,6 +559,15 @@ impl State {
         let input: Vec<icons::SaveItems<'_>> =
             items.iter().map(|(name, items)| icons::SaveItems { name, items }).collect();
         self.save_items = icons::assign(&input);
+    }
+
+    /// `interface.item_stickers`: whether an item without a picture of a mod shows the one OpenOsaka ships.
+    pub(crate) fn shipped_stickers(&self) -> bool {
+        self.values
+            .get("interface.item_stickers")
+            .and_then(Option::as_ref)
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(true)
     }
 
     /// Whether the screens of this machine are still to be asked for.
@@ -668,11 +679,7 @@ impl State {
             Reply::Gpus(cards) => self.gpus = Some(cards),
             Reply::SoundDevices(devices) => self.sound_devices = Some(devices),
             Reply::Screens(screens) => self.screens = Some(screens),
-            Reply::Stickers(images) => {
-                for image in images {
-                    self.stickers.insert(image.key.clone(), Some(Arc::new(image)));
-                }
-            }
+            Reply::Stickers(images) => self.sticker_images.extend(images),
             Reply::Owned(name, Ok(owned)) => {
                 // What the game holds at the pause is newer than what the file holds for the save that plays.
                 let playing_known = self.playing.is_some() && self.snapshot.as_ref().is_some_and(|s| s.save == name);
@@ -841,15 +848,13 @@ fn reduce_inner(state: &mut State, action: Action, out: &mut Vec<Request>) {
         Action::NeedStickers(keys) => {
             let wanted: Vec<String> = keys
                 .into_iter()
-                .filter(|key| !state.stickers.contains_key(key))
+                .filter(|key| !state.stickers_asked.contains(key))
                 .collect::<std::collections::BTreeSet<_>>()
                 .into_iter()
                 .collect();
             if !wanted.is_empty() {
-                for key in &wanted {
-                    state.stickers.insert(key.clone(), None);
-                }
-                out.push(Request::Stickers(wanted));
+                state.stickers_asked.extend(wanted.iter().cloned());
+                out.push(Request::Stickers { keys: wanted, shipped: state.shipped_stickers() });
             }
         }
         Action::NeedScreens => {
