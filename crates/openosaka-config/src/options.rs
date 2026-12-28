@@ -1,7 +1,7 @@
 //! The enums every frontend shares: frame pacing, UI scale, the startup presentation options, window placement, the
 //! renderer backend, how the canvas fits a surface and which frontend runs.
 
-use crate::defaults::LOGICAL_VIEWPORT_HEIGHT;
+use crate::defaults::{LOGICAL_CLIP_VIEWPORT_HEIGHT, LOGICAL_VIEWPORT_HEIGHT};
 
 /// Pacing modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,8 +25,9 @@ pub enum CameraSensitivity {
 /// How the 2D interface (shop, ending credits, menu) is laid out on the canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiScale {
-    /// Logical UI viewport of height 480 with the canvas aspect: the same panel/TV physical size at every
-    /// `WindowConfig` for the same canvas height (a deliberate modern-presentation choice; the 3D viewport and camera are untouched).
+    /// Logical UI viewport of height 480 (800 for a clipped window) with the canvas aspect: the same panel/TV physical size
+    /// at every `WindowConfig` for the same canvas height (a deliberate modern-presentation choice; the 3D viewport and
+    /// camera are untouched).
     Proportional,
     /// The original: the UI is laid out in the actual canvas pixels (`tsu_han.cfg` WindowConfig sizes).
     Original,
@@ -62,12 +63,16 @@ impl VisualOptions {
 
     /// Logical viewport the 2D interface (shop roots/overlay/clicks, ending credits, menu) is laid out in for an
     /// actual `canvas`. `Original`: the canvas itself. `Proportional`: height 480 and the canvas aspect, rounded
-    /// (640x480 and 800x600 -> 640x480, 1280x1024 -> 600x480). Simulation window size, 3D projection and camera
-    /// always use the real canvas. A pointer maps canvas -> UI by `ui / canvas` of the fractional canvas coordinate.
+    /// (640x480 and 800x600 -> 640x480, 1280x1024 -> 600x480), or 800x800 for a square canvas, which only a clipped
+    /// window has. Simulation window size, 3D projection and camera always use the real canvas. A pointer maps canvas -> UI
+    /// by `ui / canvas` of the fractional canvas coordinate.
     pub const fn ui_viewport(&self, canvas: (u32, u32)) -> (u32, u32) {
         match self.ui_scale {
             UiScale::Original => canvas,
             UiScale::Proportional if canvas.1 == 0 => canvas,
+            UiScale::Proportional if canvas.0 == canvas.1 => {
+                (LOGICAL_CLIP_VIEWPORT_HEIGHT, LOGICAL_CLIP_VIEWPORT_HEIGHT)
+            }
             UiScale::Proportional => {
                 let width = (canvas.0 as u64 * LOGICAL_VIEWPORT_HEIGHT as u64 + canvas.1 as u64 / 2) / canvas.1 as u64;
                 (if width > u32::MAX as u64 { u32::MAX } else { width as u32 }, LOGICAL_VIEWPORT_HEIGHT)

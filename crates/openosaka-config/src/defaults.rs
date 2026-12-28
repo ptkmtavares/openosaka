@@ -26,6 +26,9 @@ pub(crate) const RESOLUTION_MEDIUM: u8 = 1;
 pub(crate) const RESOLUTION_BIG: u8 = 2;
 /// Height of the logical 2D viewport for `ui_scale=proportional`.
 pub const LOGICAL_VIEWPORT_HEIGHT: u32 = 480;
+/// [`LOGICAL_VIEWPORT_HEIGHT`] of the square `Window&Clip` canvases: the middle one, whose TV place the original made for
+/// the speech-bubble mask. There the TV takes two fifths of the width and leaves most of the room in view.
+pub(crate) const LOGICAL_CLIP_VIEWPORT_HEIGHT: u32 = 800;
 /// Thousandths in `1.0`: speeds, render scales and mip biases are stored in them, so `1000` is the original rate.
 pub const MILLI: u32 = 1000;
 /// Shipped `controls.exit_key`: the window closes, saving, on Escape.

@@ -659,7 +659,7 @@ pub(crate) const KINDS: &[Kind] = &[
                 Shape::CatalogTexture,
                 false,
                 "The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own \
-                 size on a canvas 480 pixels high, its bottom edge above her head.",
+                 size on a canvas 480 pixels high (800 in a clipped window), its bottom edge above her head.",
             ),
             field(
                 "lines",

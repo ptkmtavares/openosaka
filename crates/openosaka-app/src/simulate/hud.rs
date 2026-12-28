@@ -486,7 +486,7 @@ impl App<'_, '_> {
     }
 
     /// The panel's UI viewport and model-unit scale. The original lays it out by canvas width (`0042a8b0`);
-    /// the proportional UI keeps the 480-high reference, so the scale is its height over 480.
+    /// the proportional UI fits the panel to the 480-high reference, so the scale is its height over 480.
     pub(super) fn layout(&self) -> Layout {
         let scale = match self.visual.ui_scale {
             UiScale::Original => menu_source_scale(self.catalog, self.ui_viewport),

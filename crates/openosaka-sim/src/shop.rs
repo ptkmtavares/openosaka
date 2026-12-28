@@ -17,6 +17,8 @@ const TV_SKEW: f32 = 0.2625;
 const DIAL_TENTH: f32 = 0.1;
 /// Root units per client pixel: the original stores one 100-unit step per pixel.
 const PIXEL_TO_UNIT: f32 = 100.0;
+/// [`PIXEL_TO_UNIT`] for the integer edges of the click region.
+const UNITS_PER_PIXEL: i64 = 100;
 /// Half of the 640x480 reference client viewport (320x240); the TV open root is placed around it.
 const REFERENCE_CENTER_X: f32 = 320.0;
 const REFERENCE_CENTER_Y: f32 = 240.0;
@@ -24,6 +26,11 @@ const REFERENCE_CENTER_Y: f32 = 240.0;
 const OPEN_ROOT_INSET: f32 = 68.0;
 /// Root-unit offset added after the Y placement in `open_root`.
 const OPEN_ROOT_Y_OFFSET: f32 = 50.0;
+/// Open TV roots of the square `Window&Clip` canvases, in root units before `OPEN_ROOT_Y_OFFSET`: they keep the whole TV
+/// and the money box inside the speech-bubble mask, whose corners are cut away. Every entry is a whole number of pixels.
+/// Source: the table `4e55e8`, read by `004259a6..004259b4` at the `WindowConfig` index when `0045a550` (`WindowMode` 0)
+/// is true.
+const CLIP_ROOTS: [(u32, [i16; 2]); 3] = [(640, [15_000, 0]), (800, [2_400, -1_200]), (1200, [0, 5_000])];
 /// Size of the TV's click region in client pixels: the source bounds `-32000 <= X < 0`, `0 <= Y < 24000` in root units at
 /// 100 units per pixel.
 const REGION_WIDTH: i64 = 320;
@@ -46,11 +53,19 @@ const TV_CHAIN_TRANSLATION: [f32; 3] = [-16000.0, 11919.094, 10000.0];
 const TV_CHAIN: [[f32; 9]; 1] =
     [[TV_CHAIN_TRANSLATION[0], TV_CHAIN_TRANSLATION[1], TV_CHAIN_TRANSLATION[2], 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
 
+/// The entry of [`CLIP_ROOTS`] for a `Window&Clip` viewport, `None` for the rectangular ones.
+fn clip_root((width, height): (u32, u32)) -> Option<[i16; 2]> {
+    CLIP_ROOTS.iter().find(|&&(side, _)| (side, side) == (width, height)).map(|&(_, root)| root)
+}
+
 /// TV root translation `[S+64]+0x5c` / `+0x74` written by the open routine `004259c1`, in HGM units, for a
-/// client viewport: the `0.2625f` skew, one 100-unit step per pixel. Evaluated in f32 per operation, as
-/// the original stores it: (1600, -1550) at 640x480 and (-4300, 2350) at 800x600. This is the root of the
-/// open frame only; the first shop pass replaces it (`tv_root`).
+/// client viewport: the table entry of a clipped one, else the `0.2625f` skew, one 100-unit step per pixel. Evaluated in
+/// f32 per operation, as the original stores it: (1600, -1550) at 640x480 and (-4300, 2350) at 800x600. This is the root
+/// of the open frame only; the first shop pass replaces it (`tv_root`).
 pub fn open_root(viewport: (u32, u32)) -> [f32; 2] {
+    if let Some([x, y]) = clip_root(viewport) {
+        return [f32::from(x), f32::from(y) + OPEN_ROOT_Y_OFFSET];
+    }
     let half_width = (viewport.0 / 2) as f32;
     let half_height = (viewport.1 / 2) as f32;
     let skew = TV_SKEW * (viewport.0 as f32) / 2.0;
@@ -365,7 +380,7 @@ impl<'a> Shop<'a> {
     }
 
     /// `426860` with `004267e0`/`00426820`: whether the client pixel `click` is inside the TV's region at `viewport`: 320x240
-    /// pixels from the skew of `open_root`, exact in integers. The replay of 546 recorded hit calls at 800x600 agrees
+    /// pixels where `open_root` puts the TV, exact in integers. The replay of 546 recorded hit calls at 800x600 agrees
     /// everywhere but the pixel on the right edge, which the last bit of the original's reciprocal estimate decided.
     pub fn hit_test(click: (i32, i32), viewport: (u32, u32)) -> bool {
         TvRegion::of(viewport).contains(click)
@@ -396,10 +411,10 @@ impl<'a> Shop<'a> {
 
 /// The click region of the TV in client pixels, exact: `x` in `[left, left + 320)` and `y` in `(top, top + 240]` (the
 /// source's Y runs up, so its half-open interval is closed at the bottom). The left edge is the `0.2625 w / 2` skew less the
-/// inset of `open_root` (the half viewport cancels), the top edge is half a pixel higher (`OPEN_ROOT_Y_OFFSET`). The edges
-/// are derived from the viewport in integers, not from the `f32` root: an edge on a pixel boundary (every width that is a
-/// multiple of 160) is decided by the same rule on every CPU, where the last bit of the root decided it before. The region
-/// does not depend on the height.
+/// inset of `open_root` (the half viewport cancels, so the height does not matter), or the place [`CLIP_ROOTS`] gives a
+/// clipped viewport. The top edge is half a pixel higher (`OPEN_ROOT_Y_OFFSET`). The edges are derived from the viewport in
+/// integers, not from the `f32` root: an edge on a pixel boundary (every width that is a multiple of 160) is decided by the
+/// same rule on every CPU.
 #[derive(Clone, Copy)]
 struct TvRegion {
     /// Left edge and top edge, in `EDGE_STEPS` of a pixel.
@@ -409,8 +424,20 @@ struct TvRegion {
 
 impl TvRegion {
     fn of(viewport: (u32, u32)) -> Self {
-        let edge = SKEW_STEPS_PER_PIXEL * i64::from(viewport.0) - INSET_STEPS;
-        Self { left: edge, top: edge - HALF_PIXEL_STEPS }
+        let (left, top) = match clip_root(viewport) {
+            Some([x, y]) => {
+                let pixels = |units: i16| i64::from(units) / UNITS_PER_PIXEL;
+                (
+                    (i64::from(viewport.0 / 2) + pixels(x) - REGION_WIDTH) * EDGE_STEPS,
+                    (i64::from(viewport.1 / 2) - pixels(y) - REGION_HEIGHT) * EDGE_STEPS,
+                )
+            }
+            None => {
+                let edge = SKEW_STEPS_PER_PIXEL * i64::from(viewport.0) - INSET_STEPS;
+                (edge, edge)
+            }
+        };
+        Self { left, top: top - HALF_PIXEL_STEPS }
     }
 
     fn contains(self, (x, y): (i32, i32)) -> bool {
@@ -450,7 +477,7 @@ mod tests {
 
     #[test]
     fn centre_click_hits_for_every_canvas() {
-        for viewport in [(640, 480), (800, 600), (1280, 1024), (600, 480)] {
+        for viewport in [(640, 480), (800, 600), (1280, 1024), (600, 480), (640, 640), (800, 800), (1200, 1200)] {
             assert!(Shop::hit_test(Shop::centre_click(viewport), viewport), "{viewport:?}");
         }
     }

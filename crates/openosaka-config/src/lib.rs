@@ -406,7 +406,8 @@ mod tests {
     }
 
     /// The proportional UI viewport is 480 high at the canvas aspect, so every `WindowConfig` canvas of the same
-    /// height scales the UI by the same physical factor; `original` and the source fixtures keep the canvas.
+    /// height scales the UI by the same physical factor; a clipped window's is the middle clipped canvas, which has a TV
+    /// place of its own; `original` and the source fixtures keep the canvas.
     #[test]
     fn proportional_ui_viewport_normalizes_height_and_original_keeps_the_canvas() {
         let proportional = VisualOptions::default();
@@ -415,10 +416,14 @@ mod tests {
             [(640, 480), (800, 600), (1280, 1024)].map(|canvas| proportional.ui_viewport(canvas)),
             [(640, 480), (640, 480), (600, 480)],
         );
+        for side in [640, 800, 1200] {
+            assert_eq!(proportional.ui_viewport((side, side)), (800, 800), "clipped {side}");
+        }
         assert_eq!(proportional.ui_viewport((640, 0)), (640, 0));
         assert_eq!(proportional.ui_viewport((u32::MAX, 1)), (u32::MAX, 480));
         let original = VisualOptions::original();
         assert_eq!(original.ui_viewport((1280, 1024)), (1280, 1024));
+        assert_eq!(original.ui_viewport((800, 800)), (800, 800));
         assert_eq!(parsed("[display]\nui_scale = \"original\"\n").visual.ui_scale, UiScale::Original);
         assert!(parse("[display]\nui_scale = \"huge\"\n", base()).is_err());
     }

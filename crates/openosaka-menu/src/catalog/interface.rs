@@ -8,7 +8,7 @@ pub(super) static ENTRIES: &[Entry] = &[
         group: Group::Interface,
         section: Some("Game panels"),
         label: "Interface size",
-        about: "Proportional lays the interface out 480 high at any window size. Original uses canvas pixels.",
+        about: "Proportional lays the interface out 480 high at any window size, or 800 high with Clip. Original uses canvas pixels.",
         options: &[
             Opt { value: "proportional", label: "Follows the window", detail: None },
             Opt { value: "original", label: "Original pixels", detail: None },

@@ -650,8 +650,8 @@ data:extend { { type = "speech", name = "tako:drawn", texture = "TAKO_YUM" } }
 
 - The image is `textures/TAKO_YUM.png`, with transparency around the balloon. Draw the words and the balloon's shape
   into it; the game adds neither.
-- It is drawn at its own size on a canvas 480 pixels high, and grows with the window. Point a tail at the middle of its
-  bottom edge. A large image can cover her face: about 100 to 200 pixels wide reads well.
+- It is drawn at its own size on a canvas 480 pixels high (800 with `window.clip`), and grows with the window. Point a
+  tail at the middle of its bottom edge. A large image can cover her face: about 100 to 200 pixels wide reads well.
 
 Both kinds behave the same:
 

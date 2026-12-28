@@ -312,7 +312,7 @@ What she says or thinks: `a.say` shows it over her head for a time, on top of th
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
-| `texture` | catalog name of an image | no | The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size on a canvas 480 pixels high, its bottom edge above her head. |
+| `texture` | catalog name of an image | no | The catalog name of the image, such as `TAKO_YUM` for `textures/TAKO_YUM.png`. It is drawn at its own size on a canvas 480 pixels high (800 in a clipped window), its bottom edge above her head. |
 | `lines` | list of strings | no | 1 to 3 lines of 1 to 40 characters, without control characters, in the game's font: Latin, kana and the common kanji. The balloon takes the size of the text. |
 | `style` | `"say"`, `"think"` | no | The balloon of `lines`: `say`, the default, is a rounded box with a tail, `think` a cloud with small circles. |
 
