@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question
+    url: https://github.com/ptkmtavares/openosaka/discussions/categories/q-a
+    about: Ask how something works or how to set it up.
+  - name: Idea
+    url: https://github.com/ptkmtavares/openosaka/discussions/categories/ideas
+    about: Suggest something for the game, the wallpaper or mods.

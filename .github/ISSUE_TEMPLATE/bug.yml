@@ -1,0 +1,53 @@
+name: Bug report
+description: Something looks wrong, does not work or closes the game
+type: Bug
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only the first field is required. Fill in what you can of the rest and skip what you can't.
+
+        If the game does not start, [Troubleshooting](https://ptkmtavares.github.io/openosaka/play/Troubleshooting.html) may already have the answer.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: Say what you see and what you were doing when it happened. If you have a screenshot or a video, drop it here.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version (optional)
+      description: The number in the name of the file you downloaded.
+      placeholder: 0.1.1
+  - type: dropdown
+    id: system
+    attributes:
+      label: Which download do you use? (optional)
+      options:
+        - Windows (.zip)
+        - Linux (.AppImage)
+        - Linux (.tar.gz)
+        - Built from source
+  - type: input
+    id: desktop
+    attributes:
+      label: System (optional)
+      description: Your Windows version, or your Linux distribution and desktop.
+      placeholder: Windows 11, or Ubuntu with GNOME
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `openosaka doctor` (optional)
+      description: Run it in a terminal, in the folder of the program. On Windows write `openosaka.exe`, and with the AppImage write the name of its file. It lists your graphics card, sound device and mods, and the folders the game uses.
+      render: text
+  - type: upload
+    id: report
+    attributes:
+      label: Session report (optional)
+      description: Run `openosaka report` after the problem and add the zip it names. It helps to replay what happened, and holds your settings, file paths and save progress.
+    validations:
+      required: false
+      accept: ".zip"
