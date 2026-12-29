@@ -109,6 +109,18 @@ pub(super) fn validate_models(
                 .map(|name| format!("textures/{}", name.to_ascii_lowercase())),
         );
         shader_in::check_effects(&spec.name, &model, outputs, store, &mut provided.effects)?;
+        for (material, map) in
+            model.materials.iter().flat_map(|material| material.maps.iter().map(move |map| (material, map)))
+        {
+            if !texture_exists(map) {
+                return Err(reject(format!(
+                    "models/{}: material `{}` has the map `textures/{map}`, which is missing from the mod and all earlier \
+                     layers",
+                    spec.name, material.name
+                )));
+            }
+            provided.textures.insert(format!("textures/{}", map.to_ascii_lowercase()));
+        }
         if key == "osaka" {
             osaka = Some(Osaka::of(&model));
         }
@@ -213,7 +225,7 @@ fn assemble(
     }
     if let Some(logical) = &spec.materials {
         let patches = MaterialPatch::parse(&text(logical)?).map_err(|e| e.to_string())?;
-        for name in patches.iter().filter_map(MaterialPatch::texture_logical) {
+        for name in patches.iter().flat_map(MaterialPatch::textures) {
             require(name)?;
         }
         apply_material_patches(&mut model, &patches).map_err(|e| e.to_string())?;

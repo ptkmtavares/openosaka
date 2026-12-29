@@ -56,6 +56,8 @@ struct FrameConstants {
     // x: how many of `mod_lights` show.
     mod_count: vec4<u32>,
     mod_lights: array<ModLight, __MAX_MOD_LIGHTS__>,
+    // For mods' shaders: the camera in the room; w is 0. Zero when no material has one.
+    eye: vec4<f32>,
     // For mods' shaders: x is their clock in seconds, y the screen effect's fade.
     effect: vec4<f32>,
 }
@@ -253,14 +255,17 @@ struct Skin4Input {
     @location(4) registers: vec4<f32>,
     @location(5) uv: vec2<f32>,
 }
+fn skin4_lighting(input: Skin4Input) -> Lighting {
+    return skin_vertex(input.position, input.normal, input.weights, input.registers, 4u, input.uv);
+}
 @vertex fn vs_skin4(input: Skin4Input) -> VertexOutput {
-    return vertex_lit(skin_vertex(input.position, input.normal, input.weights, input.registers, 4u, input.uv));
+    return vertex_lit(skin4_lighting(input));
 }
 @vertex fn vs_skin4_pixel(input: Skin4Input) -> PixelLitOutput {
-    return pixel_lit(skin_vertex(input.position, input.normal, input.weights, input.registers, 4u, input.uv));
+    return pixel_lit(skin4_lighting(input));
 }
 @vertex fn vs_skin4_lights(input: Skin4Input) -> ModLitOutput {
-    return mod_lit(skin_vertex(input.position, input.normal, input.weights, input.registers, 4u, input.uv));
+    return mod_lit(skin4_lighting(input));
 }
 struct Skin3Input {
     @location(0) position: vec3<f32>,
@@ -366,15 +371,32 @@ struct FlatInput {
     return __SAMPLE_SOURCE__ * input.diffuse;
 }
 
-// What the lights of mods add to the colour of a surface the room's light lights: a half-Lambert towards each light,
-// fading smoothly to nothing at its radius, on the colour of the surface (`texel`, material and vertex colour).
-// Evaluated per pixel: the room's triangles are large.
-fn mod_light(lit_position: vec3<f32>, lit_normal: vec3<f32>, color: vec3<f32>, texel: vec3<f32>) -> vec3<f32> {
+// A direction of the space a draw is lit in, turned to the world.
+fn world_direction(lit: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(dot(draw.lit_to_world[0].xyz, lit), dot(draw.lit_to_world[1].xyz, lit),
+                     dot(draw.lit_to_world[2].xyz, lit));
+}
+
+// The unit normal in the world of a surface at `p`, on the side seen from `to_eye`. It is the shading normal, which is
+// smooth across the triangles: the flat face normal of a curved body changes from one facet to the next, and with it
+// which facets are shadowed, in stair steps. The face normal only picks the side the surface is seen from.
+fn seen_normal(p: vec3<f32>, lit_normal: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
+    let face = cross(dpdx(p), dpdy(p));
+    var facing = select(normalize(to_eye), normalize(face), dot(face, face) > 1e-20);
+    facing = select(facing, -facing, dot(facing, to_eye) < 0.0);
+    let smooth_world = world_direction(lit_normal);
+    if dot(smooth_world, smooth_world) <= 1e-12 { return facing; }
+    let n = normalize(smooth_world);
+    return select(n, -n, dot(n, facing) < 0.0);
+}
+
+// The light of the lights of mods on a surface the room's light lights: a half-Lambert towards each light, fading
+// smoothly to nothing at its radius. Evaluated per pixel: the room's triangles are large.
+fn lamp_light(lit_position: vec3<f32>, lit_normal: vec3<f32>) -> vec3<f32> {
     let lit = vec4<f32>(lit_position, 1.0);
     let position = vec3<f32>(dot(draw.lit_to_world[0], lit), dot(draw.lit_to_world[1], lit),
                              dot(draw.lit_to_world[2], lit));
-    let turned = vec3<f32>(dot(draw.lit_to_world[0].xyz, lit_normal), dot(draw.lit_to_world[1].xyz, lit_normal),
-                           dot(draw.lit_to_world[2].xyz, lit_normal));
+    let turned = world_direction(lit_normal);
     let normal = turned * inverseSqrt(max(dot(turned, turned), 1e-12));
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < frame.mod_count.x; i++) {
@@ -385,8 +407,17 @@ fn mod_light(lit_position: vec3<f32>, lit_normal: vec3<f32>, color: vec3<f32>, t
         let facing = 0.5 + 0.5 * dot(normal, delta * inverseSqrt(max(distance_squared, 1e-8)));
         sum += light.color.rgb * (reach * reach * facing);
     }
-    let surface = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * draw.material.rgb;
-    return texel * surface * sum * frame.raster_origin.z;
+    return sum;
+}
+
+// The colour of a surface but for its texture: the vertex colour and the material's.
+fn own_color(vertex_color: vec3<f32>) -> vec3<f32> {
+    return clamp(vertex_color, vec3<f32>(0.0), vec3<f32>(1.0)) * draw.material.rgb;
+}
+
+// What the lights of mods add to the colour of a surface with the texture colour `texel`.
+fn mod_light(lit_position: vec3<f32>, lit_normal: vec3<f32>, color: vec3<f32>, texel: vec3<f32>) -> vec3<f32> {
+    return texel * own_color(color) * lamp_light(lit_position, lit_normal) * frame.raster_origin.z;
 }
 
 // `drawn`, the colour the game would draw, with the lights of mods in it. As with the light of the game

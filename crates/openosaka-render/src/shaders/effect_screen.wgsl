@@ -23,5 +23,8 @@ struct oo_ScreenVertex {
 
 @fragment fn oo_fs_screen(input: oo_ScreenVertex) -> @location(0) vec4<f32> {
     let frame = oo_frame[__FRAME_ROWS__ - 1];
-    return effect(Effect(input.uv, room(input.uv), vec3<f32>(0.0), frame.x, frame.y));
+    let picture = room(input.uv);
+    let zero = vec3<f32>(0.0);
+    return effect(Effect(input.uv, picture, zero, frame.x, frame.y, zero, zero, zero, 1.0, picture, vec3<f32>(1.0), zero,
+                         zero));
 }

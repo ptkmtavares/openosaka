@@ -449,6 +449,7 @@ mod tests {
             cloth: None,
             texture_name: None,
             effect: None,
+            maps: Vec::new(),
         };
         let draw = PreparedDraw {
             queue_sequence: 1,

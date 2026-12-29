@@ -1,12 +1,15 @@
 //! The WGSL effects of mods: a material effect replaces the fragment program of the draws whose material names it, and a
-//! screen effect runs over the room picture. An author writes `fn effect(in: Effect) -> vec4<f32>`; this module adds
-//! the rest (`shaders/effect*.wgsl`), compiles it when the renderer is built and, for a shader the GPU refuses, keeps the
-//! game's shading and says why once. The interface between the two is documented in `docs/modding/Shaders.md`. Not in
-//! the original.
+//! screen effect runs over the room picture. An author writes `fn effect(in: Effect) -> vec4<f32>`, and `fn outline` for a
+//! line round the material; this module adds the rest (`shaders/effect*.wgsl`), compiles it when the renderer is built
+//! and, for a shader the GPU refuses, keeps the game's shading and says why once. The interface between the two is
+//! documented in `docs/modding/Shaders.md`. Not in the original.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
+use openosaka_config::MILLI;
+use openosaka_content::model::MaterialDef;
+use openosaka_content::shader::{MAX_MATERIAL_MAPS, has_outline};
 use openosaka_scene::scene::{Asset, ModEffect, PreparedDraw};
 
 use crate::{
@@ -14,15 +17,18 @@ use crate::{
     context::block_on,
     draws::takes_mod_lights,
     pipelines::{
-        EffectProgram, PIPELINES_PER_EFFECT, create_clamp_sampler, effect_pipeline_index, scene_pipeline_layout,
-        scene_source, source_sample,
+        EffectPipelines, EffectProgram, PIPELINES_PER_EFFECT, create_clamp_sampler, effect_pipeline_index,
+        scene_pipeline_layout, scene_source, source_sample,
     },
 };
 
 const INPUT: &str = include_str!("shaders/effect.wgsl");
 const MATERIAL: &str = include_str!("shaders/effect_material.wgsl");
 const MATERIAL_SHADOWS: &str = include_str!("shaders/effect_shadows.wgsl");
+const MATERIAL_OUTLINE: &str = include_str!("shaders/effect_outline.wgsl");
 const SCREEN: &str = include_str!("shaders/effect_screen.wgsl");
+/// The bind group of a material's maps, after the draw's, the frame's and the room shadows'.
+pub(crate) const MAPS_GROUP: u32 = 3;
 /// What the names the game declares in an effect's module start with.
 const PREFIX: &str = "oo_";
 /// Longest compiler message a warning quotes, in characters.
@@ -40,16 +46,44 @@ pub(crate) struct EffectTarget<'a> {
     pub(crate) shadow_layout: Option<&'a wgpu::BindGroupLayout>,
 }
 
+/// The module of a material effect, with the programs of the outline when the author's text has one.
+struct MaterialModule {
+    module: wgpu::ShaderModule,
+    outline: bool,
+}
+
+/// What a material is drawn with: indices of its effect and of its set of maps.
+#[derive(Clone, Copy)]
+struct MaterialEffect {
+    effect: usize,
+    maps: usize,
+}
+
+/// How a draw with a material effect is encoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EffectDraw {
+    /// The place of its pipelines in [`crate::pipelines::PipelineSet::effects`].
+    pub(crate) slot: usize,
+    /// Its maps, for [`Effects::map_group`].
+    pub(crate) maps: usize,
+}
+
+/// The textures of one set of maps, by index in the scene's textures; `None` reads zero.
+type MapSet = [Option<usize>; MAX_MATERIAL_MAPS];
+
 /// The compiled effects of a scene, by index into [`openosaka_scene::scene::SceneAssets::effects`].
 pub(crate) struct Effects {
     /// The material module of each effect a material names; `None` for one that does not compile or is not a material's.
-    materials: Vec<Option<wgpu::ShaderModule>>,
+    materials: Vec<Option<MaterialModule>>,
     /// The screen pipeline of each effect a rule names; `None` likewise.
     screens: Vec<Option<wgpu::RenderPipeline>>,
     /// By asset and material: the effect that draws it.
-    by_material: Vec<Vec<Option<usize>>>,
-    /// The layout of the material pipelines, when any material module exists.
-    material_layout: Option<wgpu::PipelineLayout>,
+    by_material: Vec<Vec<Option<MaterialEffect>>>,
+    /// The different sets of maps of the materials, and the bind group of each once [`Effects::bind_maps`] made them.
+    map_sets: Vec<MapSet>,
+    map_groups: Vec<wgpu::BindGroup>,
+    /// The layouts of the material pipelines and of their maps, when any material module exists.
+    material_layout: Option<(wgpu::PipelineLayout, wgpu::BindGroupLayout)>,
     /// The layout of a screen effect's picture (group 0).
     pub(crate) picture_layout: wgpu::BindGroupLayout,
     pub(crate) sampler: wgpu::Sampler,
@@ -62,11 +96,12 @@ pub(crate) struct Effects {
 
 impl Effects {
     /// Compiles the effects `list`, which the materials of `assets` name by name, for `target`; `enabled` false
-    /// (`graphics.mod_shaders`) compiles none.
+    /// (`graphics.mod_shaders`) compiles none. `texture` is the index of the scene's texture of a name.
     pub(crate) fn new(
         device: &wgpu::Device,
         list: &[ModEffect],
         assets: &[Asset],
+        texture: &dyn Fn(&str) -> Option<usize>,
         target: &EffectTarget<'_>,
         enabled: bool,
     ) -> Self {
@@ -75,6 +110,8 @@ impl Effects {
             materials: Vec::new(),
             screens: Vec::new(),
             by_material: Vec::new(),
+            map_sets: Vec::new(),
+            map_groups: Vec::new(),
             material_layout: None,
             picture_layout,
             sampler: create_clamp_sampler(device),
@@ -90,8 +127,9 @@ impl Effects {
         let sample = source_sample(target.mip_bias_milli).replace("source_", "oo_source_");
         for effect in list {
             let module = effect.material.then(|| {
-                let source = material_source(&effect.source, &engine, &sample, effects.shadows);
-                effects.checked(device, effect, "material", || module(device, effect, source))
+                let source = material_source(&effect.source, &engine, &sample, effects.shadows, target.mip_bias_milli);
+                let module = effects.checked(device, effect, "material", || module(device, effect, source))?;
+                Some(MaterialModule { module, outline: has_outline(&effect.source) })
             });
             effects.materials.push(module.flatten());
             let screen = effect.screen.then(|| {
@@ -102,18 +140,65 @@ impl Effects {
             effects.screens.push(screen.flatten());
         }
         if effects.materials.iter().any(Option::is_some) {
-            effects.material_layout =
-                Some(scene_pipeline_layout(device, target.scene_layout, target.frame_layout, target.shadow_layout));
-            effects.by_material = assets
-                .iter()
-                .map(|asset| {
-                    let index = |name: &str| list.iter().position(|effect| effect.name == name);
-                    let named = asset.model.materials.iter();
-                    named.map(|material| material.effect.as_deref().and_then(index)).collect()
-                })
-                .collect();
+            let maps_layout = maps_layout(device);
+            let EffectTarget { scene_layout, frame_layout, shadow_layout, .. } = *target;
+            let layout = scene_pipeline_layout(device, scene_layout, frame_layout, shadow_layout, Some(&maps_layout));
+            effects.material_layout = Some((layout, maps_layout));
+            let map_sets = &mut effects.map_sets;
+            let mut named = |material: &MaterialDef| {
+                let name = material.effect.as_deref()?;
+                let effect = list.iter().position(|effect| effect.name == name)?;
+                let set: MapSet = std::array::from_fn(|map| material.maps.get(map).and_then(|name| texture(name)));
+                let maps = map_sets.iter().position(|known| *known == set).unwrap_or_else(|| {
+                    map_sets.push(set);
+                    map_sets.len() - 1
+                });
+                Some(MaterialEffect { effect, maps })
+            };
+            effects.by_material =
+                assets.iter().map(|asset| asset.model.materials.iter().map(&mut named).collect()).collect();
         }
         effects
+    }
+
+    /// Makes the bind group of each set of maps, read through `sampler`; `texture` is the uploaded texture of an index.
+    pub(crate) fn bind_maps<'t>(
+        &mut self,
+        device: &wgpu::Device,
+        sampler: &wgpu::Sampler,
+        texture: impl Fn(usize) -> Option<&'t wgpu::TextureView>,
+    ) {
+        let Some((_, layout)) = &self.material_layout else { return };
+        // Never written, so it reads zero.
+        let blank = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("map a material does not name"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let blank = blank.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = |map: Option<usize>| wgpu::BindingResource::TextureView(map.and_then(&texture).unwrap_or(&blank));
+        let group = |&[first, second]: &MapSet| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("maps of a material effect"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: view(first) },
+                    wgpu::BindGroupEntry { binding: 1, resource: view(second) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
+                ],
+            })
+        };
+        self.map_groups = self.map_sets.iter().map(group).collect();
+    }
+
+    /// The bind group of the maps `maps` of an [`EffectDraw`].
+    pub(crate) fn map_group(&self, maps: usize) -> Option<&wgpu::BindGroup> {
+        self.map_groups.get(maps)
     }
 
     /// What `build` made, or `None` with a warning when the GPU refuses it.
@@ -142,17 +227,18 @@ impl Effects {
 
     /// The effect that draws `draw`'s material, when it compiled: a surface the room's light lights, not the interface,
     /// the speech balloon or the TV shop. The effect's program adds the lights of mods itself.
-    pub(crate) fn of_draw(&self, draw: &PreparedDraw<'_, '_>) -> Option<usize> {
+    fn material_effect(&self, draw: &PreparedDraw<'_, '_>) -> Option<MaterialEffect> {
         if !self.has_materials() || !takes_mod_lights(draw) {
             return None;
         }
-        let effect = (*self.by_material.get(draw.asset_index)?.get(draw.material_index)?)?;
-        self.materials.get(effect)?.as_ref().map(|_| effect)
+        let named = (*self.by_material.get(draw.asset_index)?.get(draw.material_index)?)?;
+        self.materials.get(named.effect)?.as_ref().map(|_| named)
     }
 
-    /// The place of the pipeline that draws `draw` in [`crate::pipelines::PipelineSet::effects`].
-    pub(crate) fn slot(&self, draw: &PreparedDraw<'_, '_>) -> Option<usize> {
-        effect_pipeline_index(self.of_draw(draw)?, draw)
+    /// How `draw` is drawn with the effect of its material, when it has one that compiled.
+    pub(crate) fn of_draw(&self, draw: &PreparedDraw<'_, '_>) -> Option<EffectDraw> {
+        let MaterialEffect { effect, maps } = self.material_effect(draw)?;
+        Some(EffectDraw { slot: effect_pipeline_index(effect, draw)?, maps })
     }
 
     /// Whether any material has an effect.
@@ -167,34 +253,35 @@ impl Effects {
         device: &wgpu::Device,
         list: &[ModEffect],
         draws: &[PreparedDraw<'_, '_>],
-        pipelines: &mut Vec<Option<wgpu::RenderPipeline>>,
+        pipelines: &mut Vec<EffectPipelines>,
     ) {
         if !self.has_materials() {
             return;
         }
         for draw in draws {
-            let Some(effect) = self.of_draw(draw) else { continue };
+            let Some(MaterialEffect { effect, .. }) = self.material_effect(draw) else { continue };
             let Some(slot) = effect_pipeline_index(effect, draw) else { continue };
-            if pipelines.get(slot).is_some_and(Option::is_some) {
+            if pipelines.get(slot).is_some_and(|made| made.surface.is_some()) {
                 continue;
             }
-            let (Some(Some(module)), Some(layout)) = (self.materials.get(effect), &self.material_layout) else {
+            let (Some(Some(material)), Some((layout, _))) = (self.materials.get(effect), &self.material_layout) else {
                 continue;
             };
             let program = EffectProgram {
                 device,
                 depth_format: self.depth_format,
                 layout,
-                module,
+                module: &material.module,
+                outline: material.outline,
                 shadows: self.shadows,
                 samples: self.samples,
             };
-            match checked(device, || program.pipeline(draw)) {
-                Ok(Some(pipeline)) => {
+            match checked(device, || program.pipelines(draw)) {
+                Ok(Some(made)) => {
                     if pipelines.len() <= slot {
-                        pipelines.resize(list.len() * PIPELINES_PER_EFFECT, None);
+                        pipelines.resize(list.len() * PIPELINES_PER_EFFECT, EffectPipelines::default());
                     }
-                    pipelines[slot] = Some(pipeline);
+                    pipelines[slot] = made;
                 }
                 Ok(None) => {}
                 Err(message) => {
@@ -241,10 +328,32 @@ fn picture_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
+/// The layout of a material's maps (group [`MAPS_GROUP`]): the textures, then their sampler.
+fn maps_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry =
+        |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+    let texture = wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("maps of a material effect"),
+        entries: &[
+            entry(0, texture),
+            entry(1, texture),
+            entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+        ],
+    })
+}
+
 /// The module of a material effect: the author's text first, so the compiler's line numbers are the author's.
-fn material_source(author: &str, engine: &str, sample: &str, shadows: bool) -> String {
+fn material_source(author: &str, engine: &str, sample: &str, shadows: bool, mip_bias_milli: i32) -> String {
     let shadows = if shadows { MATERIAL_SHADOWS } else { "" };
-    let program = format!("{MATERIAL}\n{shadows}").replace("__SAMPLE_SOURCE__", sample);
+    let outline = if has_outline(author) { MATERIAL_OUTLINE } else { "" };
+    let bias = format!("{:.3}", f64::from(mip_bias_milli) / f64::from(MILLI));
+    let program =
+        format!("{MATERIAL}\n{shadows}\n{outline}").replace("__SAMPLE_SOURCE__", sample).replace("__MIP_BIAS__", &bias);
     format!("{author}\n{INPUT}\n{engine}\n{program}")
 }
 
@@ -452,6 +561,7 @@ mod tests {
             cloth: None,
             texture_name: None,
             effect: effect.map(str::to_owned),
+            maps: vec!["SHADE".into(), "ABSENT".into()],
         };
         let model = ModelAsset {
             name: "panel".into(),
@@ -530,6 +640,9 @@ mod tests {
         frame[2] = [0.0, 0.5, 1.0, 2.0];
         frame[3] = [1.0; 4];
         frame[4] = [0.0, 0.0, 0.0, 1.0];
+        // The light behind the quad, the camera in front of it.
+        frame[6] = [0.0, 0.0, -100.0, 1.0];
+        frame[FRAME_BLOCK_BYTES as usize / ROW_BYTES - 2] = [0.0, 0.0, 100.0, 0.0];
         frame[FRAME_BLOCK_BYTES as usize / ROW_BYTES - 1] = [1.0, 0.5, 0.0, 0.0];
         let white = device.create_texture_with_data(
             &context.queue,
@@ -600,10 +713,15 @@ mod tests {
 
     /// The bytes of static vertices at `positions`, facing the eye.
     fn static_vertices(positions: &[[f32; 3]]) -> Vec<u8> {
+        turned_vertices(&positions.iter().map(|&position| (position, [0.0, 0.0, 1.0])).collect::<Vec<_>>())
+    }
+
+    /// The bytes of static vertices, each a position and a normal.
+    fn turned_vertices(corners: &[([f32; 3], [f32; 3])]) -> Vec<u8> {
         let layout = vertex_layout(0x0803, 32).unwrap();
-        let mut vertices = vec![0u8; positions.len() * 32];
-        for (vertex, &position) in vertices.as_chunks_mut::<32>().0.iter_mut().zip(positions) {
-            for (offset, value) in [(layout.position, position), (layout.normal, [0.0, 0.0, 1.0])] {
+        let mut vertices = vec![0u8; corners.len() * 32];
+        for (vertex, &(position, normal)) in vertices.as_chunks_mut::<32>().0.iter_mut().zip(corners) {
+            for (offset, value) in [(layout.position, position), (layout.normal, normal)] {
                 for (axis, value) in value.into_iter().enumerate() {
                     let start = offset + axis * 4;
                     vertex[start..start + 4].copy_from_slice(&value.to_le_bytes());
@@ -694,11 +812,6 @@ mod tests {
             [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
         }
 
-        /// The quad drawn with `pipeline`, in the light of the mod when `lit`.
-        fn quad(&self, pipeline: &wgpu::RenderPipeline, lit: bool) -> [u8; 4] {
-            self.strip(pipeline, [&self.draw_group, self.frame(lit)], (&self.vertices, &self.indices, 4))
-        }
-
         fn frame(&self, lit: bool) -> &wgpu::BindGroup {
             if lit { &self.lit_group } else { &self.frame_group }
         }
@@ -749,6 +862,45 @@ mod tests {
             )
         }
 
+        /// The middle pixel of `vertices`, a strip of four, drawn as a draw with the effect `source` is: the surface, then
+        /// its outline. The first map of its material is a texture of the colour `[10, 20, 30, 40]`.
+        fn drawn_with(&self, source: &str, vertices: &[u8]) -> [u8; 4] {
+            let device = &self.context.device;
+            let list = [effect("neon--test", source, true)];
+            let (asset, material) = asset(Some("neon--test"));
+            let texture = |name: &str| (name == "SHADE").then_some(0);
+            let mut effects = Effects::new(device, &list, &[asset], &texture, &self.target(), true);
+            let shade = device.create_texture_with_data(
+                &self.context.queue,
+                &texture_descriptor(wgpu::TextureUsages::TEXTURE_BINDING, 1),
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &[10, 20, 30, 40],
+            );
+            let shade = shade.create_view(&Default::default());
+            effects.bind_maps(device, &create_clamp_sampler(device), |_| Some(&shade));
+            let mut pipelines = Vec::new();
+            let how = with_draw(&material, 0, |draw| {
+                effects.add_pipelines(device, &list, std::slice::from_ref(draw), &mut pipelines);
+                effects.of_draw(draw).expect("the effect compiles")
+            });
+            assert_eq!(effects.warnings, Vec::<String>::new());
+            let descriptor =
+                wgpu::util::BufferInitDescriptor { label: None, contents: vertices, usage: wgpu::BufferUsages::VERTEX };
+            let vertices = device.create_buffer_init(&descriptor);
+            self.pixel(|pass| {
+                pass.set_bind_group(0, &self.draw_group, &[0]);
+                pass.set_bind_group(1, &self.frame_group, &[0]);
+                pass.set_bind_group(MAPS_GROUP, effects.map_group(how.maps), &[]);
+                pass.set_vertex_buffer(0, Some(vertices.slice(..)));
+                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+                let made = &pipelines[how.slot];
+                for pipeline in made.surface.iter().chain(&made.outline) {
+                    pass.set_pipeline(pipeline);
+                    pass.draw_indexed(0..4, 0, 0..1);
+                }
+            })
+        }
+
         fn target(&self) -> EffectTarget<'_> {
             EffectTarget {
                 depth_format: self.context.depth_format,
@@ -758,6 +910,112 @@ mod tests {
                 frame_layout: &self.frame_layout,
                 shadow_layout: None,
             }
+        }
+    }
+
+    /// Runs `then` with a prepared draw of a static quad with `material`, lit by the light set `light_index`.
+    fn with_draw<T>(material: &MaterialDef, light_index: usize, then: impl FnOnce(&PreparedDraw<'_, '_>) -> T) -> T {
+        let geometry = GeometryDef {
+            name: "quad".into(),
+            vertex_count: 4,
+            vertex_bytes: Vec::new(),
+            index_bytes: Vec::new(),
+            index_count: 4,
+            mode: PrimitiveMode::TriangleStrip,
+            stride: 32,
+            mask: 0x0803,
+        };
+        let submesh =
+            SubmeshDef { material: "glow".into(), geometry: "quad".into(), material_index: 0, geometry_index: 0 };
+        let mesh = MeshDef { name: "panel".into(), submeshes: vec![submesh.clone()] };
+        then(&PreparedDraw {
+            queue_sequence: 0,
+            blend_queue_id: None,
+            material_sequence: 0,
+            context_slot: 0,
+            pass: QueuePass::Primary,
+            bucket: 0,
+            source_mesh_name: "panel",
+            source_transform_name: "panel",
+            asset_index: 0,
+            mesh_index: 0,
+            submesh_index: 0,
+            geometry_index: 0,
+            material_index: 0,
+            mesh: &mesh,
+            submesh: &submesh,
+            geometry: &geometry,
+            material,
+            primitive_type: 5,
+            first_index: 0,
+            index_count: 4,
+            vertex_count: 4,
+            primitive_count: 2,
+            vertex_source: VertexSource::Model,
+            cloth_index: None,
+            shader_family: ShaderFamily::Static,
+            depth_write: true,
+            texture_resource_name: None,
+            texture_frame: 0,
+            texture_frame_id: 0,
+            matrix_register_base: 0,
+            matrix_rows: [[0.0; 4]; 4],
+            perspective_projection: false,
+            place: CanvasPlace::Canvas,
+            world: [0.0; 16],
+            palette_rows: 0..0,
+            material_rgba: [1.0; 4],
+            material_extra: None,
+            source_flags: [0; 3],
+            ambient: AMBIENT,
+            uv_rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]],
+            light_index,
+            object_light_position: [0.0; 4],
+            generated: false,
+            balloon_tip: None,
+        })
+    }
+
+    /// A shader reads the maps of its material, zero for one the content lacks, and where the surface, the camera and the
+    /// room's light are.
+    #[test]
+    fn a_material_effect_reads_its_maps_and_the_directions_of_the_surface() {
+        let stage = stage();
+        let quad = static_vertices(&[[-1.0, -1.0, 0.5], [1.0, -1.0, 0.5], [-1.0, 1.0, 0.5], [1.0, 1.0, 0.5]]);
+        for (name, body, expected) in [
+            ("maps", "vec4<f32>(map1(in.uv).rg, map2(in.uv).b, 1.0)", [10, 20, 0, 255]),
+            ("directions", "vec4<f32>(in.normal.z, in.view.z, -in.light.z, 1.0)", [255; 4]),
+            ("light", "vec4<f32>(in.dim.r, in.bright.g, in.surface.b * in.shadow, 1.0)", [51, 102, 255, 255]),
+        ] {
+            let source = format!("fn effect(in: Effect) -> vec4<f32> {{ return {body}; }}");
+            assert_eq!(stage.drawn_with(&source, &quad), expected, "{name}");
+        }
+    }
+
+    /// The outline is `OUTLINE_WIDTH` wider than the surface along its normals, and only on the faces turned away.
+    #[test]
+    fn an_outline_is_drawn_past_the_edge_of_the_faces_turned_away() {
+        let stage = stage();
+        // The left part of the target, its normals pointing out of its sides.
+        let (left, right) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        let away = [
+            ([-0.2, -1.0, 0.5], right),
+            ([-1.0, -1.0, 0.5], left),
+            ([-0.2, 1.0, 0.5], right),
+            ([-1.0, 1.0, 0.5], left),
+        ];
+        let towards = [away[1], away[0], away[3], away[2]];
+        for (name, corners, width, expected) in [
+            ("wide enough to reach the middle", away, "0.5", [255, 0, 0, 255]),
+            ("too thin", away, "0.1", [0, 0, 0, 255]),
+            ("faces towards the camera", towards, "0.5", [0, 0, 0, 255]),
+        ] {
+            let source = format!(
+                "const OUTLINE_WIDTH: f32 = {width};\n\
+                 fn effect(in: Effect) -> vec4<f32> {{ return vec4<f32>(0.0, 1.0, 0.0, 1.0); }}\n\
+                 fn outline(in: Effect) -> vec4<f32> {{ return vec4<f32>(1.0, 0.0, 0.0, 1.0); }}"
+            );
+            assert_eq!(stage.drawn_with(&source, &turned_vertices(&corners)), expected, "{name}");
         }
     }
 
@@ -810,19 +1068,6 @@ mod tests {
             ),
             effect("neon--gone", "fn effect(in: Effect) -> vec4<f32> { discard; return in.color; }", true),
         ];
-        let geometry = GeometryDef {
-            name: "quad".into(),
-            vertex_count: 4,
-            vertex_bytes: Vec::new(),
-            index_bytes: Vec::new(),
-            index_count: 4,
-            mode: PrimitiveMode::TriangleStrip,
-            stride: 32,
-            mask: 0x0803,
-        };
-        let submesh =
-            SubmeshDef { material: "glow".into(), geometry: "quad".into(), material_index: 0, geometry_index: 0 };
-        let mesh = MeshDef { name: "panel".into(), submeshes: vec![submesh.clone()] };
         let defaults = create_scene_pipelines(
             device,
             stage.context.depth_format,
@@ -837,58 +1082,26 @@ mod tests {
         .remove(0);
         let drawn = |name: &str, enabled: bool, lit: bool, light_index: usize| {
             let (asset, material) = asset(Some(name));
-            let assets = [asset];
-            let draw = PreparedDraw {
-                queue_sequence: 0,
-                blend_queue_id: None,
-                material_sequence: 0,
-                context_slot: 0,
-                pass: QueuePass::Primary,
-                bucket: 0,
-                source_mesh_name: "panel",
-                source_transform_name: "panel",
-                asset_index: 0,
-                mesh_index: 0,
-                submesh_index: 0,
-                geometry_index: 0,
-                material_index: 0,
-                mesh: &mesh,
-                submesh: &submesh,
-                geometry: &geometry,
-                material: &material,
-                primitive_type: 5,
-                first_index: 0,
-                index_count: 4,
-                vertex_count: 4,
-                primitive_count: 2,
-                vertex_source: VertexSource::Model,
-                cloth_index: None,
-                shader_family: ShaderFamily::Static,
-                depth_write: true,
-                texture_resource_name: None,
-                texture_frame: 0,
-                texture_frame_id: 0,
-                matrix_register_base: 0,
-                matrix_rows: [[0.0; 4]; 4],
-                perspective_projection: false,
-                place: CanvasPlace::Canvas,
-                world: [0.0; 16],
-                palette_rows: 0..0,
-                material_rgba: [1.0; 4],
-                material_extra: None,
-                source_flags: [0; 3],
-                ambient: AMBIENT,
-                uv_rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]],
-                light_index,
-                object_light_position: [0.0; 4],
-                generated: false,
-                balloon_tip: None,
-            };
-            let mut effects = Effects::new(device, &list, &assets, &stage.target(), enabled);
+            let mut effects = Effects::new(device, &list, &[asset], &|_| None, &stage.target(), enabled);
+            effects.bind_maps(device, &create_clamp_sampler(device), |_| None);
             let mut pipelines = Vec::new();
-            effects.add_pipelines(device, &list, std::slice::from_ref(&draw), &mut pipelines);
-            let effect = effects.slot(&draw).and_then(|slot| pipelines.get(slot)?.as_ref());
-            let pixel = stage.quad(effect.unwrap_or(&defaults[pipeline_index(&draw)]), lit);
+            let pixel = with_draw(&material, light_index, |draw| {
+                effects.add_pipelines(device, &list, std::slice::from_ref(draw), &mut pipelines);
+                let effect = effects.of_draw(draw);
+                let made = effect.and_then(|effect| pipelines.get(effect.slot)?.surface.as_ref());
+                let maps = effect.and_then(|effect| effects.map_group(effect.maps));
+                stage.pixel(|pass| {
+                    pass.set_pipeline(made.unwrap_or(&defaults[pipeline_index(draw)]));
+                    pass.set_bind_group(0, &stage.draw_group, &[0]);
+                    pass.set_bind_group(1, stage.frame(lit), &[0]);
+                    if maps.is_some() {
+                        pass.set_bind_group(MAPS_GROUP, maps, &[]);
+                    }
+                    pass.set_vertex_buffer(0, Some(stage.vertices.slice(..)));
+                    pass.set_index_buffer(stage.indices.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..4, 0, 0..1);
+                })
+            });
             (pixel, effects)
         };
 
@@ -936,7 +1149,7 @@ mod tests {
         });
         // The alpha is the target's own, cleared opaque.
         assert_eq!(whitened, [160, 128, 228, 255]);
-        assert!(Effects::new(device, &list, &[], &stage.target(), false).screen(2).is_none());
+        assert!(Effects::new(device, &list, &[], &|_| None, &stage.target(), false).screen(2).is_none());
     }
 
     /// With room shadows the effect takes the colour the shadow program computes: it must compile there too.
@@ -965,9 +1178,16 @@ mod tests {
             frame_layout: &frame,
             shadow_layout: Some(&shadow),
         };
-        let list = [effect("neon--swap", "fn effect(in: Effect) -> vec4<f32> { return in.color; }", true)];
-        let (asset, _) = asset(Some("neon--swap"));
-        let effects = Effects::new(device, &list, &[asset], &target, true);
+        let source = "const OUTLINE_WIDTH: f32 = 0.1; fn outline(in: Effect) -> vec4<f32> { return in.color; } \
+                      fn effect(in: Effect) -> vec4<f32> { return in.color * in.shadow + map1(in.uv); }";
+        let list = [effect("neon--swap", source, true)];
+        let (asset, material) = asset(Some("neon--swap"));
+        let mut effects = Effects::new(device, &list, &[asset], &|_| None, &target, true);
+        let mut pipelines = Vec::new();
+        with_draw(&material, 0, |draw| {
+            effects.add_pipelines(device, &list, std::slice::from_ref(draw), &mut pipelines);
+        });
+        assert!(pipelines.iter().any(|made| made.surface.is_some() && made.outline.is_some()));
         assert_eq!(effects.warnings, Vec::<String>::new());
         assert!(effects.has_materials());
     }

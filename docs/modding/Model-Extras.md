@@ -44,6 +44,7 @@ Keys outside the tables below are ignored at this level, but the blocks `physics
 | `extra` | four numbers | none | The four extra floats of the original's material record, passed on to the renderer as they are |
 | `resource` | string | the name of the material's texture (`__NOTEX__` without one) | The name of the texture record the material points at, one of the model's or of OSAKA's. `mod build` refuses any other |
 | `effect` | string | none | A [shader](Shaders.md) of the mod, `<mod>--<slug>`, that colours this material. It must be in `shaders/` of this mod or of an earlier one |
+| `maps` | list of one or two strings | none | [More textures](Shaders.md#more-textures) for the shader of `effect`, each `textures/<name>` of this mod or of an earlier layer |
 | `cloth` | object | none | Makes the material a swinging garment: `{ "kind": 6 or 7, "groups": [[...], ...], "dynamics_bone": "name" }`. `kind` and `dynamics_bone` are required in it. `groups` is optional: one list of vertex indices of the same primitive per vertex; without it the game derives the links from the triangles (see [Secondary Physics](Secondary-Physics.md)) |
 | `physics` | object | none | The behaviour profile of this cloth; only allowed on a material that has `cloth`. See [Secondary Physics](Secondary-Physics.md) |
 

@@ -131,44 +131,34 @@ fn room_occlusion(p: vec3f, n: vec3f) -> f32 {
 }
 
 @fragment fn fs_room_shadows(input: PixelLitOutput) -> @location(0) vec4f {
-    return room_shadowed(input);
+    return room_shadowed(input).color;
 }
 
 // The lights of mods cast no shadow.
 @fragment fn fs_room_shadows_mod_lights(input: PixelLitOutput) -> @location(0) vec4f {
     let texel = __SAMPLE_SOURCE__;
-    return with_mod_lights(room_shadowed(input),
+    return with_mod_lights(room_shadowed(input).color,
                            mod_light(input.lit_position, input.normal.xyz, input.color.rgb, texel.rgb), texel.rgb);
 }
 
-// The lit colour of a surface under the room shadows, which a mod's material effect takes too.
-fn room_shadowed(input: PixelLitOutput) -> vec4f {
+// A surface under the room shadows: its lit colour, and the share of the direct light that reaches it.
+struct Shaded {
+    color: vec4f,
+    visible: f32,
+}
+
+// A mod's material effect takes this too.
+fn room_shadowed(input: PixelLitOutput) -> Shaded {
     let texel = __SAMPLE_SOURCE__;
     let normal = vec4f(normalize(input.normal.xyz), input.normal.w);
     let light = direct_light(input.lit_position, normal, input.light_position, frame.lights[draw.indices.y].rgba);
     let global = input.global_multiplier != 0u;
     let full = texel * source_diffuse(light, draw.ambient.xyz, input.color, global);
     let kind = draw.indices.z;
-    if kind == 0u { return full; }
+    if kind == 0u { return Shaded(full, 1.0); }
     let lit = vec4f(input.lit_position, 1.0);
     let p = vec3f(dot(draw.lit_to_world[0], lit), dot(draw.lit_to_world[1], lit), dot(draw.lit_to_world[2], lit));
-    let face = cross(dpdx(p), dpdy(p));
-    let to_eye = shadow_frame.eye.xyz - p;
-    var facing = select(normalize(to_eye), normalize(face), dot(face, face) > 1e-20);
-    facing = select(facing, -facing, dot(facing, to_eye) < 0.0);
-    // Decide on the shading normal, which is smooth across the triangles: the flat face normal of a curved body
-    // changes from one facet to the next, and with it which facets are shadowed, in stair steps. The face normal
-    // only picks the side the surface is seen from.
-    let smooth_world = vec3f(
-        dot(draw.lit_to_world[0].xyz, normal.xyz),
-        dot(draw.lit_to_world[1].xyz, normal.xyz),
-        dot(draw.lit_to_world[2].xyz, normal.xyz),
-    );
-    var n = facing;
-    if dot(smooth_world, smooth_world) > 1e-12 {
-        n = normalize(smooth_world);
-        n = select(n, -n, dot(n, facing) < 0.0);
-    }
+    let n = seen_normal(p, normal.xyz, shadow_frame.eye.xyz - p);
     let ray = p - shadow_frame.light.xyz;
     let span = max(length(ray), 1e-3);
     let facing_light = -dot(n, ray) / span;
@@ -187,12 +177,12 @@ fn room_shadowed(input: PixelLitOutput) -> vec4f {
     // Skinned and cloth surfaces fold and bend, so the direction a lookup offset along their normal takes changes from
     // one fold to the next, and so would the occlusion.
     let occlusion = select(room_occlusion(p, n), 0.0, kind == DEFORMING_RECEIVER);
-    if visible == 1.0 && occlusion == 0.0 { return full; }
+    if visible == 1.0 && occlusion == 0.0 { return Shaded(full, 1.0); }
     // A shadow takes away most of the direct light and leaves the ambient, so a surface turned from the light, which
     // has only ambient light, is no brighter than a shadowed one and no seam shows where the light grazes it. The
     // occlusion takes away part of the ambient light only.
     let ambient = texel.rgb * source_diffuse(vec4f(0.0), draw.ambient.xyz, input.color, global).rgb;
     let direct = max(full.rgb - ambient, vec3f(0.0));
     let leak = mix(SHADOW_LEAK, vec3f(1.0), select(0.0, BODY_LEAK, kind == DEFORMING_RECEIVER));
-    return vec4f(ambient * (1.0 - occlusion) + direct * mix(leak, vec3f(1.0), visible), full.a);
+    return Shaded(vec4f(ambient * (1.0 - occlusion) + direct * mix(leak, vec3f(1.0), visible), full.a), visible);
 }

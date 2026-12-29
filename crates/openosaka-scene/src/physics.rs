@@ -103,6 +103,7 @@ mod tests {
             cloth: Some(ClothDef { kind: material_type, groups, dynamics_bone: "DynamicsBone".into() }),
             texture_name: None,
             effect: None,
+            maps: Vec::new(),
         }
     }
 

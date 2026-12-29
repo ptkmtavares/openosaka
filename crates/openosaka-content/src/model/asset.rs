@@ -133,6 +133,9 @@ pub struct MaterialDef {
     pub texture_name: Option<String>,
     /// The mod shader that draws it (`extras.openosaka.effect`, `<mod>--<slug>`); a base model has none.
     pub effect: Option<String>,
+    /// The textures its shader reads beside its own (`extras.openosaka.maps`), by logical name without `textures/`: at
+    /// most [`MAX_MATERIAL_MAPS`](crate::shader::MAX_MATERIAL_MAPS).
+    pub maps: Vec<String>,
 }
 
 /// One texture record of the source model (`asset.extras.openosaka.textures`): the resource name materials and

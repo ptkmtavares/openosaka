@@ -42,7 +42,15 @@ pub(super) fn check_effects(
     used: &mut std::collections::HashSet<String>,
 ) -> Result<()> {
     for material in &model.materials {
-        let Some(effect) = &material.effect else { continue };
+        let Some(effect) = &material.effect else {
+            if material.maps.is_empty() {
+                continue;
+            }
+            return Err(reject(format!(
+                "models/{name}: material `{}` has `maps` but no `effect` to read them",
+                material.name
+            )));
+        };
         let logical = format!("{DIR}/{effect}");
         if !outputs.iter().any(|(output, _)| *output == logical)
             && !store.mod_shaders().iter().any(|shader| shader.name == *effect)

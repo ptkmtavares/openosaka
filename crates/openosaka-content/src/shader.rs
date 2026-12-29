@@ -9,6 +9,12 @@ use crate::{ContentError, Result};
 pub const MAX_SHADER_BYTES: usize = 64 * 1024;
 /// Most shaders in one mod.
 pub const MAX_SHADERS: usize = 16;
+/// Most textures a material hands its shader beside its own (`map1` and `map2`).
+pub const MAX_MATERIAL_MAPS: usize = 2;
+/// The function that gives a shader an outline, and the constant with its width, which it needs.
+const OUTLINE_FUNCTION: &str = "outline";
+/// The width of the outline in room units.
+const OUTLINE_WIDTH: &str = "OUTLINE_WIDTH";
 
 /// Deepest nesting of `()`, `[]` and `{}`.
 pub const MAX_NESTING: usize = 32;
@@ -205,9 +211,37 @@ pub fn is_shader_name(name: &str, owner: &str) -> bool {
     name.strip_prefix(owner).and_then(|rest| rest.strip_prefix("--")).is_some_and(crate::is_valid_slug)
 }
 
+/// The logical names of a material's `maps`, each written `textures/<name>`; `here` names the material in the errors.
+///
+/// # Errors
+/// [`ContentError::Contract`] for more than [`MAX_MATERIAL_MAPS`] and for a name of another form.
+pub fn parse_maps(here: &str, maps: &[impl AsRef<str>]) -> Result<Vec<String>> {
+    if maps.len() > MAX_MATERIAL_MAPS {
+        return Err(ContentError::Contract(format!("{here}: maps may name at most {MAX_MATERIAL_MAPS} textures")));
+    }
+    maps.iter()
+        .map(|map| match map.as_ref().strip_prefix("textures/") {
+            Some(name) if !name.is_empty() && !name.contains(['/', '\\']) => Ok(name.to_owned()),
+            _ => Err(ContentError::Contract(format!("{here}: map {:?} must be `textures/<name>`", map.as_ref()))),
+        })
+        .collect()
+}
+
+/// Whether `source`, which [`check_shader_source`] took, draws an outline round its material.
+pub fn has_outline(source: &str) -> bool {
+    declares(source, "fn", OUTLINE_FUNCTION)
+}
+
+/// Whether `source` declares `name` with `keyword`, outside comments.
+fn declares(source: &str, keyword: &str, name: &str) -> bool {
+    let mut previous = "";
+    Tokens { rest: source }.any(|token| std::mem::replace(&mut previous, token) == keyword && token == name)
+}
+
 /// Checks an author's source: at most [`MAX_SHADER_BYTES`], no binding and no entry point of its own, a function named
-/// `effect`, no module-scope declaration of a [predeclared](is_predeclared) name, and nesting within [`MAX_NESTING`],
-/// [`MAX_OPERATORS`], [`MAX_ELSE`] and [`MAX_DECLARATIONS`]. `label` names the file in the errors.
+/// `effect`, `const OUTLINE_WIDTH` beside a function named `outline`, no module-scope declaration of a
+/// [predeclared](is_predeclared) name, and nesting within [`MAX_NESTING`], [`MAX_OPERATORS`], [`MAX_ELSE`] and
+/// [`MAX_DECLARATIONS`]. `label` names the file in the errors.
 ///
 /// The last four bound how deep the GPU compiler recurses over the text: a shader past what its stack holds would end
 /// the game instead of failing.
@@ -286,6 +320,11 @@ pub fn check_shader_source(label: &str, source: &str) -> Result<()> {
     }
     if !has_effect {
         return Err(fail("no `fn effect(in: Effect) -> vec4<f32>`".into()));
+    }
+    if has_outline(source) && !declares(source, "const", OUTLINE_WIDTH) {
+        return Err(fail(format!(
+            "`fn {OUTLINE_FUNCTION}` needs `const {OUTLINE_WIDTH}: f32`, the width of the line in room units"
+        )));
     }
     Ok(())
 }
@@ -379,6 +418,10 @@ mod tests {
             (format!("@compute @workgroup_size(1) fn main() {{}}\n{EFFECT}"), "`@compute`"),
             ("fn effects() {}".into(), "no `fn effect("),
             (format!("/* {EFFECT} */"), "no `fn effect("),
+            (
+                format!("{EFFECT} // const OUTLINE_WIDTH\nfn outline(in: Effect) -> vec4<f32> {{ return in.color; }}"),
+                "needs `const OUTLINE_WIDTH: f32`",
+            ),
             (format!("{EFFECT}\n//{}", "x".repeat(MAX_SHADER_BYTES)), "at most 65536 bytes"),
         ] {
             let error = check(&source).expect_err("refused");

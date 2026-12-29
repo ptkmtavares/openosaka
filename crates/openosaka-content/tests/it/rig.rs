@@ -117,6 +117,7 @@ fn material(name: &str, bones: &[&str]) -> MaterialDef {
         cloth: None,
         texture_name: None,
         effect: None,
+        maps: Vec::new(),
     }
 }
 

@@ -55,6 +55,8 @@ pub struct NamedTexture {
     /// whose opposite edges are transparent and dark. The shop scrolls and rotates its textures past 0..1 and needs the
     /// repeat.
     pub edge_clamped: bool,
+    /// Only a mod's shader reads it, as a map of a material: nothing draws it when those shaders are off.
+    pub map: bool,
 }
 /// The skeleton transform a material's bone slot reads: `transform` of the model of `asset`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,10 +224,23 @@ impl<'a, 'f> TextureLoader<'a, 'f> {
         }
         let Some(image) = (self.fetch)(name)? else { return Ok(None) };
         let index = self.list.len();
-        self.list.push(NamedTexture { name: name.to_owned(), image, ui: false, edge_clamped: false });
+        self.list.push(NamedTexture { name: name.to_owned(), image, ui: false, edge_clamped: false, map: false });
         self.index.insert(name.to_owned(), index);
         self.mark_ui(index);
         Ok(Some(index))
+    }
+    /// Loads the maps of the materials of `assets` that a shader draws. A map the content lacks is left out, and the
+    /// shader reads zero. The last to load, so that the textures it adds are those nothing else draws.
+    fn load_maps(&mut self, assets: &[Asset]) -> Result<(), SceneError> {
+        let first = self.list.len();
+        let materials = assets.iter().flat_map(|asset| &asset.model.materials);
+        for map in materials.filter(|material| material.effect.is_some()).flat_map(|material| &material.maps) {
+            self.load_present(map)?;
+        }
+        for texture in &mut self.list[first..] {
+            texture.map = true;
+        }
+        Ok(())
     }
     /// Marks the texture at `index` [`NamedTexture::edge_clamped`].
     pub(crate) fn clamp_edges(&mut self, index: usize) {
@@ -267,6 +282,11 @@ fn find_bound_transform(model: &ModelAsset, name: &str) -> Option<usize> {
 }
 
 impl SceneAssets {
+    /// Index in [`textures`](Self::textures) of the loaded texture named `name`.
+    pub fn texture_index(&self, name: &str) -> Option<usize> {
+        self.texture_name_indices.get(name).copied()
+    }
+
     /// Index of the loaded model named `name`.
     pub(crate) fn index_of(&self, name: &str) -> Option<usize> {
         self.assets.iter().position(|asset| asset.name == name)
@@ -509,6 +529,7 @@ impl SceneAssets {
             let index = textures.load(&resource_key(filename)?)?;
             texture_file_indices.insert(filename.to_owned(), index);
         }
+        textures.load_maps(&assets)?;
         let TextureLoader { list: textures, index: texture_name_indices, .. } = textures;
         // The composed balloons are numbered after the loaded textures.
         speeches.extend(balloons.iter().enumerate().map(|(index, balloon)| SpeechAsset {

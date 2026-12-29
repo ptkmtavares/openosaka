@@ -1,6 +1,6 @@
 # Material Patches
 
-A material patch changes the colour, transparency or texture of part of an existing model without replacing the model.
+A material patch changes the colour, transparency, texture or shader of part of an existing model without replacing it.
 For example, you can turn one material of `OSAKA` blue. A material is the part of a model that says which colour and
 texture a surface uses.
 
@@ -14,6 +14,8 @@ name = "maruKage_m0"            # the material to change
 rgba = [0.2, 0.4, 0.6, 1.0]     # optional: replacement colour, alpha in 0..1
 alpha = 0.5                     # optional: replacement alpha only
 texture = "textures/MYTEX"      # optional: a texture of this mod or of the base
+effect = "my-mod--glow"         # optional: a shader of this mod or of an earlier one
+maps = ["textures/MYMASK"]      # optional: textures the shader reads
 ```
 
 To find the names of the materials and textures of a base model, open `<content>/base/models/<MODEL>.glb` in a glTF viewer
@@ -28,8 +30,10 @@ one file.)
 | `rgba` | four numbers | The new colour. Every number must be finite and the alpha (the fourth) must be in 0..1. |
 | `alpha` | number in 0..1 | The new alpha. When `rgba` is also given in the same entry, `alpha` is applied after it. |
 | `texture` | string | `textures/<name>`, with a name that has no folder: no `/` or `\` after the prefix. The texture must exist in this mod or in a layer below it. |
+| `effect` | string | A [shader](Shaders.md), `<mod>--<slug>`, that draws the material. It must be in this mod or in a layer below it. |
+| `maps` | list of one or two strings | [More textures](Shaders.md#more-textures) for the shader, each written as `texture`. The material needs an `effect`, from this entry or from before it. |
 
-- A file may hold any number of `[[material]]` entries, and an entry may set any subset of the three optional keys. A file
+- A file may hold any number of `[[material]]` entries, and an entry may set any subset of the optional keys. A file
   with no entries is accepted and changes nothing.
 - Entries are applied in file order, so a later entry for the same material overrides an earlier one.
 - Unknown keys are refused, `transparency` included. There is no separate transparency key: the game decides blending and
@@ -58,4 +62,5 @@ Consequences:
   [Troubleshooting](Troubleshooting.md)).
 
 `openosaka mod add` and `openosaka mod build` validate the patch: a typo in a key, a colour out of range, a
-material the model does not have or a texture that does not exist stops the build and names the file and the material.
+material the model does not have, or a texture or shader that does not exist stops the build and names the file and the
+material.

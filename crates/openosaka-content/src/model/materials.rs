@@ -5,6 +5,7 @@ use super::asset::{
 };
 use super::glb::{optional_index, parse_f32_array};
 use super::textures::TextureNames;
+use crate::shader::parse_maps;
 use crate::{ContentError, Result};
 use serde_json::Value;
 
@@ -42,6 +43,15 @@ pub(super) fn read(label: &str, json: &Value, names: &TextureNames<'_>) -> Resul
                     .ok_or_else(|| ContentError::Format(format!("{here}: effect is not a string")))
             })
             .transpose()?;
+        let maps = match osaka.get("maps") {
+            Some(value) => {
+                let list = value.as_array().and_then(|list| list.iter().map(Value::as_str).collect::<Option<Vec<_>>>());
+                let list =
+                    list.ok_or_else(|| ContentError::Format(format!("{here}: maps is not a list of strings")))?;
+                parse_maps(&here, &list)?
+            }
+            None => Vec::new(),
+        };
         let source_resource = match osaka.get("resource") {
             Some(value) => value
                 .as_str()
@@ -61,6 +71,7 @@ pub(super) fn read(label: &str, json: &Value, names: &TextureNames<'_>) -> Resul
             cloth,
             texture_name,
             effect,
+            maps,
         });
     }
     Ok(materials)

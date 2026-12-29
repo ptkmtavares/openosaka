@@ -147,15 +147,17 @@ pub(crate) fn create_present_group(
     })
 }
 
-/// The pipeline layout of the scene programs: the draw's and the frame's bindings, and the room shadows' with them.
+/// The pipeline layout of the scene programs: the draw's and the frame's bindings, with them the room shadows', and for
+/// the material effects of mods their maps'.
 pub(crate) fn scene_pipeline_layout(
     device: &wgpu::Device,
     scene_layout: &wgpu::BindGroupLayout,
     frame_layout: &wgpu::BindGroupLayout,
     shadow_layout: Option<&wgpu::BindGroupLayout>,
+    maps_layout: Option<&wgpu::BindGroupLayout>,
 ) -> wgpu::PipelineLayout {
-    let layouts = [Some(scene_layout), Some(frame_layout), shadow_layout];
-    let count = if shadow_layout.is_some() { layouts.len() } else { layouts.len() - 1 };
+    let layouts = [Some(scene_layout), Some(frame_layout), shadow_layout, maps_layout];
+    let count = layouts.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("source scene pipeline layout"),
         bind_group_layouts: &layouts[..count],
@@ -202,7 +204,7 @@ fn scene_program(
     shadow_layout: Option<&wgpu::BindGroupLayout>,
     mip_bias_milli: i32,
 ) -> (wgpu::PipelineLayout, wgpu::ShaderModule) {
-    let layout = scene_pipeline_layout(device, scene_layout, frame_layout, shadow_layout);
+    let layout = scene_pipeline_layout(device, scene_layout, frame_layout, shadow_layout, None);
     let source = scene_source(shadow_layout.is_some(), mip_bias_milli);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene vertex programs"),
@@ -220,7 +222,15 @@ pub(crate) struct PipelineSet {
     pub(crate) lights: Vec<wgpu::RenderPipeline>,
     /// By [`effect_pipeline_index`]: the draws of mods' material effects, made when a scene first draws one. Only the
     /// scene pass's set holds any.
-    pub(crate) effects: Vec<Option<wgpu::RenderPipeline>>,
+    pub(crate) effects: Vec<EffectPipelines>,
+}
+
+/// The pipelines of the draws one material effect draws in one way.
+#[derive(Clone, Default)]
+pub(crate) struct EffectPipelines {
+    pub(crate) surface: Option<wgpu::RenderPipeline>,
+    /// The same draw again as the line round it, for a shader with an outline and a draw that writes depth.
+    pub(crate) outline: Option<wgpu::RenderPipeline>,
 }
 
 /// What every scene pipeline of one layout and shader shares.
@@ -242,6 +252,7 @@ struct Variant<'a> {
     vertex_entry: &'a str,
     fragment_entry: &'a str,
     depth_write: bool,
+    cull: Option<wgpu::Face>,
 }
 
 impl SceneProgram<'_> {
@@ -276,7 +287,7 @@ impl SceneProgram<'_> {
                 },
                 strip_index_format: if variant.list { None } else { Some(wgpu::IndexFormat::Uint16) },
                 front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
+                cull_mode: variant.cull,
                 polygon_mode: wgpu::PolygonMode::Fill,
                 unclipped_depth: false,
                 conservative: false,
@@ -357,8 +368,16 @@ pub(crate) fn create_scene_pipelines(
                     if lights == SceneLights::Mods { " mod lights" } else { "" },
                     if depth_write { "write" } else { "read" }
                 );
-                let variant =
-                    Variant { label: &label, list, family, narrow, vertex_entry, fragment_entry, depth_write };
+                let variant = Variant {
+                    label: &label,
+                    list,
+                    family,
+                    narrow,
+                    vertex_entry,
+                    fragment_entry,
+                    depth_write,
+                    cull: None,
+                };
                 program.push(&variant, pipelines.iter_mut());
             }
         }
@@ -675,17 +694,20 @@ pub(crate) struct EffectProgram<'a> {
     pub(crate) layout: &'a wgpu::PipelineLayout,
     /// The composed module of one effect (`effects::material_source`).
     pub(crate) module: &'a wgpu::ShaderModule,
+    /// The module has the outline's programs.
+    pub(crate) outline: bool,
     pub(crate) shadows: bool,
     pub(crate) samples: u32,
 }
 
 impl EffectProgram<'_> {
-    /// The pipeline of `draw`, whose family has an effect ([`effect_pipeline_index`]); it blends and writes depth as the
-    /// draw does.
-    pub(crate) fn pipeline(&self, draw: &PreparedDraw<'_, '_>) -> Option<wgpu::RenderPipeline> {
+    /// The pipelines of `draw`, whose family has an effect ([`effect_pipeline_index`]); they blend and write depth as the
+    /// draw does. A draw that writes no depth is see-through, and its outline would show behind it: it gets none.
+    pub(crate) fn pipelines(&self, draw: &PreparedDraw<'_, '_>) -> Option<EffectPipelines> {
         let narrow = dynamic_narrow(draw);
         let &(family, _, vertex_entry, pixel_entry, name) =
             FAMILIES.iter().find(|&&(family, is_narrow, ..)| family == draw.shader_family && is_narrow == narrow)?;
+        let outlined_entry = vertex_entry;
         // The names `effects::material_source` gives the engine's entry points.
         let (vertex_entry, fragment_entry) = if self.shadows {
             (format!("oo_{}", pixel_entry?), "oo_fs_effect_shadows")
@@ -701,6 +723,7 @@ impl EffectProgram<'_> {
             vertex_entry: &vertex_entry,
             fragment_entry,
             depth_write: draw.depth_write,
+            cull: None,
         };
         let program = SceneProgram {
             device: self.device,
@@ -709,9 +732,22 @@ impl EffectProgram<'_> {
             shader: self.module.clone(),
             sample_counts: &[self.samples],
         };
-        let mut made = Vec::with_capacity(1);
+        let mut made = Vec::with_capacity(2);
         program.push(&variant, std::iter::once(&mut made));
-        made.pop()
+        if self.outline && draw.depth_write {
+            let label = format!("{name} mod effect outline");
+            let vertex_entry = format!("oo_{outlined_entry}_outline");
+            let outline = Variant {
+                label: &label,
+                vertex_entry: &vertex_entry,
+                fragment_entry: "oo_fs_outline",
+                cull: Some(wgpu::Face::Front),
+                ..variant
+            };
+            program.push(&outline, std::iter::once(&mut made));
+        }
+        let mut made = made.into_iter();
+        Some(EffectPipelines { surface: made.next(), outline: made.next() })
     }
 }
 

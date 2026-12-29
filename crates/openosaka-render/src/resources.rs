@@ -195,10 +195,11 @@ impl SceneResources {
         let draws = sets.next().ok_or_else(|| RenderError("no scene pipelines were created".into()))?;
         let pipelines = PipelineSet { draws, ..PipelineSet::default() };
         let multisampled_pipelines = sets.next().map(|draws| PipelineSet { draws, ..PipelineSet::default() });
-        let effects = Effects::new(
+        let mut effects = Effects::new(
             device,
             &assets.effects,
             &assets.assets,
+            &|name| assets.texture_index(name),
             &EffectTarget {
                 depth_format,
                 samples,
@@ -242,9 +243,13 @@ impl SceneResources {
         // The renderer owns the pixels: decoded (or transcoded to BC7) on worker threads, written to the GPU here in
         // catalogue order and dropped, so a simulation that never draws holds none and a rebuilt context reads the
         // scene's texture files again.
+        let maps_read = effects.has_materials();
         for_each_ordered(
             &assets.textures,
-            |texture| (!texture.ui).then(|| prepare_texture(texture, bc7, quality.mipmaps)),
+            |texture| {
+                let drawn = !texture.ui && (!texture.map || maps_read);
+                drawn.then(|| prepare_texture(texture, bc7, quality.mipmaps))
+            },
             |index, prepared| {
                 let Some(prepared) = prepared else {
                     textures.push(None);
@@ -262,6 +267,7 @@ impl SceneResources {
             },
         )?;
 
+        effects.bind_maps(device, &sampler, |map| Some(&textures.get(map)?.as_ref()?.view));
         textures.resize_with(assets.textures.len() + assets.balloons.len(), || None);
 
         let geometry_buffers: Vec<Vec<Option<GeometryBuffers>>> = assets

@@ -674,7 +674,7 @@ impl ContentStore {
         }
         if let Some(materials) = &patch.materials {
             let patches = MaterialPatch::parse(&text(materials)?)?;
-            for logical in patches.iter().filter_map(MaterialPatch::texture_logical) {
+            for logical in patches.iter().flat_map(MaterialPatch::textures) {
                 self.require_texture(logical)?;
             }
             apply_material_patches(model, &patches)?;

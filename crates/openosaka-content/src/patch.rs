@@ -4,6 +4,7 @@
 
 use crate::contract::validate_model;
 pub use crate::rig::{RigPatch, apply_rig_patch};
+use crate::shader::parse_maps;
 use crate::{ContentError, GeometryDef, MaterialDef, ModelAsset, Result, SubmeshDef, TextureRecord};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,10 @@ pub struct MaterialPatch {
     pub alpha: Option<f32>,
     /// `textures/<name>` of the mod or the base; the caller checks that it exists.
     pub texture: Option<String>,
+    /// The shader that draws the material, `<mod>--<slug>` of this mod or an earlier one; the build checks that it exists.
+    pub effect: Option<String>,
+    /// The textures the shader reads beside the material's own, each as `texture`.
+    pub maps: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +60,12 @@ impl MaterialPatch {
     /// The texture's logical name without the `textures/` prefix.
     pub fn texture_logical(&self) -> Option<&str> {
         self.texture.as_deref().and_then(|texture| texture.strip_prefix("textures/"))
+    }
+
+    /// The logical names of every texture the entry names, its own and its shader's, without the `textures/` prefix.
+    pub fn textures(&self) -> impl Iterator<Item = &str> {
+        let maps = self.maps.iter().flatten().filter_map(|map| map.strip_prefix("textures/"));
+        self.texture_logical().into_iter().chain(maps)
     }
 
     fn validate(&self) -> Result<()> {
@@ -83,12 +94,18 @@ impl MaterialPatch {
                 }
             }
         }
+        if self.effect.as_deref() == Some("") {
+            return Err(ContentError::Contract(format!("{here}: effect is empty")));
+        }
+        if let Some(maps) = &self.maps {
+            parse_maps(&here, maps)?;
+        }
         Ok(())
     }
 }
 
 /// Applies a `materials.toml` to `model`. Textures are not looked up (a model knows nothing of the store): the
-/// loader checks them with [`MaterialPatch::texture_logical`] before applying. Nothing changes on error.
+/// loader checks them with [`MaterialPatch::textures`] before applying. Nothing changes on error.
 pub fn apply_material_patch(model: &mut ModelAsset, toml: &str) -> Result<()> {
     apply_material_patches(model, &MaterialPatch::parse(toml)?)
 }
@@ -111,6 +128,12 @@ pub fn apply_material_patches(model: &mut ModelAsset, patches: &[MaterialPatch])
             }
             if let Some(alpha) = patch.alpha {
                 material.rgba[3] = alpha;
+            }
+            if let Some(effect) = &patch.effect {
+                material.effect = Some(effect.clone());
+            }
+            if let Some(maps) = &patch.maps {
+                material.maps = parse_maps(&patch.name, maps)?;
             }
             if let Some(index) = texture {
                 let record = &model.textures[index];
@@ -376,6 +399,10 @@ mod tests {
             ("[[material]]\nname = 'body'\nrgba = [nan, 1.0, 1.0, 1.0]", false),
             ("[[material]]\nname = 'body'\ntexture = 'textures/../coat'", false),
             ("[[material]]\nname = 'body'\nunknown = 1", false),
+            ("[[material]]\nname = 'body'\neffect = 'neon--glow'\nmaps = ['textures/a', 'textures/b']", true),
+            ("[[material]]\nname = 'body'\neffect = ''", false),
+            ("[[material]]\nname = 'body'\nmaps = ['a']", false),
+            ("[[material]]\nname = 'body'\nmaps = ['textures/a', 'textures/b', 'textures/c']", false),
         ] {
             assert_eq!(MaterialPatch::parse(text).is_ok(), accepted, "{text}");
         }

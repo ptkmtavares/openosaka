@@ -3,7 +3,7 @@
 A mod can ship shaders, small programs the graphics card runs for every pixel, written in WGSL (the shading language
 of WebGPU). A shader acts in one of two places:
 
-- on the materials of the mod's own models: a neon tube that flickers, a screen with scan lines;
+- on the materials of a model, the mod's own or one it patches: a neon tube that flickers, an actor shaded like a drawing;
 - over the whole picture of the room, while a script asks for it: a flash of lightning, a heat haze.
 
 The menu, the speech balloon, the TV shop and the interface are never touched. A shader changes only how things look,
@@ -13,7 +13,7 @@ not what happens in the room.
 
 A shader is `shaders/<mod>--<slug>.wgsl`: the mod's id, two hyphens and a slug of lowercase letters, digits, `-` and
 `_`. The name without `.wgsl` is what a material or a rule refers to. You write one function and whatever helpers,
-constants and structs it needs:
+constants and structs it needs, and a second one when you want [an outline](#an-outline):
 
 ```wgsl
 fn effect(in: Effect) -> vec4<f32> {
@@ -33,6 +33,14 @@ struct Effect {
     position: vec3<f32>,
     time: f32,
     fade: f32,
+    normal: vec3<f32>,
+    view: vec3<f32>,
+    light: vec3<f32>,
+    shadow: f32,
+    surface: vec4<f32>,
+    bright: vec3<f32>,
+    dim: vec3<f32>,
+    lamps: vec3<f32>,
 }
 ```
 
@@ -43,6 +51,14 @@ struct Effect {
 | `position` | Where the pixel is in the room, in [room units](Room-and-Rig.md#the-floor) | Zero |
 | `time` | Seconds of game time | The same |
 | `fade` | 1 | How far the effect has eased in, 0 to 1 |
+| `normal` | The direction the surface faces, of length 1, on the side that is seen | Zero |
+| `view` | The direction to the camera, of length 1 | Zero |
+| `light` | The direction to the room's light, of length 1 | Zero |
+| `shadow` | How much of the room's light reaches the pixel: 1 all of it, 0 none. A surface turned from the light is in its own shadow. 1 everywhere without [`graphics.room_shadows`](../play/Settings.md) | 1 |
+| `surface` | The colour of the surface without any light, and the alpha of `color` | The room picture at `uv` |
+| `bright` | The light on a surface that faces the room's light | 1 |
+| `dim` | The light on a surface turned away from it | Zero |
+| `lamps` | The light of the [lights of mods](Rules.md#lights) | Zero |
 
 A spot of the mod's [`places.toml`](Mod-Layout.md#places) is the constant `place_<name>`, a `vec3<f32>`:
 `distance(in.position, place_tree)`.
@@ -70,6 +86,14 @@ A material of a model your mod provides names its shader in [`extras.openosaka`]
   "extras": { "openosaka": { "effect": "neon--glow" } } }
 ```
 
+For a model that already exists, a [material patch](Material-Patches.md) names it, without a copy of the model:
+
+```toml
+[[material]]
+name = "osaka2003E_m1"
+effect = "neon--glow"
+```
+
 The function replaces the colour the game would have drawn. Blending follows the material as before, so an opaque
 material ignores the alpha you return and a transparent one uses it. `discard` leaves what was behind.
 
@@ -85,8 +109,46 @@ fn effect(in: Effect) -> vec4<f32> {
 }
 ```
 
-A material with an effect is one of a room item, a prop, a decoration, an accessory or a model you replace. The effect
-draws it in the room, not in the TV shop.
+The effect draws the material in the room, not in the TV shop.
+
+### More textures
+
+`maps` gives the shader up to two textures beside the material's own, such as a painted shade or a mask. It goes next to
+`effect`, in `extras.openosaka` or in a material patch:
+
+```toml
+[[material]]
+name = "osaka2003E_m1"
+effect = "neon--glow"
+maps = ["textures/NEON_SHADE", "textures/NEON_MASK"]
+```
+
+`map1(uv)` and `map2(uv)` read them, in that order, repeated past 0 and 1. One the material does not name reads zero. Call
+them outside `if` and loops: the card picks the size of the texture from the neighbouring pixels.
+
+### An outline
+
+A shader with a function `outline` draws a line round the material. It takes the same input as `effect` and returns the
+colour of the line; `OUTLINE_WIDTH` is its width in [room units](Room-and-Rig.md#the-floor), so the line grows as the
+camera comes closer. This shader has two tones with a hard edge between them, and a dark line:
+
+```wgsl
+const OUTLINE_WIDTH: f32 = 0.6;
+
+fn effect(in: Effect) -> vec4<f32> {
+    let lit = step(0.1, dot(in.normal, in.light)) * step(0.5, in.shadow);
+    let shade = in.surface.rgb * vec3<f32>(0.7, 0.6, 0.8);
+    return vec4<f32>(mix(shade, in.surface.rgb, lit) * in.bright, in.surface.a);
+}
+
+fn outline(in: Effect) -> vec4<f32> {
+    return vec4<f32>(in.surface.rgb * in.bright * 0.3, 1.0);
+}
+```
+
+The game draws the material a second time for it, moved out along its normals and with only the faces turned away from
+the camera. Corners with split normals leave gaps in the line, and a material with an alpha below 1 gets none. In
+`outline`, `shadow` is 1.
 
 ## Over the screen
 
@@ -123,7 +185,7 @@ fn effect(in: Effect) -> vec4<f32> {
 bend it. `world_state` gives the effect that runs under `screen_effect`, its name and `fade`, or `null`, so a scenario
 can expect it.
 
-A shader that uses neither `texel` nor `room` can serve both a material and a rule.
+A shader that uses none of `texel`, `map1`, `map2` and `room` can serve both a material and a rule.
 
 ## Trying it
 

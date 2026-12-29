@@ -477,6 +477,7 @@ mod tests {
             cloth: None,
             texture_name: None,
             effect: None,
+            maps: Vec::new(),
         }
     }
 

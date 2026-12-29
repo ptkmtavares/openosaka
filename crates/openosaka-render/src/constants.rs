@@ -75,9 +75,11 @@ const FRAME_MOD_COUNT: usize = FRAME_LIGHTS + MAX_LIGHTS * LIGHT_BYTES;
 const FRAME_MOD_LIGHTS: usize = FRAME_MOD_COUNT + ROW_BYTES;
 /// Bytes of one mod light: position and radius, then colour.
 const MOD_LIGHT_BYTES: usize = 2 * ROW_BYTES;
+/// Offset of the camera's place in the room, for the material effects of mods.
+const FRAME_EYE: usize = FRAME_MOD_LIGHTS + MAX_MOD_LIGHTS * MOD_LIGHT_BYTES;
 /// Offset of the effect row of a mod's shaders: the time and the fade of the screen effect. It is the last row, where
 /// `shaders/effect_screen.wgsl` reads it.
-const FRAME_EFFECT: usize = FRAME_MOD_LIGHTS + MAX_MOD_LIGHTS * MOD_LIGHT_BYTES;
+const FRAME_EFFECT: usize = FRAME_EYE + ROW_BYTES;
 /// Lights one frame may carry: the main light, the shop's overlay light, an overlay skin's light and the ending
 /// indicator's (`PreparedScene::lights`), with room to spare.
 pub(crate) const MAX_LIGHTS: usize = 8;
@@ -485,7 +487,12 @@ impl UniformSlots {
         // NDC spans two units across each extent, so a half-pixel shift is +/-1/extent.
         let gain = f32::from(brightness_percent) / f32::from(DEFAULT_BRIGHTNESS_PERCENT);
         let raster_origin = [1.0 / width as f32, -1.0 / height as f32, gain, 0.0];
-        write_frame_constants(&mut self.frame_scratch[..self.palette_offset], scene, raster_origin)?;
+        let pass = self.shadow.as_ref().and(resources.shadow.as_ref());
+        let lit = !scene.mod_lights.is_empty();
+        let effects = &resources.effects;
+        let inverse_view = (pass.is_some() || lit || effects.has_materials()).then(|| inverse_view(scene));
+        let eye = inverse_view.map_or([0.0; 3], |inverse| [inverse[12], inverse[13], inverse[14]]);
+        write_frame_constants(&mut self.frame_scratch[..self.palette_offset], scene, raster_origin, eye)?;
         let palette_end = self.palette_offset + scene.palette_rows.len() * PALETTE_ROWS_PER_ENTRY * ROW_BYTES;
         put_rows(&mut self.frame_scratch[self.palette_offset..palette_end], 0, scene.palette_rows.iter().flatten())?;
         if let (Some(shadow), Some(pass)) = (&self.shadow, &resources.shadow) {
@@ -500,10 +507,6 @@ impl UniformSlots {
             let vertices = self.frame_scratch.get_mut(region.vertices_offset..region.end()).ok_or_else(short)?;
             put_rows(vertices, 0, deforming.iter().chain(moved))?;
         }
-        let pass = self.shadow.as_ref().and(resources.shadow.as_ref());
-        let lit = !scene.mod_lights.is_empty();
-        let effects = &resources.effects;
-        let inverse_view = (pass.is_some() || lit || effects.has_materials()).then(|| inverse_view(scene));
         let stride = usize::try_from(resources.uniform_stride)
             .map_err(|_| RenderError("uniform stride does not fit host address space".into()))?;
         for (index, draw) in scene.draws.iter().enumerate() {
@@ -651,11 +654,12 @@ pub(crate) fn palette_windows(
 }
 
 /// The frame constants of `scene` into `dest` (the `FrameConstants` block): the raster origin, the source's constant
-/// rows that no draw changes, and every light.
+/// rows that no draw changes, every light, and the camera's place `eye` in the room.
 pub(crate) fn write_frame_constants(
     dest: &mut [u8],
     scene: &PreparedScene<'_, '_>,
     raster_origin: [f32; 4],
+    eye: [f32; 3],
 ) -> Result<(), RenderError> {
     let dest = dest
         .get_mut(..FRAME_BLOCK_BYTES as usize)
@@ -678,6 +682,7 @@ pub(crate) fn write_frame_constants(
         let [r, g, b] = light.color;
         put_rows(dest, FRAME_MOD_LIGHTS + index * MOD_LIGHT_BYTES, [&[x, y, z, light.radius], &[r, g, b, 0.0]])?;
     }
+    put_words(dest, FRAME_EYE, [eye[0], eye[1], eye[2], 0.0])?;
     let fade = scene.screen.map_or(0.0, |screen| screen.fade);
     put_words(dest, FRAME_EFFECT, [scene.shader_seconds, fade, 0.0, 0.0])?;
     Ok(())

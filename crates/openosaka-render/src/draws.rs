@@ -5,6 +5,7 @@ use wgpu::util::RenderEncoder;
 
 use crate::{
     RenderError,
+    effects::{EffectDraw, MAPS_GROUP},
     pipelines::{PipelineSet, light_pipeline_index, pipeline_index},
     resources::{SceneResources, draw_buffers},
 };
@@ -57,8 +58,8 @@ pub(crate) fn encode_draws<'a>(
     }
     let first = range.start;
     let draws = scene.draws.get(range.clone()).ok_or_else(|| outside(&range, scene.draws.len()))?;
-    // The palette window is bound with the first draw and again whenever it moves.
-    let mut bound_window = None;
+    // The palette window is bound with the first draw and again whenever it moves; the maps of a material effect likewise.
+    let (mut bound_window, mut bound_maps) = (None, None);
     for (index, draw) in draws.iter().enumerate().map(|(offset, draw)| (first + offset, draw)) {
         if resources.replaces_shadow(draw) {
             continue;
@@ -76,10 +77,21 @@ pub(crate) fn encode_draws<'a>(
             .and_then(|index| index.checked_mul(resources.uniform_stride))
             .and_then(|offset| u32::try_from(offset).ok())
             .ok_or_else(|| RenderError(format!("draw {index} dynamic offset exceeds wgpu's limit")))?;
-        let effect = resources.effects.slot(draw).and_then(|slot| pipelines.effects.get(slot)?.as_ref());
+        let effect = resources.effects.of_draw(draw).and_then(|effect| {
+            let made = pipelines.effects.get(effect.slot)?;
+            Some((effect.maps, made.surface.as_ref()?, made.outline.as_ref()))
+        });
         let pipeline = match effect {
             // An effect has the lights of mods in the colour it is given.
-            Some(pipeline) => pipeline,
+            Some((maps, surface, _)) => {
+                if bound_maps != Some(maps) {
+                    let group = resources.effects.map_group(maps);
+                    let group = group.ok_or_else(|| RenderError(format!("draw {index} has no map bind group")))?;
+                    encoder.set_bind_group(MAPS_GROUP, Some(group), &[]);
+                    bound_maps = Some(maps);
+                }
+                surface
+            }
             None if !scene.mod_lights.is_empty() && takes_mod_lights(draw) => pipelines
                 .lights
                 .get(light_pipeline_index(draw))
@@ -97,7 +109,13 @@ pub(crate) fn encode_draws<'a>(
         encoder.set_bind_group(0, Some(group), &[dynamic_offset]);
         encoder.set_vertex_buffer(0, Some(geometry.vertex.slice(..)));
         encoder.set_index_buffer(geometry.index.buffer.slice(..), wgpu::IndexFormat::Uint16);
-        encoder.draw_indexed(draw.first_index..draw.first_index + draw.index_count, 0, 0..1);
+        let indices = draw.first_index..draw.first_index + draw.index_count;
+        encoder.draw_indexed(indices.clone(), 0, 0..1);
+        // After the surface, whose depth then rejects most of the outline before it is shaded.
+        if let Some((_, _, Some(outline))) = effect {
+            encoder.set_pipeline(outline);
+            encoder.draw_indexed(indices, 0, 0..1);
+        }
     }
     Ok(())
 }
@@ -117,8 +135,8 @@ struct DrawShape {
     palette_window: u32,
     /// Whether the draw has the lights of mods in its colour.
     lit: bool,
-    /// The place of the pipeline of its material's effect, if it has one.
-    effect: Option<usize>,
+    /// Its material's effect, if it has one.
+    effect: Option<EffectDraw>,
 }
 
 impl DrawShape {
@@ -128,7 +146,7 @@ impl DrawShape {
         draw: &PreparedDraw<'_, '_>,
         palette_window: u32,
     ) -> Self {
-        let effect = resources.effects.slot(draw);
+        let effect = resources.effects.of_draw(draw);
         Self {
             effect,
             lit: effect.is_none() && !scene.mod_lights.is_empty() && takes_mod_lights(draw),

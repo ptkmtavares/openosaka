@@ -306,7 +306,7 @@ mod tests {
 
             let origin = [0.125, -0.25, 0.0, 0.0];
             let mut constants = vec![0xa5; FRAME_BLOCK_BYTES as usize];
-            write_frame_constants(&mut constants, frame, origin).unwrap();
+            write_frame_constants(&mut constants, frame, origin, [1.0, 2.0, 3.0]).unwrap();
             let at = |byte: usize| floats(&constants[byte..byte + 16]);
             assert_eq!(at(0), origin);
             assert_eq!(at(16), [1.0; 4], "c74");
@@ -319,7 +319,7 @@ mod tests {
             assert_eq!([at(112), at(128), at(144)], [[30.0; 4], [31.0; 4], [32.0; 4]]);
 
             frame.lights = vec![frame.lights[0]; MAX_LIGHTS + 1].into();
-            assert!(write_frame_constants(&mut constants, frame, origin).is_err(), "too many lights");
+            assert!(write_frame_constants(&mut constants, frame, origin, [0.0; 3]).is_err(), "too many lights");
         });
     }
 
