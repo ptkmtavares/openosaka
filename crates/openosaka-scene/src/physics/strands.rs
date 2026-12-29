@@ -393,6 +393,17 @@ impl AddedStrands {
             points.iter().zip(start.iter()).fold(0.0, |most, (now, was)| most.max(math::length(math::sub(*now, *was))));
     }
 
+    /// Forgets where the strands were: the next update puts them where the carriers take them, at rest.
+    pub(crate) fn restart(&mut self) {
+        (self.seeded, self.previous_head) = (false, None);
+        (self.quiet, self.moved) = (0, f32::INFINITY);
+    }
+
+    /// Whether no point moved in the last computed update.
+    pub(crate) fn hangs(&self) -> bool {
+        self.moved <= SLEEP_MOTION
+    }
+
     /// Whether the strands sleep this update: the air is calm, `world` stands still, no point moved in the last computed
     /// update and the carriers hold every point within [`SLEEP_DRIFT`] of where it had it, for [`SLEEP_AFTER`] updates.
     fn sleeps(&mut self, calm: bool, drifted: f32, world: Option<&ColliderWorld>) -> bool {
@@ -400,7 +411,7 @@ impl AddedStrands {
         let still = self.seeded
             && calm
             && met == self.met
-            && self.moved <= SLEEP_MOTION
+            && self.hangs()
             && drifted <= SLEEP_DRIFT
             && world.is_none_or(|world| world.still(SLEEP_MOTION));
         self.quiet = if still { self.quiet.saturating_add(1) } else { 0 };

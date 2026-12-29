@@ -219,6 +219,11 @@ impl ColliderWorld {
         self.reach
     }
 
+    /// The body did not come from anywhere to where it is in this tick: nothing is swept along with it.
+    pub(crate) fn stand(&mut self) {
+        self.previous = self.current;
+    }
+
     /// No body shape moved more than `tolerance` (units) since the update before: what the garments collide with is where
     /// it was.
     pub(crate) fn still(&self, tolerance: f32) -> bool {

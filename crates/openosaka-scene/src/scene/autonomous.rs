@@ -255,6 +255,9 @@ pub struct AutonomousScene<'source> {
     light_nodes: Vec<lights::SceneLight>,
 }
 
+/// The most updates the modern hair is given to hang still before she is seen again: the game's own need 70, which take 2 ms.
+const HANG_UPDATES: usize = 90;
+
 pub(super) struct HairState {
     pub(super) head: PoseNodeId,
     pub(super) hair_nodes: [PoseNodeId; 16],
@@ -269,6 +272,8 @@ pub(super) struct HairState {
     pub(super) fk_memo: Vec<(usize, Mat4)>,
     /// The strands the actor's model adds, while the modern hair runs.
     pub(super) strands: Option<AddedStrands>,
+    /// She was out of the room in the last update: the modern hair did not move.
+    away: bool,
     /// The electric fan whose wind the modern hair feels; `None` without its model.
     fan: Option<Fan>,
     /// The air the modern hair feels: the fan's, then the winds of the mods that blow.
@@ -717,18 +722,36 @@ impl<'source> AutonomousScene<'source> {
         match self.secondary.as_mut() {
             Some((world, hair)) => {
                 let started = std::time::Instant::now();
-                let drawn = self.pose.render_enabled(self.actor_root)?;
-                if drawn {
-                    world.begin_tick(&self.pose, epoch, &mut self.hair_state.fk_memo)?;
-                }
                 if let Some(fan) = self.hair_state.fan.as_mut() {
                     self.hair_state.winds[0] = fan.wind(&self.pose)?;
                 }
-                let winds = &self.hair_state.winds;
-                hair.step(&mut self.hair_state.hair, anchors, &head_world, winds, drawn.then_some(&mut *world));
-                if let Some(strands) = &mut self.hair_state.strands {
-                    let memo = &mut self.hair_state.fk_memo;
-                    strands.step(&self.pose, memo, &head_world, winds, hair.face(), drawn.then_some(&mut *world))?;
+                // Out of the room nobody sees her hair. It is hung anew when she is back.
+                if !self.pose.render_enabled(self.actor_root)? {
+                    self.hair_state.away = true;
+                    return Ok(());
+                }
+                world.begin_tick(&self.pose, epoch, &mut self.hair_state.fk_memo)?;
+                let back = core::mem::take(&mut self.hair_state.away);
+                if back {
+                    world.stand();
+                    hair.restart();
+                    if let Some(strands) = &mut self.hair_state.strands {
+                        strands.restart();
+                    }
+                }
+                // The first frame she is seen in shows hair that hangs still, not hair that starts to fall.
+                for _ in 0..if back { HANG_UPDATES } else { 1 } {
+                    let winds = &self.hair_state.winds;
+                    hair.step(&mut self.hair_state.hair, anchors, &head_world, winds, Some(&mut *world));
+                    let mut hangs = hair.hangs();
+                    if let Some(strands) = &mut self.hair_state.strands {
+                        let memo = &mut self.hair_state.fk_memo;
+                        strands.step(&self.pose, memo, &head_world, winds, hair.face(), Some(&mut *world))?;
+                        hangs &= strands.hangs();
+                    }
+                    if hangs {
+                        break;
+                    }
                 }
                 world.record(started.elapsed(), true);
             }
@@ -798,6 +821,10 @@ impl<'source> AutonomousScene<'source> {
             return Err(SceneError::Order("autonomous scene advanced before its first actor update"));
         }
         let epoch = self.epoch;
+        // The modern dress is not even skinned while she is out of the room; the original reads its helpers all the same.
+        if self.secondary.is_some() && !self.pose.render_enabled(self.actor_root)? {
+            return Ok(());
+        }
         for cloth in &mut self.garments.cloths {
             for (slot, node) in cloth.bones.iter().copied().enumerate() {
                 cloth.palette_scratch[slot] = self.pose.dynamic_palette(node, epoch)?;

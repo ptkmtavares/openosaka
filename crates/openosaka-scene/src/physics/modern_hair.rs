@@ -472,13 +472,24 @@ impl ModernHair {
         carried
     }
 
+    /// Forgets where the hair was: the next update puts it where the head carries it, at rest.
+    pub(crate) fn restart(&mut self) {
+        (self.previous_anchors, self.previous_head) = (None, None);
+        (self.quiet, self.moved) = (0, f32::INFINITY);
+    }
+
+    /// Whether no guide moved in the last computed update.
+    pub(crate) fn hangs(&self) -> bool {
+        self.moved <= SLEEP_MOTION
+    }
+
     /// Whether the hair sleeps this update: the air is `calm`, `world` stands still, no guide moved in the last computed update and
     /// the head carries every guide to where that update had it, all for [`SLEEP_AFTER`] updates running.
     fn sleeps(&mut self, head_world: &Mat4, calm: bool, world: Option<&ColliderWorld>) -> bool {
         let met = core::mem::replace(&mut self.met, world.is_some());
         let still = calm
             && met == self.met
-            && self.moved <= SLEEP_MOTION
+            && self.hangs()
             && world.is_none_or(|world| world.still(SLEEP_MOTION))
             && self.carried(head_world).iter().zip(&self.rest).all(|(carried, rest)| {
                 let drift = math::sub(*carried, *rest);

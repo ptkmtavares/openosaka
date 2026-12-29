@@ -98,6 +98,62 @@ mod tests {
         check_secondary_force_pass(true, true);
     }
 
+    /// Out of the room the modern hair stands still, wherever she goes there; back in it, the first frame shows it hanging.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn the_hair_waits_out_of_the_room_and_hangs_when_she_is_back() {
+        let catalog = test_catalog();
+        let assets = SceneAssets::resolve(&test_store(), &catalog, catalog.selected_models()).unwrap();
+        let setup = SceneSetup::source();
+        let mut scene = AutonomousScene::new(&catalog, &assets, &setup).unwrap();
+        scene.set_secondary_physics(true).unwrap();
+        let osaka = &assets.assets[scene.osaka_asset].model;
+        // Her head hangs on her shoulder: the hair has to come to lie on it.
+        let bent = |transform: usize| {
+            let mut scalars = osaka.transforms[transform].scalars;
+            if osaka.transforms[transform].name == "head" {
+                scalars[5] += 0.7;
+            }
+            scalars
+        };
+        // One update with her at `x`, turned by `yaw`; returns where the guides are.
+        let stand = |scene: &mut AutonomousScene<'_>, x: f32, yaw: f32| {
+            let instance = [x, 0.0, 0.0, 0.0, yaw, 0.0, 1.0, 1.0, 1.0];
+            let source = AuthoritativePose {
+                transforms: osaka.transforms.len(),
+                scalars: bent,
+                instance,
+                body: crate::physics::BodyEvent::Authoritative,
+            };
+            let input = CameraInput::default();
+            let pose = osaka
+                .transforms
+                .iter()
+                .enumerate()
+                .map(|(index, transform)| PoseWrite::written(bent(index), transform.attribute as i32 as f32));
+            scene.update(pose, &[], instance, 1000.0 / 60.0, input, &source).unwrap();
+            *scene.hair_state.hair.points()
+        };
+        let mut seen = stand(&mut scene, 0.0, 0.0);
+        for _ in 0..5 {
+            seen = stand(&mut scene, 0.0, 0.0);
+        }
+        scene.set_actor_gate(0.0).unwrap();
+        for update in 0..5 {
+            assert_eq!(stand(&mut scene, 30.0 * update as f32, 0.5 * update as f32), seen, "hidden update {update}");
+        }
+        scene.set_actor_gate(1.0).unwrap();
+        let back = stand(&mut scene, 40.0, 2.0);
+        assert_ne!(back, seen, "the hair is where she is");
+        let mut last = back;
+        for update in 1..=30 {
+            let now = stand(&mut scene, 40.0, 2.0);
+            let moved = now.iter().zip(&last).map(|(a, b)| math::length(math::sub(*a, *b))).fold(0.0, f32::max);
+            assert!(moved <= 0.02, "update {update} after she is back: the hair moves {moved} units");
+            last = now;
+        }
+    }
+
     fn check_secondary_force_pass(hide_cloth: bool, hide_actor: bool) {
         let catalog = test_catalog();
         let assets = SceneAssets::resolve(&test_store(), &catalog, catalog.selected_models()).unwrap();
