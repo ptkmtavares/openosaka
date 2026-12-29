@@ -1,6 +1,6 @@
 ---
 name: openosaka-art-direction
-description: Use when asked to conceive, design, create, restyle or art-direct OpenOsaka content, including illustration, editorial and promotional work, visual identity, UI/UX, audio, music, textures, 3D models and animation. Use with openosaka-writing when words are part of the creative concept. Skip fixes and conversions that preserve creative decisions.
+description: Use when asked to conceive, design, create, restyle or art-direct OpenOsaka content, including Osaka herself (how she looks, moves, reacts and sounds), illustration, editorial and promotional work, visual identity, UI/UX, audio, music, textures, 3D models and animation. Use with openosaka-writing when words are part of the creative concept. Skip fixes and conversions that preserve creative decisions.
 ---
 
 # OpenOsaka art direction
@@ -44,6 +44,7 @@ subject. Read `assets/brand/BRAND.md` for the creative philosophy and the offici
 
 | Surface | Reference and approach | Open |
 |---|---|---|
+| Osaka herself, in any medium: model, face, pose, clip, reaction, script, voice | Her temperament, timing and anti-patterns; the game's own model, faces and clips | [Osaka](character-osaka.md), then the medium's row below |
 | Official marks and established brand kit | Current masters, tokens and the specifications in BRAND.md | [Graphics](graphics.md) |
 | Illustration, editorial, promotion, screenshots, video | Subject, destination, relevant visual or cultural references; current family if extending it | [Graphics](graphics.md) |
 | HUD, menus, launcher, web | Shipped UI, real tasks and target conventions; brand HUD sheets are concepts | [Interfaces](interfaces.md) |
