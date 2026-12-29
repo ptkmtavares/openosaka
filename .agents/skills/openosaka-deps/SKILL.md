@@ -39,7 +39,7 @@ Run the feature script when a feature or feature gate changes. Use `cargo tree -
 ## Remove or upgrade
 
 - Remove a dependency's last use, member declaration, now-unused workspace declaration and tidy `EXTERNAL` entry in the same logical change. `unused_dependencies` and `unused_workspace_dependencies` are denied. Do not remove workspace declarations still used by other members.
-- Compatible updates: `cargo update -p <crate>`. Dependabot proposes updates; the existing CI `automerge` job merges eligible compatible updates when `check` and `features` pass. Inspect release notes for behavioral changes even within a compatible range.
+- Compatible updates: `cargo update -p <crate>`. Dependabot proposes updates; the existing CI `automerge` job merges eligible compatible updates when `check`, `features` and `deny` pass. Inspect release notes for behavioral changes even within a compatible range.
 - Breaking updates (first nonzero version component changes): edit `[workspace.dependencies]`, update only the affected package(s), inspect migration notes and callers, then run full verification. The automerge job leaves breaking updates for review. Preserve original-layer equivalence and user-facing contracts; a dependency upgrade is not permission to change them.
 - Exact pins (`=x.y.z`) require a comment stating the concrete reason and removal condition. Prefer registry releases to git/path forks; any exceptional source or policy change requires maintainer approval. Do not use pins to conceal an unexplained failure.
 

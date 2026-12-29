@@ -1,5 +1,6 @@
-# The CI of every push to main and every pull request (in practice Dependabot's). Two jobs that share nothing but run
-# in parallel: `check` (format, Clippy, tests, rustdoc, smoke) and `features` (every optional feature compiles off).
+# The CI of every push to main and every pull request (in practice Dependabot's). Jobs that share nothing but run in
+# parallel: `check` (format, Clippy, tests, rustdoc, smoke), `features` (every optional feature compiles off) and, in a
+# pull request, `deny` (deny.yml).
 # Windows is in extended.yml, which runs only when Rust code reaches main and before a release.
 # Runs Cargo only: no content, no original game, no `tools/`, no GPU (lavapipe stands in), no audio device. Ignored
 # tests stay ignored (they need `OPENOSAKA_CONTENT` / `OPENOSAKA_RUNTIME`).
@@ -68,13 +69,20 @@ jobs:
       - name: Every optional feature compiles off
         run: bash .github/scripts/features.sh
 
-  # A Dependabot update that is compatible under Cargo's rules merges itself once both jobs pass; a breaking one waits for
-  # a review. Breaking means the first non-zero version component changed (0.13 -> 0.14 is breaking, 1.2 -> 1.3 is not);
-  # Dependabot's own `update-type` calls 0.13 -> 0.14 a minor update, so it is not used.
+  # Advisories, licenses and duplicated crates. On main deny.yml runs by itself when the dependencies change.
+  deny:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deny.yml
+
+  # A Dependabot update that is compatible under Cargo's rules merges itself once the three jobs pass; a breaking one
+  # waits for a review. Breaking means the first non-zero version component changed (0.13 -> 0.14 is breaking, 1.2 ->
+  # 1.3 is not); Dependabot's own `update-type` calls 0.13 -> 0.14 a minor update, so it is not used.
   # The token gets write access only on this job and only for a pull request Dependabot opened.
   automerge:
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: [check, features]
+    needs: [check, features, deny]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

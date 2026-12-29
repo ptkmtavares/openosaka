@@ -1,5 +1,6 @@
 # cargo-deny (deny.toml): RustSec advisories, licenses, banned or duplicated crates and dependency sources.
-# Weekly, because an advisory can appear without any change here, and whenever the dependencies change. It reads
+# Weekly, because an advisory can appear without any change here, whenever the dependencies change on main, and in every
+# pull request, where ci.yml calls it so that no update merges itself against it. It reads
 # Cargo.lock and the manifests; it builds nothing.
 name: deny
 on:
@@ -8,8 +9,7 @@ on:
   push:
     branches: [main]
     paths: ["**/Cargo.toml", Cargo.lock, deny.toml, .github/workflows/deny.yml]
-  pull_request:
-    paths: ["**/Cargo.toml", Cargo.lock, deny.toml, .github/workflows/deny.yml]
+  workflow_call:
   workflow_dispatch:
 permissions: {}
 concurrency:

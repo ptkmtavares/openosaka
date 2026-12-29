@@ -148,9 +148,9 @@ to a commit SHA and the compiler to an exact version (`rust-toolchain.toml`).
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | push to `main`, pull requests | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`). Dependabot updates compatible under Cargo's rules merge when both pass. |
+| `ci.yml` | push to `main`, pull requests | `check`: rustfmt, Clippy, tier-1 tests (cargo-nextest; the GPU test on lavapipe), rustdoc, a smoke test of the binary. `features`: every optional feature compiles off (`.github/scripts/features.sh`). In a pull request also `deny` (`deny.yml`). Dependabot updates compatible under Cargo's rules merge when all three pass. |
 | `extended.yml` | Rust code reaches `main`, before every release | Clippy and tests on Windows. |
-| `deny.yml` | weekly, and when the dependencies change | `cargo deny check` (`deny.toml`): RustSec advisories, licenses, duplicated crates, sources. |
+| `deny.yml` | weekly, when the dependencies change on `main`, and in pull requests (called by `ci.yml`) | `cargo deny check` (`deny.toml`): RustSec advisories, licenses, duplicated crates, sources. |
 | `workflows.yml` | `.github/` changes | zizmor lints the workflows (`.github/zizmor.yml`). |
 | `pages.yml` | `docs/` changes | Builds the documentation with mdBook, checks its links and publishes it to GitHub Pages. |
 | `release.yml` | a tag `vX.Y.Z` | See below. |
