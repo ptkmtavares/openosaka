@@ -36,6 +36,9 @@ pub(in crate::world) struct WorldFrames {
     /// The node's `VisualNode` holds world orientations (else local words).
     in_world: Vec<bool>,
     instance: (Quat, Quat),
+    /// The node that turns the body: its orientation always blends in world space. The source turns the nodes above it against
+    /// it in one update, and blends of their own, each as long as its own turn, would swing her past her new heading and back.
+    body: Option<usize>,
 }
 
 impl WorldFrames {
@@ -45,8 +48,8 @@ impl WorldFrames {
         let identity = [1.0, 0.0, 0.0, 0.0];
         self.instance == (identity, identity) && self.presented.iter().all(|q| *q == identity)
     }
-    /// `published`: each node's current local Euler words.
-    pub(in crate::world) fn new(published: Vec<[f32; 3]>) -> Self {
+    /// `published`: each node's current local Euler words; `body`: the node that turns the body.
+    pub(in crate::world) fn new(published: Vec<[f32; 3]>, body: Option<usize>) -> Self {
         let (count, identity) = (published.len(), [1.0, 0.0, 0.0, 0.0]);
         Self {
             source: vec![identity; count],
@@ -58,6 +61,7 @@ impl WorldFrames {
             spin_from: vec![None; count],
             in_world: vec![false; count],
             instance: (identity, identity),
+            body,
         }
     }
 
@@ -66,26 +70,37 @@ impl WorldFrames {
         self.instance = (euler_to_quat(&rotation_of(source_instance)), euler_to_quat(&rotation_of(presented_instance)));
     }
 
+    /// World orientation of node `index` in the source pose of this update.
+    pub(super) fn source(&self, index: usize) -> &Quat {
+        &self.source[index]
+    }
+
+    /// World orientation of node `index` as presented in this update.
+    pub(super) fn presented(&self, index: usize) -> &Quat {
+        &self.presented[index]
+    }
+
     fn parents(&self, parent: Option<usize>) -> (Quat, Quat) {
         parent.map_or(self.instance, |parent| (self.source[parent], self.presented[parent]))
     }
 
-    /// `euler_to_quat(words)` for node `index`, converted only when its words changed since its last conversion.
-    fn source_quat(&mut self, index: usize, words: &[f32; 3]) -> Quat {
+    /// `euler_to_quat(words)` for node `index`, converted only when neither `state` nor the last call has converted them.
+    fn source_quat(&mut self, index: usize, words: &[f32; 3], state: &VisualNode) -> Quat {
         let bits = words.map(f32::to_bits);
         match self.source_q[index] {
             Some((cached, quat)) if cached == bits => quat,
             _ => {
-                let quat = euler_to_quat(words);
+                let quat = state.converted(words).unwrap_or_else(|| euler_to_quat(words));
                 self.source_q[index] = Some((bits, quat));
                 quat
             }
         }
     }
 
-    /// A node blended in local space: record its frames for its children.
+    /// A node blended in local space, by `state`: record its frames for its children.
     pub(in crate::world) fn record(
         &mut self,
+        state: &VisualNode,
         index: usize,
         parent: Option<usize>,
         source: &[f32; 9],
@@ -93,9 +108,10 @@ impl WorldFrames {
         dt_ms: f32,
     ) {
         let (source_parent, presented_parent) = self.parents(parent);
-        let source_local = self.source_quat(index, &rotation_of(source));
+        let words = rotation_of(source);
+        let source_local = self.source_quat(index, &words, state);
         self.source[index] = mul(&source_parent, &source_local);
-        self.publish(index, &presented_parent, rotation_of(presented), dt_ms);
+        self.publish(index, &presented_parent, rotation_of(presented), (&words, &source_local), dt_ms);
     }
 
     /// The presented angular velocity of node `index` as of its last publish.
@@ -107,9 +123,23 @@ impl WorldFrames {
     }
 
     /// Store the presented local words and world orientation of `index`, and what their angular velocities come from.
-    fn publish(&mut self, index: usize, presented_parent: &Quat, words: [f32; 3], dt_ms: f32) {
-        let unmoved = words.map(f32::to_bits) == self.published[index].map(f32::to_bits);
-        let local = if unmoved { self.published_q[index] } else { euler_to_quat(&words) };
+    /// `source` is the source's local rotation, converted: with nothing blending it is the presented one.
+    fn publish(
+        &mut self,
+        index: usize,
+        presented_parent: &Quat,
+        words: [f32; 3],
+        source: (&[f32; 3], &Quat),
+        dt_ms: f32,
+    ) {
+        let bits = words.map(f32::to_bits);
+        let local = if bits == self.published[index].map(f32::to_bits) {
+            self.published_q[index]
+        } else if bits == source.0.map(f32::to_bits) {
+            *source.1
+        } else {
+            euler_to_quat(&words)
+        };
         let world = mul(presented_parent, &local);
         if dt_ms >= MIN_VELOCITY_DT_MS {
             self.spin_from[index] = Some((self.presented[index], self.published_q[index], dt_ms));
@@ -136,13 +166,13 @@ impl WorldFrames {
     ) -> VisualSample {
         let (source_parent, presented_parent) = self.parents(parent);
         let local = rotation_of(target);
-        let local_q = self.source_quat(index, &local);
+        let local_q = self.source_quat(index, &local, state);
         let source_world = mul(&source_parent, &local_q);
         if event == VisualEvent::Boundary {
             let size = |q: &Quat| rotation_vector(q).iter().map(|v| v * v).sum::<f64>();
             let in_local = size(&mul(&self.published_q[index], &conj(&local_q)));
             let in_world = size(&mul(&self.presented[index], &conj(&source_world)));
-            let world = in_world < in_local;
+            let world = self.body == Some(index) || in_world < in_local;
             if world != self.in_world[index] {
                 // Re-express the node's history in the other space (presented pose and angular velocity).
                 let (presented, target) = if world {
@@ -158,6 +188,22 @@ impl WorldFrames {
                 state.presented_velocity[ROTATION].copy_from_slice(&self.omega_of(index)[usize::from(!world)]);
                 self.in_world[index] = world;
             }
+        }
+        // Once its blend is over and nothing above it blends either, a node follows the source's own words again: they are
+        // the presented ones.
+        if event == VisualEvent::Continue
+            && self.in_world[index]
+            && !state.active
+            && source_parent == presented_parent
+            && self.source[index] == self.presented[index]
+        {
+            let velocity = self.omega_of(index)[1];
+            state.target[ROTATION].copy_from_slice(&self.published[index]);
+            state.presented[ROTATION].copy_from_slice(&self.published[index]);
+            (state.target_q, state.presented_q) = (self.published_q[index], self.published_q[index]);
+            state.target_velocity[ROTATION].copy_from_slice(&velocity);
+            state.presented_velocity[ROTATION].copy_from_slice(&velocity);
+            self.in_world[index] = false;
         }
         // The source flips this node's world orientation through a pop above it (the heading, a parent) while its local words
         // stay continuous: a residual in local space would be swung by it, in world space it is invariant. Move it there,
@@ -190,24 +236,23 @@ impl WorldFrames {
         state.world_space = self.in_world[index];
         if !self.in_world[index] {
             let sample = state.update(target, written, event, dt_ms);
-            self.record(index, parent, target, &sample.scalars, dt_ms);
+            self.record(state, index, parent, target, &sample.scalars, dt_ms);
             return sample;
         }
         let mut world = *target;
         let reference = rotation_of(&state.target);
         world[ROTATION].copy_from_slice(&quat_to_euler(&source_world, &reference));
         let mut sample = state.update(&world, written, event, dt_ms);
-        let presented_world = euler_to_quat(&rotation_of(&sample.scalars));
         // Nothing blending here or above: the source words stay bit-exact.
         let words = if !state.active && source_parent == presented_parent {
             local
         } else {
-            quat_to_euler(&mul(&conj(&presented_parent), &presented_world), &local)
+            quat_to_euler(&mul(&conj(&presented_parent), &state.presented_q), &local)
         };
         sample.written |= words.map(f32::to_bits) != self.published[index].map(f32::to_bits);
         sample.scalars[ROTATION].copy_from_slice(&words);
         self.source[index] = source_world;
-        self.publish(index, &presented_parent, words, dt_ms);
+        self.publish(index, &presented_parent, words, (&local, &local_q), dt_ms);
         sample
     }
 }

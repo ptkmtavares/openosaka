@@ -348,7 +348,7 @@ These improve on the original and change only how the game is presented, not the
 
 | Key | Scope | Default | Meaning |
 |---|---|---|---|
-| `modern.smooth_transitions` | shared | `true` | Blend between animations instead of snapping. |
+| `modern.smooth_transitions` | shared | `true` | Blend between animations instead of snapping: she turns, steps and moves her arms from one pose to the next. |
 | `modern.smooth_lighting` | shared | `true` | Blend the room light changes. |
 | `modern.smooth_camera` | shared | `true` | Glide briefly to where a drag or a zoom puts the camera; `false` moves the view at once, as the original does. The automatic camera moves the same either way. |
 | `modern.secondary_physics` | shared | `true` | The modern hair and dress physics, colliding with body, floor and furniture. The hair also blows in the air of the electric fan while its blade turns, when it stands in front of the fan. |

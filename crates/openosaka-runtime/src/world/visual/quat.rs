@@ -5,6 +5,9 @@ use std::f64::consts::{PI, TAU};
 
 use super::{DEGENERATE_ANGLE, GIMBAL_COS};
 
+/// Sine of the half angle under which the series of the arc sine is as good as the function: it leaves out 3e-10 of the angle.
+const SMALL_SINE: f64 = 0.1;
+
 /// Unit quaternion `[w, x, y, z]`; rotates like the column-vector transpose of `local_matrix`'s rotation.
 pub(super) type Quat = [f64; 4];
 
@@ -33,7 +36,13 @@ pub(super) fn rotation_vector(q: &Quat) -> [f64; 3] {
     let sign = if q[0] < 0.0 { -1.0 } else { 1.0 };
     let (w, v) = (q[0] * sign, [q[1] * sign, q[2] * sign, q[3] * sign]);
     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    let k = if n < DEGENERATE_ANGLE { 2.0 / w.max(DEGENERATE_ANGLE) } else { 2.0 * n.atan2(w) / n };
+    let k = if n < SMALL_SINE {
+        // The arc sine of `n` over `n`: her motion between two updates, for every bone.
+        let square = n * n;
+        2.0 * (1.0 + square * (1.0 / 6.0 + square * (3.0 / 40.0 + square * (5.0 / 112.0))))
+    } else {
+        2.0 * n.atan2(w) / n
+    };
     v.map(|c| c * k)
 }
 
@@ -44,33 +53,10 @@ pub(super) fn exp(r: &[f64; 3]) -> Quat {
     [(angle * 0.5).cos(), r[0] * k, r[1] * k, r[2] * k]
 }
 
-/// The rotation of `local_matrix`: angles are negated, rows are row-vector images; the quaternion is of the transpose.
+/// The rotation of `local_matrix` (the quaternion is of its transpose): about x, then y, then z.
 pub(super) fn euler_to_quat(euler: &[f32; 3]) -> Quat {
-    let [a, b, c] = euler.map(|v| -(v as f64));
-    let (sa, ca, sb, cb, sc, cc) = (a.sin(), a.cos(), b.sin(), b.cos(), c.sin(), c.cos());
-    let r = [
-        [cc * cb, -sc * cb, sb],
-        [cc * sb * sa + sc * ca, cc * ca - sc * sb * sa, -cb * sa],
-        [sc * sa - cc * sb * ca, sc * sb * ca + cc * sa, cb * ca],
-    ];
-    // Column-vector matrix m = r transposed.
-    let m = |i: usize, j: usize| r[j][i];
-    let trace = m(0, 0) + m(1, 1) + m(2, 2);
-    let q = if trace > 0.0 {
-        let s = (trace + 1.0).sqrt() * 2.0;
-        [s / 4.0, (m(2, 1) - m(1, 2)) / s, (m(0, 2) - m(2, 0)) / s, (m(1, 0) - m(0, 1)) / s]
-    } else if m(0, 0) > m(1, 1) && m(0, 0) > m(2, 2) {
-        let s = (1.0 + m(0, 0) - m(1, 1) - m(2, 2)).sqrt() * 2.0;
-        [(m(2, 1) - m(1, 2)) / s, s / 4.0, (m(0, 1) + m(1, 0)) / s, (m(0, 2) + m(2, 0)) / s]
-    } else if m(1, 1) > m(2, 2) {
-        let s = (1.0 + m(1, 1) - m(0, 0) - m(2, 2)).sqrt() * 2.0;
-        [(m(0, 2) - m(2, 0)) / s, (m(0, 1) + m(1, 0)) / s, s / 4.0, (m(1, 2) + m(2, 1)) / s]
-    } else {
-        let s = (1.0 + m(2, 2) - m(0, 0) - m(1, 1)).sqrt() * 2.0;
-        [(m(1, 0) - m(0, 1)) / s, (m(0, 2) + m(2, 0)) / s, (m(1, 2) + m(2, 1)) / s, s / 4.0]
-    };
-    let n = dot(&q, &q).sqrt();
-    q.map(|v| v / n)
+    let [(sx, cx), (sy, cy), (sz, cz)] = euler.map(|angle| (f64::from(angle) * 0.5).sin_cos());
+    [cx * cy * cz + sx * sy * sz, sx * cy * cz - cx * sy * sz, cx * sy * cz + sx * cy * sz, cx * cy * sz - sx * sy * cz]
 }
 
 /// Inverse of `euler_to_quat`, on the equivalent Euler triple nearest `reference` (no turn jumps).

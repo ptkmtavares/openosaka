@@ -2,10 +2,9 @@
 
 use std::fmt::Write as _;
 
-use crate::debug::played_entry;
 use openosaka_sim::registry::Kind;
 
-use super::{Cfg, Class, Cluster, Raw, RefStore, Scope, Trace, clip_name};
+use super::{Cfg, Class, Cluster, Raw, RefStore, Scope, Trace};
 
 /// Boundary events merged while the controller is mid-transition; classes by what the frames show.
 fn clusters(trace: &Trace) -> Vec<Cluster> {
@@ -78,13 +77,18 @@ pub(super) fn analyze(
         // A running walk (`Kind::Walk`, state 2; the controller reports it as blending) is ordinary motion at walking
         // speed even though its start and end events merge into one cluster: only frames near an event are excluded.
         let walking = i.state == 2
-            && i.current.and_then(played_entry).is_some_and(|entry| matches!(entry.kind, Kind::Walk { .. }))
+            && i.current
+                .and_then(|current| cfg.entry(current))
+                .is_some_and(|entry| matches!(entry.kind, Kind::Walk { .. }))
             && !(f - 3..=f).any(|g| trace.info[g].event);
         if !walking && (covered[f] || i.event || i.state != 1 || i.blending) {
             continue;
         }
         for bone in 0..trace.bones {
             refs.add(i.current, bone, trace.metrics(f, bone).0);
+        }
+        if let Some(anatomy) = &trace.anatomy {
+            anatomy.note(trace, f, &mut refs.poses);
         }
     }
     let mut matched = 0;
@@ -108,7 +112,13 @@ pub(super) fn analyze(
             auth_peaks: vec![[0.0; 4]; trace.bones],
             auth_source_peaks: vec![[0.0; 4]; trace.bones],
             auth_masked: vec![[0.0; 2]; trace.bones],
-            inst_step: 0.0,
+            looks: trace
+                .anatomy
+                .as_ref()
+                .filter(|_| end > cluster.end)
+                .map(|anatomy| anatomy.judge(trace, (cluster.start, cluster.end, end), cfg.book.get())),
+            body_step: 0.0,
+            cut: (cluster.start..=end).any(|frame| trace.info[frame].cut),
             tr_peak: 0.0,
             overshoot_rot: 0.0,
             overshoot_tr: 0.0,
@@ -128,7 +138,7 @@ pub(super) fn analyze(
         let dump_bone = cfg.dump.as_deref().and_then(|list| {
             list.split(';').find_map(|entry| {
                 let (pair, bone) = entry.split_once(':').map_or((entry, None), |(p, b)| (p, b.parse().ok()));
-                (pair == format!("{},{}", clip_name(cluster.from), clip_name(cluster.to))).then_some(bone)
+                (pair == format!("{},{}", cfg.clip_name(cluster.from), cfg.clip_name(cluster.to))).then_some(bone)
             })
         });
         if let Some(chosen) = dump_bone
@@ -146,8 +156,8 @@ pub(super) fn analyze(
             });
             let mut text = format!(
                 "[dump] {}->{} frame0 {f0} bone index {bone}\n",
-                clip_name(cluster.from),
-                clip_name(cluster.to)
+                cfg.clip_name(cluster.from),
+                cfg.clip_name(cluster.to)
             );
             for f in f0.saturating_sub(3).max(3)..=end {
                 let i = trace.at(f, bone);
@@ -184,15 +194,16 @@ pub(super) fn analyze(
             }
             eprint!("{text}");
         }
-        raw.inst_step = (f0..=end).map(|f| trace.instance_step(f)).fold(0.0, f32::max);
+        raw.body_step = (f0..=end).map(|f| trace.body_step(f)).fold(0.0, f32::max);
         let mut last_unsettled = None;
-        for bone in 0..trace.bones {
+        for bone in (0..trace.bones).filter(|&bone| trace.judged[bone]) {
             let start_rot = (f0..=(f0 + 1).min(end)).map(|f| trace.rr[trace.at(f, bone)]).fold(0.0, f32::max);
             let start_tr = (f0..=(f0 + 1).min(end)).map(|f| trace.tr[trace.at(f, bone)]).fold(0.0, f32::max);
             for f in f0..=end {
                 let (mut values, tl) = trace.metrics(f, bone);
-                // Per frame, not per transition: only the frames whose window holds an instance teleport lose their position metrics.
-                let skip_position = !cfg.plain && !cfg.loose && trace.teleporting(f, cfg.teleport);
+                // Per frame, not per transition: only the frames whose window holds a jump of the body lose their position metrics.
+                let jumping = !cfg.plain && trace.teleporting(f, cfg.teleport);
+                let skip_position = jumping || !trace.placed[bone];
                 if skip_position {
                     values[1] = 0.0;
                     values[3] = 0.0;
@@ -207,7 +218,12 @@ pub(super) fn analyze(
                     *peak = peak.max(value);
                 }
                 if scope == Scope::Excess {
+                    // A pop the layer adds is one the viewer sees: what it adds to a turn of half a round swings while the
+                    // presented pose is smooth, and undoes a pop of the source.
                     let mut layer = trace.excess(f, bone);
+                    for (added, &seen) in layer.iter_mut().zip(&values) {
+                        *added = added.min(seen);
+                    }
                     if skip_position {
                         layer[1] = 0.0;
                         layer[3] = 0.0;
@@ -220,7 +236,7 @@ pub(super) fn analyze(
                 raw.tr_peak = raw.tr_peak.max(tl);
                 let auth_full = trace.authoritative(f, bone);
                 let auth = if skip_position { [auth_full[0], 0.0, auth_full[2], 0.0] } else { auth_full };
-                if skip_position && scope == Scope::Full {
+                if jumping && trace.placed[bone] && scope == Scope::Full {
                     raw.auth_masked[bone][0] = raw.auth_masked[bone][0].max(auth_full[1]);
                     raw.auth_masked[bone][1] = raw.auth_masked[bone][1].max(auth_full[3]);
                 }

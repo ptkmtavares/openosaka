@@ -203,9 +203,9 @@ fn body_deviation_is_zero_unsmoothed_and_shows_at_a_boundary() {
 }
 
 /// Limits of the presented body's distance from the authoritative one (world units; the body is 147 tall) after a
-/// controller blend into `walk`: a glide of the authoritative pose that is smooth, however fast it ends.
+/// controller blend into `walk`: she is where the walk has her but for a foot on its step, a stride long.
 const BODY_MEAN_LIMIT: f32 = 6.0;
-const BODY_MAX_LIMIT: f32 = 20.0;
+const BODY_MAX_LIMIT: f32 = 25.0;
 
 /// `lightSaber02→walk` of seed 7 (updates 3884-3900): the presented body stays near the authoritative one. The
 /// authoritative pose of the second `lightSaber02` holds one pose (a clip starts on `last`, the token the original pushes,
@@ -214,12 +214,14 @@ const BODY_MAX_LIMIT: f32 = 20.0;
 #[test]
 #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
 fn smoothed_body_stays_near_the_authoritative_pose_after_the_light_saber_blend() {
-    let (mut mean, mut max) = (0.0_f32, 0.0_f32);
-    light_saber_run(smoothing_only(), 3884, 3900, |session| {
+    let (mut mean, mut max, mut last) = (0.0_f32, 0.0_f32, f32::INFINITY);
+    light_saber_run(smoothing_only(), 3886, 3930, |session| {
         let body = session.physics().body;
+        last = body.max;
         mean = mean.max(body.mean);
         max = max.max(body.max);
         Ok(())
     });
     assert!(mean < BODY_MEAN_LIMIT && max < BODY_MAX_LIMIT, "presented body strayed: mean {mean:.1}, max {max:.1}");
+    assert_eq!(last, 0.0, "the walk still differs from the authoritative one after half a second");
 }

@@ -7,7 +7,7 @@ use openosaka_sim::registry::Kind;
 
 use super::analysis::analyze;
 use super::trace::step;
-use super::{Capturer, Cfg, Class, FORCED_SEED, Output, RefStore, Trace, Visit, clip_name};
+use super::{Bones, Capturer, Cfg, Class, FORCED_SEED, Output, RefStore, Trace, Visit};
 use crate::debug::audit::{AuditError, with_world};
 use crate::world::Autonomous;
 use crate::world::CameraPointer;
@@ -20,36 +20,49 @@ pub(super) fn spec<'a>(cfg: &Cfg<'a>, pointer: &'a CameraPointer, smooth: bool, 
     WorldSpec { visual, resolution: Some(1), ..WorldSpec::headless(cfg.content, pointer, seed) }
 }
 
+/// The model of her body.
+const ACTOR: &str = "OSAKA";
+
 fn list_bones_once(listed: &std::sync::Once, enabled: bool, print: impl FnOnce()) {
     if enabled {
         listed.call_once(print);
     }
 }
 
-pub(super) fn bone_names(world: &Autonomous<'_>, cfg: &Cfg<'_>) -> Vec<String> {
+pub(super) fn bones(world: &Autonomous<'_>, cfg: &Cfg<'_>) -> Result<Bones, AuditError> {
+    let pose = &world.sim.actor().pose;
     list_bones_once(&cfg.listed_bones, cfg.list_bones, || {
-        let pose = &world.sim.actor().pose;
         for (i, t) in pose.osaka().iter().enumerate() {
             eprintln!("[bone] {i} {} parent {:?}", t.name(), pose.parent(i).map(|p| pose.osaka()[p].name()));
         }
     });
-    world.sim.actor().pose.osaka().iter().map(|t| t.name().to_string()).collect()
+    let model = cfg
+        .content
+        .load_model(ACTOR)
+        .map_err(|error| AuditError::World { context: format!("loading {ACTOR}"), cause: error.to_string() })?;
+    let follows =
+        |name: &str| model.materials.iter().any(|material| material.bone_names.iter().any(|bone| bone == name));
+    Ok(Bones {
+        skinned: pose.osaka().iter().map(|t| follows(t.name())).collect(),
+        names: pose.osaka().iter().map(|t| t.name().to_string()).collect(),
+        parents: (0..pose.osaka().len()).map(|bone| pose.parent(bone)).collect(),
+    })
 }
 
 pub(super) fn natural(cfg: &Cfg<'_>, smooth: bool, seed: u32) -> Result<Output, AuditError> {
     let pointer = CameraPointer::default();
     with_world(spec(cfg, &pointer, smooth, seed), |input| {
         let mut world = input.build()?;
-        let bones = bone_names(&world, cfg);
-        let mut trace = Trace::new(bones.len(), cfg);
+        let bones = bones(&world, cfg)?;
+        let mut trace = Trace::new(&bones, cfg, true);
         trace.reserve(cfg.updates as usize);
-        let mut capturer = Capturer::new(bones.len());
+        let mut capturer = Capturer::new(bones.names.len());
         for _ in 0..cfg.updates {
             step(&mut world, &mut capturer, &mut trace)?;
         }
         let (mut refs, mut raws) = (RefStore::default(), vec![]);
         analyze(&trace, cfg, smooth, seed, None, &mut refs, &mut raws);
-        Ok(Output { raws, refs, bones, missing: 0, designated: 0 })
+        Ok(Output { raws, refs, bones: bones.names, missing: 0, designated: 0 })
     })
     .map_err(|error| AuditError::World { context: format!("natural run, seed {seed}"), cause: error.to_string() })
 }
@@ -91,7 +104,7 @@ pub(in crate::debug) fn drive(
     let play = cfg.walk_frames() as f32;
     let mut pushed = 0;
     let push = |world: &mut Autonomous<'_>, visit: &Visit, estimate: &mut [f32; 3]| -> Result<usize, AuditError> {
-        let walk_target = match builtin_entries()[visit.entry].kind {
+        let walk_target = match cfg.tables.base_entries()[visit.entry].kind {
             Kind::Walk { rate } => {
                 let distance = rate * play;
                 // Walk back toward the origin so repeated walk visits stay inside the room.
@@ -106,16 +119,16 @@ pub(in crate::debug) fn drive(
                 return Err(AuditError::BlendRejected);
             }
         }
-        let name = builtin_entries()[visit.entry].action;
+        let name = cfg.tables.base_entries()[visit.entry].action;
         // A walk takes its target, every other clip the play time (none: it plays to its end).
         let params = match walk_target {
             Some(target) => Ok(Params::floats(&[target[0], target[2]])),
             None if cfg.play_ms <= 0.0 => Ok(Params::NONE),
             None => Params::copy_of(&[format!("{}t", cfg.play_ms as i32)]),
         };
-        let rejected = || AuditError::Rejected { script: None, command: Name::fixed(name) };
+        let rejected = || AuditError::Rejected { script: None, command: Name::shared(name) };
         let params = params.map_err(|_| rejected())?;
-        if !world.sim.push_command(&Command { name: Name::fixed(name), params }) {
+        if !world.sim.push_command(&Command { name: Name::shared(name), params }) {
             return Err(rejected());
         }
         // A clip leaves the root where the previous action ended; only walks move the estimate.
@@ -181,7 +194,9 @@ pub(in crate::debug) fn drive(
         .rev()
         .take(12)
         .rev()
-        .map(|(state, blending, current, queued)| format!("({state}, {blending}, {}, {queued})", clip_name(*current)))
+        .map(|(state, blending, current, queued)| {
+            format!("({state}, {blending}, {}, {queued})", cfg.clip_name(*current))
+        })
         .collect();
     Err(AuditError::Stalled {
         detail: format!(
@@ -189,11 +204,11 @@ pub(in crate::debug) fn drive(
             pushed,
             visits.len(),
             c.state().as_u8(),
-            clip_name(c.current()),
+            cfg.clip_name(c.current()),
             c.pending(),
             c.blending(),
             c.queue_names().collect::<Vec<_>>(),
-            builtin_entries()[visits[pushed - 1].entry].action,
+            cfg.tables.base_entries()[visits[pushed - 1].entry].action,
             recent.join(" ")
         ),
     })
@@ -241,13 +256,13 @@ pub(super) fn forced(
     with_world(spec(cfg, &pointer, smooth, FORCED_SEED), |input| {
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
-        let bones = bone_names(&world, cfg);
+        let bones = bones(&world, cfg)?;
         for (i, entry) in builtin_entries().iter().enumerate() {
             if world.sim.objects().name(i) != entry.action {
                 return Err(AuditError::RegistryOrder { index: i, action: entry.action }.into());
             }
         }
-        let (mut trace, mut capturer) = (Trace::new(bones.len(), cfg), Capturer::new(bones.len()));
+        let (mut trace, mut capturer) = (Trace::new(&bones, cfg, false), Capturer::new(bones.names.len()));
         let mut estimate = openosaka_sim::predicate::actor_position(world.sim.actor());
         let (mut refs, mut raws, mut missing, mut designated) = (RefStore::default(), vec![], 0, 0);
         for &job in &jobs {
@@ -264,7 +279,7 @@ pub(super) fn forced(
             let matched = analyze(&trace, cfg, smooth, FORCED_SEED, Some(&pairs), &mut refs, &mut raws);
             missing += pairs.len().saturating_sub(matched);
         }
-        Ok(Output { raws, refs, bones, missing, designated })
+        Ok(Output { raws, refs, bones: bones.names, missing, designated })
     })
     .map_err(|error| AuditError::World { context: format!("forced run, worker {worker}"), cause: error.to_string() })
 }

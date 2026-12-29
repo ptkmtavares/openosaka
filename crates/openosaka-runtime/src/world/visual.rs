@@ -8,8 +8,8 @@
 //! quaternion converts back to the Euler branch nearest the source target, so published angles never jump
 //! by a turn. The blend time is per node: the shortest time in `[BLEND_MIN_MS, BLEND_MAX_MS]` whose cubic keeps the
 //! peak acceleration of each channel group (translation, rotation, scale) under its comfort bound, so it grows about with
-//! the square root of the offset and stays short for small ones. If the presented velocity runs against the offset it
-//! is also capped so the cubic cannot overshoot.
+//! the square root of the offset and stays short for small ones. If the presented velocity runs toward the target the time
+//! is also capped along the way there so the cubic cannot overshoot, and a node that has to stop does not run on for long.
 //! The Hermite runs on the rotation vector, whose rate is the exact angular velocity only while the offset and the
 //! motion share an axis (or the offset is small); for a large offset about another axis the velocity it carries differs
 //! from the true angular velocity by a term of order |offset| x |omega|. The blend still starts and ends on the
@@ -17,17 +17,22 @@
 //! of that velocity is approximate (a documented limit, not exact angular-velocity inertialization).
 //! The whole-body rotations (the gameplay instance and osakaRoot, which share the heading) use the instance's comfort
 //! bound: a joint's world acceleration is the sum of its chain's, and the heading acts on every bone. The legs blend
-//! their rotation as world orientations through `WorldFrames` (planted feet stay planted under a blending hip);
-//! `world/transition.rs` keeps the gameplay instance translation out of koshi's blended frame (`KoshiShift`).
+//! their rotation as world orientations through `WorldFrames` (planted feet stay planted under a blending hip), and so does
+//! koshi, which carries the body; `world/transition.rs` blends koshi and osakaRoot at their places in the room; `Feet` then
+//! steps the feet.
 //!
 //! The world owns one preallocated `VisualNode` per actor/prop transform and one
-//! `VisualNode::instance` for the gameplay root. No update allocates. Gates and
+//! `VisualNode::whole_body` for the gameplay instance. No update allocates. Gates and
 //! texture_selector values are deliberately not accepted here: callers forward those unchanged.
 
+mod feet;
+mod foot;
 mod frames;
 mod hermite;
+mod leg;
 mod quat;
 
+pub(super) use feet::{Feet, FeetStep};
 pub(super) use frames::WorldFrames;
 
 use hermite::residual_at;
@@ -57,8 +62,10 @@ fn rotation_of(words: &[f32; 9]) -> [f32; GROUP] {
 const BLEND_MIN_MS: f32 = 150.0;
 /// Longest blend, milliseconds. A tuning knob.
 const BLEND_MAX_MS: f32 = 450.0;
+/// Longest blend a script's own length may ask for, milliseconds: the longest of the original's is 50 frames.
+const BLEND_LONGEST_MS: f32 = 850.0;
 /// The update interval the comfort bounds below are stated in, milliseconds.
-const FRAME_MS: f32 = 1000.0 / 60.0;
+pub(super) const FRAME_MS: f32 = 1000.0 / 60.0;
 /// Comfort bound on the acceleration a translation blend adds, world units per frame squared. The comfort bounds sit
 /// under the p99.9 of ordinary motion measured by `transition_audit` (torso/hair 0.5-2.0 units, limb 0.06-0.12 rad).
 const TRANSLATION_ACCEL: f32 = 0.75 / (FRAME_MS * FRAME_MS);
@@ -71,12 +78,22 @@ const SCALE_ACCEL: f32 = 0.01 / (FRAME_MS * FRAME_MS);
 const INSTANCE_REACH: f32 = 150.0;
 /// The Hermite from (x0, v0) to rest crosses zero iff `T > -3 x0 / v0` (x0 and v0 of opposite sign).
 const NO_OVERSHOOT: f32 = 3.0;
+/// How hard a body stops that has arrived, in units per millisecond squared: a walk (1.4 units a frame) in 60 ms. The Hermite
+/// starts with `4 v0 / T`. Stopped more softly she runs on, comes back and swings her skirt.
+const STOP_ACCEL: f32 = 1.55 / (FRAME_MS * FRAME_MS);
+/// How far a joint that stops turning may run on before it comes back, radians. The Hermite from rest at `v0` runs
+/// `4 / 27 T v0` past its end, so a fast stop takes less time.
+const TURN_OVERRUN_MAX: f32 = 0.12;
+const OVERRUN_SHARE: f32 = 27.0 / 4.0;
 /// A source rotation step per update beyond this (rad) is a source discontinuity, far above ordinary motion (p99.9 <= 0.25).
 const POP_RAD: f64 = 1.0;
 /// ... and only a residual below this (rad) is dropped there: dropping steps the rotation by its size.
 const POP_RESIDUAL: f64 = 0.3;
 /// Largest angular velocity carried across a boundary (rad/ms): the largest ordinary per-update rotation (p99.9 <= 0.25 rad).
 const MAX_CARRIED_SPIN: f64 = 0.25 / FRAME_MS as f64;
+/// Largest velocity of a place carried across a boundary, units per millisecond: between her walk (1.4 a frame) and what she
+/// rides (4). A ride stops dead at the end of its clip, and running on at its speed would throw her past the place and back.
+const MAX_CARRIED_RUN: f32 = 2.6 / FRAME_MS;
 /// A finite-difference velocity over less than this many milliseconds is noise (a tiny dt divides a rounding step
 /// into a huge velocity): the measurement stays pending until a longer update arrives.
 const MIN_VELOCITY_DT_MS: f32 = 1.0;
@@ -126,8 +143,9 @@ pub(super) struct VisualNode {
     /// Blend time per channel group (translation, rotation, scale): a large translation offset must not stretch the
     /// rotation's blend or the other way round.
     duration_ms: [f32; 3],
+    /// The shortest time the next blend of each channel group takes ([`Self::stretch`], [`Self::resume`]).
+    shortest_ms: [f32; 3],
     active: bool,
-    instance: bool,
     /// The rotation turns the whole body (the gameplay instance and the root it shares its heading with): its comfort
     /// bound is the instance's, not a joint's.
     whole_body: bool,
@@ -153,8 +171,8 @@ impl VisualNode {
             velocity_delta: [0.0; 9],
             elapsed_ms: 0.0,
             duration_ms: [BLEND_MIN_MS; 3],
+            shortest_ms: [BLEND_MIN_MS; 3],
             active: false,
-            instance: false,
             whole_body: false,
             world_space: false,
             pending_velocity: false,
@@ -162,14 +180,33 @@ impl VisualNode {
         }
     }
 
-    /// Gameplay instance translation always passes through; heading/scale may blend.
-    pub(super) fn instance(target: [f32; 9]) -> Self {
-        Self { instance: true, whole_body: true, ..Self::new(target) }
+    /// The quaternion of the rotation `words` if they are the ones this node was given last.
+    fn converted(&self, words: &[f32; 3]) -> Option<Quat> {
+        (words.map(f32::to_bits) == rotation_of(&self.target).map(f32::to_bits)).then_some(self.target_q)
     }
 
-    /// osakaRoot, whose yaw is blended as the composite heading with the gameplay instance (`update_under_heading`).
-    pub(super) fn heading_root(target: [f32; 9]) -> Self {
+    /// A node whose rotation turns the whole body: the gameplay instance, or osakaRoot, whose yaw is blended as the
+    /// composite heading with it (`update_under_heading`).
+    pub(super) fn whole_body(target: [f32; 9]) -> Self {
         Self { whole_body: true, ..Self::new(target) }
+    }
+
+    /// Gives the blends that start from now on at least `ms`, within the bounds of any blend.
+    pub(super) fn stretch(&mut self, ms: f32) {
+        self.shortest_ms = [ms.clamp(BLEND_MIN_MS, BLEND_LONGEST_MS); 3];
+    }
+
+    /// Gives the blend that starts now the time the running one has left. The source held still starts to move from where it
+    /// is: a node whose source stays slow carries on along the same cubic (the one through its place and velocity that
+    /// rests at the same time), and one whose source leaves at speed takes the time a comfortable start needs.
+    pub(super) fn resume(&mut self) {
+        let left = |duration: f32| if self.active { duration - self.elapsed_ms } else { 0.0 };
+        self.shortest_ms = self.duration_ms.map(|duration| left(duration).max(FRAME_MS));
+    }
+
+    /// The turn about the upright axis the running blend started with, radians, and how long that blend takes, milliseconds.
+    pub(super) fn turning(&self) -> (f32, f32) {
+        if self.active { (self.offset[HEADING], self.duration_ms[ROTATION.start / GROUP]) } else { (0.0, 0.0) }
     }
 
     /// Publish the source target plus the decaying residual in effective update time.
@@ -216,9 +253,7 @@ impl VisualNode {
             return VisualSample { scalars: *target, written };
         }
         if event == VisualEvent::Reset {
-            let (instance, whole_body) = (self.instance, self.whole_body);
-            *self = Self::new(*target);
-            (self.instance, self.whole_body) = (instance, whole_body);
+            *self = Self { whole_body: self.whole_body, ..Self::new(*target) };
             // Like the other paths, a dropped residual publishes only when the words actually change; after a
             // non-finite frame the consumer holds garbage, so the finite words always go out.
             return VisualSample {
@@ -242,15 +277,14 @@ impl VisualNode {
             }
         }
 
-        let first_channel = if self.instance { ROTATION.start } else { TRANSLATION.start };
-        self.advance_blend(target, target_q, &velocity, event, dt_ms, first_channel);
+        self.advance_blend(target, target_q, &velocity, event, dt_ms);
 
         self.presented = *target;
         self.presented_q = target_q;
         self.presented_velocity = velocity;
         if self.active {
             let mut spin = [0.0_f64; 3];
-            for channel in first_channel..SCALE.end {
+            for channel in TRANSLATION.start..SCALE.end {
                 let (residual, derivative) = residual_at(
                     self.offset[channel],
                     self.velocity_delta[channel],
@@ -287,7 +321,6 @@ impl VisualNode {
         velocity: &[f32; 9],
         event: VisualEvent,
         dt_ms: f32,
-        first_channel: usize,
     ) {
         if event == VisualEvent::Boundary {
             self.elapsed_ms = 0.0;
@@ -305,25 +338,31 @@ impl VisualNode {
                     carried[ROTATION.start + axis] *= (MAX_CARRIED_SPIN / speed) as f32;
                 }
             }
+            let run = TRANSLATION.map(|channel| carried[channel].powi(2)).sum::<f32>().sqrt();
+            if run > MAX_CARRIED_RUN {
+                for channel in TRANSLATION {
+                    carried[channel] *= MAX_CARRIED_RUN / run;
+                }
+            }
             let angular = [0, 1, 2].map(|axis| (carried[ROTATION.start + axis] * advance) as f64);
             let moved_q = mul(&exp(&angular), &self.presented_q);
             let spin = rotation_vector(&mul(&moved_q, &conj(&target_q)));
-            for channel in first_channel..SCALE.end {
+            for channel in TRANSLATION.start..SCALE.end {
                 self.offset[channel] = if ROTATION.contains(&channel) {
                     spin[channel - ROTATION.start] as f32
                 } else {
-                    self.presented[channel] + self.presented_velocity[channel] * advance - target[channel]
+                    self.presented[channel] + carried[channel] * advance - target[channel]
                 };
                 self.velocity_delta[channel] = carried[channel] - velocity[channel];
             }
-            self.duration_ms = self.blend_time(first_channel);
+            self.duration_ms = self.blend_time(velocity);
         } else if self.active {
             if self.pending_velocity && dt_ms >= MIN_VELOCITY_DT_MS {
-                for (channel, value) in velocity.iter().enumerate().skip(first_channel) {
+                for (channel, value) in velocity.iter().enumerate() {
                     self.velocity_delta[channel] -= value;
                 }
                 self.pending_velocity = false;
-                self.duration_ms = self.blend_time(first_channel);
+                self.duration_ms = self.blend_time(velocity);
             }
             let longest = self.duration_ms.into_iter().fold(0.0, f32::max);
             self.elapsed_ms = (self.elapsed_ms + dt_ms.max(0.0)).min(longest);
@@ -367,30 +406,48 @@ impl VisualNode {
 
     /// Blend time per channel group: the shortest within the bounds that keeps the cubic's acceleration comfortable,
     /// capped where the cubic would cross zero.
-    fn blend_time(&self, first_channel: usize) -> [f32; 3] {
+    fn blend_time(&self, source: &[f32; 9]) -> [f32; 3] {
         let rotation = if self.whole_body { TRANSLATION_ACCEL / INSTANCE_REACH } else { ROTATION_ACCEL };
-        [(TRANSLATION, TRANSLATION_ACCEL), (ROTATION, rotation), (SCALE, SCALE_ACCEL)].map(|(range, limit)| {
+        let groups = [
+            (TRANSLATION, TRANSLATION_ACCEL, f32::INFINITY),
+            (ROTATION, rotation, TURN_OVERRUN_MAX),
+            (SCALE, SCALE_ACCEL, f32::INFINITY),
+        ];
+        groups.map(|(range, limit, overrun)| {
+            let shortest = self.shortest_ms[range.start / GROUP];
             // Acceleration of a Hermite is linear in time, so its peak is at an end: (6x + 4Tv)/T^2 at 0, (6x + 2Tv)/T^2 at T.
             let uncomfortable = |time: f32| {
                 let (mut start, mut end) = (0.0_f32, 0.0_f32);
-                for channel in range.clone().filter(|&c| c >= first_channel) {
+                for channel in range.clone() {
                     let (x, v) = (self.offset[channel], self.velocity_delta[channel]);
                     start += (6.0 * x + 4.0 * time * v).powi(2);
                     end += (6.0 * x + 2.0 * time * v).powi(2);
                 }
                 start.max(end).sqrt() > limit * time * time
             };
-            let mut time = BLEND_MIN_MS;
-            while time < BLEND_MAX_MS && uncomfortable(time) {
-                time *= BLEND_SEARCH_GROWTH;
+            let longest = shortest.max(BLEND_MAX_MS);
+            let mut time = shortest;
+            while time < longest && uncomfortable(time) {
+                time = (time * BLEND_SEARCH_GROWTH).min(longest);
             }
-            for channel in range.filter(|&c| c >= first_channel) {
-                let (x, v) = (self.offset[channel], self.velocity_delta[channel]);
-                if x * v < 0.0 {
-                    time = time.min(-NO_OVERSHOOT * x / v);
-                }
+            // Along the offset, not channel by channel: a drift across it moves the node aside, never past its goal.
+            let along = |a: &[f32; 9], b: &[f32; 9]| range.clone().map(|channel| a[channel] * b[channel]).sum::<f32>();
+            let closing = -along(&self.offset, &self.velocity_delta);
+            if closing > 0.0 {
+                time = time.min((NO_OVERSHOOT * along(&self.offset, &self.offset) / closing).max(BLEND_MIN_MS));
             }
-            time.clamp(BLEND_MIN_MS, BLEND_MAX_MS)
+            let run = along(&self.velocity_delta, &self.velocity_delta).sqrt();
+            if along(source, source).sqrt() < 0.5 * run {
+                let stop = if range == TRANSLATION && self.whole_body {
+                    // What is left of the way keeps the time it needs.
+                    let far = along(&self.offset, &self.offset).sqrt();
+                    (4.0 * run / STOP_ACCEL).max((6.0 * far / limit).sqrt()).max(FRAME_MS)
+                } else {
+                    (overrun * OVERRUN_SHARE / run).max(BLEND_MIN_MS)
+                };
+                time = time.min(stop);
+            }
+            time
         })
     }
 
@@ -613,7 +670,7 @@ mod tests {
     }
 
     #[test]
-    fn reset_discards_incompatible_parent_history_and_instance_never_lags_gameplay() {
+    fn reset_discards_incompatible_parent_history() {
         let mut node = VisualNode::new(pose(0.0, 0.0));
         node.update(&pose(10.0, 1.0), true, VisualEvent::Boundary, 0.0);
         node.update(&pose(10.0, 1.0), false, VisualEvent::Continue, 75.0);
@@ -623,23 +680,13 @@ mod tests {
         assert!(reset.written);
         assert_eq!(node.presented_velocity, [0.0; 9]);
         assert!(!node.update(&reset_target, false, VisualEvent::Continue, 10.0).written);
-
-        let mut instance = VisualNode::instance(pose(0.0, 0.0));
-        let target = pose(50.0, 1.0);
-        let start = instance.update(&target, true, VisualEvent::Boundary, 0.0);
-        assert_eq!(start.scalars[TRANSLATION], target[TRANSLATION]);
-        close(start.scalars[HEADING], 0.0);
-        let moving = pose(60.0, 1.0);
-        let middle = instance.update(&moving, true, VisualEvent::Continue, 75.0);
-        assert_eq!(middle.scalars[TRANSLATION], moving[TRANSLATION]);
-        assert!(middle.scalars[HEADING] > 0.0 && middle.scalars[HEADING] < 1.0);
     }
 
     /// Seed 1791895437 updates 3768..3790 (chair ride): instance yaw -3.165 -> 0 and osakaRoot yaw 0 -> -3.348 in
     /// consecutive Boundary updates (composite -3.165 -> -3.348, a 10.5 degree source step).
     #[test]
     fn compensated_heading_handoff_keeps_the_composite_on_the_short_path() {
-        let mut instance = VisualNode::instance(pose(0.0, -3.074));
+        let mut instance = VisualNode::whole_body(pose(0.0, -3.074));
         let mut root = VisualNode::new(pose(0.0, -3.074)); // seeded with the composite, as the world's Reset does
         let steps = [
             (-3.074, 0.0, VisualEvent::Continue),
@@ -699,6 +746,63 @@ mod tests {
             for axis in 0..3 {
                 assert!((back[axis] - euler[axis]).abs() < 1e-3 || axis != 1, "{euler:?} -> {back:?}");
             }
+        }
+    }
+
+    /// The quaternion turns a vector as the matrix the renderer builds from the same angles does.
+    #[test]
+    fn the_quaternion_of_a_transform_is_the_rotation_of_its_matrix() {
+        for euler in [[0.3, -0.7, 1.1], [3.0, -3.3, 0.1], [0.0, 0.0, 0.0], [-1.4, 2.9, -2.2], [6.0, 0.2, -5.0]] {
+            let matrix = openosaka_core::math::local_matrix(&full(0.0, euler[0], euler[1], euler[2]));
+            let q = euler_to_quat(&euler);
+            for vector in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+                let by_matrix = openosaka_core::math::transform_position(vector, &matrix);
+                let by_quat = leg::rotate(&q, vector);
+                assert!((0..3).all(|axis| (by_matrix[axis] - by_quat[axis]).abs() < 1e-5), "{euler:?} {vector:?}");
+            }
+        }
+    }
+
+    /// The rotation vector of a small turn comes from a series, of a larger one from the arc: it undoes [`exp`] on both sides.
+    #[test]
+    fn the_rotation_vector_is_the_inverse_of_the_exponential() {
+        for angle in [0.0, 1e-9, 0.01, 0.199, 0.201, 1.0, 3.1] {
+            let turn = [0.6 * angle, 0.0, -0.8 * angle];
+            let back = rotation_vector(&exp(&turn));
+            assert!((0..3).all(|axis| (back[axis] - turn[axis]).abs() < 1e-9), "{angle}: {back:?}");
+        }
+    }
+
+    /// A drift across the way a joint has to go neither carries it past its goal nor cuts its blend short.
+    #[test]
+    fn a_drift_across_the_offset_leaves_the_blend_its_time() {
+        let duration = |drift: f32| {
+            let mut node = VisualNode::new(pose(0.0, 0.0));
+            node.update(&[0.0, drift, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], true, VisualEvent::Continue, 16.0);
+            node.update(&[40.0, -0.02, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], true, VisualEvent::Boundary, 16.0);
+            node.duration_ms[0]
+        };
+        assert!(duration(0.0) > 1.5 * BLEND_MIN_MS, "{}", duration(0.0));
+        assert!((duration(0.05) - duration(0.0)).abs() < 0.1 * duration(0.0), "{} {}", duration(0.05), duration(0.0));
+    }
+
+    /// A body that stops dead runs on a step's sway and comes back, however fast it was.
+    #[test]
+    fn a_body_that_stops_does_not_run_on() {
+        for speed in [0.5_f32, 1.4, 4.0, 12.0] {
+            let mut node = VisualNode::whole_body(pose(0.0, 0.0));
+            let mut x = 0.0;
+            for _ in 0..10 {
+                x += speed;
+                node.update(&pose(x, 0.0), true, VisualEvent::Continue, FRAME_MS);
+            }
+            let target = pose(x, 0.0);
+            let mut farthest = node.update(&target, true, VisualEvent::Boundary, FRAME_MS).scalars[0];
+            for _ in 0..60 {
+                farthest = farthest.max(node.update(&target, true, VisualEvent::Continue, FRAME_MS).scalars[0]);
+            }
+            assert!(farthest - x < 6.0, "speed {speed}: ran {} on", farthest - x);
+            assert_eq!(node.presented, target, "speed {speed}");
         }
     }
 
@@ -847,7 +951,7 @@ mod tests {
     /// would swing it by the parent's offset), and the source words return bit-exactly.
     #[test]
     fn world_blended_child_stays_planted_under_a_blending_parent() {
-        let mut frames = WorldFrames::new(vec![[0.0; 3]; 2]);
+        let mut frames = WorldFrames::new(vec![[0.0; 3]; 2], None);
         let (mut parent, mut child) = (VisualNode::new(pose(0.0, 0.0)), VisualNode::new(pose(0.0, 0.0)));
         let still = [0.0_f32; 9];
         let (tilt_parent, tilt_child) =
@@ -861,7 +965,7 @@ mod tests {
                     dt| {
             frames.begin(&still, &still);
             let presented_parent = parent.update(p, true, event, dt);
-            frames.record(0, None, p, &presented_parent.scalars, dt);
+            frames.record(parent, 0, None, p, &presented_parent.scalars, dt);
             let presented_child = frames.update(child, 1, Some(0), c, true, event, dt);
             (presented_parent.scalars, presented_child)
         };
@@ -908,7 +1012,7 @@ mod tests {
 
     #[test]
     fn residual_is_dropped_by_pop_size_for_the_whole_body_too() {
-        let mut node = VisualNode::heading_root(full(0.0, 0.0, 0.0, 0.0));
+        let mut node = VisualNode::whole_body(full(0.0, 0.0, 0.0, 0.0));
         node.update(&full(0.0, 0.0, 0.5, 0.0), true, VisualEvent::Boundary, 16.0);
         node.update(&full(0.0, 0.0, 0.5, 0.0), true, VisualEvent::Continue, 16.0);
         // A 2 rad pop with a 0.5 rad residual running: the residual must not swing the body across the pop.

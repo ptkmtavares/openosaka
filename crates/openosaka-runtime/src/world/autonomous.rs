@@ -751,7 +751,7 @@ impl<'s> Autonomous<'s> {
             let dt = self.sim.last_dt();
             let step =
                 Step { boundary, reset_pose, gate_changed, teleport, dt, smooth: self.visual.smooth_transitions };
-            let presented = self.transition.present(actor, &step)?;
+            let presented = self.transition.present(&self.sim, &step)?;
             self.cut |= presented.relocated;
             let pose = self.transition.pose(actor);
             let pointer = self.pointer.take();

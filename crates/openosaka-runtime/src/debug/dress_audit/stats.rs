@@ -3,7 +3,7 @@
 
 use super::{Group, Sample, Stat};
 use crate::debug::audit::nearest_rank;
-use crate::debug::transition_audit::clip_name;
+use crate::debug::played_entry;
 
 pub(super) fn stat(mut values: Vec<f32>) -> Stat {
     if values.is_empty() {
@@ -64,7 +64,8 @@ pub(super) fn clip_pair(s: &Sample) -> String {
 }
 
 pub(super) fn clip_label(clip: u16) -> String {
-    clip_name(usize::from(clip).checked_sub(1)).to_owned()
+    let Some(index) = usize::from(clip).checked_sub(1) else { return "-".to_owned() };
+    played_entry(index).map_or("?", |entry| entry.action).to_owned()
 }
 
 pub(super) type Key = (Group, u32, u32);

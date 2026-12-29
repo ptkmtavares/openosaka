@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::gates::{DEFECT_SHARE, FLIP_SHARE};
+use super::looks::{FLAWS, LIMITS, Looks, flawed};
 use super::{ACCEPTED_LISTED, Cfg, Group, METRICS, Scored, Verdict};
 use crate::debug::audit::nearest_rank;
 
@@ -12,14 +13,62 @@ fn json_row(out: &mut String, row: &Scored) {
         "verdict": row.verdict.name(), "ratio": row.ratio, "ratio_raw": row.ratio_raw,
         "auth_ratio": row.auth_ratio, "class_auth_ratio": row.class_auth_ratio,
         "metric": row.metric, "bone": row.bone, "peak": row.peak, "ref": row.reference,
-        "instance_step": row.inst_step, "rel_step": row.rel_step, "rel_acc": row.rel_acc,
+        "body_step": row.body_step, "rel_step": row.rel_step, "rel_acc": row.rel_acc,
         "trans_step": row.tr_peak, "overshoot_rot": row.overshoot_rot, "overshoot_trans": row.overshoot_tr,
         "settle_ms": row.settle_ms, "unsettled": row.unsettled, "source_pop": row.source_pop,
         "reset_pop": row.reset_pop, "fail_global": row.fail_global, "cloth_peak": row.cloth_peak,
         "body_mean_peak": row.body_mean_peak, "body_max_peak": row.body_max_peak,
-        "seed": row.seed, "frame": row.frame
+        "seed": row.seed, "frame": row.frame,
+        "looks": row.looks.map(|[presented, source]| {
+            let named = |looks: Looks| {
+                FLAWS.iter().zip(looks).map(|(flaw, value)| ((*flaw).to_string(), value.into())).collect()
+            };
+            [presented, source].map(|looks| serde_json::Value::Object(named(looks)))
+        })
     });
     let _ = write!(out, "{value}");
+}
+
+/// The flaws of the groups the game plays: how much of each the presentation shows next to the source, how many transitions show
+/// too much, and the worst of them.
+fn looks_table(md: &mut String, groups: &[Group]) {
+    let _ = writeln!(
+        md,
+        "\nWhat looks wrong (`looks.rs` says what each flaw measures; presented / source; `flawed` is over the limit and more than half of the source's):\n\n\
+        |group|flaw|limit|p50|p90|p99|max|flawed|worst|\n|---|---|---|---|---|---|---|---|---|"
+    );
+    for group in groups {
+        let judged: Vec<(&Scored, [Looks; 2])> =
+            group.rows.iter().filter(|row| !row.teleport).filter_map(|row| Some((row, row.looks?))).collect();
+        if judged.is_empty() {
+            continue;
+        }
+        for (flaw, name) in FLAWS.iter().enumerate() {
+            let sorted = |side: usize| {
+                let mut values: Vec<f32> = judged.iter().map(|(_, looks)| looks[side][flaw]).collect();
+                values.sort_by(f32::total_cmp);
+                values
+            };
+            let (presented, source) = (sorted(0), sorted(1));
+            let at = |q: f64| format!("{:.2} / {:.2}", nearest_rank(&presented, q), nearest_rank(&source, q));
+            let worst = judged.iter().max_by(|a, b| a.1[0][flaw].total_cmp(&b.1[0][flaw]));
+            let _ = writeln!(
+                md,
+                "|{}|{name}|{}|{}|{}|{}|{}|{}|{}|",
+                group.name,
+                LIMITS[flaw],
+                at(0.5),
+                at(0.9),
+                at(0.99),
+                at(1.0),
+                judged.iter().filter(|(_, looks)| flawed(looks, flaw)).count(),
+                worst.map_or(String::new(), |(row, _)| format!(
+                    "{} -> {} ({}, {})",
+                    row.from, row.to, row.seed, row.frame
+                ))
+            );
+        }
+    }
 }
 
 pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, String) {
@@ -39,7 +88,7 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
         threshold {}x; window {} frames; forced play {} ms, blend {} frames.\n\n\
         Verdicts: `pass` ratio <= threshold; `reduced` the authoritative pose pops (ratio_auth > threshold) and the presentation is <= {}x of it; \
         `uncured` source pops and the presentation does not reduce it enough; `introduced` source within threshold, presentation above. \
-        failing = uncured + introduced. `teleports` counts transitions whose gameplay instance translation steps > {} units/frame (judged on local rotation only; the layer passes instance translation through by design).\n",
+        failing = uncured + introduced. `teleports` counts transitions whose body the source puts more than {} units away in one frame (its position is not judged there; the layer follows at once).\n",
         cfg.floors,
         METRICS[..4].join("/"),
         cfg.threshold,
@@ -190,7 +239,7 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
         let _ = writeln!(
             md,
             "\nAccepted exceptions (see `Scored::accepted`; the reason is in the last column; listed, not hidden):\n\n\
-            |group|from|to|bone|metric|ratio|raw ratio (no floor)|auth|inst step|seed|frame|reason|\n|---|---|---|---|---|---|---|---|---|---|---|---|"
+            |group|from|to|bone|metric|ratio|raw ratio (no floor)|auth|body step|seed|frame|reason|\n|---|---|---|---|---|---|---|---|---|---|---|---|"
         );
         let mut listed = std::collections::BTreeMap::<(&str, &str), usize>::new();
         for group in groups {
@@ -211,7 +260,7 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
                     row.ratio,
                     row.ratio_raw,
                     row.auth_ratio,
-                    row.inst_step,
+                    row.body_step,
                     row.seed,
                     row.frame,
                     reason
@@ -225,13 +274,14 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
                 count - ACCEPTED_LISTED
             );
         }
+        looks_table(&mut md, groups);
         let _ = writeln!(md, "\nWorst 20 per group (by presented ratio):\n");
         for group in groups {
             let mut worst: Vec<&Scored> = group.rows.iter().collect();
             worst.sort_by(|a, b| b.ratio.total_cmp(&a.ratio));
             let _ = writeln!(
                 md,
-                "### {} ({mode})\n\n|from|to|class|T|verdict|ratio|raw ratio (no floor)|auth|metric|bone|peak|ref|inst step|settle ms|\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+                "### {} ({mode})\n\n|from|to|class|T|verdict|ratio|raw ratio (no floor)|auth|metric|bone|peak|ref|body step|settle ms|\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
                 group.name
             );
             for row in worst.iter().take(20) {
@@ -250,7 +300,7 @@ pub(super) fn report(cfg: &Cfg, results: &[(bool, Vec<Group>)]) -> (String, Stri
                     row.bone,
                     row.peak,
                     row.reference,
-                    row.inst_step,
+                    row.body_step,
                     row.settle_ms
                 );
             }
@@ -320,7 +370,9 @@ mod tests {
             to: "to\t".into(),
             class: Class::Blend,
             teleport: false,
-            inst_step: f32::NEG_INFINITY,
+            teleports: false,
+            body_step: f32::NEG_INFINITY,
+            looks: None,
             seed: 1,
             frame: 2,
             ratio: f32::NAN,

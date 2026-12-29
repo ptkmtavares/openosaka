@@ -2,16 +2,33 @@
 
 use openosaka_core::math::{Mat4, length, local_matrix, multiply, sub};
 
-use super::{Capturer, Cfg, Info, Scope, Trace};
+use super::looks::Anatomy;
+use super::{Bones, Capturer, Cfg, Info, Scope, Trace};
 use crate::debug::audit::AuditError;
 use crate::world::Autonomous;
 use crate::world::physics;
 use crate::world::transition::PoseBoundary;
+use openosaka_content::contract::DYNAMICS_BONE;
 
 impl Trace {
-    pub(super) fn new(bones: usize, cfg: &Cfg<'_>) -> Self {
+    /// A trace of the bones `names`; `played` says whether the game itself plays what it will hold, so that how it looks is
+    /// judged too.
+    pub(super) fn new(bones: &Bones, cfg: &Cfg<'_>, played: bool) -> Self {
+        let names = &bones.names;
+        let body_bone = names.iter().position(|name| name == "koshi").unwrap_or(0);
+        // Nobody sees the place of the instance, from which the meshes hang, nor the node the garments are simulated around:
+        // only what the hips carry is looked at.
+        let mut judged = vec![false; names.len()];
+        for bone in 0..names.len() {
+            judged[bone] = bone == body_bone
+                || names[bone] != DYNAMICS_BONE && bones.parents[bone].is_some_and(|parent| judged[parent]);
+        }
         Self {
-            bones,
+            bones: names.len(),
+            body_bone,
+            placed: judged.iter().zip(&bones.skinned).map(|(&judged, &skinned)| judged && skinned).collect(),
+            judged,
+            anatomy: if played { Anatomy::new(names) } else { None },
             rv: vec![],
             tl: vec![],
             wp: vec![],
@@ -27,7 +44,6 @@ impl Trace {
             cloth: vec![],
             body: vec![],
             plain: cfg.plain,
-            loose: cfg.loose,
         }
     }
     pub(super) fn clear(&mut self) {
@@ -64,7 +80,7 @@ impl Trace {
     /// How frame `frame` (>= 2) of `bone` is judged. `Full`: a boundary event lies in the second-difference window, so the
     /// layer must have removed the source's pop: the presented metrics count. `Excess`: no event; any source
     /// discontinuity here is motion the layer passes through by design (e.g. the source's own glitch inside a
-    /// controller blend), so only what the layer ADDS to the authoritative pose counts ([`Self::excess`]). `Reset`: an
+    /// controller blend), so only what the layer ADDS to the authoritative pose counts ([`Self::excess`]), as far as it shows. `Reset`: an
     /// intended reseed without interpolation (gate/outfit/room/clothing change) is in the window: excluded, counted.
     pub(super) fn scope(&self, frame: usize, bone: usize) -> Scope {
         if self.plain {
@@ -87,59 +103,21 @@ impl Trace {
     pub(super) fn at(&self, frame: usize, bone: usize) -> usize {
         frame * self.bones + bone
     }
-    /// rot_step, pos_step, rot_acc, pos_acc of a rotation-vector/world-position series at `frame` (>= 2). The layer
-    /// passes the gameplay instance translation through, so a position step/acceleration is scored either on the world
-    /// series or on the series minus the instance's own step/acceleration: a bone carried by gameplay motion (walk
-    /// start, riding) is not charged for it, while a source handoff that counter-moves koshi (composite continuous) is
-    /// scored on the composite. Which of the two is decided by the AUTHORITATIVE pose (`rest_basis`: whichever of its two
-    /// series is smaller, per step and per acceleration), never by the series being scored: choosing the smaller of the
-    /// two on the presented series itself would hide a layer that double-counts or drops the instance translation.
-    /// `plain` keeps the plain series.
-    fn series(
-        &self,
-        rv: &[[f32; 3]],
-        wp: &[[f32; 3]],
-        frame: usize,
-        bone: usize,
-        rest_basis: (bool, bool),
-    ) -> [f32; 4] {
+    /// rot_step, pos_step, rot_acc, pos_acc of a rotation-vector/world-position series at `frame` (>= 2): the path in the room,
+    /// which is what a viewer sees whatever the gameplay instance and koshi each do of it.
+    fn series(&self, rv: &[[f32; 3]], wp: &[[f32; 3]], frame: usize, bone: usize) -> [f32; 4] {
         let (i, p, pp) = (self.at(frame, bone), self.at(frame - 1, bone), self.at(frame - 2, bone));
-        let step = sub(wp[i], wp[p]);
-        let before = sub(wp[p], wp[pp]);
-        let (carried, carried_before) =
-            (sub(self.inst[frame], self.inst[frame - 1]), sub(self.inst[frame - 1], self.inst[frame - 2]));
-        let (rest, rest_before) = (sub(step, carried), sub(before, carried_before));
-        let (pos_step, pos_acc) = if self.plain {
-            (length(step), length(sub(step, before)))
-        } else if self.loose {
-            (length(step).min(length(rest)), length(sub(step, before)).min(length(sub(rest, rest_before))))
-        } else {
-            (
-                length(if rest_basis.0 { rest } else { step }),
-                length(if rest_basis.1 { sub(rest, rest_before) } else { sub(step, before) }),
-            )
-        };
-        [length(rv[i]), pos_step, length(sub(rv[i], rv[p])), pos_acc]
-    }
-    /// For each position metric (step, acceleration) of `bone` at `frame`: whether the authoritative pose is quieter
-    /// without the gameplay instance's own motion (the basis [`Self::series`] scores both poses on).
-    fn rest_basis(&self, frame: usize, bone: usize) -> (bool, bool) {
-        let (i, p, pp) = (self.at(frame, bone), self.at(frame - 1, bone), self.at(frame - 2, bone));
-        let (step, before) = (sub(self.twp[i], self.twp[p]), sub(self.twp[p], self.twp[pp]));
-        let (carried, carried_before) =
-            (sub(self.inst[frame], self.inst[frame - 1]), sub(self.inst[frame - 1], self.inst[frame - 2]));
-        let (rest, rest_before) = (sub(step, carried), sub(before, carried_before));
-        (length(rest) < length(step), length(sub(rest, rest_before)) < length(sub(step, before)))
+        let (step, before) = (sub(wp[i], wp[p]), sub(wp[p], wp[pp]));
+        [length(rv[i]), length(step), length(sub(rv[i], rv[p])), length(sub(step, before))]
     }
     /// The authoritative pose's [`Self::series`].
     pub(super) fn authoritative(&self, frame: usize, bone: usize) -> [f32; 4] {
-        self.series(&self.trv, &self.twp, frame, bone, self.rest_basis(frame, bone))
+        self.series(&self.trv, &self.twp, frame, bone)
     }
     /// [`METRICS`] and the local translation step of `bone` at `frame` (>= 2).
     pub(super) fn metrics(&self, frame: usize, bone: usize) -> ([f32; 6], f32) {
         let (i, p, pp) = (self.at(frame, bone), self.at(frame - 1, bone), self.at(frame - 2, bone));
-        let [rot_step, pos_step, rot_acc, pos_acc] =
-            self.series(&self.rv, &self.wp, frame, bone, self.rest_basis(frame, bone));
+        let [rot_step, pos_step, rot_acc, pos_acc] = self.series(&self.rv, &self.wp, frame, bone);
         let rel = sub(self.rp[i], self.rp[p]);
         let rel_before = sub(self.rp[p], self.rp[pp]);
         (
@@ -147,14 +125,14 @@ impl Trace {
             length(sub(self.tl[i], self.tl[p])),
         )
     }
-    /// Gameplay-instance translation step of `frame` (>= 1).
-    pub(super) fn instance_step(&self, frame: usize) -> f32 {
-        length(sub(self.inst[frame], self.inst[frame - 1]))
+    /// How far the source moves the body (koshi in the room) in `frame` (>= 1).
+    pub(super) fn body_step(&self, frame: usize) -> f32 {
+        length(sub(self.twp[self.at(frame, self.body_bone)], self.twp[self.at(frame - 1, self.body_bone)]))
     }
-    /// The gameplay instance teleports within the second-difference window of `frame` (>= 2): the layer passes instance
-    /// translation through by design, so position metrics of just these frames are not judged (rotation still is).
+    /// The source puts the body somewhere else within the second-difference window of `frame` (>= 2): the layer follows it at
+    /// once, so the position metrics of just these frames are not judged (rotation still is).
     pub(super) fn teleporting(&self, frame: usize, limit: f32) -> bool {
-        (frame - 2..=frame).any(|f| self.instance_step(f.max(1)) > limit)
+        (frame - 2..=frame).any(|f| self.body_step(f.max(1)) > limit)
     }
 }
 
@@ -219,7 +197,9 @@ impl Capturer {
         let frame = trace.info.len();
         let room = world.room_gate;
         let clothing = world.sim.clothing();
-        let all_reset = !first && (room != self.room || clothing != self.clothing);
+        // Out of the room she is not drawn (`roomOut`): whatever she does there, the bath, is not looked at.
+        let hidden = actor.room_flag == Some(0.0);
+        let all_reset = hidden || !first && (room != self.room || clothing != self.clothing);
         self.room = room;
         self.clothing.clear();
         self.clothing.push_str(clothing);
@@ -284,6 +264,7 @@ pub(super) fn step(world: &mut Autonomous<'_>, capturer: &mut Capturer, trace: &
         blending: c.blending(),
         event: before != after,
         action_event: before.current != after.current || before.pending != after.pending,
+        cut: world.transition.relocated(),
     };
     capturer.capture(world, info, trace)
 }

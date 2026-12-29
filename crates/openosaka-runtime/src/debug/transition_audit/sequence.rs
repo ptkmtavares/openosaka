@@ -1,15 +1,16 @@
 //! The natural-sequence group: the queues the action builders produce, driven whole.
 
-use crate::debug::builtin_entries;
 use openosaka_sim::Tables;
 use openosaka_sim::action::{Command, Name, Params};
+use openosaka_sim::counters::Counters;
+use openosaka_sim::options::ModOptions;
 use openosaka_sim::registry::Kind;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::analysis::analyze;
-use super::drivers::{bone_names, spec};
+use super::drivers::{bones, spec};
 use super::trace::step;
-use super::{Capturer, Cfg, FORCED_SEED, Output, RefStore, Script, Trace, clip_name, natural_seed};
+use super::{Capturer, Cfg, FORCED_SEED, Output, RefStore, Script, Trace, natural_seed};
 use crate::debug::audit::{AuditError, with_world};
 use crate::world::Autonomous;
 use crate::world::CameraPointer;
@@ -73,16 +74,23 @@ const SEQUENCE_LEAD_FRAMES: usize = 4;
 /// Updates a script may take (about 17 minutes of play): the longest builders queue under 2 minutes of clips and waits.
 const SEQUENCE_MAX_FRAMES: usize = 60_000;
 
-fn entry_of(name: &str) -> Option<usize> {
-    builtin_entries().iter().position(|entry| entry.action == name)
+fn entry_of(tables: &Tables<'_>, name: &str) -> Option<usize> {
+    tables.base_entries().iter().position(|entry| entry.action == name)
 }
 
 /// Registry entries that carry or hold the actor's pose: the ones a transition is judged between.
-fn pose_bearing(entry: usize) -> bool {
-    matches!(builtin_entries()[entry].kind, Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper { .. } | Kind::Wait)
+fn pose_bearing(tables: &Tables<'_>, entry: usize) -> bool {
+    matches!(
+        tables.base_entries()[entry].kind,
+        Kind::Clip { .. } | Kind::Walk { .. } | Kind::Wrapper { .. } | Kind::Wait
+    )
 }
 
-/// The builders' own queues, every branch they take within [`SEQUENCE_DRAWS`] draws. A script that does not start with a walk gets
+fn walks(tables: &Tables<'_>, name: &str) -> bool {
+    entry_of(tables, name).is_some_and(|entry| matches!(tables.base_entries()[entry].kind, Kind::Walk { .. }))
+}
+
+/// The builders' own queues and those of the scripts the mods add, every branch they take within [`SEQUENCE_DRAWS`] draws. A script that does not start with a walk gets
 /// a walk to the origin of its first action first (the way the builders bring the actor to every action they queue; a sleeping
 /// script starts where the actor lies and gets none).
 pub(in crate::debug) fn scripts(
@@ -94,8 +102,16 @@ pub(in crate::debug) fn scripts(
         .ruleset()
         .rules()
         .map_err(|error| AuditError::World { context: "loading the rules".to_owned(), cause: error.to_string() })?;
+    let declared = tables.ruleset().tables();
+    let counters = Counters::from_save(&declared.counters, &[]);
+    let options = ModOptions::new(&declared.options, &BTreeMap::new());
     let mut out = vec![];
-    for &key in SCRIPT_KEYS.iter().filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == **key))) {
+    for key in SCRIPT_KEYS
+        .iter()
+        .copied()
+        .chain(tables.mod_scripts())
+        .filter(|key| only.is_none_or(|list| list.split(',').any(|k| k == *key)))
+    {
         let sleeping = SLEEPING_KEYS.contains(&key);
         let mut seen: HashMap<Vec<(Name, Vec<String>)>, usize> = HashMap::new();
         for in_nightwear in [false, true] {
@@ -104,6 +120,8 @@ pub(in crate::debug) fn scripts(
                 let mut facts = openosaka_sim::choice::Facts::at_rest(&history);
                 facts.sleeping = sleeping;
                 facts.in_nightwear = in_nightwear;
+                facts.counters = &counters;
+                facts.options = &options;
                 let actor = openosaka_sim::action::Actor { facts, rules: &rules, action_origins: origins };
                 let mut rng = openosaka_sim::Rng::new(natural_seed(draw));
                 let mut commands = openosaka_sim::action::expand_script(key, &actor, &mut rng).map_err(|error| {
@@ -113,8 +131,7 @@ pub(in crate::debug) fn scripts(
                 let structure = commands
                     .iter()
                     .map(|c| {
-                        let walk =
-                            entry_of(&c.name).is_some_and(|i| matches!(builtin_entries()[i].kind, Kind::Walk { .. }));
+                        let walk = walks(tables, &c.name);
                         let params = if walk { Vec::new() } else { c.params.iter().map(ToString::to_string).collect() };
                         (c.name.clone(), params)
                     })
@@ -124,21 +141,28 @@ pub(in crate::debug) fn scripts(
                 if *count > SEQUENCE_SAMPLES {
                     continue;
                 }
-                let first = commands.iter().find(|c| entry_of(&c.name).is_some_and(pose_bearing));
+                let first = commands
+                    .iter()
+                    .find(|c| entry_of(tables, &c.name).is_some_and(|entry| pose_bearing(tables, entry)));
                 if let Some(first) = first
                     && !sleeping
-                    && !entry_of(&first.name).is_some_and(|i| matches!(builtin_entries()[i].kind, Kind::Walk { .. }))
-                    && let Some(origin) = origins.iter().find(|o| first.name == o.action_name)
+                    && !walks(tables, &first.name)
                 {
-                    let [x, _, z] = origin.stored_origin;
+                    // The clips of the mods have no origin of their own: they start where she stands.
+                    let origin = origins.iter().find(|o| first.name == o.action_name);
+                    let approach =
+                        origin.map_or(Command { name: Name::fixed("stand"), params: Params::NONE }, |origin| {
+                            let [x, _, z] = origin.stored_origin;
+                            Command { name: Name::fixed("walk"), params: Params::floats(&[x, z]) }
+                        });
                     let lead = [
                         Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 30.0]) },
-                        Command { name: Name::fixed("walk"), params: Params::floats(&[x, z]) },
+                        approach,
                         Command { name: Name::fixed("blend"), params: Params::floats(&[0.0, 15.0]) },
                     ];
                     commands.splice(0..0, lead);
                 }
-                out.push(Script { key, commands });
+                out.push(Script { key: key.to_owned(), commands });
             }
         }
     }
@@ -146,9 +170,13 @@ pub(in crate::debug) fn scripts(
 }
 
 /// The transitions a script holds: its pose-bearing commands in queue order, each with the next.
-pub(super) fn script_pairs(script: &Script) -> Vec<(usize, usize)> {
-    let entries: Vec<usize> =
-        script.commands.iter().filter_map(|c| entry_of(&c.name)).filter(|&entry| pose_bearing(entry)).collect();
+pub(super) fn script_pairs(tables: &Tables<'_>, script: &Script) -> Vec<(usize, usize)> {
+    let entries: Vec<usize> = script
+        .commands
+        .iter()
+        .filter_map(|c| entry_of(tables, &c.name))
+        .filter(|&entry| pose_bearing(tables, entry))
+        .collect();
     entries.windows(2).map(|w| (w[0], w[1])).collect()
 }
 
@@ -165,7 +193,7 @@ pub(in crate::debug) fn drive_script(
     }
     for command in &script.commands {
         if !world.sim.push_command(command) {
-            return Err(AuditError::Rejected { script: Some(script.key), command: command.name.clone() });
+            return Err(AuditError::Rejected { script: Some(script.key.clone()), command: command.name.clone() });
         }
     }
     let (mut busy, mut tail) = (false, 0);
@@ -187,7 +215,7 @@ pub(in crate::debug) fn drive_script(
             "script {} did not finish in {SEQUENCE_MAX_FRAMES} updates: state {} current {:?} queue {:?}",
             script.key,
             controller.state().as_u8(),
-            clip_name(controller.current()),
+            cfg.clip_name(controller.current()),
             controller.queue_names().collect::<Vec<_>>()
         ),
     })
@@ -200,19 +228,23 @@ pub(super) fn sequence(cfg: &Cfg<'_>, smooth: bool, worker: usize, workers: usiz
     with_world(spec(cfg, &pointer, smooth, FORCED_SEED), |input| {
         let mut world = input.build()?;
         world.sim.set_scripted_only(true);
-        let bones = bone_names(&world, cfg);
+        let bones = bones(&world, cfg)?;
         let all = scripts(world.tables, world.sim.action_origins(), cfg.scripts())?;
-        let (mut trace, mut capturer) = (Trace::new(bones.len(), cfg), Capturer::new(bones.len()));
+        let (mut trace, mut capturer) = (Trace::new(&bones, cfg, true), Capturer::new(bones.names.len()));
         let (mut refs, mut raws, mut missing, mut designated) = (RefStore::default(), vec![], 0, 0);
         for script in all.iter().skip(worker).step_by(workers.max(1)) {
+            let pairs = script_pairs(world.tables, script);
+            if pairs.is_empty() {
+                // A script of a mod can move no more than a counter.
+                continue;
+            }
             trace.clear();
             drive_script(&mut world, &mut |world| step(world, &mut capturer, &mut trace), script, cfg)?;
-            let pairs = script_pairs(script);
             designated += pairs.len();
             let matched = analyze(&trace, cfg, smooth, FORCED_SEED, Some(&pairs), &mut refs, &mut raws);
             missing += pairs.len().saturating_sub(matched);
         }
-        Ok(Output { raws, refs, bones, missing, designated })
+        Ok(Output { raws, refs, bones: bones.names, missing, designated })
     })
     .map_err(|error| AuditError::World {
         context: format!("natural-sequence run, worker {worker}"),

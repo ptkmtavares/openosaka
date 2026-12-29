@@ -81,6 +81,7 @@ impl RefStore {
     pub(super) fn merge(&mut self, other: &RefStore) {
         merge_into(&mut self.clip, &other.clip);
         merge_into(&mut self.global, &other.global);
+        self.poses.merge(&other.poses);
     }
     /// p99.9 of `metric` for `bone` in `clip` (global bone distribution when the clip has too few samples).
     pub(super) fn p999(&self, clip: Option<usize>, bone: usize, metric: usize) -> f32 {

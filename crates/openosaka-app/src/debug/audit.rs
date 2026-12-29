@@ -90,7 +90,6 @@ fn transition_options(args: &TransitionsArgs) -> TransitionAuditOptions {
     options.floors = args.floors.clone();
     options.threads = args.threads;
     options.plain = args.plain;
-    options.loose = args.loose;
     options.dump = args.dump.clone();
     options.dump_frame = args.dump_frame;
     options.dump_bone = args.dump_bone;
@@ -199,7 +198,7 @@ mod tests {
         assert_eq!((options.seeds, options.updates, options.forced, options.sequence), (1, 2000, false, false));
         assert_eq!((options.modes.as_str(), options.threshold, options.play_ms), ("on", 0.0, 0.0));
         assert_eq!(options.scripts.as_deref(), Some("stand,wash"));
-        assert!(options.plain && !options.loose);
+        assert!(options.plain);
         assert_eq!((options.dump.as_deref(), options.dump_frame), (Some("walk,wait:3"), Some(7)));
     }
 

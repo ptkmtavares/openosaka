@@ -148,7 +148,7 @@ pub(super) fn pairs(content: &ContentStore, options: &DressAuditOptions, list: &
     let resolution = canvas_of(&options.canvas)?;
     let cfg = Cfg { every: 1, ..Cfg::new(content, options)? };
     let mode = cfg.modes.first().copied().unwrap_or(Mode::Modern);
-    let transition = TransitionCfg::new(content, &options.transition)?;
+    let transition = TransitionCfg::new(content, crate::debug::builtin_tables(), &options.transition)?;
     let setup = build_setup(content)?;
     let find = |name: &str| {
         builtin_entries().iter().position(|entry| entry.action == name).ok_or_else(|| AuditError::UnknownClip {

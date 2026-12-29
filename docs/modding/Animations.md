@@ -226,6 +226,17 @@ reach gets the arm stretched towards it and a warning with the frame and the dis
 
 `feet` turns the joints of her legs, so `nodes` cannot set their angles. `hands` and `feet` need `base`.
 
+### Coming from another clip
+
+With `modern.smooth_transitions` on, the game takes her from whatever she was doing to frame 0 of your clip, for your own clips
+and for a [replaced Osaka](Replacing-Osaka.md) of other proportions as for the game's own. You draw no lead-in. What helps:
+
+- Start and end on the pose you mean. The blend goes to the first frame of the clip and starts from what she shows last.
+- When both poses stand on the floor, her feet step to where the first frame puts them. Put the soles on the floor
+  (height 0) in the clip, or the game takes the pose for one that does not stand and blends the joints alone.
+- When frame 0 puts her far from where she was, she glides there in under half a second. Queue a `walk` before the clip to
+  have her go there, or set `teleports` on the [action](Rules-Reference.md) to cut the picture.
+
 ### Mouth
 
 `mouth` opens and closes her mouth with the loudness of a voice:

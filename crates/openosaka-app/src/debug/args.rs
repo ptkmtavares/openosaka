@@ -792,7 +792,7 @@ pub(crate) struct TransitionsArgs {
     /// A presentation popping at most this share of the source pop counts as reduced (default: 0.5)
     #[arg(long, value_name = "X", help_heading = "Verdict")]
     pub reduction: Option<f32>,
-    /// Instance step per frame, in units, above which a transition is a teleport (default: 8)
+    /// Step of the body in one frame of the source, in units, above which a transition is a teleport (default: 100)
     #[arg(long, value_name = "UNITS", help_heading = "Verdict")]
     pub teleport: Option<f32>,
     /// Floors of rot_step,pos_step,rot_acc,pos_acc (radians, units; default 0.04,1.5,0.04,1.5)
@@ -813,9 +813,6 @@ pub(crate) struct TransitionsArgs {
     /// Judge every frame against the plain series instead of the scoped series
     #[arg(long, help_heading = "Diagnosis")]
     pub plain: bool,
-    /// Judge positions using the loose thresholds
-    #[arg(long, help_heading = "Diagnosis")]
-    pub loose: bool,
     /// Print the per-frame metrics of pairs: `from,to[:bone][;from,to[:bone]...]`
     #[arg(long, value_name = "PAIRS", help_heading = "Diagnosis")]
     pub dump: Option<String>,

@@ -6,6 +6,7 @@
 //! knob is a field.
 use super::transition_audit as transitions;
 use openosaka_content::ContentStore;
+use openosaka_sim::Tables;
 use openosaka_sim::action::Name;
 
 /// `with_world` for the audits, whose closures fail with boxed errors of their own: it only pins the closure's error type, so
@@ -34,8 +35,9 @@ const WINDOW_FRAMES: usize = 30;
 const THRESHOLD: f32 = 1.5;
 /// Default share of an authoritative pop a presentation may keep and still count as reduced.
 const REDUCTION: f32 = 0.5;
-/// Default instance step per frame (world units) above which a transition is a teleport.
-const TELEPORT: f32 = 8.0;
+/// Default step of the source's body in one frame (world units) above which it was put somewhere else: the layer glides any
+/// shorter one.
+const TELEPORT: f32 = 100.0;
 /// Default garment reach (world units) above which a transition is reported as a stretched garment: ordinary play stays
 /// below about 55.
 const CLOTH_LIMIT: f32 = 80.0;
@@ -106,7 +108,7 @@ pub enum AuditError {
     /// The controller refused a command a drive queued.
     Rejected {
         /// The script the command belongs to, when it has one.
-        script: Option<&'static str>,
+        script: Option<String>,
         /// The command's name.
         command: Name,
     },
@@ -200,8 +202,8 @@ pub struct TransitionAuditOptions {
     pub threshold: f32,
     /// A presentation that pops at most this share of the authoritative pop counts as reduced.
     pub reduction: f32,
-    /// Instance step per frame (world units) above which position metrics around it are not judged and the transition is
-    /// flagged as a teleport.
+    /// Step of the source's body in one frame (world units) above which position metrics around it are not judged and the
+    /// transition is flagged as a teleport.
     pub teleport: f32,
     /// Floors of the reference of `rot_step,pos_step,rot_acc,pos_acc` (radians, world units); `None` keeps the defaults.
     pub floors: Option<String>,
@@ -215,8 +217,6 @@ pub struct TransitionAuditOptions {
     pub table: bool,
     /// Judge every frame and use the plain series (the pre-scope verdict).
     pub plain: bool,
-    /// Restore the earlier position rules, to compare numbers across the tightening.
-    pub loose: bool,
     /// Print the per-frame metrics of pairs: `from,to[:bone][;from,to[:bone]...]` (`bone` is an index).
     pub dump: Option<String>,
     /// With `dump`: only the cluster that starts at this frame.
@@ -254,7 +254,6 @@ impl Default for TransitionAuditOptions {
             enforce: "on".to_string(),
             table: true,
             plain: false,
-            loose: false,
             dump: None,
             dump_frame: None,
             dump_bone: None,
@@ -329,7 +328,9 @@ impl Default for DressAuditOptions {
 /// and off. `Err` only when the audit cannot run (bad option, a world that does not build, a drive that stalls); gates that
 /// fail are in [`AuditOutput::failures`].
 pub fn transition_audit(content: &ContentStore, options: &TransitionAuditOptions) -> Result<AuditOutput, AuditError> {
-    transitions::run(&transitions::Cfg::new(content, options)?)
+    let rules = openosaka_rules::resolve(content)
+        .map_err(|error| AuditError::World { context: "loading the rules".to_owned(), cause: error.to_string() })?;
+    transitions::run(&transitions::Cfg::new(content, &Tables::of(rules.ruleset()), options)?)
 }
 
 /// Runs the dress audit (what the eye sees of the modern dress on the presented pose). `Err` only when the audit cannot

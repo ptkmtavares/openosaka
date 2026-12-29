@@ -442,7 +442,7 @@ pub(super) fn run(content: &ContentStore, options: &DressAuditOptions) -> Result
     if let Some(list) = &options.pairs {
         return Ok(single("dress-pairs.json", pairs(content, options, list)?));
     }
-    let transition = TransitionCfg::new(content, &options.transition)?;
+    let transition = TransitionCfg::new(content, crate::debug::builtin_tables(), &options.transition)?;
     let started = std::time::Instant::now();
     let setup = build_setup(content)?;
     eprintln!("{}", setup.facts.text);

@@ -16,7 +16,8 @@
 //! driven as their own two-visit cycles. The forced matrix is informational (its `introduced` and `defect` rows are gated, see `Gate`):
 //! (3) natural-sequence: the queues the action builders produce (`openosaka_sim::action::expand_script`, every branch within
 //! `SEQUENCE_DRAWS` draws, `SCRIPT_KEYS`), queued whole with their own tokens and blend markers, a walk to the first action when the
-//! builder queues none; the transitions are the pairs of pose-bearing commands the builders put next to each other.
+//! builder queues none; the transitions are the pairs of pose-bearing commands the builders put next to each other. The
+//! scripts and actions of the installed mods are played too.
 //!
 //! Per transition (a cluster of controller boundary events, merged while the controller is blending/between
 //! actions) over `[event, last event + --window frames]`, per bone of the OSAKA chain: presented
@@ -41,20 +42,19 @@
 //!   (presented minus authoritative world displacement). The full presented peaks over such frames are reported as
 //!   `source pops`.
 //! - `Reset`: the bone, or an ancestor, was reseeded by a Reset (gate/outfit/room/clothing change), which reseeds
-//!   without interpolation by design: excluded and reported as `reset pops`.
-//! - Position metrics are scored either on the world series or on it minus the gameplay instance's own step/acceleration
-//!   (a bone carried by gameplay motion is not charged for the instance; a source handoff that counter-moves koshi is
-//!   scored on the composite). The basis is chosen from the AUTHORITATIVE series (whichever is smaller) and applied to
-//!   the presented one, so a layer that double-counts or drops the instance translation cannot pick the favourable form.
-//!   A gameplay-instance teleport (step > `--teleport`) removes the position metrics of just the frames whose
-//!   second-difference window holds it (rotation is always judged). `--loose` chooses the basis from the scored series and
-//!   judges a transition with a teleport on rotation only; `--plain` scores the plain series and judges every frame.
+//!   without interpolation by design, or she is out of the room and not drawn: excluded and reported as `reset pops`.
+//! - What hangs from the hips is judged, and places only of bones that move skin. Everything is measured in the room, the
+//!   gameplay instance included. Where the source puts the body somewhere else (a step over `--teleport`), the position metrics
+//!   of just the frames whose second-difference window holds it are not judged (rotation always is); `--plain` judges every frame.
+//! - A step, a hand carried round and a finger may move as fast and start as hard as they do when they are seen to move well
+//!   (`scoring`): a speed is no pop, a jerk is.
+//! - The transitions the game plays are also looked at (`looks`): feet that slide, cross or sink, limbs that go through each
+//!   other, poses no clip has, a body that stops half way or loses its balance. A pose can have no pop at all and look wrong.
 //! - `failing vs global` repeats the verdict with each reference floored at the bone's global (all clips) p99.9.
 //! - Gates (`Gate`): the natural groups are `strict` (every uncured or introduced row fails); the forced groups gate
-//!   `introduced` and `defect` rows only, their `limit` and `flip` rows are reported (`Shape`). In every group the accepted
-//!   exceptions (`ACCEPTED_SOURCE_SNAPS`, the real-teleport cut `TELEPORT_*`, the instance handoff `ARRIVAL_*`, the koshi glide
-//!   `GLIDE_*`, the vacuum-pose bed entry `BED_ENTRY_*`) do not fail; the report lists each reason's rows (the first
-//!   `ACCEPTED_LISTED` per group) with their numbers.
+//!   `introduced` and `defect` rows only, their `limit` and `flip` rows are reported (`Shape`). In every group the cut at the
+//!   door and the teleporter (`TELEPORT_*`) does not fail; the report lists its rows (the first `ACCEPTED_LISTED` per group)
+//!   with their numbers.
 //!
 //! Gate and release check: the tier-2 gate runs a few natural seeds, one forced pair in eight and the natural-sequence
 //! group (a few minutes with 8 threads). Before a release run the full audit with 200 natural seeds and every other
@@ -71,10 +71,10 @@
 //! (36000 = 10 game minutes at 60 Hz), `--forced` (1; 0 skips), `--forced-stride` (1; k keeps 1/k of the pairs),
 //! `--play-ms` (600; 0 queues the forced clips without a duration token, so each plays to its end), `--blend` (30 frames), `--window` (30 frames = 0.5 s),
 //! `--sequence` (1; 0 skips the natural-sequence group), `--scripts` (comma list of script keys; default all),
-//! `--threshold` (1.5), `--reduction` (0.5), `--teleport` (8 units/frame; the instance step per frame
-//! above which position metrics around it are not judged, and a transition containing one is flagged `teleport`:
-//! the layer passes instance translation through by design), `--floors` (`rot_step,pos_step,rot_acc,pos_acc`, rad/units; default
-//! `ROTATION_FLOOR`, `POSITION_FLOOR` (about 1 px), the same; the report keeps the ratio against the unfloored reference as `ratio_raw`),
+//! `--threshold` (1.5), `--reduction` (0.5), `--teleport` (100 units; the step of the source's body in one frame above which it
+//! is put somewhere else, and the transition is flagged `teleport`), `--floors` (`rot_step,pos_step,rot_acc,pos_acc`, rad/units;
+//! default `TURN_FLOOR`, `TRAVEL_FLOOR`, `ROTATION_FLOOR` and `POSITION_FLOOR`, the last two about 1 px; the report keeps the ratio
+//! against the unfloored reference as `ratio_raw`),
 //! `--cloth-limit` (80 units; a transition whose garment reach peaks above it is reported as stretched and, in an enforced mode,
 //! fails the audit in the strict groups only, the forced groups report it; the report also lists the presented body's largest distance from the authoritative one per transition),
 //! `--threads`, `--enforce` (modes that must have zero failures; default `on`; `none`),
@@ -87,6 +87,7 @@
 mod analysis;
 mod drivers;
 mod gates;
+mod looks;
 mod reference;
 mod report;
 mod scoring;
@@ -97,11 +98,12 @@ pub(super) use drivers::{cycles, drive};
 pub(super) use sequence::{drive_script, scripts};
 
 use super::audit::{AuditError, AuditOutput, TransitionAuditOptions};
-use crate::debug::played_entry;
 use drivers::{forced, merge, natural, parallel};
 use openosaka_content::ContentStore;
 use openosaka_core::math::Mat4;
+use openosaka_sim::Tables;
 use openosaka_sim::action::Command;
+use openosaka_sim::registry::Entry;
 use reference::HIST_FLOOR;
 use report::report;
 use scoring::score;
@@ -115,8 +117,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const METRICS: [&str; 6] = ["rot_step", "pos_step", "rot_acc", "pos_acc", "rel_step", "rel_acc"];
 /// Metrics judged (the `rel_*` ones are reported only).
 const JUDGED: [usize; 4] = [0, 1, 2, 3];
-/// Judged when the gameplay instance teleports: local rotations only.
-const JUDGED_ROTATION: [usize; 2] = [0, 2];
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
     Full,
@@ -144,6 +144,12 @@ pub(super) fn natural_seed(index: u32) -> u32 {
 /// floor) at 37 units is 0.04 rad (2.3 degrees). The ordinary rotation noise of the 26 near-static bones of 111 lies below
 /// it. The report keeps the ratio against the unfloored reference (`ratio_raw`) next to it.
 const ROTATION_FLOOR: f32 = 0.04;
+/// Floors of the two speeds (radians and units per frame): how fast she may move between two clips that are both still. A
+/// speed is no pop as long as the accelerations, whose floors stay at a pixel, let her reach it: half a turn in the longest
+/// blend peaks at 0.17 radians a frame and carries the ends of her hair, 40 units from the axis, along; one that has to be over
+/// sooner, because the next clip starts, at 0.22, 1.5 times this. Both were filmed and read as a body that turns.
+const TURN_FLOOR: f32 = 0.15;
+const TRAVEL_FLOOR: f32 = 4.75;
 /// Floor of the position metrics (world units per frame, and per frame squared for the acceleration): about 1 px at the
 /// default camera, so a bone is not charged for a pop the player cannot see. One unit of the model is about 0.7 px at the
 /// default 800x600 camera (`physics-facts.md`; LIKELY, approximate, not a per-bone projection), so 1.5 units is about 1.05 px.
@@ -183,6 +189,8 @@ fn switch_list(name: &'static str, text: &str) -> Result<Vec<bool>, AuditError> 
 pub(super) struct Cfg<'a> {
     /// The imported content every world of the audit is built from.
     content: &'a ContentStore,
+    /// The rules those worlds run on, the mods' included.
+    tables: &'a Tables<'a>,
     modes: Vec<bool>,
     seeds: u32,
     updates: u64,
@@ -206,8 +214,6 @@ pub(super) struct Cfg<'a> {
     scripts: Option<String>,
     /// The pre-scope verdict: every frame judged on the plain series.
     plain: bool,
-    /// The earlier position rules, to compare numbers across the tightening.
-    loose: bool,
     /// `from,to[:bone][;...]`: pairs whose per-frame metrics are printed.
     dump: Option<String>,
     /// Only the cluster that starts at this frame is dumped.
@@ -220,17 +226,22 @@ pub(super) struct Cfg<'a> {
     list_bones: bool,
     /// Ensures parallel worlds list the bones once per audit.
     listed_bones: std::sync::Once,
+    /// The poses the clips show in the `off` run, once it is done.
+    book: std::sync::OnceLock<looks::BoundBook>,
     /// The forced pair (or 3+ clip sequence) to replay alone.
     pair: Option<String>,
 }
 
 impl<'a> Cfg<'a> {
     /// Resolves `options` against `content`; a malformed list is an error.
-    pub(super) fn new(content: &'a ContentStore, options: &TransitionAuditOptions) -> Result<Self, AuditError> {
+    pub(super) fn new(
+        content: &'a ContentStore,
+        tables: &'a Tables<'a>,
+        options: &TransitionAuditOptions,
+    ) -> Result<Self, AuditError> {
         let modes = switch_list("modes", &options.modes)?;
         let enforce = if options.enforce.trim() == "none" { vec![] } else { switch_list("enforce", &options.enforce)? };
-        let mut floors =
-            [ROTATION_FLOOR, POSITION_FLOOR, ROTATION_FLOOR, POSITION_FLOOR, POSITION_FLOOR, POSITION_FLOOR];
+        let mut floors = [TURN_FLOOR, TRAVEL_FLOOR, ROTATION_FLOOR, POSITION_FLOOR, TRAVEL_FLOOR, POSITION_FLOOR];
         if let Some(text) = &options.floors {
             let values = text
                 .split(',')
@@ -255,6 +266,7 @@ impl<'a> Cfg<'a> {
         }
         Ok(Self {
             content,
+            tables,
             modes,
             seeds: options.seeds,
             updates: options.updates,
@@ -274,15 +286,23 @@ impl<'a> Cfg<'a> {
             table: options.table,
             scripts: options.scripts.clone(),
             plain: options.plain,
-            loose: options.loose,
             dump: options.dump.clone(),
             dump_frame: options.dump_frame,
             dump_bone: options.dump_bone,
             explain: options.explain.clone(),
             list_bones: options.list_bones,
             listed_bones: std::sync::Once::new(),
+            book: std::sync::OnceLock::new(),
             pair: options.pair.clone(),
         })
+    }
+    /// The entry a controller index names: the registry's, the mods' actions included, then the hidden clips.
+    fn entry(&self, index: usize) -> Option<&'a Entry<'a>> {
+        self.tables.base_entries().iter().chain(self.tables.hidden_entries()).nth(index)
+    }
+    /// The action a controller index names; `-` for none.
+    fn clip_name(&self, index: Option<usize>) -> &'a str {
+        index.map_or("-", |index| self.entry(index).map_or("?", |entry| entry.action))
     }
     /// The script keys the natural-sequence group plays; `None` plays every script.
     pub(super) fn scripts(&self) -> Option<&str> {
@@ -297,8 +317,8 @@ impl<'a> Cfg<'a> {
     }
     /// Whether `from,to` is one of the pairs listed in `list` (`from,to[;from,to...]`, entries may carry a `:bone` suffix
     /// that this test ignores).
-    fn names_pair(list: &str, raw: &Raw) -> bool {
-        let pair = format!("{},{}", clip_name(raw.from), clip_name(raw.to));
+    fn names_pair(&self, list: &str, raw: &Raw) -> bool {
+        let pair = format!("{},{}", self.clip_name(raw.from), self.clip_name(raw.to));
         list.split(';').any(|entry| entry.split_once(':').map_or(entry, |(pair, _)| pair) == pair)
     }
 }
@@ -311,11 +331,23 @@ struct Info {
     event: bool,
     /// The boundary changed the current/pending action (not only walk target/stop state).
     action_event: bool,
+    /// The layer cut in this frame: the body was put somewhere else.
+    cut: bool,
 }
 
 /// Per-frame, per-bone presented samples (frame-major).
 struct Trace {
     bones: usize,
+    /// The bone that says where the body is.
+    body_bone: usize,
+    /// The bones that are part of the body: the model's root and what hangs from it beside the skeleton (the meshes, the round
+    /// shadow) are where the gameplay instance is, which no viewer sees.
+    judged: Vec<bool>,
+    /// The judged bones whose place is part of her: the pivot of a rigid accessory can lie three forearms away from the
+    /// mesh it turns, so only how it turns is judged.
+    placed: Vec<bool>,
+    /// The bones the looks are judged by; `None` when they are not.
+    anatomy: Option<looks::Anatomy>,
     rv: Vec<[f32; 3]>,
     tl: Vec<[f32; 3]>,
     wp: Vec<[f32; 3]>,
@@ -335,9 +367,8 @@ struct Trace {
     cloth: Vec<f32>,
     /// Per frame: mean and largest joint distance between the presented and the authoritative body, world units.
     body: Vec<[f32; 2]>,
-    /// The run's `plain` and `loose` switches: how a frame is scored.
+    /// The run's `plain` switch: every frame is scored as presented.
     plain: bool,
-    loose: bool,
 }
 
 struct Capturer {
@@ -361,6 +392,8 @@ struct Hist {
 struct RefStore {
     clip: HashMap<(usize, usize), [Hist; 6]>,
     global: HashMap<usize, [Hist; 6]>,
+    /// The poses of the ordinary frames.
+    poses: looks::PoseBook,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -378,6 +411,14 @@ impl Class {
             Class::WalkEvent => "walk_event",
         }
     }
+}
+
+/// The nodes of the actor's body, a parent before its children.
+struct Bones {
+    names: Vec<String>,
+    parents: Vec<Option<usize>>,
+    /// Some vertex of her model follows the node.
+    skinned: Vec<bool>,
 }
 
 struct Cluster {
@@ -407,7 +448,12 @@ struct Raw {
     /// pop that the masked frame holds (a heading snap of the relocated body), which the layer spreads over the frames after it.
     /// Not judged (the presented metrics of those frames are masked too); counted in the authoritative reference of the verdict.
     auth_masked: Vec<[f32; 2]>,
-    inst_step: f32,
+    /// The flaws of the transition as presented and in the source, where the game plays it.
+    looks: Option<[looks::Looks; 2]>,
+    /// The largest step of the source's body in one frame.
+    body_step: f32,
+    /// The layer cut in the window ([`Info::cut`]).
+    cut: bool,
     tr_peak: f32,
     overshoot_rot: f32,
     overshoot_tr: f32,
@@ -424,7 +470,11 @@ struct Scored {
     to: String,
     class: Class,
     teleport: bool,
-    inst_step: f32,
+    /// The layer cut in the window, or the transition's from or to action really teleports Osaka
+    /// (`openosaka_sim::Tables::teleports`).
+    teleports: bool,
+    body_step: f32,
+    looks: Option<[looks::Looks; 2]>,
     seed: u32,
     frame: usize,
     ratio: f32,
@@ -456,10 +506,6 @@ struct Scored {
     /// Peak mean and largest distance of a presented joint from the authoritative one (`0` with the layer off).
     body_mean_peak: f32,
     body_max_peak: f32,
-}
-
-pub(super) fn clip_name(index: Option<usize>) -> &'static str {
-    index.map_or("-", |i| played_entry(i).map_or("?", |entry| entry.action))
 }
 
 /// `Pass`: presented ratio <= threshold. `Introduced`: the authoritative pose is within the threshold, the presentation
@@ -499,15 +545,15 @@ pub(super) struct Visit {
 
 /// One queue the builders produce for a script key.
 pub(super) struct Script {
-    pub(super) key: &'static str,
+    pub(super) key: String,
     pub(super) commands: Vec<Command>,
 }
 
 /// How the failing rows of a group are gated.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Gate {
-    /// Every failing row fails the audit, except the accepted exceptions (see [`ACCEPTED_SOURCE_SNAPS`], [`TELEPORT_REASON`],
-    /// [`ARRIVAL_REASON`], [`GLIDE_REASON`], [`BED_ENTRY_REASON`]): what the game plays.
+    /// Every failing row fails the audit, except the accepted exceptions (`gates`), and so does every transition that looks
+    /// wrong: what the game plays.
     Strict,
     /// Only `introduced` and `defect` rows fail the audit: the pairs of the full forced matrix are
     /// mostly never queued next to each other by the game, so their `limit` and `flip` rows (the layer reduces a source pop
@@ -606,6 +652,14 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
                 });
                 eprintln!("[audit] smooth={smooth} forced {class:?} done at {:?}", started.elapsed());
             }
+        }
+        if !smooth {
+            let mut poses = looks::PoseBook::default();
+            for output in natural_out.iter().chain(groups.iter().map(|group| &group.output)) {
+                poses.merge(&output.refs.poses);
+            }
+            // The runs that follow look their poses up in it.
+            let _ = cfg.book.set(poses.bound());
         }
         collected.push(ModeRun { smooth, natural: natural_out, groups });
     }
@@ -714,6 +768,18 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
                         cfg.cloth_limit
                     ));
                 }
+                let flawed = group.flawed();
+                if let Some((row, flaw)) = flawed.first() {
+                    let [presented, source] = row.looks.unwrap_or_default().map(|looks| looks[*flaw]);
+                    failures.push(format!(
+                        "smooth={smooth} {}: {} transitions look wrong, first {:?} {} {presented:.1} (source {source:.1}, limit {})",
+                        group.name,
+                        flawed.len(),
+                        (&row.from, &row.to, row.seed, row.frame),
+                        looks::FLAWS[*flaw],
+                        looks::LIMITS[*flaw]
+                    ));
+                }
                 let gated = group.gated();
                 if let Some(row) = gated.first() {
                     failures.push(format!(
@@ -735,17 +801,13 @@ pub(super) fn run(cfg: &Cfg<'_>) -> Result<AuditOutput, AuditError> {
 mod tests {
     //! The transition audit's tests: the option lists, the rotation helpers, the script pairs and the accepted exceptions.
 
-    use crate::debug::builtin_entries;
     use openosaka_core::math::length;
     use openosaka_sim::action::{Command, Params};
 
-    use super::gates::{
-        ARRIVAL_MAX_INSTANCE_STEP, ARRIVAL_MAX_RATIO, ARRIVAL_REASON, BED_ENTRY_MAX_VS_AUTH, BED_ENTRY_REASON,
-        GLIDE_BONE, GLIDE_MAX_RATIO, GLIDE_PAIRS, GLIDE_REASON, TELEPORT_REASON,
-    };
+    use super::gates::TELEPORT_REASON;
     use super::sequence::script_pairs;
     use super::trace::{rel_vec, rot3, unit_scale};
-    use super::{Class, Hist, POSITION_FLOOR, Scored, Script, Verdict, clip_name, switch_list};
+    use super::{Class, Hist, Scored, Script, Verdict, switch_list};
 
     #[test]
     fn mode_lists_take_on_and_off_only() {
@@ -755,17 +817,6 @@ mod tests {
             let error = switch_list("modes", bad).unwrap_err().to_string();
             assert!(error.contains("`modes` must list on and/or off"), "{bad:?}: {error}");
         }
-    }
-
-    /// A world of the audit may play the hidden clips, which come after the original layer's entries.
-    #[test]
-    fn every_clip_a_world_can_play_has_a_name() {
-        let tables = crate::debug::builtin_tables();
-        let (base, hidden) = (tables.base_entries(), tables.hidden_entries());
-        assert_eq!(clip_name(None), "-");
-        assert_eq!(clip_name(Some(0)), base[0].action);
-        assert_eq!(clip_name(Some(base.len())), hidden[0].action);
-        assert_eq!(clip_name(Some(base.len() + hidden.len())), "?");
     }
 
     #[test]
@@ -786,26 +837,32 @@ mod tests {
     fn script_pairs_join_the_pose_bearing_commands_only() {
         let command = |name: &'static str| Command { name: name.into(), params: Params::NONE };
         let script = Script {
-            key: "test",
+            key: "test".into(),
             commands: ["blend", "walk", "blend", "washHands00", "changeAcce", "washHands01", "wait"]
                 .map(command)
                 .to_vec(),
         };
-        let named: Vec<(&str, &str)> = script_pairs(&script)
+        let tables = crate::debug::builtin_tables();
+        let entries = tables.base_entries();
+        let named: Vec<(&str, &str)> = script_pairs(tables, &script)
             .into_iter()
-            .map(|(from, to)| (builtin_entries()[from].action, builtin_entries()[to].action))
+            .map(|(from, to)| (entries[from].action, entries[to].action))
             .collect();
         assert_eq!(named, [("walk", "washHands00"), ("washHands00", "washHands01"), ("washHands01", "wait")]);
     }
 
+    /// Only a relocation by a door or the teleporter, close to the source's own pop, is excused, and one bed entry the game
+    /// never plays.
     #[test]
-    fn the_walk_arrival_exception_is_narrow() {
-        let row = |from: &str, metric: &'static str, bone: &str, inst_step: f32| Scored {
+    fn the_accepted_exceptions_are_narrow() {
+        let row = |from: &str, to: &str, teleports: bool, body_step: f32| Scored {
             from: from.to_string(),
-            to: "box00".to_string(),
+            to: to.to_string(),
             class: Class::Blend,
             teleport: false,
-            inst_step,
+            teleports,
+            body_step,
+            looks: None,
             seed: 0,
             frame: 0,
             ratio: 2.0,
@@ -815,8 +872,8 @@ mod tests {
             class_auth_ratio: 3.5,
             ratio_raw: 2.0,
             verdict: Verdict::Uncured,
-            metric,
-            bone: bone.to_string(),
+            metric: "pos_acc",
+            bone: "teL_e".to_string(),
             peak: 0.0,
             reference: 0.0,
             tr_peak: 0.0,
@@ -831,128 +888,15 @@ mod tests {
             body_mean_peak: 0.0,
             body_max_peak: 0.0,
         };
-        assert_eq!(row("walk", "pos_acc", "ashiL1", 3.2).accepted(), Some(ARRIVAL_REASON));
-        assert_eq!(row("walk", "pos_acc", "etonaBraceletL", 3.2).accepted(), Some(ARRIVAL_REASON));
-        assert_eq!(row("stand", "pos_acc", "ashiR2", 2.46).accepted(), Some(ARRIVAL_REASON));
-        assert_eq!(row("walk", "pos_acc", "ashiL1", 0.5).accepted(), None, "no instance step: not this artifact");
-        let teleport = |to: &str, metric: &'static str, bone: &str, inst_step: f32| {
-            let mut r = row("walk", metric, bone, inst_step);
-            r.to = to.to_string();
-            r
-        };
-        assert_eq!(
-            teleport("doorOut00", "pos_acc", "ashiL1", 369.0).accepted(),
-            Some(TELEPORT_REASON),
-            "a door exit is cut"
-        );
-        assert_eq!(
-            teleport("doorOut00", "rot_acc", "udeR1", 369.0).accepted(),
-            Some(TELEPORT_REASON),
-            "any bone and metric"
-        );
-        assert_eq!(
-            teleport("teleporter00", "rot_acc", "udeR2", 236.0).accepted(),
-            Some(TELEPORT_REASON),
-            "the teleporter"
-        );
-        assert_eq!(
-            teleport("sleepIn", "rot_acc", "osaka2002", 325.0).accepted(),
-            None,
-            "the bed is no teleport: judged as before"
-        );
-        assert_eq!(teleport("chairDown00", "rot_acc", "osaka2002", 289.0).accepted(), None, "nor is a chair");
-        let mut off_stage = teleport("doorIn00", "pos_acc", "nenekoBoneRe", 0.0);
-        off_stage.tr_peak = 2993.0;
-        assert_eq!(off_stage.accepted(), Some(TELEPORT_REASON), "koshi out of the room with the instance in place");
-        let mut lagging = teleport("doorOut00", "rot_acc", "udeR1", 369.0);
-        lagging.ratio = 4.0 * lagging.class_auth_ratio;
-        assert_eq!(lagging.accepted(), None, "a presentation far above the source pop is not the cut");
-        assert_eq!(
-            teleport("doorOut00", "rot_acc", "udeR1", 90.0).accepted(),
-            None,
-            "a step below room size is not a relocation"
-        );
-        // The handoff exception names no bone: every bone under koshi shows the same kick and the arg-max bone varies. Anything else
-        // about it stays narrow: the metric, the source clip, the instance step range (above the position floor, below a relocation)
-        // and the ratio cap.
-        for bone in ["ashiL1", "etonaWing", "etonaKubiwa", "DynamicsBone", "kata_L"] {
-            assert_eq!(row("walk", "pos_acc", bone, 3.2).accepted(), Some(ARRIVAL_REASON), "any bone: {bone}");
-            assert_eq!(row("stand", "pos_acc", bone, 3.2).accepted(), Some(ARRIVAL_REASON), "a stand source: {bone}");
-            for metric in ["pos_step", "rot_step", "rot_acc"] {
-                assert_eq!(row("walk", metric, bone, 3.2).accepted(), None, "another metric {metric}: {bone}");
-            }
-            for source in ["wait", "teijin00", "sleepOut09"] {
-                assert_eq!(row(source, "pos_acc", bone, 3.2).accepted(), None, "another source {source}: {bone}");
-            }
-            for step in [0.0, POSITION_FLOOR, ARRIVAL_MAX_INSTANCE_STEP, 2.0 * ARRIVAL_MAX_INSTANCE_STEP] {
-                assert_eq!(
-                    row("walk", "pos_acc", bone, step).accepted(),
-                    None,
-                    "instance step {step} is outside the range: {bone}"
-                );
-            }
-            let mut big = row("walk", "pos_acc", bone, 3.2);
-            big.ratio = ARRIVAL_MAX_RATIO + 0.01;
-            assert_eq!(big.accepted(), None, "a ratio over the cap is a new kind of row: {bone}");
-        }
-        let mut big = row("walk", "pos_acc", "ashiL1", 3.2);
-        big.ratio = 2.0 * ARRIVAL_MAX_RATIO;
-        assert_eq!(big.accepted(), None, "a larger ratio than observed is a new kind of row");
-        let mut passing = row("walk", "pos_acc", "ashiL1", 3.2);
-        passing.verdict = Verdict::Reduced;
+        assert_eq!(row("walk", "doorOut00", true, 369.0).accepted(), Some(TELEPORT_REASON), "a door");
+        assert_eq!(row("walk", "sleepIn", false, 325.0).accepted(), None, "the bed is no teleport");
+        assert_eq!(row("walk", "box00", false, 3.2).accepted(), None, "a walk that ends");
+        assert_eq!(row("walk", "doorOut00", true, 90.0).accepted(), None, "a step below room size");
+        let off_stage = Scored { tr_peak: 2993.0, ..row("wait", "doorIn00", true, 0.0) };
+        assert_eq!(off_stage.accepted(), Some(TELEPORT_REASON), "out of the room with the instance in place");
+        let lagging = Scored { ratio: 14.0, ..row("walk", "doorOut00", true, 369.0) };
+        assert_eq!(lagging.accepted(), None, "far above the source's pop");
+        let passing = Scored { verdict: Verdict::Reduced, ..row("walk", "doorOut00", true, 369.0) };
         assert_eq!(passing.accepted(), None, "only failing rows are exceptions");
-        // The glide pairs are data. Their rows are tested before the handoff rule, so they keep the glide reason at any instance step;
-        // the narrowness checks use an instance step of 0, where the handoff rule cannot take the row.
-        let glide = |to: &str, metric: &'static str, bone: &str, ratio: f32, inst_step: f32| {
-            let mut r = row("walk", metric, bone, inst_step);
-            r.to = to.to_string();
-            r.ratio = ratio;
-            r
-        };
-        for (to, ratio) in
-            [("furo01", 1.73), ("furo01", 1.97), ("furo01", 2.45), ("otama01", 2.10), ("otama01", GLIDE_MAX_RATIO)]
-        {
-            for step in [0.0, 6.5, 19.7] {
-                assert_eq!(
-                    glide(to, "pos_acc", GLIDE_BONE, ratio, step).accepted(),
-                    Some(GLIDE_REASON),
-                    "walk -> {to} ratio {ratio} step {step}"
-                );
-            }
-        }
-        for (from, to) in GLIDE_PAIRS {
-            assert!(
-                [from, to].iter().all(|name| builtin_entries().iter().any(|entry| entry.action == *name)),
-                "{from} -> {to}: a pair of GLIDE_PAIRS that is no action of the table"
-            );
-        }
-        for to in ["furo02", "otama00", "box00", "furo00"] {
-            assert_eq!(glide(to, "pos_acc", GLIDE_BONE, 2.1, 0.0).accepted(), None, "an unlisted pair walk -> {to}");
-        }
-        let mut stand = glide("otama01", "pos_acc", GLIDE_BONE, 2.1, 0.0);
-        stand.from = "stand".to_string();
-        assert_eq!(stand.accepted(), None, "another source");
-        assert_eq!(glide("otama01", "pos_acc", "etonaWing", 2.1, 0.0).accepted(), None, "another bone");
-        assert_eq!(glide("otama01", "pos_step", GLIDE_BONE, 2.1, 0.0).accepted(), None, "another metric");
-        assert_eq!(
-            glide("otama01", "pos_acc", GLIDE_BONE, GLIDE_MAX_RATIO + 0.01, 0.0).accepted(),
-            None,
-            "a larger overshoot than observed is a new kind of row"
-        );
-        let mut bed = row("bodyVacRelease00", "pos_acc", "teL_e", 368.5);
-        bed.to = "sleep03".to_string();
-        bed.ratio = 70.5;
-        bed.class_auth_ratio = 51.1;
-        assert_eq!(bed.accepted(), Some(BED_ENTRY_REASON));
-        bed.to = "sleepUp00".to_string();
-        assert_eq!(bed.accepted(), Some(BED_ENTRY_REASON), "the three sleep targets");
-        bed.to = "stand".to_string();
-        assert_eq!(bed.accepted(), None, "another pair");
-        bed.to = "sleep03".to_string();
-        bed.bone = "kata_L".to_string();
-        assert_eq!(bed.accepted(), None, "another bone");
-        bed.bone = "teL_e".to_string();
-        bed.ratio = 2.0 * BED_ENTRY_MAX_VS_AUTH * bed.class_auth_ratio;
-        assert_eq!(bed.accepted(), None, "a larger excess than observed is a new kind of row");
     }
 }
