@@ -21,6 +21,10 @@ updates:
       # winit 0.30 links x11rb 0.13, and `deny.toml` refuses two versions in one build. Delete with the winit upgrade.
       - dependency-name: x11rb
         versions: [">=0.14"]
+      # cpal 0.18, wgpu-hal 30 and 31, and gpu-allocator 0.28 link windows 0.62, and `deny.toml` refuses two versions in
+      # one build. Delete when they move on.
+      - dependency-name: windows
+        versions: [">=0.63"]
   # rust-toolchain.toml: the pinned compiler.
   - package-ecosystem: rust-toolchain
     directory: /
