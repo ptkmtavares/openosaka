@@ -20,6 +20,9 @@
 //! and their orientation in the room, the legs their orientations, every other bone its own words; the feet then step to where
 //! they have to stand ([`visual::Feet`]). A door and the teleporter are a cut.
 //!
+//! Most updates blend nothing: then the layer shows the source's words and keeps the last two poses ([`Rest`]). What a blend
+//! needs to start from, the orientations and velocities of every node, is made from those two when one does.
+//!
 //! What stays behind it: the inertialized node ([`visual::VisualNode`]), the orientations in the room
 //! ([`visual::WorldFrames`]), koshi's and osakaRoot's translation in it ([`KoshiBasis`]), the feet and
 //! the boundary detection ([`PoseBoundary`]). Everything is allocated at construction; a step is O(bones) over slices.
@@ -231,6 +234,20 @@ fn words_differ(a: &[f32; 9], b: &[f32; 9]) -> bool {
     a.iter().zip(b).any(|(x, y)| x.to_bits() != y.to_bits())
 }
 
+/// The updates in which nothing blends: the presented pose is the source's, and the nodes, the frames and the feet stay as the
+/// last blend left them until [`Transition::wake`] brings them up to the last update.
+#[derive(Default)]
+struct Rest {
+    /// How many updates the nodes are behind, at most two: older ones leave nothing in them.
+    updates: u8,
+    /// The duration of the last of them.
+    dt: f32,
+    /// The source two updates ago.
+    older: PoseWords,
+    /// Per transform: whether it was reset in the last of them (its gate or its parent changed).
+    resets: Vec<bool>,
+}
+
 /// The presented pose of the actor and her props, and the memory the blends need between updates.
 pub(crate) struct Transition {
     /// World orientations of the presented and source poses, and the nodes (the legs) blended in them.
@@ -252,6 +269,16 @@ pub(crate) struct Transition {
     shown_instance: [f32; 9],
     /// Pose indices of koshi and osakaRoot, the nodes behind the camera candidate.
     camera_nodes: (usize, usize),
+    /// Whether the last blended update showed anything but the authoritative pose.
+    differs: bool,
+    /// The last update that did not rest found her out of the room.
+    away: bool,
+    rest: Rest,
+    /// `source` is or was in the update before a pose held ahead of the simulation. Any other pose moves only by what the
+    /// simulation writes, and it marks that.
+    leads: bool,
+    /// Per transform, while `leads`: whether `source` moved it since the update before.
+    moved: Vec<bool>,
     /// Presented bones of this update, reused to avoid allocation.
     samples: Vec<visual::VisualSample>,
     /// The render gate of each bone at the previous update: a change resets the bone.
@@ -270,16 +297,11 @@ pub(crate) struct Transition {
     cut_window: u8,
     /// The actor was put somewhere else: the next update is a cut ([`Self::request_placement_cut`]).
     placed: bool,
-    /// Where the body was at the previous update: koshi's world position with the gameplay instance
-    /// ([`Self::body_position`]); `None` until a pose is presented, and for a pose that cannot be evaluated in order.
-    body: Option<[f32; 3]>,
     /// The pose the presentation moves to: the authoritative one or, while the controller blends, the one the pending
     /// action starts from ([`Simulation::incoming_pose`]).
     source: PoseWords,
-    /// The scalars of `source` in the update before.
-    before: Vec<[f32; 9]>,
-    /// The gameplay instance of `source` in the update before.
-    before_instance: [f32; 9],
+    /// `source` in the update before.
+    before: PoseWords,
     /// The pending action `source` was held at in the update before.
     held: Option<usize>,
     /// The feet; `None` for a body without the legs of the game's own.
@@ -364,6 +386,11 @@ impl Transition {
             instance: visual::VisualNode::whole_body(actor.instance),
             shown_instance: actor.instance,
             camera_nodes,
+            differs: false,
+            away: false,
+            rest: Rest { resets: vec![false; pose.transforms().len()], ..Rest::default() },
+            leads: false,
+            moved: vec![false; pose.transforms().len()],
             samples: Vec::with_capacity(bones),
             gates,
             prop_reset,
@@ -372,10 +399,8 @@ impl Transition {
             event: visual::VisualEvent::Reset,
             cut_window: 0,
             placed: false,
-            body: None,
             source: PoseWords::default(),
-            before: Vec::new(),
-            before_instance: actor.instance,
+            before: PoseWords::default(),
             held: None,
             feet: visual::Feet::new(pose),
         })
@@ -434,26 +459,128 @@ impl Transition {
         }
     }
 
-    /// Where the body is: koshi's position under `source` (its [`above_koshi`] matrix in the sim's pose) with the
-    /// gameplay instance.
-    fn body_position(&self, source: &Mat4) -> [f32; 3] {
-        let koshi = self.source.scalars[self.camera_nodes.0];
-        let world = transform_position([koshi[0], koshi[1], koshi[2]], source);
-        [0, 1, 2].map(|axis| world[axis] + self.source.instance[axis])
+    /// koshi's [`above_koshi`] matrix in the pose `words`.
+    fn above(&self, pose: &ChainPose<'_>, words: &PoseWords) -> Result<Mat4, WorldError> {
+        above_koshi(pose, self.camera_nodes, |node| words.scalars[node], &words.instance)
+    }
+
+    /// Where the body is in the pose `words`: koshi's position with the gameplay instance.
+    fn body_position(&self, pose: &ChainPose<'_>, words: &PoseWords) -> Result<[f32; 3], WorldError> {
+        let koshi = words.scalars[self.camera_nodes.0];
+        let world = transform_position([koshi[0], koshi[1], koshi[2]], &self.above(pose, words)?);
+        Ok([0, 1, 2].map(|axis| world[axis] + words.instance[axis]))
+    }
+
+    /// Whether the source moved the transform `index` without the simulation writing it in this update.
+    fn led(&self, index: usize) -> bool {
+        self.leads && self.moved[index]
+    }
+
+    /// Whether nothing blends any more: every node is at the source and the feet are where the joints have them.
+    fn settled(&self) -> bool {
+        !self.differs
+            && !self.instance.running()
+            && self.feet.as_ref().is_none_or(visual::Feet::rests)
+            && !self.actors.iter().chain(&self.props).any(visual::VisualNode::running)
+            && self.frames.all_local()
+    }
+
+    /// Whether every transform the simulation wrote is finite: a node keeps what is not out of its history.
+    fn finite(&self, written: &[bool]) -> bool {
+        let finite = |words: &[f32; 9]| words.iter().all(|word| word.is_finite());
+        self.source.scalars.iter().zip(written).all(|(words, &written)| !written || finite(words))
+    }
+
+    /// An update in which nothing blends: the source's own words.
+    fn pass(&mut self, actor: &ActorState<'_>, dt: f32) -> Presented {
+        self.rest.updates = (self.rest.updates + 1).min(2);
+        self.rest.dt = dt;
+        self.samples.clear();
+        for (index, (transform, &written)) in actor.pose.osaka().iter().zip(actor.pose.written()).enumerate() {
+            let gate = transform.render_gate().to_bits();
+            self.rest.resets[index] = std::mem::replace(&mut self.gates[index], gate) != gate;
+            self.samples.push(visual::VisualSample { scalars: self.source.scalars[index], written });
+        }
+        self.shown_instance = self.source.instance;
+        Presented { instance: self.source.instance, body: BodyEvent::Authoritative, relocated: false }
+    }
+
+    /// Brings the nodes, the frames and the feet up to the update before this one. A node remembers one pose and the velocity it
+    /// came with, so the last two poses hold all of it.
+    fn wake(&mut self, pose: &ChainPose<'_>) -> Result<(), WorldError> {
+        let behind = std::mem::take(&mut self.rest.updates);
+        if behind > 1 {
+            let older = std::mem::take(&mut self.rest.older);
+            let replayed = self.replay(pose, &older, true);
+            self.rest.older = older;
+            replayed?;
+        }
+        if behind > 0 {
+            let before = std::mem::take(&mut self.before);
+            let replayed = self.replay(pose, &before, false);
+            self.before = before;
+            replayed?;
+        }
+        Ok(())
+    }
+
+    /// Evaluates the nodes at a pose that was presented as it is; `anew` forgets what they held.
+    fn replay(&mut self, pose: &ChainPose<'_>, words: &PoseWords, anew: bool) -> Result<(), WorldError> {
+        let (instance, dt) = (&words.instance, self.rest.dt);
+        let (koshi, heading_root) = self.camera_nodes;
+        let source = self.above(pose, words)?;
+        let event =
+            |reset: bool| if anew || reset { visual::VisualEvent::Reset } else { visual::VisualEvent::Continue };
+        let channel = self.handed_on(instance);
+        self.instance.update(&channel, true, event(false), dt);
+        self.frames.begin(instance, instance);
+        for (index, state) in self.actors.iter_mut().enumerate() {
+            let (target, event) = (&words.scalars[index], event(self.rest.resets[index]));
+            if index == koshi {
+                let world = KoshiBasis { source, presented: source }.enter(instance, target);
+                state.update(&world, false, event, dt);
+            } else if index == heading_root {
+                let world = KoshiBasis::root(instance, instance).enter(instance, target);
+                state.update_under_heading(&world, false, event, dt, instance[HEADING], instance[HEADING]);
+            } else {
+                state.update(target, false, event, dt);
+            }
+            self.frames.record(state, index, pose.parent(index), target, target, dt);
+        }
+        let bones = self.actors.len();
+        for (slot, state) in self.props.iter_mut().enumerate() {
+            state.update(&words.scalars[bones + slot], false, event(self.rest.resets[bones + slot]), dt);
+        }
+        if let Some(feet) = &mut self.feet {
+            feet.remember(|node| words.scalars[node], instance, dt);
+        }
+        Ok(())
+    }
+
+    /// The gameplay instance without the jumps of its handoffs ([`Self::handed`]): what its node blends.
+    fn handed_on(&self, instance: &[f32; 9]) -> [f32; 9] {
+        let mut channel = *instance;
+        for axis in 0..3 {
+            channel[axis] += self.handed[axis];
+        }
+        channel
     }
 
     /// Presents the actor's pose of one update: fills [`Self::samples`] and returns the presented instance with the body
     /// event ([`BodyEvent`]): `Glide` when the layer is carrying the body from where it was to the authoritative pose (smoothing
     /// on, the update is no reset of the layer, and the presented instance or some presented bone differs from the
     /// authoritative one), `Authoritative` when what is presented is the authoritative pose bit for bit (smoothing off, a reset
-    /// or cut, or a glide that has caught up).
+    /// or cut, a glide that has caught up, or she is out of the room and not drawn).
     pub(super) fn present(&mut self, sim: &Simulation<'_>, step: &Step) -> Result<Presented, WorldError> {
         let actor = sim.actor();
         let modern = step.smooth && self.ordered;
-        std::mem::swap(&mut self.before, &mut self.source.scalars);
-        self.before_instance = self.source.instance;
+        std::mem::swap(&mut self.rest.older, &mut self.before);
+        std::mem::swap(&mut self.before, &mut self.source);
         // A cut shows the authoritative pose, in the middle of a blend of the controller too: the next update starts anew from it.
         let restarts = !self.initialized || step.reset_pose || step.gate_changed;
+        // Out of the room she is not drawn: her nodes stay as they were reset when she left and are reset again when she is back.
+        // The props are still in sight.
+        let visible = modern && (restarts || actor.room_flag != Some(0.0));
         let held = if modern && !restarts {
             sim.incoming_pose(&mut self.source)
         } else {
@@ -465,23 +592,23 @@ impl Transition {
         // where it leaves the first clip. Where the second clip starts to move only its velocity changes.
         let starts = held.is_none() && self.held.is_some() && sim.controller().current() == self.held;
         let boundary = starts || if held.is_some() { self.held != held } else { step.boundary };
+        self.leads = held.is_some() || self.held.is_some();
+        if self.leads {
+            for ((moved, now), before) in self.moved.iter_mut().zip(&self.source.scalars).zip(&self.before.scalars) {
+                *moved = words_differ(now, before);
+            }
+        }
         self.held = held;
         // The body of a real teleport jumps room size or more between two updates (a door, the teleporter clip through the sky):
         // that is a cut for every bone, prop and the instance, and for the presenter between the frames. The instance's
         // handoff against koshi and the pose pop of a clip's first update move it far less and blend as any boundary does,
         // as does a relocation outside a door or teleporter action (the bed, a chair).
-        let source = if self.ordered {
-            let scalars_of = |node: usize| self.source.scalars[node];
-            Some(above_koshi(&actor.pose, self.camera_nodes, scalars_of, &self.source.instance)?)
-        } else {
-            None
+        let relocated = step.teleport && self.ordered && self.initialized && held.is_none() && {
+            let now = self.body_position(&actor.pose, &self.source)?;
+            let before = self.body_position(&actor.pose, &self.before)?;
+            length([0, 1, 2].map(|axis| now[axis] - before[axis])) > TELEPORT_JUMP_MIN
         };
-        let body = source.map(|source| self.body_position(&source));
-        let moved =
-            body.zip(self.body).map_or([0.0; 3], |(now, before)| [0, 1, 2].map(|axis| now[axis] - before[axis]));
-        let relocated = step.teleport && self.initialized && held.is_none() && length(moved) > TELEPORT_JUMP_MIN;
         self.relocated = relocated;
-        self.body = body;
         let event = if restarts || relocated {
             visual::VisualEvent::Reset
         } else if boundary {
@@ -491,9 +618,18 @@ impl Transition {
         };
         self.event = event;
         self.initialized = true;
+        let calm = modern
+            && event == visual::VisualEvent::Continue
+            && !self.leads
+            && step.dt >= visual::MIN_VELOCITY_DT_MS
+            && (self.rest.updates > 0 || self.settled());
+        if calm && self.finite(actor.pose.written()) {
+            return Ok(self.pass(actor, step.dt));
+        }
+        self.wake(&actor.pose)?;
         // The instance alone jumps when it hands its place to a clip that is posed in the room's own frame: nothing of the body moves,
         // and what hangs from the instance (the round shadow) goes where the clip has it.
-        let instance_moved = [0, 1, 2].map(|axis| self.source.instance[axis] - self.before_instance[axis]);
+        let instance_moved = [0, 1, 2].map(|axis| self.source.instance[axis] - self.before.instance[axis]);
         let handed = event == visual::VisualEvent::Boundary && length(instance_moved) > HANDOFF_MIN;
         if event == visual::VisualEvent::Reset {
             self.handed = [0.0; 3];
@@ -515,11 +651,8 @@ impl Transition {
             }
         }
         let target_instance = self.source.instance;
-        let instance = if modern {
-            let mut channel = target_instance;
-            for axis in 0..3 {
-                channel[axis] += self.handed[axis];
-            }
+        let instance = if visible {
+            let channel = self.handed_on(&target_instance);
             let mut blended = self.instance.update(&channel, true, event, dt).scalars;
             for axis in 0..3 {
                 blended[axis] = if blended[axis].to_bits() == channel[axis].to_bits() {
@@ -533,12 +666,13 @@ impl Transition {
             actor.instance
         };
         self.shown_instance = instance;
-        let mut differs = modern && words_differ(&instance, &actor.instance);
+        let mut differs = visible && words_differ(&instance, &actor.instance);
         let (koshi, heading_root) = self.camera_nodes;
+        let source = if visible { Some(self.above(&actor.pose, &self.source)?) } else { None };
         // Whether a node evaluated before koshi, among them those above it, is not presented where the source has it.
         let mut above = false;
         self.samples.clear();
-        if modern {
+        if visible {
             self.frames.begin(&target_instance, &instance);
         }
         for (index, ((transform, &written), (state, previous_gate))) in actor
@@ -555,9 +689,9 @@ impl Transition {
             let parent = actor.pose.parent(index);
             let target = &self.source.scalars[index];
             // A pose held ahead of the source moves words the source did not write in this update.
-            let written = written || self.before.get(index).is_some_and(|before| words_differ(target, before));
-            let sample = if !modern {
-                visual::VisualSample { scalars: *target, written }
+            let written = written || (self.leads && self.moved[index]);
+            let sample = if !visible {
+                visual::VisualSample { scalars: *transform.scalars(), written }
             } else if self.leg[index] {
                 // The legs blend as world orientations so a planted foot stays planted (see `WorldFrames`).
                 self.frames.update(state, index, parent, target, written, node_event, dt)
@@ -596,11 +730,14 @@ impl Transition {
                 self.frames.record(state, index, parent, target, &sample.scalars, dt);
                 sample
             };
-            differs |= modern && words_differ(&sample.scalars, transform.scalars());
+            differs |= visible && words_differ(&sample.scalars, transform.scalars());
             above |= index < koshi && words_differ(&sample.scalars, target);
             self.samples.push(sample);
         }
-        if modern && let Some(feet) = &mut self.feet {
+        if modern && std::mem::replace(&mut self.away, !visible) && visible {
+            self.frames.halt();
+        }
+        if visible && let Some(feet) = &mut self.feet {
             let controller = sim.controller();
             let clip = held.or(controller.current());
             let (turn, turns_ms) = self.actors[koshi].turning();
@@ -619,6 +756,7 @@ impl Transition {
             feet.present(&actor.pose, &self.frames, &step, &ahead, &mut self.samples);
             differs |= feet.lifts();
         }
+        self.differs = differs;
         let body =
             if differs && event != visual::VisualEvent::Reset { BodyEvent::Glide } else { BodyEvent::Authoritative };
         Ok(Presented { instance, body, relocated })
@@ -670,8 +808,13 @@ impl Transition {
         }
         let index = self.actors.len() + slot;
         let scalars = &self.source.scalars[index];
-        let written = written || self.before.get(index).is_some_and(|before| words_differ(scalars, before));
-        let event = if gate_written || self.prop_reset[slot] { visual::VisualEvent::Reset } else { self.event };
+        let written = written || self.led(index);
+        let reset = gate_written || self.prop_reset[slot];
+        if self.rest.updates > 0 {
+            self.rest.resets[index] = reset;
+            return visual::VisualSample { scalars: *scalars, written };
+        }
+        let event = if reset { visual::VisualEvent::Reset } else { self.event };
         self.props[slot].update(scalars, written, event, step.dt)
     }
 }
@@ -699,6 +842,86 @@ mod tests {
             basis.leave((&instance, &instance), &target, &world, &mut sample).unwrap();
             assert_eq!(sample.scalars, target, "update {update}");
         }
+    }
+
+    /// The nodes sleep while nothing blends. Waking them after every update instead of when a blend starts shows the same
+    /// frames, bit for bit.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn a_rest_changes_no_presented_word() {
+        /// The presented words of every update and how many updates rested.
+        fn play(wakes: bool) -> (Vec<Vec<[u32; 9]>>, usize) {
+            let scratch = Scratch::new("rest");
+            let pointer = CameraPointer::default();
+            with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+                let mut world = input.build()?;
+                let (mut shown, mut rested) = (Vec::new(), 0);
+                for _ in 0..6000 {
+                    world.pass(1, false)?;
+                    let layer = &mut world.transition;
+                    let words = layer.samples().iter().map(|sample| sample.scalars.map(f32::to_bits));
+                    shown.push(words.chain([layer.presented_instance().map(f32::to_bits)]).collect());
+                    if layer.rest.updates > 0 {
+                        rested += 1;
+                        if wakes {
+                            // `wake` reads the last pose where the next update finds it.
+                            std::mem::swap(&mut layer.before, &mut layer.source);
+                            layer.wake(&world.sim.actor().pose)?;
+                            std::mem::swap(&mut layer.before, &mut layer.source);
+                        }
+                    }
+                }
+                Ok((shown, rested))
+            })
+            .unwrap()
+        }
+        let ((slept, rested), (awake, _)) = (play(false), play(true));
+        assert!(rested > 1000 && rested < 5900, "the run holds both rest and blends: {rested} of 6000 updates rest");
+        let first = slept.iter().zip(&awake).position(|(slept, awake)| slept != awake);
+        assert_eq!(first, None, "the first update that differs");
+    }
+
+    /// Out of the room nobody sees her: whatever she plays there is the authoritative pose, and so is the one she comes back in.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn nothing_blends_while_she_is_out_of_the_room() {
+        let scratch = Scratch::new("out-of-the-room");
+        let pointer = CameraPointer::default();
+        with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+            let mut world = input.build()?;
+            world.sim.set_scripted_only(true);
+            for (name, params) in [
+                ("stand", ["500t"].as_slice()),
+                ("roomOut", &["out"]),
+                ("furo00", &["500t"]),
+                ("furo02", &["500t"]),
+                ("roomOut", &["in"]),
+                ("stand", &["500t"]),
+            ] {
+                assert!(world.sim.push_command(&command(name, params)), "{name}");
+            }
+            let (mut hidden, mut boundaries, mut back) = (0, 0, false);
+            for _ in 0..600 {
+                let was_hidden = world.sim.actor().room_flag == Some(0.0);
+                world.pass(1, false)?;
+                let (actor, layer) = (world.sim.actor(), &world.transition);
+                let is_hidden = actor.room_flag == Some(0.0);
+                if !was_hidden && !is_hidden {
+                    continue;
+                }
+                hidden += usize::from(is_hidden);
+                back |= was_hidden && !is_hidden;
+                boundaries += usize::from(layer.event == VisualEvent::Boundary);
+                assert_eq!(layer.presented_instance(), actor.instance, "the instance after {hidden} updates");
+                for (sample, bone) in layer.samples().iter().zip(actor.pose.osaka()) {
+                    let [shown, posed] = [&sample.scalars, bone.scalars()].map(|words| words.map(f32::to_bits));
+                    assert_eq!(shown, posed, "{} after {hidden} updates", bone.name());
+                }
+            }
+            assert!(hidden > 30 && boundaries > 1 && back, "{hidden} hidden, {boundaries} boundaries, back: {back}");
+            Ok(())
+        })
+        .unwrap();
     }
 
     /// A repeated clip (`A, A` with or without a blend marker) is a visible source discontinuity: the controller
@@ -784,14 +1007,20 @@ mod tests {
             let mut instance = world.sim.actor().instance;
             let mut found = Vec::new();
             for update in 0..updates {
-                let before = world.transition.body;
+                let started = world.transition.initialized;
                 world.pass(1, false)?;
                 let cut = std::mem::take(&mut world.cut);
                 let now = world.sim.actor().instance;
                 let distance = |a: [f32; 3], b: [f32; 3]| length([0, 1, 2].map(|axis| a[axis] - b[axis]));
                 let moved = distance([now[0], now[1], now[2]], [instance[0], instance[1], instance[2]]);
                 instance = now;
-                let jump = before.zip(world.transition.body).map_or(0.0, |(before, after)| distance(after, before));
+                let (transition, pose) = (&world.transition, &world.sim.actor().pose);
+                let jump = if started {
+                    let place = |words: &PoseWords| transition.body_position(pose, words);
+                    distance(place(&transition.source)?, place(&transition.before)?)
+                } else {
+                    0.0
+                };
                 if moved <= ROOM_STEP && jump <= TELEPORT_JUMP_MIN {
                     continue;
                 }

@@ -11,11 +11,6 @@ const SMALL_SINE: f64 = 0.1;
 /// Unit quaternion `[w, x, y, z]`; rotates like the column-vector transpose of `local_matrix`'s rotation.
 pub(super) type Quat = [f64; 4];
 
-/// Dot product of two quaternions; its sign tells the hemisphere they share.
-pub(super) fn dot(a: &Quat, b: &Quat) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
 /// The conjugate, the inverse of a unit quaternion.
 pub(super) fn conj(q: &Quat) -> Quat {
     [q[0], -q[1], -q[2], -q[3]]

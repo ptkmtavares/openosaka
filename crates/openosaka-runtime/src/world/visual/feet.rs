@@ -238,12 +238,21 @@ impl Feet {
         }
     }
 
-    /// Remembers what an update presented.
-    fn remember(&mut self, samples: &[VisualSample], instance: &[f32; 9], dt_ms: f32) {
+    /// Whether the feet have nothing to do for as long as nothing blends: an update then only has to be remembered.
+    pub(in crate::world) fn rests(&self) -> bool {
+        self.behind && self.idles()
+    }
+
+    fn idles(&self) -> bool {
+        !self.guarded && self.lifted == 0.0 && self.feet.iter().all(Foot::idle)
+    }
+
+    /// Remembers what an update presented: `words` gives the scalars of a node.
+    pub(in crate::world) fn remember(&mut self, words: impl Fn(usize) -> [f32; 9], instance: &[f32; 9], dt_ms: f32) {
         self.past.swap(0, 1);
         let past = &mut self.past[0];
         past.words.clear();
-        past.words.extend(self.nodes.iter().map(|&node| samples[node].scalars));
+        past.words.extend(self.nodes.iter().map(|&node| words(node)));
         past.instance = *instance;
         (self.known, self.past_ms) = ((self.known + 1).min(2), dt_ms);
     }
@@ -272,17 +281,13 @@ impl Feet {
             // The words of a reset go out whole.
             samples[self.nodes[self.trunk - 1]].written |= self.lifted > 0.0;
             self.lifted = 0.0;
-        } else if step.event == VisualEvent::Continue
-            && !self.guarded
-            && self.lifted == 0.0
-            && self.feet.iter().all(Foot::idle)
-        {
+        } else if step.event == VisualEvent::Continue && self.idles() {
             self.behind = true;
         } else {
             self.catch_up();
             self.advance(pose, frames, step, ahead, samples);
         }
-        self.remember(samples, step.instance, step.dt_ms);
+        self.remember(|node| samples[node].scalars, step.instance, step.dt_ms);
     }
 
     /// Whether the body is raised over where the blend has it.

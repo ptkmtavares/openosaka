@@ -65,9 +65,21 @@ impl WorldFrames {
         }
     }
 
+    /// Whether every node follows its source's own words: none is blended as a world orientation.
+    pub(in crate::world) fn all_local(&self) -> bool {
+        !self.in_world.contains(&true)
+    }
+
     /// Start of an update: the gameplay instance heading above every root.
     pub(in crate::world) fn begin(&mut self, source_instance: &[f32; 9], presented_instance: &[f32; 9]) {
         self.instance = (euler_to_quat(&rotation_of(source_instance)), euler_to_quat(&rotation_of(presented_instance)));
+    }
+
+    /// End of the update in which she comes back into the room, every node reset: she did not turn from where she was when she
+    /// left to this pose.
+    pub(in crate::world) fn halt(&mut self) {
+        self.omega.fill([[0.0; 3]; 2]);
+        self.spin_from.fill(None);
     }
 
     /// World orientation of node `index` in the source pose of this update.
@@ -181,6 +193,7 @@ impl WorldFrames {
                 } else {
                     (self.published[index], local)
                 };
+                state.disturb();
                 state.presented[ROTATION].copy_from_slice(&presented);
                 state.presented_q = euler_to_quat(&presented);
                 state.target[ROTATION].copy_from_slice(&target);
@@ -198,6 +211,7 @@ impl WorldFrames {
             && self.source[index] == self.presented[index]
         {
             let velocity = self.omega_of(index)[1];
+            state.disturb();
             state.target[ROTATION].copy_from_slice(&self.published[index]);
             state.presented[ROTATION].copy_from_slice(&self.published[index]);
             (state.target_q, state.presented_q) = (self.published_q[index], self.published_q[index]);
@@ -215,6 +229,7 @@ impl WorldFrames {
                 && state.elapsed_ms < WORLD_RESTART_WINDOW * state.duration_ms[1]
                 && angle(&local_q, &euler_to_quat(&rotation_of(&state.target))) <= POP_RAD
             {
+                state.disturb();
                 let target = quat_to_euler(&self.source[index], &rotation_of(&state.target));
                 let presented = quat_to_euler(&self.presented[index], &target);
                 let velocity = ROTATION_WORDS.map(|c| {
@@ -254,5 +269,30 @@ impl WorldFrames {
         self.source[index] = source_world;
         self.publish(index, &presented_parent, words, (&local, &local_q), dt_ms);
         sample
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A reset puts her in another pose: the clip that starts right after it blends from rest, not from a turn she never made.
+    #[test]
+    fn a_blend_right_after_a_reset_starts_from_rest() {
+        let pose = |yaw: f32| [0.0, 0.0, 0.0, 0.0, yaw, 0.0, 1.0, 1.0, 1.0];
+        let (mut frames, mut node) = (WorldFrames::new(vec![[0.0; 3]], Some(0)), VisualNode::whole_body(pose(0.0)));
+        let still = pose(0.0);
+        let events = [VisualEvent::Continue, VisualEvent::Reset, VisualEvent::Boundary]
+            .into_iter()
+            .chain([VisualEvent::Continue; 8]);
+        for (update, event) in events.enumerate() {
+            let target = pose(if update == 0 { 0.0 } else { 1.2 });
+            frames.begin(&still, &still);
+            let sample = frames.update(&mut node, 0, None, &target, true, event, 16.0);
+            if event == VisualEvent::Reset {
+                frames.halt();
+            }
+            assert!((sample.scalars[4] - target[4]).abs() < 1e-5, "update {update}: at {}", sample.scalars[4]);
+        }
     }
 }

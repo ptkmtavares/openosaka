@@ -36,7 +36,7 @@ pub(super) use feet::{Feet, FeetStep};
 pub(super) use frames::WorldFrames;
 
 use hermite::residual_at;
-use quat::{Quat, conj, dot, euler_to_quat, exp, mul, quat_to_euler, rotation_vector};
+use quat::{Quat, conj, euler_to_quat, exp, mul, quat_to_euler, rotation_vector};
 
 use super::HEADING;
 
@@ -96,7 +96,7 @@ const MAX_CARRIED_SPIN: f64 = 0.25 / FRAME_MS as f64;
 const MAX_CARRIED_RUN: f32 = 2.6 / FRAME_MS;
 /// A finite-difference velocity over less than this many milliseconds is noise (a tiny dt divides a rounding step
 /// into a huge velocity): the measurement stays pending until a longer update arrives.
-const MIN_VELOCITY_DT_MS: f32 = 1.0;
+pub(super) const MIN_VELOCITY_DT_MS: f32 = 1.0;
 /// Growth factor of the candidate blend time while the search for a comfortable acceleration continues (5% per step).
 const BLEND_SEARCH_GROWTH: f32 = 1.05;
 /// A running blend is moved to world space (restarted from the presented state) only while less than this fraction of
@@ -152,6 +152,9 @@ pub(super) struct VisualNode {
     /// The rotation holds world orientations (`WorldFrames`): a residual there is invariant under the source flipping above it.
     world_space: bool,
     pending_velocity: bool,
+    /// Presented where its target is, neither of them moving and nothing left to decay: until the target moves an update only
+    /// runs the clock of the blend it is in.
+    still: bool,
     /// A non-finite target was seen: the next finite one reseeds like a Reset instead of differencing against stale history.
     poisoned: bool,
 }
@@ -176,6 +179,7 @@ impl VisualNode {
             whole_body: false,
             world_space: false,
             pending_velocity: false,
+            still: false,
             poisoned: false,
         }
     }
@@ -189,6 +193,11 @@ impl VisualNode {
     /// composite heading with it (`update_under_heading`).
     pub(super) fn whole_body(target: [f32; 9]) -> Self {
         Self { whole_body: true, ..Self::new(target) }
+    }
+
+    /// Whether the node is not simply where its target is.
+    pub(super) fn running(&self) -> bool {
+        self.active || self.poisoned
     }
 
     /// Gives the blends that start from now on at least `ms`, within the bounds of any blend.
@@ -224,12 +233,21 @@ impl VisualNode {
     /// Callers must Reset every affected descendant after a reparent, before pose
     /// consumers run. Disabling modern transitions bypasses this state entirely.
     pub(super) fn update(&mut self, target: &[f32; 9], written: bool, event: VisualEvent, dt_ms: f32) -> VisualSample {
+        let stays = target.iter().zip(&self.target).all(|(now, last)| now.to_bits() == last.to_bits());
+        // Most nodes of a blend have nothing to blend: the props of the room, the bones both poses share.
+        if stays && self.still && event == VisualEvent::Continue {
+            if self.active {
+                self.pending_velocity &= dt_ms < MIN_VELOCITY_DT_MS;
+                self.run_down(dt_ms);
+            }
+            return VisualSample { scalars: *target, written };
+        }
         let was_active = self.active;
         let previous = self.presented;
         // A non-finite target cannot be blended or differenced: publish it untouched, drop the residual and reseed on
         // the next finite one.
         if !target.iter().all(|v| v.is_finite()) {
-            self.active = false;
+            (self.active, self.still) = (false, false);
             self.poisoned = true;
             self.offset = [0.0; 9];
             self.velocity_delta = [0.0; 9];
@@ -237,15 +255,13 @@ impl VisualNode {
         }
         let reseed = std::mem::take(&mut self.poisoned);
         let event = if reseed { VisualEvent::Reset } else { event };
-        // A node at rest on a target that did not move (nearly every node on nearly every update) publishes it again; the
-        // general path below ends in exactly this state: zero velocity once time has passed, the quaternions it holds, and
-        // nothing written.
-        if event == VisualEvent::Continue
-            && !self.active
-            && target.iter().zip(&self.target).all(|(now, last)| now.to_bits() == last.to_bits())
-        {
+        let still = std::mem::take(&mut self.still);
+        // A node at rest on a target that did not move publishes it again; the general path below ends in exactly this state:
+        // zero velocity once time has passed, the quaternions it holds, and nothing written.
+        if stays && event == VisualEvent::Continue && !self.active {
             if dt_ms >= MIN_VELOCITY_DT_MS {
                 self.target_velocity = [0.0; 9];
+                self.still = true;
             }
             self.presented = *target;
             self.presented_q = self.target_q;
@@ -278,6 +294,8 @@ impl VisualNode {
         }
 
         self.advance_blend(target, target_q, &velocity, event, dt_ms);
+        // Not even the rounding of the two orientations left something.
+        self.still = still && stays && event == VisualEvent::Boundary && self.offset == [0.0; 9];
 
         self.presented = *target;
         self.presented_q = target_q;
@@ -364,12 +382,20 @@ impl VisualNode {
                 self.pending_velocity = false;
                 self.duration_ms = self.blend_time(velocity);
             }
-            let longest = self.duration_ms.into_iter().fold(0.0, f32::max);
-            self.elapsed_ms = (self.elapsed_ms + dt_ms.max(0.0)).min(longest);
-            if self.elapsed_ms >= longest {
-                self.active = false;
-            }
+            self.run_down(dt_ms);
         }
+    }
+
+    /// Runs the clock of the blend, which ends with its longest channel group.
+    fn run_down(&mut self, dt_ms: f32) {
+        let longest = self.duration_ms.into_iter().fold(0.0, f32::max);
+        self.elapsed_ms = (self.elapsed_ms + dt_ms.max(0.0)).min(longest);
+        self.active = self.elapsed_ms < longest;
+    }
+
+    /// The caller gives the node another pose or velocity: it has to look at them.
+    pub(super) fn disturb(&mut self) {
+        self.still = false;
     }
 
     fn target_motion(
@@ -380,15 +406,8 @@ impl VisualNode {
     ) -> ([f32; 3], [f64; 4], [f64; 3], [f32; 9]) {
         let angles = rotation_of(target);
         let rotation_same = angles.map(f32::to_bits) == rotation_of(&self.target).map(f32::to_bits);
-        let target_q = if rotation_same {
-            self.target_q
-        } else {
-            let mut q = euler_to_quat(&angles);
-            if dot(&q, &self.target_q) < 0.0 {
-                q = q.map(|v| -v);
-            }
-            q
-        };
+        // Every step from here on is the same for `q` and `-q`: the sign is the words' own, whatever came before.
+        let target_q = if rotation_same { self.target_q } else { euler_to_quat(&angles) };
         let spin = if rotation_same { [0.0; 3] } else { rotation_vector(&mul(&target_q, &conj(&self.target_q))) };
         let mut velocity = self.target_velocity;
         if event == VisualEvent::Boundary {
@@ -730,7 +749,7 @@ mod tests {
     fn rotation_gap(a: &[f32; 9], b: &[f32; 9]) -> f64 {
         let qa = euler_to_quat(&rotation_of(a));
         let qb = euler_to_quat(&rotation_of(b));
-        2.0 * dot(&qa, &qb).abs().min(1.0).acos()
+        2.0 * qa.iter().zip(&qb).map(|(a, b)| a * b).sum::<f64>().abs().min(1.0).acos()
     }
 
     #[test]
