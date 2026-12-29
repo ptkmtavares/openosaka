@@ -1,6 +1,5 @@
 name: Bug report
 description: Something looks wrong, does not work or closes the game
-type: Bug
 labels: [bug]
 body:
   - type: markdown
