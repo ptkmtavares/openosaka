@@ -17,6 +17,10 @@ updates:
       # Every semver-compatible update in one pull request; each major stays separate.
       cargo-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # winit 0.30 links x11rb 0.13, and `deny.toml` refuses two versions in one build. Delete with the winit upgrade.
+      - dependency-name: x11rb
+        versions: [">=0.14"]
   # rust-toolchain.toml: the pinned compiler.
   - package-ecosystem: rust-toolchain
     directory: /
