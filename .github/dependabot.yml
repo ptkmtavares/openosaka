@@ -25,6 +25,12 @@ updates:
       # one build. Delete when they move on.
       - dependency-name: windows
         versions: [">=0.63"]
+      # These two moved to windows-link and windows-sys 0.101 before the rest of the build, and one refused crate holds back
+      # its whole group. Delete when the others move on.
+      - dependency-name: tokio
+        versions: [">=1.55"]
+      - dependency-name: notify
+        versions: [">=9.0.1"]
   # rust-toolchain.toml: the pinned compiler.
   - package-ecosystem: rust-toolchain
     directory: /
