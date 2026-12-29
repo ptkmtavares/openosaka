@@ -4,6 +4,7 @@ use openosaka_scene::camera::CameraInput;
 use openosaka_sim::shop::ShopInput;
 
 use super::lock;
+use crate::journal::PokeTarget;
 
 /// Wheel delta per notch: `P+0x28` reads +120 for wheel up and -120 for wheel down (`P.vt1(2)`).
 const WHEEL_NOTCH: i32 = 120;
@@ -29,10 +30,10 @@ struct PointerState {
     position: Option<(f64, f64)>,
     /// The shop click the next step takes, in canvas pixels.
     shop_click: Option<(i32, i32)>,
-    /// A click without a drag not yet tested against the actor, in canvas pixels.
+    /// A click without a drag not yet tested against the scene, in canvas pixels.
     tap: Option<(i32, i32)>,
-    /// A click on the actor the next update takes.
-    poke: bool,
+    /// What a click fell on, which the next update takes.
+    poke: Option<PokeTarget>,
     /// Motion not yet taken, in device units; the fraction carries to the next update.
     motion: (f64, f64),
     /// Whole wheel units (120 per notch) not yet taken.
@@ -85,25 +86,25 @@ impl CameraPointer {
         state.tap = state.shop_click;
     }
 
-    /// A click without a drag at canvas pixel `(x, y)`: the world tests it against the actor, and one that falls on her
-    /// pokes her. The shop click is [`Self::scripted_click`].
+    /// A click without a drag at canvas pixel `(x, y)`: the world tests it against the scene, and one that falls on the
+    /// actor or on a node the rules name pokes it. The shop click is [`Self::scripted_click`].
     pub fn tap(&self, x: i32, y: i32) {
         self.state().tap = Some((x, y));
     }
 
-    /// Takes the click not yet tested against the actor.
+    /// Takes the click not yet tested against the scene.
     pub(super) fn take_tap(&self) -> Option<(i32, i32)> {
         self.state().tap.take()
     }
 
-    /// The next update pokes the actor.
-    pub(super) fn poke(&self) {
-        self.state().poke = true;
+    /// The next update pokes `target`.
+    pub(super) fn poke(&self, target: PokeTarget) {
+        self.state().poke = Some(target);
     }
 
     /// Takes the pending poke once.
-    pub(super) fn take_poke(&self) -> bool {
-        std::mem::take(&mut self.state().poke)
+    pub(super) fn take_poke(&self) -> Option<PokeTarget> {
+        self.state().poke.take()
     }
 
     /// A left click at canvas pixel `(x, y)` from `--click`, taken by the next step. A later click before that step

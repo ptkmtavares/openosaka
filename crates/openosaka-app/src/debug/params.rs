@@ -7,7 +7,7 @@ use std::{
 
 use openosaka_runtime::{
     MenuCommand,
-    session::{self, Canvas, Command, Date, FaceRef, Needs, Setting, Timing, WorldState},
+    session::{self, Canvas, Command, Date, FaceRef, Needs, PokeTarget, Setting, Timing, WorldState},
 };
 use openosaka_sim::{Tables, date::InvalidDate};
 use schemars::JsonSchema;
@@ -355,6 +355,19 @@ pub(super) enum ShadowMapName {
 pub(super) struct ShadowMapParams {
     /// Which map.
     pub map: ShadowMapName,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Poke {
+    /// The scene node to click instead of the actor, one a rule waits for with the `poke` trigger and `node`.
+    pub node: Option<String>,
+}
+
+impl Poke {
+    pub(super) fn into_request(self) -> Request {
+        just(Command::Poke(self.node.map_or(PokeTarget::Actor, PokeTarget::Node)))
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]

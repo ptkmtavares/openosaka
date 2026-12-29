@@ -44,7 +44,7 @@ pub struct Ruleset {
     tables: TableDefs,
     mods: Vec<ModRules>,
     touches: Vec<Touch>,
-    /// The name and event of each reaction, which the assets of a decoration are checked against.
+    /// The name and event of each reaction, whose decorations and scene nodes the content must hold.
     pub(crate) reaction_events: Vec<(String, EventSelector)>,
     /// The name and sound of each ambience, which the sound must exist for and the build of a mod counts as used.
     pub(crate) loop_sounds: Vec<(String, String)>,
@@ -213,6 +213,22 @@ impl Ruleset {
     /// What the mods' files did to the store, in the order they ran.
     pub fn touches(&self) -> &[Touch] {
         &self.touches
+    }
+
+    /// The scene nodes a reaction or a sound waits for a click on, each once: the reactions' in declaration order, then
+    /// the sounds'.
+    pub fn poke_nodes(&self) -> Vec<&str> {
+        let reactions = self.reaction_events.iter().map(|(_, selector)| selector);
+        let sounds = self.tables.audio_events.iter().filter_map(|event| event.selector.as_ref());
+        let mut nodes = Vec::new();
+        for selector in reactions.chain(sounds) {
+            if let EventSelector::Poke { node: Some(node) } = selector
+                && !nodes.contains(&node.as_str())
+            {
+                nodes.push(node.as_str());
+            }
+        }
+        nodes
     }
 
     /// A VM with the rules that carry Luau functions (gates, choices, replacements, scripts). Each world has its own: a

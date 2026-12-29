@@ -30,6 +30,7 @@ mod shown;
 pub(super) mod speech;
 mod templates;
 use fan::Fan;
+pub use hit::Hit;
 pub use observe::{ClothShape, ClothView};
 use templates::{DrawKey, MatrixSpace, PrepareCache, TemplateInputs};
 

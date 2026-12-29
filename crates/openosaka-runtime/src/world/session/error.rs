@@ -52,6 +52,13 @@ pub enum CommandError {
         /// Every script key.
         valid: Vec<String>,
     },
+    /// No rule waits for a click on the scene node `name`; `valid` lists the nodes one waits for.
+    UnknownNode {
+        /// The name the command gave.
+        name: String,
+        /// Every node a `poke` names.
+        valid: Vec<String>,
+    },
     /// The script queued no command for the actor as she is.
     IdleScript(String),
     /// The script failed; the message names its file.
@@ -106,6 +113,12 @@ impl fmt::Display for CommandError {
             }
             Self::UnknownScript { name, valid } => {
                 write!(f, "unknown script {name:?}; valid scripts: {}", valid.join(", "))
+            }
+            Self::UnknownNode { name, valid } if valid.is_empty() => {
+                write!(f, "no rule waits for a click on the node {name:?}, or on any other")
+            }
+            Self::UnknownNode { name, valid } => {
+                write!(f, "no rule waits for a click on the node {name:?}; clicked nodes: {}", valid.join(", "))
             }
             Self::IdleScript(name) => write!(f, "script {name:?} queued nothing for the actor as she is"),
             Self::Script(error) => f.write_str(error),

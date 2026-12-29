@@ -20,7 +20,7 @@ use openosaka_sim::{
 
 #[cfg(feature = "audio")]
 use super::audio_setup::AudioSetup;
-use super::autonomous::{Audio, Autonomous, Overlays, Presentation, autobuy_windup_updates};
+use super::autonomous::{Audio, Autonomous, ClickTargets, Overlays, Presentation, autobuy_windup_updates};
 use super::canvas::{projection, window_size_for};
 use super::console::Console;
 use super::error::WorldError;
@@ -240,6 +240,7 @@ impl<'s> WorldInput<'s> {
             console: self.console,
             sim,
             seed: self.start.seed,
+            click_targets: ClickTargets::new(self.tables, &scene),
             scene,
             sound_events,
             skipped,

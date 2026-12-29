@@ -325,7 +325,7 @@ impl TableDefs {
                 (item_of(item, |class| matches!(class, ItemClass::Accessory | ItemClass::Clothing)), "item", item)
             }
             EventSelector::ItemShown { item } => (item_of(item, |class| class == ItemClass::RoomItem), "item", item),
-            EventSelector::DecorCycle { .. } | EventSelector::Poke => return None,
+            EventSelector::DecorCycle { .. } | EventSelector::Poke { .. } => return None,
         };
         (!known).then_some((kind, name))
     }

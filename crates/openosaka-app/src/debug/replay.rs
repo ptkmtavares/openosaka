@@ -248,7 +248,7 @@ impl Cursor {
                     .command(Command::Pointer(*input))
                     .map_err(|error| Stop::Refused(format!("journal entry at update {}: {error}", entry.u)))?,
                 EntryKind::Poke(target) => session
-                    .command(Command::Poke(*target))
+                    .command(Command::Poke(target.clone()))
                     .map_err(|error| Stop::Refused(format!("journal entry at update {}: {error}", entry.u)))?,
                 EntryKind::Menu(menu) if inputs => session
                     .command(Command::Menu(menu.command()))

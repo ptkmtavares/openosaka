@@ -315,10 +315,19 @@ pub struct Simulation<'a> {
     shader_ms: f64,
     decor: decor::Decor,
     reactions: reactions::Reactions,
-    /// A click on the actor, which the next update takes.
-    poke: bool,
-    /// Whether the most recent update took one.
-    poked: bool,
+    /// A click of the player, which the next update takes.
+    poke: Option<Poked>,
+    /// The one the most recent update took.
+    poked: Option<Poked>,
+}
+
+/// What a click of the player fell on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Poked {
+    /// The actor.
+    Actor,
+    /// A scene node a rule waits for a click on, by the name the rule gives it.
+    Node(String),
 }
 
 impl<'a> Simulation<'a> {
@@ -420,8 +429,8 @@ impl<'a> Simulation<'a> {
             shot: None,
             decor,
             reactions: reactions::Reactions::default(),
-            poke: false,
-            poked: false,
+            poke: None,
+            poked: None,
         };
         simulation.apply_appearance_gates();
         // `004452a0(actor, owned)` at engine init: the CRT `Tv` and the LCD
@@ -460,15 +469,15 @@ impl<'a> Simulation<'a> {
     pub fn shop_charge(&self) -> Option<&'a str> {
         self.shop.charged
     }
-    /// Clicks the actor: the next update carries the event a reaction or a sound of the rules waits for with the
-    /// `poke` trigger. It changes nothing else, and a later click before that update adds nothing.
-    pub fn poke(&mut self) {
-        self.poke = true;
+    /// Clicks `target`: the next update carries the event a reaction or a sound of the rules waits for with the `poke`
+    /// trigger. It changes nothing else, and a later click before that update takes its place.
+    pub fn poke(&mut self, target: Poked) {
+        self.poke = Some(target);
     }
 
-    /// Whether the actor was clicked for the most recent update.
-    pub(crate) fn poked(&self) -> bool {
-        self.poked
+    /// What was clicked for the most recent update.
+    pub(crate) fn poked(&self) -> Option<&Poked> {
+        self.poked.as_ref()
     }
 
     /// The seed the world was started with.
@@ -508,7 +517,7 @@ impl<'a> Simulation<'a> {
             events.clear();
         }
         self.shop.charged = None;
-        self.poked = std::mem::take(&mut self.poke);
+        self.poked = self.poke.take();
         let dt = self.timing.effective_dt_ms(callback_ms);
         self.last_dt = dt;
         // `00459bf0` is class 0 while the camera override is set (decided before this update's scene update).

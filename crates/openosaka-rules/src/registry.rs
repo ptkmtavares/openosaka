@@ -205,6 +205,12 @@ pub(crate) const KINDS: &[Kind] = &[
             field("item", Shape::Name("item"), false, "The item for a shop or item trigger."),
             field("decor", Shape::Text, false, "The qualified decoration name for a decor-cycle trigger."),
             field("clip", Shape::Text, false, "The clip slug for a decor-cycle trigger."),
+            field(
+                "node",
+                Shape::Node,
+                false,
+                "For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor.",
+            ),
             field("script", Shape::Name("script"), true, "The script to run."),
             field(
                 "when",
@@ -888,6 +894,12 @@ pub(crate) const KINDS: &[Kind] = &[
             field("item", Shape::Name("item"), false, "The item for a shop or item trigger."),
             field("decor", Shape::Text, false, "The qualified decoration name for a decor-cycle trigger."),
             field("clip", Shape::Text, false, "The clip slug for a decor-cycle trigger."),
+            field(
+                "node",
+                Shape::Node,
+                false,
+                "For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor.",
+            ),
         ],
     },
     closed("alternative"),

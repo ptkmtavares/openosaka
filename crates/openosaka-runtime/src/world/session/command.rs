@@ -60,7 +60,8 @@ impl From<&str> for FaceRef {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Command {
-    /// A left click at a canvas pixel: the open shop offer takes it, and one that falls on the actor pokes her.
+    /// A left click at a canvas pixel: the open shop offer takes it, and one that falls on the actor or on a scene node
+    /// the rules name pokes it.
     Click {
         /// Canvas pixel column.
         x: i32,
@@ -70,8 +71,9 @@ pub enum Command {
     /// Clicks the open shop offer to buy it: [`CommandError::NoOffer`], [`CommandError::OfferNotWaiting`] or
     /// [`CommandError::Unaffordable`] when there is nothing to buy.
     BuyOffer,
-    /// The player clicks the actor without dragging: the next update carries the `poke` event of the rules. The window
-    /// turns a click that falls on her into this.
+    /// The player clicks the actor or a scene node without dragging: the next update carries the `poke` event of the
+    /// rules. The window turns a click that falls on it into this. A node no rule waits for is
+    /// [`CommandError::UnknownNode`].
     Poke(PokeTarget),
     /// The camera input and shop click one update took, as the session journal recorded them: the shop click (in UI
     /// pixels, not canvas pixels) is taken by the next update, and so is the camera input. A replay sends it at the

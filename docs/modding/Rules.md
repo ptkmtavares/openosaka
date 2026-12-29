@@ -228,9 +228,8 @@ reaction are ignored. Reactions that wait together run one after the other, in t
 false answer drops the reaction until its event happens again. A reaction can run while she sleeps, so guard a script
 that gets her up with `not f.sleeping`.
 
-`poke` has no other field. It happens when the player clicks her without dragging: a drag turns the camera, and a click
-on the open TV screen buys the offer instead. She answers when she is free, so a click during a long action is answered
-after it.
+`poke` happens when the player clicks her without dragging: a drag turns the camera, and a click on the open TV screen
+buys the offer instead. She answers when she is free, so a click during a long action is answered after it.
 
 ```lua
 data:extend {
@@ -242,12 +241,29 @@ data:extend {
 }
 ```
 
+With `node`, `poke` waits for a click on an object of the room instead: the scene node of that name and everything that
+hangs under it. It is a node of the room, of an item or of a model the mod brings for an
+[item](#models-cards-and-images) or a [prop](#props), as [Room and rig](Room-and-Rig.md#reading-mod-targets---model)
+lists them; `mod build` refuses a name no model has. A decoration has no node a rule can name.
+
+```lua
+{ type = "reaction", name = "my-mod:tv", trigger = "poke", node = "tvRoot", script = "my-mod:look" },
+```
+
+- The surface nearest to the camera under the pointer gets the click. When rules name several nodes above it, the
+  closest one above gets it.
+- An object that no rule names hides the ones behind it. She does not: a click that falls on her and on no named node is
+  hers, whatever stands in front. Decorations and her shadow hide nothing.
+- What is hidden gets no click and hides nothing: an item she does not own, a prop before `a.show`, a node a clip hides.
+- Transparency does not count. A plane with the colour `[1, 1, 1, 0]` cannot be seen and still gets the click, which makes
+  a small thing easier to hit.
+
 While the game catches up on the time it was closed, no reaction fires or runs. One still waiting when the player quits
 waits until they are back, however long that takes; so do the `a.give` and `a.count` still queued, which then go ahead of
 the rest of the queue. A change of the mods, the game or the save in between drops them.
 
 `world_state` in `openosaka debug run` and `debug mcp` lists the reaction whose script is queued as `reaction` and the
-ones that wait as `waiting_reactions`. The `poke` tool clicks her there.
+ones that wait as `waiting_reactions`. The `poke` tool clicks her there, and with `node` an object a rule waits for.
 
 ## Layers
 

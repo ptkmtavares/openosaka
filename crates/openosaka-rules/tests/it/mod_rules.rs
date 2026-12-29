@@ -236,6 +236,8 @@ fn a_reaction_that_names_nothing_is_refused() {
         (r#"trigger = "shop-purchase", item = "cape", script = "eat""#, "unavailable item `cape`"),
         (r#"trigger = "item-shown", item = "greenCap", script = "eat""#, "unavailable item `greenCap`"),
         (r#"trigger = "item-shown", action = "stand", script = "eat""#, "`action` is not a field here"),
+        (r#"trigger = "item-shown", item = "furin", node = "tvRoot", script = "eat""#, "`node` is not a field here"),
+        (r#"trigger = "poke", node = "", script = "eat""#, "`node` is empty"),
     ] {
         let source = format!(r#"data:extend {{ {{ type = "reaction", name = "react:one", {fields} }} }}"#);
         let error = refusal(&[mod_rules("react", &[("rules", &source)])]);

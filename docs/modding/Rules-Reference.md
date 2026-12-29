@@ -111,6 +111,7 @@ A script she runs after an event, as soon as no command waits behind the action 
 | `item` | the name of a `item` | no | The item for a shop or item trigger. |
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
+| `node` | name of a scene node | no | For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor. |
 | `script` | the name of a `script` | yes | The script to run. |
 | `when` | `(f: Facts) -> boolean` | no | Read when she is about to queue the script: a false answer drops the reaction. |
 
@@ -438,6 +439,7 @@ A sound played by a script or by a supported event.
 | `item` | the name of a `item` | no | The item for a shop or item trigger. |
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
+| `node` | name of a scene node | no | For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor. |
 
 ## Facts and actor
 

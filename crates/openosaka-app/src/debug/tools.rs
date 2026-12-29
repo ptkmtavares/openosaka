@@ -6,7 +6,7 @@ use std::error::Error;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use openosaka_runtime::session::{Command, PokeTarget};
+use openosaka_runtime::session::Command;
 
 use super::{
     engine::Request,
@@ -59,8 +59,7 @@ pub(super) fn request(tool: &str, args: Value) -> Result<Request, String> {
             arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::just(Command::BuyOffer))?
         }
         "shop_click" => arguments::<params::ShopClick>(tool, args)?.into_request(),
-        "poke" => arguments::<params::NoParams>(tool, args)
-            .map(|params::NoParams {}| params::just(Command::Poke(PokeTarget::Actor)))?,
+        "poke" => arguments::<params::Poke>(tool, args)?.into_request(),
         "trigger_ending" => {
             arguments::<params::NoParams>(tool, args).map(|params::NoParams {}| params::just(Command::TriggerEnding))?
         }

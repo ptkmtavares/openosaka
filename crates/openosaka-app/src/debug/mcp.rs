@@ -10,7 +10,7 @@
 use std::error::Error;
 
 use openosaka_config::cli::SettingsArgs;
-use openosaka_runtime::session::{Command, PokeTarget};
+use openosaka_runtime::session::Command;
 use rmcp::{
     ErrorData, ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -301,14 +301,14 @@ impl Server {
     }
 
     #[tool(
-        description = "Clicks the actor, as a click without a drag on her does in the window: the reactions and sounds with the `poke` trigger hear it."
+        description = "Clicks the actor, or the scene node `node`, as a click without a drag on it does in the window: the reactions and sounds with the `poke` trigger hear it. A node no rule waits for is refused with those one waits for."
     )]
-    async fn poke(&self, Parameters(_): Parameters<params::NoParams>) -> Result<CallToolResult, ErrorData> {
-        self.call(params::just(Command::Poke(PokeTarget::Actor))).await
+    async fn poke(&self, Parameters(p): Parameters<params::Poke>) -> Result<CallToolResult, ErrorData> {
+        self.call(p.into_request()).await
     }
 
     #[tool(
-        description = "A left click at a canvas pixel: the open shop offer takes it, and one that falls on the actor pokes her."
+        description = "A left click at a canvas pixel: the open shop offer takes it, and one that falls on the actor or on a scene node the rules name pokes it."
     )]
     async fn shop_click(&self, Parameters(p): Parameters<params::ShopClick>) -> Result<CallToolResult, ErrorData> {
         self.call(p.into_request()).await

@@ -333,12 +333,14 @@ impl PointerInput {
 }
 
 /// What a click without a drag fell on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum PokeTarget {
     /// The actor.
     Actor,
+    /// A scene node a rule waits for a click on, by the name the rule gives it.
+    Node(String),
 }
 
 /// A menu row that changed the world. The menu's sound cues are not journaled.
@@ -738,6 +740,8 @@ mod tests {
             EntryKind::Menu(MenuEntry::Sound(true)),
             EntryKind::Menu(MenuEntry::Resolution(2)),
             EntryKind::Menu(MenuEntry::Clip(false)),
+            EntryKind::Poke(PokeTarget::Actor),
+            EntryKind::Poke(PokeTarget::Node("tvRoot".to_owned())),
             EntryKind::Check { rng: "0000beef".to_owned(), pose: "0123456789abcdef".to_owned() },
             EntryKind::Speed(2.5),
             EntryKind::Paused(true),

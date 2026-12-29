@@ -1,7 +1,8 @@
 //! The events of a world a prototype can wait for with `trigger`: an `audio_event` plays on one, and a `reaction` runs
 //! a script after one.
 
-use crate::read::{only_fields, required_text};
+use crate::assets::node_lookup_name;
+use crate::read::{only_fields, required_text, text};
 use crate::vm::ScriptError;
 use mlua::Table;
 
@@ -40,8 +41,11 @@ pub enum EventSelector {
         /// Case-sensitive receiver key.
         item: String,
     },
-    /// The player clicks the actor.
-    Poke,
+    /// The player clicks the actor, or an object of the room.
+    Poke {
+        /// The scene node clicked, by the name the scene looks it up; `None` is the actor.
+        node: Option<String>,
+    },
 }
 
 /// The values of `trigger` that name an event.
@@ -60,19 +64,25 @@ pub(crate) fn read(
         "action-start" => &["action"],
         "shop-offer" | "shop-purchase" | "item-worn" | "item-shown" => &["item"],
         "decor-cycle" => &["decor", "clip"],
-        "poke" => &[],
+        "poke" => &["node"],
         _ => return Ok(None),
     };
     let accepted: Vec<&str> = ["type", "name", "trigger"].iter().chain(own).chain(fields).copied().collect();
     only_fields(prototype, &accepted, what)?;
-    let text = |field| required_text(prototype, field, what);
+    let required = |field| required_text(prototype, field, what);
     Ok(Some(match trigger {
-        "action-start" => EventSelector::ActionStart { action: text("action")? },
-        "shop-offer" => EventSelector::ShopOffer { item: text("item")? },
-        "shop-purchase" => EventSelector::ShopPurchase { item: text("item")? },
-        "item-worn" => EventSelector::ItemWorn { item: text("item")? },
-        "item-shown" => EventSelector::ItemShown { item: text("item")? },
-        "poke" => EventSelector::Poke,
-        _ => EventSelector::DecorCycle { decor: text("decor")?, clip: text("clip")? },
+        "action-start" => EventSelector::ActionStart { action: required("action")? },
+        "shop-offer" => EventSelector::ShopOffer { item: required("item")? },
+        "shop-purchase" => EventSelector::ShopPurchase { item: required("item")? },
+        "item-worn" => EventSelector::ItemWorn { item: required("item")? },
+        "item-shown" => EventSelector::ItemShown { item: required("item")? },
+        "poke" => {
+            let node = text(prototype, "node", what)?;
+            if node.as_deref() == Some("") {
+                return Err(ScriptError::invalid(format!("{what}: `node` is empty")));
+            }
+            EventSelector::Poke { node: node.map(|node| node_lookup_name(&node).to_owned()) }
+        }
+        _ => EventSelector::DecorCycle { decor: required("decor")?, clip: required("clip")? },
     }))
 }

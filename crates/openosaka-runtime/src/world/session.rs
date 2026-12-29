@@ -31,8 +31,8 @@
 //!   [`Command::SetSpeed`] runs several updates (or, below 1, fewer) per tick, [`Command::SetPaused`] none.
 //!   [`WorldState::updates`] counts engine updates.
 //! * **Player commands** are inputs the game has: [`Command::Click`] (a canvas pixel), [`Command::BuyOffer`] (a click
-//!   at the centre of the open shop offer), [`Command::Poke`] (a click on the actor) and [`Command::Menu`] (the menu's
-//!   settings rows).
+//!   at the centre of the open shop offer), [`Command::Poke`] (a click on what the rules answer for) and
+//!   [`Command::Menu`] (the menu's settings rows).
 //! * **Debug commands** change the world on purpose, each through a mechanism the simulation already has (the
 //!   controller queue, the item setters, the shop open, the `ending` callback's flag), so the changed state evolves
 //!   by the normal rules: force or queue an action or clip ([`Command::ForceAction`], [`Command::PlayClip`],
@@ -260,8 +260,15 @@ impl<'s> Session<'s> {
                 Ok(())
             }
             Command::BuyOffer => self.buy_offer(),
-            Command::Poke(PokeTarget::Actor) => {
-                self.world.pointer.poke();
+            Command::Poke(target) => {
+                let names = self.world.click_targets.names();
+                if let PokeTarget::Node(name) = &target
+                    && !names.contains(&name.as_str())
+                {
+                    let valid = names.iter().map(|&name| name.to_owned()).collect();
+                    return Err(CommandError::UnknownNode { name: name.clone(), valid });
+                }
+                self.world.pointer.poke(target);
                 Ok(())
             }
             Command::Menu(row) => {

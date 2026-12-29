@@ -4,17 +4,18 @@ use std::thread::{Scope, ScopedJoinHandle};
 
 use openosaka_content::{native_save::encode_native_save, save::ProgressView};
 use openosaka_scene::Catalog;
+use openosaka_scene::animation::PoseNodeId;
 use openosaka_scene::camera::CameraInput;
 use openosaka_scene::overlay::ending::{EndingOverlay, SmokePuff};
 use openosaka_scene::overlay::shop::{ShopOverlay, candidate_display, shop_card};
 use openosaka_scene::scene::{
-    AuthoritativePose, AutonomousScene, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout,
+    AuthoritativePose, AutonomousScene, Hit, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout,
 };
 use openosaka_sim::{
     AudioEvent, Tables,
     scheduler::INTERVAL_MS,
     shop::{Shop, ShopRoots, ShopStage, ShopView},
-    simulation::{Items, SavedProgress, Simulation},
+    simulation::{Items, Poked, SavedProgress, Simulation},
 };
 
 use super::build::blame;
@@ -161,6 +162,27 @@ pub(super) struct Audio<'s> {
     pub(super) lifetime: std::marker::PhantomData<&'s ()>,
 }
 
+/// The scene nodes the rules wait for a click on.
+pub(super) struct ClickTargets<'s> {
+    names: Vec<&'s str>,
+    /// The node of each name.
+    nodes: Vec<PoseNodeId>,
+}
+
+impl<'s> ClickTargets<'s> {
+    /// The nodes the rules of `tables` name, as `scene` holds them.
+    pub(super) fn new(tables: &Tables<'s>, scene: &AutonomousScene<'_>) -> Self {
+        let named = tables.ruleset().poke_nodes().into_iter();
+        let (names, nodes) = named.filter_map(|name| Some((name, scene.click_node(name)?))).unzip();
+        Self { names, nodes }
+    }
+
+    /// The names the rules give them.
+    pub(super) fn names(&self) -> &[&'s str] {
+        &self.names
+    }
+}
+
 /// Simulation, scene and the engine pass they share.
 pub struct Autonomous<'s> {
     /// The rows of the session's rules as the simulation reads them.
@@ -171,6 +193,8 @@ pub struct Autonomous<'s> {
     pub sim: Simulation<'s>,
     /// The scene the simulation's state is presented in.
     pub(crate) scene: AutonomousScene<'s>,
+    /// What of the scene a click pokes besides the actor.
+    pub(super) click_targets: ClickTargets<'s>,
     /// The seed the run started with; mod animations and sound events draw their variation from it.
     pub(super) seed: u32,
     /// The colliders a mod's models lost when the collider world was last built (the `warning:` lines; see
@@ -660,8 +684,9 @@ impl<'s> Autonomous<'s> {
         Ok(())
     }
 
-    /// Turns a click without a drag into a poke when it falls on the actor and the open TV shop does not cover her there.
-    /// Read before the pass's updates, while the camera of the frame the player clicked is still the scene's.
+    /// Turns a click without a drag into a poke when it falls on the actor or on a node the rules name, and the open TV
+    /// shop does not cover it there. Read before the pass's updates, while the camera of the frame the player clicked is
+    /// still the scene's.
     fn test_tap(&mut self) -> Result<(), WorldError> {
         let Some((x, y)) = self.pointer.take_tap() else { return Ok(()) };
         let (width, height) = self.overlays.ui_viewport;
@@ -670,8 +695,12 @@ impl<'s> Autonomous<'s> {
         }
         // The centre of the clicked pixel, in fractions of the frame the canvas shows.
         let point = [(x as f32 + 0.5) / width as f32, (y as f32 + 0.5) / height as f32];
-        if self.scene.actor_at(point)? {
-            self.pointer.poke();
+        match self.scene.hit_at(point, &self.click_targets.nodes)? {
+            Some(Hit::Actor) => self.pointer.poke(PokeTarget::Actor),
+            Some(Hit::Node(index)) => {
+                self.pointer.poke(PokeTarget::Node(self.click_targets.names[index].to_owned()));
+            }
+            None => {}
         }
         Ok(())
     }
@@ -691,11 +720,14 @@ impl<'s> Autonomous<'s> {
         // The journal keeps the shop click the step takes (after autobuy, so a replay needs no autobuy) and the
         // update it belongs to.
         let (u, click_ui) = (self.sim.updates(), shop_input.click);
-        if self.pointer.take_poke() {
-            self.sim.poke();
+        if let Some(target) = self.pointer.take_poke() {
             if let Some(journal) = &self.journal {
-                journal.record(u, EntryKind::Poke(PokeTarget::Actor));
+                journal.record(u, EntryKind::Poke(target.clone()));
             }
+            self.sim.poke(match target {
+                PokeTarget::Actor => Poked::Actor,
+                PokeTarget::Node(name) => Poked::Node(name),
+            });
         }
         let frame = self.sim.step(INTERVAL_MS, shop_input).inspect_err(|error| blame(self.culprit, error))?;
         self.journal_check();

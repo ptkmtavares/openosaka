@@ -692,6 +692,20 @@ impl Ruleset {
                     references.push(("texture", Reference::CatalogTexture(texture)));
                 }
             }
+            "reaction" => {
+                if let Some((_, EventSelector::Poke { node: Some(node) })) =
+                    self.reaction_events.iter().find(|(reaction, _)| reaction == name)
+                {
+                    references.push(("node", Reference::Node(node)));
+                }
+            }
+            "audio_event" => {
+                if let Some(event) = tables.audio_events.iter().find(|event| event.name == name)
+                    && let Some(EventSelector::Poke { node: Some(node) }) = &event.selector
+                {
+                    references.push(("node", Reference::Node(node)));
+                }
+            }
             "clothing_sprite" => {
                 if let Some(sprite) = tables.catalog.clothing_sprites.iter().find(|sprite| sprite.name == name) {
                     references.push(("sprite", Reference::CatalogTexture(&sprite.value)));
@@ -1196,6 +1210,26 @@ mod tests {
         let taken = Listed { nodes: &["toy_root"], ..full };
         let missing = ruleset.missing_assets(&taken);
         assert!(missing.len() == 1 && missing[0].what.contains("element `toy_root`"), "{missing:?}");
+    }
+
+    #[test]
+    fn a_clicked_node_must_be_in_the_scene_and_the_mod_that_names_it_answers_for_it() {
+        let ruleset = Ruleset::with_mods(&[mod_with(
+            "touch",
+            r#"data:extend {
+                { type = "reaction", name = "touch:tv", trigger = "poke", node = "tvRoot::the", script = "stand" },
+                { type = "reaction", name = "touch:lamp", trigger = "poke", node = "noLamp", script = "stand" },
+                { type = "audio_event", name = "touch:tap", trigger = "poke", node = "noChair", sound = "tap" },
+            }"#,
+        )])
+        .expect("the rules load");
+        let assets = Listed { nodes: &["tvRoot"], textures: &[], models: &[], groups: &[] };
+        let nodes: Vec<MissingAsset> =
+            ruleset.missing_assets(&assets).into_iter().filter(|missing| missing.what.contains("scene node")).collect();
+        assert!(nodes.iter().all(|missing| missing.owner == "touch"), "{nodes:?}");
+        let named = |node: &str| nodes.iter().any(|missing| missing.what.contains(node));
+        assert!(named("noLamp") && named("noChair") && !named("tvRoot"), "{nodes:?}");
+        assert_eq!(ruleset.poke_nodes(), ["tvRoot", "noLamp", "noChair"]);
     }
 
     #[test]
