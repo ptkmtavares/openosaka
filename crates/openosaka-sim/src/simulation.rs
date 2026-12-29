@@ -683,6 +683,23 @@ impl<'a> Simulation<'a> {
     pub fn actor(&self) -> &ActorState<'a> {
         &self.actor
     }
+    /// Writes into `pose` the pose the action the controller blends to starts from, and returns the action; `None`, with the
+    /// actor's own pose in `pose`, when nothing is pending or what is pending has no pose. The blend of the source holds
+    /// both clips still, so this pose does not move until the action runs. What the outgoing action hands to another parent
+    /// as it ends stays where that action has it.
+    pub fn incoming_pose(&self, pose: &mut crate::actor::PoseWords) -> Option<usize> {
+        pose.copy_from(&self.actor);
+        let pending = self.controller.pending().filter(|&pending| self.objects.hold(pending, 0.0, pose))?;
+        if let Some(node) = self.controller.current().and_then(|current| self.objects.releases(current)) {
+            pose.scalars[node] = *self.actor.pose.transforms()[node].scalars();
+        }
+        Some(pending)
+    }
+    /// Writes over `pose` what action `index` poses `ahead` frames from now if it runs alone; `false` for an action without
+    /// a pose.
+    pub fn pose_ahead(&self, index: usize, ahead: f32, pose: &mut crate::actor::PoseWords) -> bool {
+        self.objects.hold(index, ahead, pose)
+    }
     /// Controller state.
     pub fn controller(&self) -> &Controller {
         &self.controller

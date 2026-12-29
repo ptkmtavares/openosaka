@@ -103,6 +103,15 @@ pub trait Action {
     fn walk_motion(&self) -> Option<WalkMotion> {
         None
     }
+    /// Writes over `pose` the pose this action has `ahead` frames from now when it runs alone; `false`, and nothing written,
+    /// for an action without a pose. Read-only: the action does not advance.
+    fn hold(&self, _ahead: f32, _pose: &mut crate::actor::PoseWords) -> bool {
+        false
+    }
+    /// The transform this action gives another parent when it is retired ([`Self::retire`]).
+    fn releases(&self) -> Option<usize> {
+        None
+    }
     /// Raw animation cursor when this action owns a clip.
     fn clip_cursor(&self) -> Option<f32> {
         None
@@ -380,6 +389,12 @@ impl<'a> Objects<'a> {
     /// Walk motion of the object at `index`, if it is a walk.
     pub fn walk_motion(&self, index: usize) -> Option<WalkMotion> {
         self.entries[index].1.walk_motion()
+    }
+    pub(crate) fn hold(&self, index: usize, ahead: f32, pose: &mut crate::actor::PoseWords) -> bool {
+        self.entries[index].1.hold(ahead, pose)
+    }
+    pub(crate) fn releases(&self, index: usize) -> Option<usize> {
+        self.entries[index].1.releases()
     }
     pub(crate) fn clip_period(&self, index: usize) -> Option<f32> {
         self.entries[index].1.clip_period()

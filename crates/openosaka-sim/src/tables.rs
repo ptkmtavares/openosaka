@@ -11,7 +11,7 @@ use crate::items::ItemKind;
 use crate::layer::{Layer, Layers};
 use crate::registry::{Binding, Entry, Kind};
 use openosaka_rules::Ruleset;
-use openosaka_rules::stage::Operation;
+use openosaka_rules::stage::{Operation, Touch};
 use openosaka_rules::tables::{
     AccessoryLook, ActionKindDef, CallbackName, EndingTuning, ItemClass, PairDef, ShopTuning, WorldDef,
 };
@@ -246,6 +246,12 @@ impl<'r> Tables<'r> {
             .touches()
             .iter()
             .any(|touch| touch.operation == Operation::Add && touch.kind == "item" && touch.name == key)
+    }
+
+    /// The scripts the mods add, in the order their rule files declare them.
+    pub fn mod_scripts(&self) -> impl Iterator<Item = &'r str> {
+        let added = |touch: &&Touch| touch.operation == Operation::Add && touch.kind == "script";
+        self.ruleset.touches().iter().filter(added).map(|touch| touch.name.as_str())
     }
 
     /// The name the menus show for the item `key`, when the rules give it one.

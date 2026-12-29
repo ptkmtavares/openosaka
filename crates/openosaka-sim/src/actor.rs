@@ -16,12 +16,14 @@ use openosaka_core::math::Mat4;
 use openosaka_rules::tokens;
 
 mod face;
+mod pose_words;
 mod props;
 mod routine;
 
 pub(crate) use face::valid_face;
 mod wait;
 
+pub use pose_words::PoseWords;
 pub use wait::WaitAction;
 
 /// One OSAKA group's controls resolved against the model04 HGM transform table.
@@ -104,6 +106,15 @@ impl GroupTracks {
         };
         let [x, y, z, yaw] = self.root_channels.map(sample);
         ([x, y, z], yaw)
+    }
+
+    /// Overwrites the transform scalars this group writes with their values at `query`.
+    fn sample_scalars(&self, query: f32, scalars: &mut [[f32; 9]]) {
+        for channel in &self.channels {
+            if let TrackTarget::Transform { node, component: component @ 0..=8 } = channel.target {
+                scalars[node as usize][usize::from(component)] = channel.curve.sample(query);
+            }
+        }
     }
 }
 
@@ -728,6 +739,10 @@ impl Action for ClipAction {
     fn words(&self) -> [u32; 7] {
         words(self.clip.cursor(), self.position, self.yaw, false, 0.0)
     }
+    fn hold(&self, ahead: f32, pose: &mut PoseWords) -> bool {
+        pose.hold(&self.clip, ahead, &self.tracks, self.position, self.yaw);
+        true
+    }
     fn clip_cursor(&self) -> Option<f32> {
         Some(self.clip.cursor())
     }
@@ -834,6 +849,12 @@ impl Action for WrapperAction {
     fn words(&self) -> [u32; 7] {
         self.clip.words()
     }
+    fn hold(&self, ahead: f32, pose: &mut PoseWords) -> bool {
+        self.clip.hold(ahead, pose)
+    }
+    fn releases(&self) -> Option<usize> {
+        self.bind.1.filter(|_| !self.at_set)
+    }
     fn clip_cursor(&self) -> Option<f32> {
         self.clip.clip_cursor()
     }
@@ -915,6 +936,13 @@ impl Action for WalkAction {
     fn words(&self) -> [u32; 7] {
         let walk = &self.walk;
         words(walk.clip.cursor(), walk.position, walk.yaw, walk.stopped, walk.remaining)
+    }
+    fn hold(&self, ahead: f32, pose: &mut PoseWords) -> bool {
+        let walk = &self.walk;
+        let way = if walk.stopped { 0.0 } else { (walk.rate * ahead).min(walk.remaining).max(0.0) };
+        let position = std::array::from_fn(|axis| walk.position[axis] + walk.direction[axis] * way);
+        pose.hold(&walk.clip, ahead, &self.tracks, position, walk.yaw);
+        true
     }
     fn clip_cursor(&self) -> Option<f32> {
         Some(self.walk.clip.cursor())
