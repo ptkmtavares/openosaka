@@ -30,10 +30,12 @@ mod foot;
 mod frames;
 mod hermite;
 mod leg;
+mod mount;
 mod quat;
 
 pub(super) use feet::{Feet, FeetStep};
 pub(super) use frames::WorldFrames;
+pub(super) use mount::Ground;
 
 use hermite::residual_at;
 use quat::{Quat, conj, euler_to_quat, exp, mul, quat_to_euler, rotation_vector};

@@ -767,7 +767,7 @@ impl<'s> Autonomous<'s> {
             };
             self.scene.update(pose, &self.shown_textures, presented.instance, dt, camera, &source)?;
             for (slot, (prop, written, gate_written)) in actor.pose.props().enumerate() {
-                let sample = self.transition.present_prop(slot, prop.scalars(), written, gate_written, &step);
+                let sample = self.transition.present_prop(&actor.pose, slot, (written, gate_written), &step)?;
                 if sample.written || gate_written {
                     self.scene.set_prop(
                         prop.name(),

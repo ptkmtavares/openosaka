@@ -131,11 +131,11 @@ fn unplaced(instance: &[f32; 9]) -> Mat4 {
     local_matrix(&instance)
 }
 
-/// The world matrix of koshi's parent chain under `instance` without its translation ([`unplaced`]). `root` is
+/// The world matrix of the parent chain of `node` (koshi, or what hangs from a bone) under `instance` without its translation ([`unplaced`]). `root` is
 /// osakaRoot's pose index; `scalars_of(node)` gives an ancestor's scalars.
-fn above_koshi(
+fn above_node(
     pose: &ChainPose<'_>,
-    (koshi, root): (usize, usize),
+    (node, root): (usize, usize),
     scalars_of: impl Fn(usize) -> [f32; 9],
     instance: &[f32; 9],
 ) -> Result<Mat4, WorldError> {
@@ -146,7 +146,7 @@ fn above_koshi(
         }
         local_matrix(&scalars)
     };
-    let first = pose.parent(koshi).ok_or(WorldError::Contract("OSAKA/koshi has no parent"))?;
+    let first = pose.parent(node).ok_or(WorldError::Contract("OSAKA/koshi has no parent"))?;
     let mut parent = ancestor(first);
     let mut node = pose.parent(first);
     while let Some(index) = node {
@@ -157,7 +157,7 @@ fn above_koshi(
 }
 
 impl KoshiBasis {
-    /// The basis of koshi between `source`, its [`above_koshi`] matrix in the sim's own pose, and the presented chain:
+    /// The basis of koshi between `source`, its [`above_node`] matrix in the sim's own pose, and the presented chain:
     /// `presented(node)` gives an ancestor's presented scalars. With `same`, the presented chain is the source's.
     pub(super) fn new(
         pose: &ChainPose<'_>,
@@ -166,7 +166,7 @@ impl KoshiBasis {
         presented_instance: &[f32; 9],
         (source, same): (Mat4, bool),
     ) -> Result<Self, WorldError> {
-        let presented = if same { source } else { above_koshi(pose, nodes, presented, presented_instance)? };
+        let presented = if same { source } else { above_node(pose, nodes, presented, presented_instance)? };
         Ok(Self { source, presented })
     }
 
@@ -228,6 +228,11 @@ const TELEPORT_JUMP_MIN: f32 = 150.0;
 /// it back: nothing walks that fast.
 const HANDOFF_MIN: f32 = 20.0;
 
+/// How far a thing may move, in units, and each of its axes turn, in radians, in an update that only hands its place from one
+/// of its transforms to another: more than the rounding of the clips, less than a movement that shows.
+const HANDED_OVER_MAX: f32 = 0.5;
+const HANDED_OVER_TURN_MAX: f32 = 0.02;
+
 /// Whether two sets of the nine TRS words differ in any bit (a presented bone that has caught up with the authoritative one
 /// is bit-exact, not merely close).
 fn words_differ(a: &[f32; 9], b: &[f32; 9]) -> bool {
@@ -281,7 +286,8 @@ pub(crate) struct Transition {
     moved: Vec<bool>,
     /// Presented bones of this update, reused to avoid allocation.
     samples: Vec<visual::VisualSample>,
-    /// The render gate of each bone at the previous update: a change resets the bone.
+    /// The render gate of each bone, then of each prop, at the previous update: a change resets it. Many clips write the gate
+    /// they already have in every update, which is no change.
     gates: Vec<u32>,
     /// Props whose parent changed this update: they reset instead of blending.
     prop_reset: Vec<bool>,
@@ -331,7 +337,7 @@ impl Transition {
         }
         // The koshi node blends its translation in world space (see `KoshiBasis`), so it is seeded the same way.
         let bones = pose.osaka().len();
-        let source = above_koshi(pose, camera_nodes, |node| *pose.osaka()[node].scalars(), &actor.instance)
+        let source = above_node(pose, camera_nodes, |node| *pose.osaka()[node].scalars(), &actor.instance)
             .or_else(|error| if smooth { Err(error) } else { Ok(unplaced(&actor.instance)) })?;
         let actors: Vec<_> = pose
             .osaka()
@@ -351,7 +357,7 @@ impl Transition {
             })
             .collect();
         let props: Vec<_> = pose.props().map(|(prop, _, _)| visual::VisualNode::new(*prop.scalars())).collect();
-        let gates = pose.osaka().iter().map(|bone| bone.render_gate().to_bits()).collect();
+        let gates = pose.transforms().iter().map(|transform| transform.render_gate().to_bits()).collect();
         let prop_reset = vec![false; props.len()];
         // World-frame composition needs every parent evaluated before its children (index order); the legs are the
         // subtrees of legL1/legR1.
@@ -459,16 +465,105 @@ impl Transition {
         }
     }
 
-    /// koshi's [`above_koshi`] matrix in the pose `words`.
+    /// koshi's [`above_node`] matrix in the pose `words`.
     fn above(&self, pose: &ChainPose<'_>, words: &PoseWords) -> Result<Mat4, WorldError> {
-        above_koshi(pose, self.camera_nodes, |node| words.scalars[node], &words.instance)
+        above_node(pose, self.camera_nodes, |node| words.scalars[node], &words.instance)
+    }
+
+    /// Where the transform `node`, which hangs from a bone, is in the room in the pose `words`.
+    fn place(&self, pose: &ChainPose<'_>, node: usize, words: &PoseWords) -> Result<[f32; 3], WorldError> {
+        let nodes = (node, self.camera_nodes.1);
+        let above = above_node(pose, nodes, |node| words.scalars[node], &words.instance)?;
+        let local = words.scalars[node];
+        let world = transform_position([local[0], local[1], local[2]], &above);
+        Ok([0, 1, 2].map(|axis| world[axis] + words.instance[axis]))
     }
 
     /// Where the body is in the pose `words`: koshi's position with the gameplay instance.
     fn body_position(&self, pose: &ChainPose<'_>, words: &PoseWords) -> Result<[f32; 3], WorldError> {
-        let koshi = words.scalars[self.camera_nodes.0];
-        let world = transform_position([koshi[0], koshi[1], koshi[2]], &self.above(pose, words)?);
-        Ok([0, 1, 2].map(|axis| world[axis] + words.instance[axis]))
+        self.place(pose, self.camera_nodes.0, words)
+    }
+
+    /// The bone the transform `index` hangs from if her hips do not carry that bone: she stands on such a thing or rides it.
+    fn mount(&self, pose: &ChainPose<'_>, index: usize) -> Option<usize> {
+        let bone = pose.parent(index).filter(|&parent| parent < self.actors.len())?;
+        pose.parent(bone)?;
+        let mut node = Some(bone);
+        while let Some(index) = node {
+            if index == self.camera_nodes.0 {
+                return None;
+            }
+            node = pose.parent(index);
+        }
+        Some(bone)
+    }
+
+    /// Whether the prop `index` hands its place to a part of its own in this update, or takes it from one: both move and the
+    /// thing stays where it is. Taking something in the hand does that one update after the change of its parent.
+    fn hands_over(&self, pose: &ChainPose<'_>, index: usize) -> bool {
+        let moves = |node: usize| words_differ(&self.source.scalars[node], &self.before.scalars[node]);
+        let bones = self.actors.len();
+        let stays = |part: usize, whole: usize| {
+            let placed =
+                |words: &PoseWords| multiply(&local_matrix(&words.scalars[part]), &local_matrix(&words.scalars[whole]));
+            let (now, before) = (placed(&self.source), placed(&self.before));
+            let apart = |row: usize| length([0, 1, 2].map(|column| now[4 * row + column] - before[4 * row + column]));
+            apart(3) < HANDED_OVER_MAX && (0..3).all(|row| apart(row) < HANDED_OVER_TURN_MAX)
+        };
+        if !moves(index) {
+            return false;
+        }
+        let whole = pose.parent(index).filter(|&whole| whole >= bones);
+        whole.is_some_and(|whole| moves(whole) && stays(index, whole))
+            || (bones..pose.transforms().len())
+                .any(|part| pose.parent(part) == Some(index) && moves(part) && stays(part, index))
+    }
+
+    /// The prop `index` under `bone` ([`Self::mount`]) in the pose `words`, as seen from the ground she stands on there.
+    fn mounted(
+        &self,
+        pose: &ChainPose<'_>,
+        (index, bone): (usize, usize),
+        words: &PoseWords,
+    ) -> Result<(visual::Ground, [f32; 9]), WorldError> {
+        let hips = self.body_position(pose, words)?;
+        let ground = visual::Ground::under(hips, self.frames.source(self.camera_nodes.0));
+        let place = self.place(pose, index, words)?;
+        Ok((ground, ground.enter(&words.scalars[index], place, self.frames.source(bone))))
+    }
+
+    /// Presents the prop `index` under `bone` where she is presented: a node of its own would turn it in its own time, and at a
+    /// half turn the other way around.
+    fn present_mounted(
+        &mut self,
+        pose: &ChainPose<'_>,
+        (index, bone): (usize, usize),
+        event: visual::VisualEvent,
+        dt: f32,
+    ) -> Result<[f32; 9], WorldError> {
+        let source = self.source.scalars[index];
+        let (ground, seen) = self.mounted(pose, (index, bone), &self.source)?;
+        let shown = self.props[index - self.actors.len()].update(&seen, true, event, dt).scalars;
+        let instance = &self.shown_instance;
+        let (koshi, root) = self.camera_nodes;
+        let presented = |node: usize| self.samples[node].scalars;
+        let hips = presented(koshi);
+        let hips =
+            transform_position([hips[0], hips[1], hips[2]], &above_node(pose, (koshi, root), presented, instance)?);
+        let hips = [0, 1, 2].map(|axis| hips[axis] + instance[axis]);
+        let shown_ground = visual::Ground::under(hips, self.frames.presented(koshi));
+        let above = above_node(pose, (index, root), presented, instance)?;
+        if shown_ground == ground
+            && !words_differ(&shown, &seen)
+            && instance[..3] == self.source.instance[..3]
+            && above == above_node(pose, (index, root), |node| self.source.scalars[node], &self.source.instance)?
+        {
+            return Ok(source);
+        }
+        let (place, turn) = shown_ground.leave(&shown, self.frames.presented(bone), &source);
+        let place = [0, 1, 2].map(|axis| place[axis] - instance[axis]);
+        let place = transform_position(place, &inverse(&above)?);
+        Ok([place[0], place[1], place[2], turn[0], turn[1], turn[2], shown[6], shown[7], shown[8]])
     }
 
     /// Whether the source moved the transform `index` without the simulation writing it in this update.
@@ -548,8 +643,12 @@ impl Transition {
             self.frames.record(state, index, pose.parent(index), target, target, dt);
         }
         let bones = self.actors.len();
-        for (slot, state) in self.props.iter_mut().enumerate() {
-            state.update(&words.scalars[bones + slot], false, event(self.rest.resets[bones + slot]), dt);
+        for index in bones..bones + self.props.len() {
+            let seen = match self.mount(pose, index) {
+                Some(bone) => self.mounted(pose, (index, bone), words)?.1,
+                None => words.scalars[index],
+            };
+            self.props[index - bones].update(&seen, false, event(self.rest.resets[index]), dt);
         }
         if let Some(feet) = &mut self.feet {
             feet.remember(|node| words.scalars[node], instance, dt);
@@ -794,28 +893,39 @@ impl Transition {
         self.frames.is_untouched()
     }
 
-    /// Presents prop `slot` of the last [`Self::present`]'s update: a prop whose gate or parent changed resets.
+    /// Presents prop `slot` of the last [`Self::present`]'s update, whose words and whose gate the simulation has written or not:
+    /// a prop whose gate or parent changed resets, as does one that only hands its place over ([`Self::hands_over`]).
     pub(super) fn present_prop(
         &mut self,
+        pose: &ChainPose<'_>,
         slot: usize,
-        scalars: &[f32; 9],
-        written: bool,
-        gate_written: bool,
+        (written, gate_written): (bool, bool),
         step: &Step,
-    ) -> visual::VisualSample {
-        if !step.smooth || !self.ordered {
-            return visual::VisualSample { scalars: *scalars, written };
-        }
+    ) -> Result<visual::VisualSample, WorldError> {
         let index = self.actors.len() + slot;
-        let scalars = &self.source.scalars[index];
+        let gate_changed = gate_written && {
+            let gate = pose.transforms()[index].render_gate().to_bits();
+            std::mem::replace(&mut self.gates[index], gate) != gate
+        };
+        if !step.smooth || !self.ordered {
+            return Ok(visual::VisualSample { scalars: *pose.transforms()[index].scalars(), written });
+        }
         let written = written || self.led(index);
-        let reset = gate_written || self.prop_reset[slot];
+        let boundary = self.event == visual::VisualEvent::Boundary;
+        let reset = gate_changed || self.prop_reset[slot] || (boundary && self.hands_over(pose, index));
         if self.rest.updates > 0 {
             self.rest.resets[index] = reset;
-            return visual::VisualSample { scalars: *scalars, written };
+            return Ok(visual::VisualSample { scalars: self.source.scalars[index], written });
         }
         let event = if reset { visual::VisualEvent::Reset } else { self.event };
-        self.props[slot].update(scalars, written, event, step.dt)
+        // Out of the room she is not blended, and nothing she rides is seen.
+        if !self.away
+            && let Some(bone) = self.mount(pose, index)
+        {
+            let scalars = self.present_mounted(pose, (index, bone), event, step.dt)?;
+            return Ok(visual::VisualSample { scalars, written: true });
+        }
+        Ok(self.props[slot].update(&self.source.scalars[index], written, event, step.dt))
     }
 }
 
@@ -991,6 +1101,56 @@ mod tests {
         differing: usize,
         /// The frame of this update is told not to blend with the one before.
         cut: bool,
+    }
+
+    /// She gets on the segway and turns half around on it. It hands its place from one of its transforms to another when she
+    /// takes it, and its clips write the gate it already has in every update: it stays under her.
+    #[test]
+    #[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+    fn the_segway_stays_under_her_while_she_turns_on_it() {
+        let scratch = Scratch::new("segway");
+        let pointer = CameraPointer::default();
+        let (turned, farthest) = with_world::<_, WorldError>(real_spec(&scratch, &pointer, true), |input| {
+            let mut world = input.build()?;
+            world.sim.set_scripted_only(true);
+            for (name, params) in [
+                ("segwayOn00", &[][..]),
+                ("segwayOnL00", &[]),
+                ("segwayOnLL00", &[]),
+                ("blend", &["0", "30"]),
+                ("segway01", &["0", "200"]),
+            ] {
+                assert!(world.sim.push_command(&command(name, params)));
+            }
+            let (mut turned, mut farthest, mut last) = (0.0_f32, 0.0_f32, None);
+            for _ in 0..700 {
+                world.pass(1, false)?;
+                let controller = world.sim.controller();
+                let on =
+                    |index: Option<usize>| index.is_some_and(|index| world.sim.objects().name(index) == "segwayOnLL00");
+                if !on(controller.current()) && !on(controller.pending()) {
+                    continue;
+                }
+                let [hips, segway] = ["koshi", "segway"].map(|name| world.scene.node_global(name).unwrap());
+                let away = (hips[12] - segway[12]).hypot(hips[14] - segway[14]);
+                farthest = farthest.max(away);
+                // The way each of them faces, on the floor.
+                let faces = |matrix: &Mat4| matrix[8].atan2(matrix[10]);
+                let (now, apart) = (faces(&hips), faces(&hips) - faces(&segway));
+                let (before, first, near) = *last.get_or_insert((now, apart, away));
+                assert!((away - near).abs() < 1.5, "the segway jumps from {near} to {away} units from under her hips");
+                assert!(
+                    (apart - first).cos() > 0.9,
+                    "she faces {apart} from where the segway does, and {first} at first"
+                );
+                turned += (now - before).sin().abs();
+                last = Some((now, first, away));
+            }
+            Ok((turned, farthest))
+        })
+        .unwrap();
+        assert!(turned > 2.5, "she turns half around: {turned}");
+        assert!(farthest < 12.0, "the segway is {farthest} units from under her hips");
     }
 
     /// Plays `commands` (scripted only, real content) and returns every update in which the body jumps more than

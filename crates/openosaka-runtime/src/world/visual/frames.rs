@@ -83,12 +83,12 @@ impl WorldFrames {
     }
 
     /// World orientation of node `index` in the source pose of this update.
-    pub(super) fn source(&self, index: usize) -> &Quat {
+    pub(in crate::world) fn source(&self, index: usize) -> &Quat {
         &self.source[index]
     }
 
     /// World orientation of node `index` as presented in this update.
-    pub(super) fn presented(&self, index: usize) -> &Quat {
+    pub(in crate::world) fn presented(&self, index: usize) -> &Quat {
         &self.presented[index]
     }
 
