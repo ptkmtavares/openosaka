@@ -8,6 +8,7 @@ use super::{
 };
 use crate::Catalog;
 use crate::physics::wind::Wind;
+use std::collections::HashMap;
 
 /// Name of the root a bound accessory's model hangs under.
 const BOUND_ROOT: &str = "__openosaka_bound";
@@ -161,7 +162,7 @@ impl<'source> AutonomousScene<'source> {
                     cycle,
                     &decor.clips,
                     &pose,
-                    asset,
+                    (asset, root),
                 )?);
             }
         }
@@ -349,6 +350,7 @@ impl<'source> AutonomousScene<'source> {
             pose,
             osaka_asset,
             mod_animations,
+            prop_nodes: HashMap::new(),
             decor_roots,
             prop_roots,
             speech: None,

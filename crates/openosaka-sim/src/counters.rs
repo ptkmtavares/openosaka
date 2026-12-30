@@ -54,6 +54,8 @@ fn day_of(date: Date) -> u32 {
 pub struct Counters {
     /// In declaration order.
     declared: Vec<Declared>,
+    /// Places in `declared` in the order of their names: a mod reads its counters by name many times an update.
+    by_name: Vec<usize>,
     /// Records of counters of mods that are off, kept for when they are back.
     unknown: Vec<CounterRecord>,
     dropped: usize,
@@ -61,12 +63,12 @@ pub struct Counters {
 
 impl Counters {
     /// No counter at all.
-    pub const EMPTY: Self = Self { declared: Vec::new(), unknown: Vec::new(), dropped: 0 };
+    pub const EMPTY: Self = Self { declared: Vec::new(), by_name: Vec::new(), unknown: Vec::new(), dropped: 0 };
 
     /// The counters `defs` declare with the values `saved` holds. A record no counter has is kept as far as the save
     /// has room beside every declared one, so that writing it never fails; [`Self::dropped`] counts the others.
     pub fn from_save(defs: &[CounterDef], saved: &[SavedCounter<'_>]) -> Self {
-        let mut declared: Vec<Declared> = defs
+        let declared: Vec<Declared> = defs
             .iter()
             .map(|def| Declared {
                 record: CounterRecord { name: def.name.as_str().into(), value: 0, day: 0 },
@@ -74,35 +76,49 @@ impl Counters {
                 reset: def.reset,
             })
             .collect();
-        let mut unknown = Vec::new();
+        let mut by_name: Vec<usize> = (0..declared.len()).collect();
+        by_name.sort_by(|&a, &b| declared[a].record.name.cmp(&declared[b].record.name));
+        let mut counters = Self { declared, by_name, unknown: Vec::new(), dropped: 0 };
         for record in saved {
-            if let Some(counter) = declared.iter_mut().find(|counter| *counter.record.name == *record.name) {
+            if let Some(counter) = counters.find_mut(record.name) {
                 counter.record.value = record.value;
                 counter.record.day = record.day;
             } else {
-                unknown.push(CounterRecord { name: record.name.into(), value: record.value, day: record.day });
+                counters.unknown.push(CounterRecord { name: record.name.into(), value: record.value, day: record.day });
             }
         }
-        let room = MAX_COUNTERS.saturating_sub(declared.len());
-        let dropped = unknown.len().saturating_sub(room);
-        unknown.truncate(room);
-        Self { declared, unknown, dropped }
+        let room = MAX_COUNTERS.saturating_sub(counters.declared.len());
+        counters.dropped = counters.unknown.len().saturating_sub(room);
+        counters.unknown.truncate(room);
+        counters
+    }
+
+    /// The place in `declared` of the counter `name`.
+    fn place(&self, name: &str) -> Option<usize> {
+        self.by_name
+            .binary_search_by(|&at| (*self.declared[at].record.name).cmp(name))
+            .ok()
+            .map(|found| self.by_name[found])
+    }
+
+    fn find_mut(&mut self, name: &str) -> Option<&mut Declared> {
+        self.place(name).map(|at| &mut self.declared[at])
     }
 
     /// The value of the counter `name` on `today`; `None` when no rule declares it.
     pub fn value(&self, name: &str, today: Date) -> Option<u32> {
-        self.declared.iter().find(|counter| *counter.record.name == *name).map(|counter| counter.on(today))
+        self.place(name).map(|at| self.declared[at].on(today))
     }
 
     /// The largest value of the counter `name`; `None` when no rule declares it.
     pub fn max(&self, name: &str) -> Option<u32> {
-        self.declared.iter().find(|counter| *counter.record.name == *name).map(|counter| counter.max)
+        self.place(name).map(|at| self.declared[at].max)
     }
 
     /// Applies `change` to the counter `name` on `today`, which stays from 0 to its `max`; whether its value changed. An
     /// unknown name changes nothing.
     pub(crate) fn change(&mut self, name: &str, change: CounterChange, today: Date) -> bool {
-        let Some(counter) = self.declared.iter_mut().find(|counter| *counter.record.name == *name) else {
+        let Some(counter) = self.find_mut(name) else {
             return false;
         };
         let before = counter.on(today);
@@ -117,7 +133,7 @@ impl Counters {
 
     /// Sets the counter `name` to `value`, at most its `max`, as of `today`; `false` when no rule declares it.
     pub fn set(&mut self, name: &str, value: u32, today: Date) -> bool {
-        let Some(counter) = self.declared.iter_mut().find(|counter| *counter.record.name == *name) else {
+        let Some(counter) = self.find_mut(name) else {
             return false;
         };
         counter.record.value = value.min(counter.max);

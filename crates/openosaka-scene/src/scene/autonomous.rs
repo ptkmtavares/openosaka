@@ -13,6 +13,7 @@ use super::{
 use crate::Catalog;
 use crate::camera::ShownCamera;
 use openosaka_rules::tables::FADES;
+use std::collections::HashMap;
 
 use crate::physics::strands::AddedStrands;
 use crate::physics::wind::Wind;
@@ -98,6 +99,8 @@ struct ModVariant<'source> {
 }
 
 struct ModAnimation<'source> {
+    /// The root its decoration hangs under.
+    root: PoseNodeId,
     family: String,
     ticks: u32,
     total: std::num::NonZeroU32,
@@ -113,7 +116,7 @@ impl<'source> ModAnimation<'source> {
         cycle: &openosaka_content::mods::AnimationCycle,
         clips: &'source [openosaka_content::anim::ClipGroup],
         pose: &PoseState<'_>,
-        asset: usize,
+        (asset, root): (usize, PoseNodeId),
     ) -> Result<Self, SceneError> {
         let mut variants = Vec::with_capacity(clips.len());
         let mut rest = Vec::new();
@@ -138,6 +141,7 @@ impl<'source> ModAnimation<'source> {
         let total = std::num::NonZeroU32::new(total)
             .ok_or_else(|| contract(format!("decoration {id}: empty animation cycle")))?;
         Ok(Self {
+            root,
             family: format!("decor/{}", id.replace(':', "/")),
             ticks: cycle.ticks.get(),
             total,
@@ -167,9 +171,13 @@ fn animation_query(tick: u64, ticks: u32, period: f32) -> f32 {
 }
 
 impl AutonomousScene<'_> {
-    /// Samples decoration animation at an engine callback tick without using the simulation RNG.
+    /// Samples decoration animation at an engine callback tick without using the simulation RNG. The clip of a
+    /// decoration that is hidden waits: the tick alone decides its pose, so it is where it should be when it shows.
     pub fn sample_mod_animations(&mut self, seed: u32, tick: u64) -> Result<(), SceneError> {
         for animation in &mut self.mod_animations {
+            if self.pose.render_gate(animation.root)? == 0.0 {
+                continue;
+            }
             let ordinal = tick / u64::from(animation.ticks);
             if animation.ordinal != Some(ordinal) {
                 let ticket =
@@ -206,6 +214,9 @@ pub struct AutonomousScene<'source> {
     pub(crate) pose: PoseState<'source>,
     pub(super) osaka_asset: usize,
     mod_animations: Vec<ModAnimation<'source>>,
+    /// The nodes [`Self::set_prop`] has written, by name: asking every model of the scene for one is slow with the
+    /// models of the mods, and a clip writes the same few at every update.
+    prop_nodes: HashMap<Box<str>, PoseNodeId>,
     /// The roots of the bound accessories' models, by accessory key.
     bound_accessories: Vec<(&'source str, PoseNodeId)>,
     /// The root each room decoration hangs under, by its id.
@@ -455,10 +466,16 @@ impl<'source> AutonomousScene<'source> {
     /// non-OSAKA asset owning `name` is used; names absent from the scene are ignored. Only the
     /// written parts (TRS, gate) are applied.
     pub fn set_prop(&mut self, name: &str, scalars: Option<[f32; 9]>, gate: Option<f32>) -> Result<(), SceneError> {
-        let node = (0..self.assets.source_asset_count())
-            .filter(|&asset| asset != self.osaka_asset)
-            .find_map(|asset| self.pose.find_node(asset, name));
+        let known = self.prop_nodes.get(name).copied();
+        let node = known.or_else(|| {
+            (0..self.assets.source_asset_count())
+                .filter(|&asset| asset != self.osaka_asset)
+                .find_map(|asset| self.pose.find_node(asset, name))
+        });
         if let Some(node) = node {
+            if known.is_none() {
+                self.prop_nodes.insert(name.into(), node);
+            }
             if let Some(scalars) = scalars {
                 self.pose.set_scalars(node, scalars)?;
             }

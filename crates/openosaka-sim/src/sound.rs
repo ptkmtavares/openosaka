@@ -42,6 +42,8 @@ impl VisitOwner {
 #[derive(Debug, Default)]
 pub struct SoundGraph<'r> {
     cues: Vec<Option<&'r str>>,
+    /// The nodes of `cues` that have one.
+    sounding: Vec<usize>,
     visits: Vec<Visit>,
 }
 
@@ -49,7 +51,7 @@ impl<'r> SoundGraph<'r> {
     /// Resolves the 18 Sound targets against `pose` and orders its model roots like `renderRootMain`'s children.
     pub fn new(tables: &Tables<'r>, pose: &ChainPose<'_>) -> Self {
         let element_order = &tables.sound_elements;
-        let cues = pose
+        let cues: Vec<_> = pose
             .transforms()
             .iter()
             .map(|transform| tables.cue_nodes().iter().find(|(base, _)| *base == transform.name()).map(|&(_, cue)| cue))
@@ -78,12 +80,13 @@ impl<'r> SoundGraph<'r> {
             })
             .collect();
         visits.sort_by_key(|(rank, _)| *rank);
-        Self { cues, visits: visits.into_iter().map(|(_, visit)| visit).collect() }
+        let sounding = (0..cues.len()).filter(|&node| cues[node].is_some()).collect();
+        Self { cues, sounding, visits: visits.into_iter().map(|(_, visit)| visit).collect() }
     }
 
     /// Number of resolved Sound nodes.
     pub fn len(&self) -> usize {
-        self.cues.iter().flatten().count()
+        self.sounding.len()
     }
 
     /// True when no Sound node is resolved.
@@ -103,6 +106,11 @@ impl<'r> SoundGraph<'r> {
         actor_gate: Option<f32>,
         events: &mut Vec<AudioEvent<'r>>,
     ) {
+        // The gate of a Sound node is shut but for the moment it is heard, and no walk then fires a cue. The mods add
+        // models to walk, so an update that would find nothing does not start.
+        if !self.sounding.iter().any(|&node| open_gate(pose.transforms()[node].render_gate())) {
+            return;
+        }
         for visit in &self.visits {
             if pose.roots().0.contains(&visit.root) && visit.owner.is_open(items, actor_gate) {
                 self.visit(pose, visit.root, events);
