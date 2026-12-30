@@ -7,6 +7,7 @@ use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
 use crate::stage::{DataStage, Operation, SourceFile, Touch};
+use crate::tables::PropDef;
 use crate::vm::{ScriptError, Vm};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -44,6 +45,14 @@ fn gates_read_by_the_game() -> BTreeSet<&'static str> {
         .collect()
 }
 
+/// What a script names of a prop.
+#[derive(Debug)]
+struct PropNames {
+    element: Arc<str>,
+    moves: Vec<String>,
+    first_move: usize,
+}
+
 /// The rules of a world. Not `Sync`: the VM stays on the thread that built it.
 #[derive(Debug)]
 pub struct Rules {
@@ -56,8 +65,8 @@ pub struct Rules {
     items: HashSet<String>,
     /// The accessories declared.
     accessories: HashSet<String>,
-    /// The scene element of each prop declared, by the prop's name.
-    props: HashMap<String, Arc<str>>,
+    /// What a script names of each prop declared, by the prop's name.
+    props: HashMap<String, PropNames>,
     /// The speeches declared.
     speeches: HashSet<String>,
     /// The shader of each screen effect declared, by the effect's name.
@@ -138,9 +147,10 @@ impl Rules {
                     }
                 }
                 "prop" => {
-                    if let Some(element) = read::text(&prototype.table, "element", &prototype.name)? {
-                        props.insert(prototype.name.clone(), element.into());
-                    }
+                    let prop = PropDef::read(&prototype.table, &prototype.name, &prototype.name)?;
+                    let first_move = prop.first_move();
+                    let names = PropNames { element: prop.element.into(), moves: prop.moves, first_move };
+                    props.insert(prototype.name.clone(), names);
                 }
                 "action" => {
                     let layer = read::text(&prototype.table, "layer", &prototype.name)?
@@ -227,7 +237,12 @@ impl Rules {
 
     /// The scene element of the prop `name`, or `None` when the rules declare no such prop.
     pub fn prop_element(&self, name: &str) -> Option<&Arc<str>> {
-        self.props.get(name)
+        self.props.get(name).map(|prop| &prop.element)
+    }
+
+    /// The `moves` of the prop `name`, and the place of the first among its clips ([`PropDef::clips`]).
+    pub fn prop_moves(&self, name: &str) -> (&[String], usize) {
+        self.props.get(name).map_or((&[], 0), |prop| (&prop.moves, prop.first_move))
     }
 
     /// Whether `name` names a speech the rules declare.

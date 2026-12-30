@@ -53,6 +53,8 @@ mod decor;
 mod error;
 pub use error::SimulationError;
 mod marker;
+mod props;
+pub use props::PropClip;
 mod reactions;
 pub(crate) mod routine;
 pub use routine::{MAX_ROUTINE_IMAGE_SIZE, Owed, RoutineError};
@@ -315,6 +317,7 @@ pub struct Simulation<'a> {
     /// The clock the mods' shaders read, in milliseconds.
     shader_ms: f64,
     decor: decor::Decor,
+    props: props::Props,
     reactions: reactions::Reactions,
     /// A click of the player, which the next update takes.
     poke: Option<Poked>,
@@ -350,6 +353,7 @@ impl<'a> Simulation<'a> {
         let rules = tables.ruleset().rules().map_err(RegistryError::Rules)?;
         let mut simulation = Self::from_parts(tables, registry, shop, ending_roll_period, rules, progress, start);
         simulation.watch_reactions(store);
+        simulation.props = props::Props::new(tables, store, &simulation.actor.pose)?;
         Ok(simulation)
     }
 
@@ -429,6 +433,7 @@ impl<'a> Simulation<'a> {
             shader_ms: 0.0,
             shot: None,
             decor,
+            props: props::Props::default(),
             reactions: reactions::Reactions::default(),
             poke: None,
             poked: None,
@@ -613,6 +618,7 @@ impl<'a> Simulation<'a> {
             }
         }
         self.actor.callbacks = events;
+        self.advance_props();
         self.sync_changed_accessories();
         if !offline && ending_requested {
             self.ending = Some(EndingScene::new(self.tables, self.ending_roll_period));
@@ -647,10 +653,8 @@ impl<'a> Simulation<'a> {
             CallbackEvent::Shot { name, ms } => return self.show_shot(name, *ms),
             CallbackEvent::RoomLight { color, ms } => return self.set_room_light(*color, *ms),
             CallbackEvent::Screen { name, ms } => return self.show_screen(name, *ms),
-            CallbackEvent::Prop { element, shown } => {
-                self.actor.pose.set_gate(element, if *shown { 1.0 } else { 0.0 });
-                return;
-            }
+            CallbackEvent::Prop { element, shown } => return self.show_prop(element, *shown),
+            CallbackEvent::PropPlay { element, clip } => return self.play_prop(element, *clip),
             CallbackEvent::Wardrobe { key, wear: true } => return callbacks::wear(self.tables, &mut self.items, key),
             CallbackEvent::Wardrobe { key, wear: false } => {
                 return callbacks::unwear(self.tables, &mut self.items, key);

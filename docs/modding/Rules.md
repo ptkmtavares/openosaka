@@ -642,6 +642,34 @@ data:extend {
   [clip file](Animations.md#editing-a-clip-as-json).
 - A shown prop stays until something hides it, so end the script the way it started.
 
+A prop can move by itself, whatever she is doing. Name clips that move its nodes and nothing else:
+
+```lua
+data:extend {
+  { type = "prop", name = "fair:lantern", model = "LANTERN", element = "lantern_root",
+    clip = "lanternHang", loop_from = 60, leave = "lanternGo", moves = { "lanternJump" } },
+  { type = "script", name = "fair:look", run = function(a)
+    a.show("fair:lantern")
+    a.emit("stand", "3000t")
+    a.play("fair:lantern", "lanternJump")
+    a.emit("stand", "3000t")
+    a.hide("fair:lantern")
+  end },
+}
+```
+
+- `clip` plays from the moment the prop shows, one frame an update of the game. With `loop_from` it goes back to that
+  frame after its last: put the way it comes in before it, and make the last frame equal to it. Without `loop_from` the
+  last frame holds.
+- `a.play(name, clip)` has it play one of its `moves` once. Its own `clip` goes on counting meanwhile, and the prop
+  returns to where that has got to. In a `poke` reaction with `at_once`, it answers a click.
+- `leave` plays when `a.hide` hides the prop, which is gone when the clip ends. The script does not wait for it. Showing
+  the prop before then brings it in from the first frame.
+- From one clip to another it takes 14 updates. What a clip does not move is where the model has it.
+- One clip can serve several props only if their nodes had the same names, which two models cannot have: write one for each
+  prop.
+- A clip file for a prop needs no `base`, since it does not pose her.
+
 ### Speech balloons
 
 A `speech` is what she says or thinks, and `a.say(name, ms)` shows it over her head for `ms` milliseconds of the game,

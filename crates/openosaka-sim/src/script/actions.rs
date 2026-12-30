@@ -80,6 +80,23 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Queues having the prop `name` play its clip `clip` once.
+    fn play(&self, name: &str, clip: &str) -> mlua::Result<()> {
+        let Some(element) = self.rules.prop_element(name) else {
+            return Err(mlua::Error::runtime(format!("`a.play(\"{name}\", ..)` names no prop")));
+        };
+        let (moves, first) = self.rules.prop_moves(name);
+        let Some(at) = moves.iter().position(|group| group == clip) else {
+            let known = moves.join("`, `");
+            return Err(mlua::Error::runtime(format!(
+                "`a.play(\"{name}\", \"{clip}\")`: the clip is not among the prop's `moves` (`{known}`)"
+            )));
+        };
+        let place = Params::floats(&[(first + at) as f32]);
+        self.out.borrow_mut().push(Command { name: Name::prop_play(Arc::clone(element)), params: place });
+        Ok(())
+    }
+
     /// Queues showing the speech balloon `name` for `ms` milliseconds.
     fn say(&self, name: &str, ms: f64) -> mlua::Result<()> {
         const MAX_MS: f64 = 60_000.0;
@@ -446,6 +463,7 @@ impl ActionApi {
         for (member, shown) in [("show", true), ("hide", false)] {
             a.set(member, function(lua, &ambient, move |state, name: Word| state.prop(member, &name, shown))?)?;
         }
+        a.set("play", function(lua, &ambient, |state, (name, clip): (Word, Word)| state.play(&name, &clip))?)?;
         a.set("say", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.say(&name, ms))?)?;
         a.set("screen", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.screen(&name, ms))?)?;
         a.set("shot", function(lua, &ambient, |state, (name, ms): (Word, f64)| state.shot(&name, ms))?)?;

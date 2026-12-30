@@ -1,7 +1,7 @@
 //! The scene's asset catalogs: model sets and roles, the model and element each item owns, and the shop's and the ending's textures.
 
 use super::TableDefs;
-use crate::read::{only_fields, required_strings, required_text, table, text};
+use crate::read::{only_fields, required_strings, required_text, table, text, whole};
 use crate::registry;
 use crate::vm::ScriptError;
 use mlua::Table;
@@ -29,7 +29,7 @@ pub struct ItemModelDef {
     pub element: String,
 }
 
-/// A mod's object that nobody owns, shown and hidden by scripts and clips.
+/// A mod's object that nobody owns, shown and hidden by scripts and clips, with the clips it plays by itself.
 #[derive(Debug, Clone)]
 pub struct PropDef {
     /// The prop's name, `<mod>:<slug>`.
@@ -38,6 +38,60 @@ pub struct PropDef {
     pub model: String,
     /// The instance root the model's root attaches under.
     pub element: String,
+    /// The clip group it plays from the moment it shows.
+    pub clip: Option<String>,
+    /// The frame `clip` goes back to after its last; the last one holds when there is none.
+    pub loop_from: Option<u32>,
+    /// The clip group it plays before it is hidden.
+    pub leave: Option<String>,
+    /// The clip groups `a.play` can have it play.
+    pub moves: Vec<String>,
+}
+
+impl PropDef {
+    /// The longest clip whose frames `loop_from` can count.
+    const LOOP_FROM_MAX: u32 = 1_000_000;
+
+    /// Reads a `prop` prototype.
+    pub(crate) fn read(prototype: &Table, name: &str, what: &str) -> Result<Self, ScriptError> {
+        let clip = text(prototype, "clip", what)?;
+        let loop_from = whole(prototype, "loop_from", Self::LOOP_FROM_MAX, what)?;
+        if loop_from.is_some() && clip.is_none() {
+            return Err(ScriptError::invalid(format!("{what}: `loop_from` is a frame of `clip`, which is missing")));
+        }
+        let moves = match table(prototype, "moves", what)? {
+            Some(_) => required_strings(prototype, "moves", what)?,
+            None => Vec::new(),
+        };
+        if let Some((_, twice)) = moves.iter().enumerate().find(|(at, group)| moves[..*at].contains(group)) {
+            return Err(ScriptError::invalid(format!("{what}: `moves` names `{twice}` twice")));
+        }
+        Ok(Self {
+            name: name.to_owned(),
+            model: required_text(prototype, "model", what)?,
+            element: required_text(prototype, "element", what)?,
+            clip,
+            loop_from,
+            leave: text(prototype, "leave", what)?,
+            moves,
+        })
+    }
+
+    /// Its clip groups: `clip`, `leave` and then the `moves`. A place in this list names one of them to the simulation
+    /// and to the scene.
+    pub fn clips(&self) -> impl Iterator<Item = &str> {
+        self.clip.iter().chain(&self.leave).chain(&self.moves).map(String::as_str)
+    }
+
+    /// The place of `leave` in [`Self::clips`].
+    pub fn leave_place(&self) -> Option<usize> {
+        self.leave.as_ref().map(|_| usize::from(self.clip.is_some()))
+    }
+
+    /// The place of the first of the `moves` in [`Self::clips`].
+    pub fn first_move(&self) -> usize {
+        usize::from(self.clip.is_some()) + usize::from(self.leave.is_some())
+    }
 }
 
 /// The roles a scene finds a model by.
@@ -239,15 +293,14 @@ pub(super) fn declare_item_model(
 
 pub(super) fn declare_prop(defs: &mut TableDefs, prototype: &Table, name: &str, what: &str) -> Result<(), ScriptError> {
     only_fields(prototype, &registry::accepted("prop"), what)?;
-    let model = required_text(prototype, "model", what)?;
-    let element = required_text(prototype, "element", what)?;
-    if model.is_empty() || element.is_empty() {
+    let prop = PropDef::read(prototype, name, what)?;
+    if prop.model.is_empty() || prop.element.is_empty() {
         return Err(ScriptError::invalid(format!("{what}: a prop names a model and an element")));
     }
     if defs.catalog.props.iter().any(|prop| prop.name == name) {
         return Err(declared_twice(what));
     }
-    defs.catalog.props.push(PropDef { name: name.to_owned(), model, element });
+    defs.catalog.props.push(prop);
     Ok(())
 }
 

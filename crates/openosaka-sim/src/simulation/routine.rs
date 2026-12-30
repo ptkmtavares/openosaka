@@ -313,6 +313,7 @@ impl<'a> Simulation<'a> {
         if let Some(value) = self.actor.room_flag {
             out.f32(value);
         }
+        self.check_props_can_be_kept()?;
         self.actor.pose.write_routine(&mut out)?;
         self.controller.write_routine(&self.objects, &mut out)?;
         self.actor.write_face_routine(&mut out)?;

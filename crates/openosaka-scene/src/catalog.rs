@@ -32,6 +32,7 @@ pub struct Catalog<'r> {
     item_models: Vec<(&'r str, &'r str, &'r str)>,
     bound_accessories: Vec<BoundAccessory<'r>>,
     props: Vec<(&'r str, &'r str)>,
+    prop_clips: Vec<Vec<&'r str>>,
     speeches: Vec<(&'r str, &'r SpeechFace)>,
     screen_shaders: Vec<&'r str>,
     item_handles: Vec<(&'r str, &'r str)>,
@@ -117,6 +118,7 @@ impl<'r> Catalog<'r> {
                 })
                 .collect(),
             props: defs.props.iter().map(|prop| (prop.model.as_str(), prop.element.as_str())).collect(),
+            prop_clips: defs.props.iter().map(|prop| prop.clips().collect()).collect(),
             speeches: defs.speeches.iter().map(|speech| (speech.name.as_str(), &speech.face)).collect(),
             screen_shaders: defs.screen_effects.iter().map(|effect| effect.value.as_str()).collect(),
             item_handles: pairs(&defs.item_handles),
@@ -167,6 +169,11 @@ impl<'r> Catalog<'r> {
     /// The mods' props as `(model, element instance root)`, in declaration order.
     pub fn props(&self) -> &[(&'r str, &'r str)] {
         &self.props
+    }
+
+    /// The clip groups each prop of [`Self::props`] plays by itself: its `clip`, its `leave` and its `moves`.
+    pub fn prop_clips(&self) -> &[Vec<&'r str>] {
+        &self.prop_clips
     }
 
     /// The shaders the mods' screen effects run.

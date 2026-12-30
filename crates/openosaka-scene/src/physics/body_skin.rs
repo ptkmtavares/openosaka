@@ -537,6 +537,7 @@ mod tests {
             texture_file_indices: Default::default(),
             texture_name_indices: Default::default(),
             decorations: Vec::new(),
+            prop_clips: Vec::new(),
             source_asset_count: 1,
             worn_start: 1,
             speeches: Vec::new(),

@@ -226,6 +226,31 @@ fn a_declaration_nothing_consumes_is_refused() {
     }
 }
 
+/// What a prop says of its own clips has to make sense before one of them is read.
+#[test]
+fn a_prop_that_could_not_play_its_clips_is_refused() {
+    let prop = |clips: &str| {
+        format!(
+            r#"data:extend {{ {{ type = "prop", name = "fair:lamp", model = "LAMP", element = "lamp_root", {clips} }} }}"#
+        )
+    };
+    let fine = prop(r#"clip = "hang", loop_from = 30, leave = "go", moves = { "jump", "spin" }"#);
+    let ruleset = Ruleset::with_mods(&[mod_rules("fair", &[("rules", &fine)])]).expect("the rules load");
+    let lamp = &ruleset.tables().catalog.props[0];
+    assert_eq!(lamp.clips().collect::<Vec<_>>(), ["hang", "go", "jump", "spin"]);
+    assert_eq!((lamp.leave_place(), lamp.first_move()), (Some(1), 2));
+
+    for (clips, named) in [
+        ("loop_from = 30", "`loop_from` is a frame of `clip`"),
+        (r#"moves = { "jump", "jump" }"#, "`moves` names `jump` twice"),
+        (r#"clip = "hang", loop_from = -1"#, "loop_from"),
+        (r#"moves = "jump""#, "moves"),
+    ] {
+        let error = refusal(&[mod_rules("fair", &[("rules", &prop(clips))])]).to_string();
+        assert!(error.contains(named), "{clips}: {error}");
+    }
+}
+
 /// A reaction that could never run is refused with its mod: an unknown event, script, action or item.
 #[test]
 fn a_reaction_that_names_nothing_is_refused() {

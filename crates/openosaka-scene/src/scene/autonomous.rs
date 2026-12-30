@@ -26,6 +26,7 @@ mod lights;
 mod observe;
 mod pass;
 mod prepare;
+mod prop_clips;
 mod secondary;
 mod shown;
 pub(super) mod speech;
@@ -33,6 +34,7 @@ mod templates;
 use fan::Fan;
 pub use hit::Hit;
 pub use observe::{ClothShape, ClothView};
+pub use prop_clips::PropClip;
 use templates::{DrawKey, MatrixSpace, PrepareCache, TemplateInputs};
 
 /// Capacity hint for the appearance texture overrides (one per garment or body material).
@@ -225,6 +227,7 @@ pub struct AutonomousScene<'source> {
     speech: Option<speech::SpeechState>,
     /// The element of the mods' props by asset index; empty without props.
     prop_roots: Vec<Option<PoseNodeId>>,
+    prop_players: Vec<prop_clips::PropPlayer<'source>>,
     actor_root: PoseNodeId,
     osaka_root: PoseNodeId,
     /// OSAKA transform indices from koshi up through every animated ancestor, and the static node above them.

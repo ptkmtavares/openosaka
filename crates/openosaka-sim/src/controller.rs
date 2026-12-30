@@ -785,7 +785,7 @@ impl Controller {
             }
             // No registered action has an empty name. Keep the stock routine layout for ordinary commands: a cue is an
             // empty name followed by its text, a wardrobe change with `+` or `-` before the accessory, a prop change with
-            // `>` (show) or `<` (hide) before the element, a speech balloon with `!` before the speech, a gift with `*`
+            // `>` (show), `<` (hide) or `^` (play a clip) before the element, a speech balloon with `!` before the speech, a gift with `*`
             // before the item, a count with `#` before the counter, a camera shot with `@` before the shot, the room
             // light as `~`, a screen effect with `%` before its name.
             if let Some((key, wear)) = command.name.wardrobe() {
@@ -794,6 +794,9 @@ impl Controller {
             } else if let Some((element, shown)) = command.name.prop() {
                 out.text("")?;
                 out.text(&format!("{}{element}", if shown { '>' } else { '<' }))?;
+            } else if let Some(element) = command.name.played_prop() {
+                out.text("")?;
+                out.text(&format!("^{element}"))?;
             } else if let Some(speech) = command.name.speech() {
                 out.text("")?;
                 out.text(&format!("!{speech}"))?;
@@ -889,6 +892,7 @@ impl Controller {
                         Some((key, wear)) if !key.is_empty() => Name::wardrobe_change(key, wear),
                         None if cue.len() > 1 && cue.starts_with('>') => Name::prop_change(&cue[1..], true),
                         None if cue.len() > 1 && cue.starts_with('<') => Name::prop_change(&cue[1..], false),
+                        None if cue.len() > 1 && cue.starts_with('^') => Name::prop_play(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('!') => Name::say(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('@') => Name::shot(&cue[1..]),
                         None if cue.len() > 1 && cue.starts_with('*') => Name::give(&cue[1..]),

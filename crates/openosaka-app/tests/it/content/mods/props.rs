@@ -110,3 +110,89 @@ fn a_skinned_prop_bends_with_the_clips_of_its_own_project() {
     })
     .expect("the skinned prop plays");
 }
+
+const LANTERN_RULES: &str = r#"data:extend {
+  { type = "prop", name = "lamp:lantern", model = "LANTERN", element = "lantern_root",
+    clip = "lanternHang", loop_from = 30, leave = "lanternGo", moves = { "lanternJump" } },
+  { type = "script", name = "lamp:show", run = function(a) a.show("lamp:lantern") end },
+  { type = "script", name = "lamp:jump", run = function(a) a.play("lamp:lantern", "lanternJump") end },
+  { type = "script", name = "lamp:hide", run = function(a) a.hide("lamp:lantern") end },
+}
+"#;
+
+/// Where the lantern is drawn, `None` while it is hidden.
+fn lantern(session: &mut Session<'_>) -> Option<[f32; 3]> {
+    let frame = session.frame().expect("a frame");
+    let draw = frame.scene.draws.iter().find(|draw| draw.source_transform_name == "lantern")?;
+    Some([draw.world[12], draw.world[13], draw.world[14]])
+}
+
+/// A prop moves by itself while she does something else: it comes in, repeats, answers `a.play` without losing its
+/// place, and leaves before it is hidden.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_prop_plays_its_own_clips_while_she_does_something_else() {
+    let env = Env::new("living-prop");
+    let project = env.src("lamp");
+    for folder in ["models", "rules", "anims"] {
+        std::fs::create_dir_all(project.join(folder)).expect("a folder of the project");
+    }
+    let write = |file: &str, text: &str| std::fs::write(project.join(file), text).expect(file);
+    write("mod.toml", "api = 5\nid = \"lamp\"\nname = \"Lamp\"\nversion = \"1.0.0\"\n");
+    write("rules/lamp.luau", LANTERN_RULES);
+    write(
+        "models/LANTERN.shapes.toml",
+        "[material.lanternPaper]\ncolour = [1, 0.6, 0.2]\n\n[[node]]\nname = \"lantern\"\n  [[node.shape]]\n  kind = \"box\"\n  size = [10, 10, 10]\n  material = \"lanternPaper\"\n",
+    );
+    // It comes in over 30 frames, and the 30 after them repeat.
+    write("anims/lanternHang.json", r#"{ "period": 60, "nodes": { "lantern": { "tx": [[0, 0], [60, 60]] } } }"#);
+    write("anims/lanternJump.json", r#"{ "period": 40, "nodes": { "lantern": { "tx": 45, "ty": 80 } } }"#);
+    write("anims/lanternGo.json", r#"{ "period": 40, "nodes": { "lantern": { "tz": [[0, 0], [40, 40]] } } }"#);
+    env.add(&project).expect("the mod installs");
+
+    Session::with(&env.store(), &SessionConfig::new(1), |session| -> Result<_, SessionError> {
+        let run = |session: &mut Session<'_>, script: &str| {
+            let command = Command::ForceScript { script: script.into(), timing: Timing::Now };
+            session.command(command).expect("the script runs");
+        };
+        let near = |at: Option<[f32; 3]>, wanted: [f32; 3], when: &str| {
+            let at = at.unwrap_or_else(|| panic!("{when}: the lantern is hidden"));
+            assert!(at.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 0.01), "{when}: {at:?}, not {wanted:?}");
+        };
+        session.step(2)?;
+        assert_eq!(lantern(session), None);
+
+        run(session, "lamp:show");
+        while lantern(session).is_none() {
+            session.step(1)?;
+        }
+        let came_in = lantern(session).expect("it shows")[0];
+        assert!(came_in < 3.0, "it starts at the first frame: {came_in}");
+        session.step(20)?;
+        near(lantern(session), [came_in + 20.0, 0.0, 0.0], "coming in");
+        session.step(30)?;
+        near(lantern(session), [came_in + 50.0, 0.0, 0.0], "in the part that repeats");
+        session.step(30)?;
+        near(lantern(session), [came_in + 50.0, 0.0, 0.0], "a turn later");
+
+        run(session, "lamp:jump");
+        session.step(30)?;
+        near(lantern(session), [45.0, 80.0, 0.0], "at the frames of the move");
+        session.step(60)?;
+        near(lantern(session), [came_in + 50.0, 0.0, 0.0], "back where its own clip has got to");
+
+        run(session, "lamp:hide");
+        session.step(30)?;
+        let leaving = lantern(session).expect("it is on its way");
+        assert!(leaving[2] > 20.0, "it leaves: {leaving:?}");
+        session.step(30)?;
+        assert_eq!(lantern(session), None);
+
+        run(session, "lamp:show");
+        session.step(12)?;
+        let again = lantern(session).expect("it shows again");
+        assert!(again[0] < 14.0 && again[2] == 0.0, "it comes in from the start: {again:?}");
+        Ok(())
+    })
+    .expect("the lantern plays");
+}

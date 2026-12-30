@@ -72,6 +72,13 @@ pub enum CallbackEvent {
         /// Whether it shows.
         shown: bool,
     },
+    /// A script's `a.play`. Not in the original.
+    PropPlay {
+        /// The scene element of the prop.
+        element: Arc<str>,
+        /// The clip's place among those of the prop.
+        clip: usize,
+    },
     /// A script's `a.say`. Not in the original.
     Speech {
         /// The speech's name.
@@ -149,6 +156,8 @@ impl CallbackEvent {
             Self::Wardrobe { key: Arc::clone(key), wear }
         } else if let Some((element, shown)) = name.prop() {
             Self::Prop { element: Arc::clone(element), shown }
+        } else if let Some(element) = name.played_prop() {
+            Self::PropPlay { element: Arc::clone(element), clip: number() as usize }
         } else if let Some(speech) = name.speech() {
             Self::Speech { speech: Arc::clone(speech), ms: number() }
         } else if let Some(shot) = name.camera_shot() {

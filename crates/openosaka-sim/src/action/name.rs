@@ -18,6 +18,8 @@ enum Repr {
     Wardrobe(Arc<str>, bool),
     /// The element of a prop to show (`true`) or hide.
     Prop(Arc<str>, bool),
+    /// The element of a prop that plays the one of its clips the command's one parameter counts to.
+    PropPlay(Arc<str>),
     /// The speech whose balloon shows for the command's one parameter, in milliseconds.
     Speech(Arc<str>),
     /// A camera shot to show for the command's one parameter, in milliseconds.
@@ -78,6 +80,19 @@ impl Name {
     pub(crate) fn prop(&self) -> Option<(&Arc<str>, bool)> {
         match &self.0 {
             Repr::Prop(element, shown) => Some((element, *shown)),
+            _ => None,
+        }
+    }
+
+    /// Has the prop that hangs under `element` play the one of its clips the command's parameter counts to.
+    pub(crate) fn prop_play(element: impl Into<Arc<str>>) -> Self {
+        Self(Repr::PropPlay(element.into()))
+    }
+
+    /// The prop's element, when the name has one play a clip.
+    pub(crate) fn played_prop(&self) -> Option<&Arc<str>> {
+        match &self.0 {
+            Repr::PropPlay(element) => Some(element),
             _ => None,
         }
     }
@@ -170,6 +185,7 @@ impl Name {
             Repr::AudioEvent(_)
                 | Repr::Wardrobe(..)
                 | Repr::Prop(..)
+                | Repr::PropPlay(_)
                 | Repr::Speech(_)
                 | Repr::Shot(_)
                 | Repr::Gift(_)
@@ -194,6 +210,7 @@ impl Name {
             Repr::Shot(_) => 9,
             Repr::RoomLight => 10,
             Repr::Screen(_) => 11,
+            Repr::PropPlay(_) => 12,
         }
     }
 
@@ -205,6 +222,7 @@ impl Name {
             | Repr::AudioEvent(text)
             | Repr::Wardrobe(text, _)
             | Repr::Prop(text, _)
+            | Repr::PropPlay(text)
             | Repr::Speech(text)
             | Repr::Shot(text)
             | Repr::Gift(text)

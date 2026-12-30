@@ -101,7 +101,17 @@ pub const ACTOR: &[Member] = &[
     ),
     member("unwear", "(accessory: string) -> ()", "Queues taking off the accessory and the pieces of its `set`."),
     member("show", "(prop: string) -> ()", "Queues showing the `prop`, in command order."),
-    member("hide", "(prop: string) -> ()", "Queues hiding the `prop`, in command order."),
+    member(
+        "hide",
+        "(prop: string) -> ()",
+        "Queues hiding the `prop`, in command order. One with a `leave` plays it first.",
+    ),
+    member(
+        "play",
+        "(prop: string, clip: string) -> ()",
+        "Queues having the `prop` play once `clip`, one of its `moves`, in command order. Its own `clip` goes on \
+         afterwards. Nothing happens to one that is hidden or leaving.",
+    ),
     member(
         "shot",
         "(shot: string, ms: number) -> ()",

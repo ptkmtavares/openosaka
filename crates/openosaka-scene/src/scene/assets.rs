@@ -100,6 +100,8 @@ pub struct SceneAssets {
     pub(crate) texture_file_indices: HashMap<String, usize>,
     pub(crate) texture_name_indices: HashMap<String, usize>,
     pub(crate) decorations: Vec<DecorationAsset>,
+    /// The clips of each prop of the catalog, in the order of its `clips`; empty for a set of models without them.
+    pub(crate) prop_clips: Vec<Vec<ClipGroup>>,
     pub(crate) source_asset_count: usize,
     /// The first of the models of bound accessories, which are appended after the decorations.
     pub(crate) worn_start: usize,
@@ -353,6 +355,17 @@ impl SceneAssets {
         };
         let mut result = Self::build(catalog, models, &mut fetch, texture_files, names.len())?;
         result.decorations = decorations;
+        result.prop_clips = catalog
+            .props()
+            .iter()
+            .zip(catalog.prop_clips())
+            .map(|(&(model, _), clips)| {
+                let loaded = if names.contains(&model) { clips.as_slice() } else { &[] };
+                let load =
+                    |&group: &&str| store.load_anim(group).map_err(|source| SceneError::content("clip", group, source));
+                loaded.iter().map(load).collect()
+            })
+            .collect::<Result<_, SceneError>>()?;
         result.effects = effects_of(store, catalog, &result.assets);
         result.worn_start = worn_start;
         Ok(result)
@@ -549,6 +562,7 @@ impl SceneAssets {
             texture_file_indices,
             texture_name_indices,
             decorations: Vec::new(),
+            prop_clips: Vec::new(),
             source_asset_count,
             actor_asset: osaka_asset,
             effects: Vec::new(),
@@ -704,6 +718,7 @@ mod tests {
             texture_file_indices: Default::default(),
             texture_name_indices: Default::default(),
             decorations: Vec::new(),
+            prop_clips: Vec::new(),
             source_asset_count: 1,
             worn_start: 1,
             speeches: Vec::new(),

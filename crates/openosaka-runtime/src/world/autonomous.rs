@@ -9,7 +9,7 @@ use openosaka_scene::camera::CameraInput;
 use openosaka_scene::overlay::ending::{EndingOverlay, SmokePuff};
 use openosaka_scene::overlay::shop::{ShopOverlay, candidate_display, shop_card};
 use openosaka_scene::scene::{
-    AuthoritativePose, AutonomousScene, Hit, PoseWrite, PreparedScene, Reprojection, SceneSetup, UiLayout,
+    AuthoritativePose, AutonomousScene, Hit, PoseWrite, PreparedScene, PropClip, Reprojection, SceneSetup, UiLayout,
 };
 use openosaka_sim::{
     AudioEvent, Tables,
@@ -809,6 +809,13 @@ impl<'s> Autonomous<'s> {
                     )?;
                 }
             }
+            self.scene.play_prop_clips(self.sim.prop_clips().map(|now| PropClip {
+                prop: now.prop,
+                clip: now.clip,
+                frame: now.frame,
+                shown_for: now.shown_for,
+                clip_for: now.clip_for,
+            }))?;
             let tick = self.sim.updates().saturating_sub(1);
             self.scene.sample_mod_animations(self.seed, tick)?;
             if let Some(events) = &mut self.sound_events {

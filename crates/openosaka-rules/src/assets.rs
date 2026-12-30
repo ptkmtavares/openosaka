@@ -473,7 +473,23 @@ impl Ruleset {
                     prop.element
                 ));
             }
-            for (node, _) in assets.transform_parents(&prop.model) {
+            let nodes = assets.transform_parents(&prop.model);
+            for clip in prop.clips().filter_map(|group| assets.animation(group)) {
+                let own = |target: &str| nodes.iter().any(|(node, _)| node == target);
+                if let Some(track) = clip.tracks.iter().find(|track| !own(&track.target)) {
+                    reject(format!(
+                        "the clip `{}` moves `{}`, which is no node of the model `{}`: a prop plays clips of its own nodes",
+                        clip.name, track.target, prop.model
+                    ));
+                }
+                if let Some(from) = prop.loop_from
+                    && prop.clip.as_ref() == Some(&clip.name)
+                    && from as f32 >= clip.period
+                {
+                    reject(format!("`loop_from` is {from}, and its clip has {} frames", clip.period));
+                }
+            }
+            for (node, _) in nodes {
                 let shared = others
                     .iter()
                     .find(|(model, names)| !model.eq_ignore_ascii_case(&prop.model) && names.contains(&node));
@@ -678,6 +694,7 @@ impl Ruleset {
             "prop" => {
                 if let Some(prop) = tables.catalog.props.iter().find(|prop| prop.name == name) {
                     references.push(("model", Reference::Model(&prop.model)));
+                    references.extend(prop.clips().map(|group| ("clip", Reference::ClipGroup(group))));
                 }
             }
             "item_handle" => {
@@ -789,6 +806,9 @@ impl Ruleset {
         }
         for prop in &catalog.props {
             push("models", &prop.model);
+            for clip in prop.clips() {
+                push("anims", clip);
+            }
         }
         let loops = self.loop_sounds.iter().map(|(_, sound)| sound);
         for sound in tables.audio_events.iter().map(|event| &event.sound).chain(loops) {
@@ -958,14 +978,35 @@ mod tests {
                 "OSAKA" => vec![node("osakaHandlingR", None)],
                 "MILK" => vec![node("milkInit", None), node("milkHandling", Some("milkInit"))],
                 "TWIN" => vec![node("milkHandling", None)],
+                "LAMP" => vec![node("lamp", None)],
                 _ => Vec::new(),
             }
         }
         fn has_clip_group(&self, group: &str) -> bool {
             self.groups.contains(&group)
         }
-        /// `faceClip` shows the face of slot 13; no other clip is read.
+        /// `faceClip` shows the face of slot 13, and `lampClip` and `handClip` move a node for 60 frames; no other clip
+        /// is read.
         fn animation(&self, group: &str) -> Option<ClipGroup> {
+            let moved = match group {
+                "lampClip" => Some("lamp"),
+                "handClip" => Some("osakaHandlingR"),
+                _ => None,
+            };
+            if let Some(target) = moved {
+                return Some(ClipGroup {
+                    name: group.to_owned(),
+                    period: 60.0,
+                    tracks: vec![ScalarTrack {
+                        target: target.to_owned(),
+                        target_kind: TargetKind::Node,
+                        target_type: 0,
+                        component: 0,
+                        curve_name: String::new(),
+                        segments: vec![CurveSegment { duration: 60.0, delta: 0.0, base: 1.0 }],
+                    }],
+                });
+            }
             (group == "faceClip").then(|| ClipGroup {
                 name: group.to_owned(),
                 period: 1.0,
@@ -1107,6 +1148,33 @@ mod tests {
         let ruleset =
             Ruleset::with_mods(&[mod_with("night", condition), mod_with("day", removal)]).expect("the rules load");
         assert!(ruleset.missing_assets(&assets).is_empty());
+    }
+
+    /// The clips a prop plays by itself move its own nodes, and it goes back to a frame they have.
+    #[test]
+    fn the_clips_of_a_prop_move_the_prop() {
+        let missing = |clips: &str| {
+            let source = format!(
+                r#"data:extend {{ {{ type = "prop", name = "fair:lamp", model = "LAMP", element = "lamp_root", {clips} }} }}"#
+            );
+            let ruleset = Ruleset::with_mods(&[mod_with("fair", &source)]).expect("the rules load");
+            let assets = Listed {
+                nodes: &["osakaHandlingR"],
+                textures: &[],
+                models: &["LAMP"],
+                groups: &["lampClip", "handClip"],
+            };
+            ruleset.missing_assets(&assets).into_iter().map(|missing| missing.what).collect::<Vec<_>>()
+        };
+        assert_eq!(missing(r#"clip = "lampClip", loop_from = 59, moves = { "lampClip" }"#), Vec::<String>::new());
+        for (clips, named) in [
+            (r#"clip = "lampClip", loop_from = 60"#, "`loop_from` is 60"),
+            (r#"leave = "handClip""#, "moves `osakaHandlingR`"),
+            (r#"moves = { "nowhere" }"#, "nowhere"),
+        ] {
+            let found = missing(clips);
+            assert!(found.len() == 1 && found[0].contains(named), "{clips}: {found:?}");
+        }
     }
 
     /// Clips and wrappers find a prop's nodes and its element by name among every model of the scene.

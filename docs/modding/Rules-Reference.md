@@ -302,12 +302,16 @@ The model of a room item and the scene element it hangs under: `name` is the ite
 
 ### `prop`
 
-A thing of a mod's own in the room that nobody owns, hidden until it is shown: `a.show` and `a.hide` show and hide it from a script, and a clip does with a render-gate track on its `element`. A shown prop is drawn wherever its nodes are, so a `wrapper` action can put one of them in her hand. It stays shown until something hides it. The model is rigid or skinned to joints of its own, joins the models the scene loads and belongs to this prop alone, and no other model may have a node with the name of one of its nodes.
+A thing of a mod's own in the room that nobody owns, hidden until it is shown: `a.show` and `a.hide` show and hide it from a script, and a clip does with a render-gate track on its `element`. A shown prop is drawn wherever its nodes are, so a `wrapper` action can put one of them in her hand. It stays shown until something hides it. With `clip` it moves by itself, whatever she does. The model is rigid or skinned to joints of its own, joins the models the scene loads and belongs to this prop alone, and no other model may have a node with the name of one of its nodes.
 
 | Field | Holds | Required | Meaning |
 |---|---|---|---|
 | `model` | name of a model | yes | The model of the prop. |
 | `element` | string | yes | The scene element the model's root hangs under, such as `pick_root`: a name no node of a model and no other element has. |
+| `clip` | name of a clip group | no | The clip of its own nodes that it plays from the moment it shows, one frame an update. |
+| `loop_from` | whole number | no | The frame `clip` goes back to after its last, so the frames before it play once. Without it the last frame holds. |
+| `leave` | name of a clip group | no | The clip it plays when `a.hide` hides it. It is gone when that ends. |
+| `moves` | list of strings | no | Other clips of its own nodes, which `a.play` has it play once. |
 
 ### `speech`
 
@@ -496,7 +500,8 @@ Only `a` has these, which queue commands and draw.
 | `wear` | `(accessory: string) -> ()` | Queues putting on the accessory, with the pieces of its `set`, in command order; she takes off the others of its bucket. Nothing happens to one she does not own. |
 | `unwear` | `(accessory: string) -> ()` | Queues taking off the accessory and the pieces of its `set`. |
 | `show` | `(prop: string) -> ()` | Queues showing the `prop`, in command order. |
-| `hide` | `(prop: string) -> ()` | Queues hiding the `prop`, in command order. |
+| `hide` | `(prop: string) -> ()` | Queues hiding the `prop`, in command order. One with a `leave` plays it first. |
+| `play` | `(prop: string, clip: string) -> ()` | Queues having the `prop` play once `clip`, one of its `moves`, in command order. Its own `clip` goes on afterwards. Nothing happens to one that is hidden or leaving. |
 | `shot` | `(shot: string, ms: number) -> ()` | Queues framing the camera as the `camera_shot` says for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing, and the player's own camera wins over it. |
 | `say` | `(speech: string, ms: number) -> ()` | Queues showing the balloon of the `speech` over her head for `ms` milliseconds of the game, up to 60000, in command order. It replaces the one showing. |
 | `roomlight` | `(r: number, g: number, b: number, ms: number) -> ()` | Queues multiplying the room's own light by `r`, `g` and `b`, each 0 to 4, for `ms` milliseconds of the game, up to 60000, in command order. It eases in and out over half a second and then ends by itself, and it replaces the one holding. The lights of mods, the TV shop, the speech balloon and the menu keep theirs. `a.emit("roomlight", r, g, b, ms)` queues the same. |
