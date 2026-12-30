@@ -113,7 +113,8 @@ A script she runs after an event, as soon as no command waits behind the action 
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
 | `node` | name of a scene node | no | For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor. |
 | `script` | the name of a `script` | yes | The script to run. |
-| `when` | `(f: Facts) -> boolean` | no | Read when she is about to queue the script: a false answer drops the reaction. |
+| `at_once` | boolean | no | Run the script beside what she is doing, instead of after it. |
+| `when` | `(f: Facts) -> boolean` | no | Read when the script is about to run: a false answer drops the reaction. |
 
 ### `obstacle`
 
@@ -440,7 +441,6 @@ A sound played by a script or by a supported event.
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
 | `node` | name of a scene node | no | For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor. |
-| `when` | `(f: Facts) -> boolean` | no | For an event: read as it happens. A false answer plays nothing. |
 
 ## Facts and actor
 

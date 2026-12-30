@@ -1,6 +1,5 @@
-//! The conditions read outside her choices: what the rules show, loop and blow now (`decor_visibility`, `ambience`,
-//! `wind`), and whether a sound plays on its event (`audio_event`). A condition draws nothing from the game, so it cannot
-//! change what the actor does.
+//! The conditions of the room's decorations (`decor_visibility`): which ones the rules show now. A condition draws
+//! nothing from the game, so it cannot change what the actor does.
 
 use super::{Simulation, SimulationError, World};
 use crate::choice::holds;
@@ -47,7 +46,11 @@ impl Simulation<'_> {
         if self.decor.shown.is_empty() && self.decor.playing.is_empty() && self.decor.blowing.is_empty() {
             return Ok(());
         }
-        let hour = self.count_hour();
+        let hour = hour_of_day(self.clock.seconds);
+        if hour != self.decor.hour {
+            self.decor.hour = hour;
+            self.decor.hours += 1;
+        }
         let items = &self.items;
         let active = |key: &str| items.active(key);
         let worn = |key: &str| items.is_worn(key);
@@ -73,39 +76,6 @@ impl Simulation<'_> {
             Ok(())
         })
         .map_err(SimulationError::Condition)
-    }
-
-    /// Whether the `audio_event` of this name plays on an event that happens now.
-    ///
-    /// # Errors
-    /// Its condition failed or answered something else than a boolean.
-    pub fn sound_plays(&mut self, name: &str) -> Result<bool, SimulationError> {
-        if self.rules.sound_condition(name).is_none() {
-            return Ok(true);
-        }
-        let hour = self.count_hour();
-        let items = &self.items;
-        let active = |key: &str| items.active(key);
-        let worn = |key: &str| items.is_worn(key);
-        let world = world_of!(self, active, worn);
-        let facts = self.brain.facts(&world, hour, false);
-        let rules = &self.rules;
-        with_condition_facts(rules, &facts, self.decor.seed, self.decor.hours, |call| {
-            rules
-                .sound_condition(name)
-                .map_or(Ok(true), |when| holds(rules, "a sound's `when`", when, call.next_table()))
-        })
-        .map_err(SimulationError::Condition)
-    }
-
-    /// The hour of day now, counting its changes.
-    fn count_hour(&mut self) -> i32 {
-        let hour = hour_of_day(self.clock.seconds);
-        if hour != self.decor.hour {
-            self.decor.hour = hour;
-            self.decor.hours += 1;
-        }
-        hour
     }
 
     /// Each wind of the mods with whether it blows now, in declaration order.

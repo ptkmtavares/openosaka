@@ -91,7 +91,7 @@ pub(super) fn declare_audio_event(
         only_fields(prototype, &["type", "name", "sound", "trigger"], what)?;
         None
     } else {
-        let Some(selector) = event::read(prototype, &trigger, &["sound", "when"], what)? else {
+        let Some(selector) = event::read(prototype, &trigger, &["sound"], what)? else {
             return Err(ScriptError::invalid(format!("{what}: unknown audio event trigger `{trigger}`")));
         };
         Some(selector)

@@ -27,6 +27,7 @@ mod fidelity;
 mod mod_actions;
 mod persistence;
 mod predicate;
+mod reactions;
 mod root;
 mod rules;
 mod setter;

@@ -811,14 +811,12 @@ impl<'s> Autonomous<'s> {
             let tick = self.sim.updates().saturating_sub(1);
             self.scene.sample_mod_animations(self.seed, tick)?;
             if let Some(events) = &mut self.sound_events {
-                events
-                    .dispatch(
-                        &mut self.sim,
-                        tick,
-                        #[cfg(feature = "audio")]
-                        self.audio.engine.as_ref(),
-                    )
-                    .inspect_err(|error| blame(self.culprit, error))?;
+                events.dispatch(
+                    &mut self.sim,
+                    tick,
+                    #[cfg(feature = "audio")]
+                    self.audio.engine.as_ref(),
+                );
             }
             self.sim.clear_pose_written();
         }

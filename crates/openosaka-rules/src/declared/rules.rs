@@ -1,14 +1,13 @@
 //! The rules of a world as loaded: the declarations and the VM that holds the functions they carry.
 
 use super::{
-    AmbienceDef, ChoiceDef, Declared, DecorCondition, EventDef, ReactionDef, ReplaceDef, ScriptDef, WindDef,
-    rule_function, script,
+    AmbienceDef, ChoiceDef, Declared, DecorCondition, EventDef, ReactionDef, ReplaceDef, ScriptDef, WindDef, script,
 };
 use crate::layer::{Layer, Layers};
 use crate::read;
 use crate::ruleset::{BUILTIN_FILES, FUNCTION_FILES};
 use crate::stage::{DataStage, Operation, SourceFile, Touch};
-use crate::vm::{RuleFunction, ScriptError, Vm};
+use crate::vm::{ScriptError, Vm};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -75,8 +74,6 @@ pub struct Rules {
     /// The events of each action that has some, with their frames, by the action's name.
     action_events: HashMap<String, Vec<(u32, EventDef)>>,
     manual_audio_events: HashSet<String>,
-    /// The `when` of each `audio_event` that has one, by the event's name.
-    sound_conditions: HashMap<String, RuleFunction>,
     supplier_guard: f64,
 }
 
@@ -111,7 +108,6 @@ impl Rules {
         let mut actions = HashMap::new();
         let mut action_events = HashMap::new();
         let mut manual_audio_events = HashSet::new();
-        let mut sound_conditions = HashMap::new();
         let mut items = HashSet::new();
         let mut removed_scripts = HashSet::new();
         let mut accessories = HashSet::new();
@@ -157,16 +153,11 @@ impl Rules {
                         action_events.insert(prototype.name.clone(), events);
                     }
                 }
-                "audio_event" => {
+                "audio_event"
                     if prototype.name.contains(':')
-                        && read::text(&prototype.table, "trigger", &prototype.name)?.as_deref() == Some("manual")
-                    {
-                        manual_audio_events.insert(prototype.name.clone());
-                    }
-                    if let Some(when) = rule_function(prototype, "when", &format!("audio_event `{}`", prototype.name))?
-                    {
-                        sound_conditions.insert(prototype.name.clone(), when);
-                    }
+                        && read::text(&prototype.table, "trigger", &prototype.name)?.as_deref() == Some("manual") =>
+                {
+                    manual_audio_events.insert(prototype.name.clone());
                 }
                 _ => {}
             }
@@ -206,7 +197,6 @@ impl Rules {
             actions,
             action_events,
             manual_audio_events,
-            sound_conditions,
         })
     }
 
@@ -336,12 +326,6 @@ impl Rules {
     /// Whether the named presentation event accepts an explicit script emission.
     pub fn has_manual_audio_event(&self, name: &str) -> bool {
         self.manual_audio_events.contains(name)
-    }
-
-    /// The condition under which the `audio_event` of this name plays when its event happens, or `None` when it always
-    /// does.
-    pub fn sound_condition(&self, name: &str) -> Option<&RuleFunction> {
-        self.sound_conditions.get(name)
     }
 
     /// The conditions of room decorations, in declaration order.

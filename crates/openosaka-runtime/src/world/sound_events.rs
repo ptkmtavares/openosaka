@@ -4,7 +4,7 @@ use openosaka_sim::{
     Tables,
     controller::ActionWitness,
     events::{Trigger, Watcher},
-    simulation::{Simulation, SimulationError},
+    simulation::Simulation,
 };
 
 /// One mod sound bound to one event.
@@ -67,15 +67,12 @@ impl SoundEvents {
 
     /// Fires the bindings whose event this update made happen and plays their sounds on `audio`: action starts and
     /// emitted sounds in command order, then by kind of event. `tick` is the update just simulated.
-    ///
-    /// # Errors
-    /// The condition of a sound failed.
     pub(super) fn dispatch(
         &mut self,
         sim: &mut Simulation<'_>,
         tick: u64,
         #[cfg(feature = "audio")] audio: Option<&openosaka_audio::Audio>,
-    ) -> Result<(), SimulationError> {
+    ) {
         self.pending.clear();
         for witness in sim.take_action_witnesses() {
             match witness {
@@ -94,9 +91,6 @@ impl SoundEvents {
         self.watcher.sort(&mut self.pending);
         for &index in &self.pending {
             let binding = &self.bindings[index];
-            if !sim.sound_plays(&binding.id)? {
-                continue;
-            }
             #[cfg(feature = "audio")]
             if let Some(audio) = audio {
                 audio.play_mod_effect(&binding.member);
@@ -105,6 +99,5 @@ impl SoundEvents {
                 recorded.push((binding.id.clone(), binding.member.clone()));
             }
         }
-        Ok(())
     }
 }

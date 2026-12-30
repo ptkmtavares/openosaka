@@ -224,12 +224,21 @@ its script is queued to run after it, ahead of the next pick she would make. A s
 visit to the shop, finishes first. While a reaction waits, and while its script is queued, further events of the same
 reaction are ignored. Reactions that wait together run one after the other, in the order their events happened.
 
-`when` is optional and is read when the script is about to be queued, with the facts `f` as a record's `when` has them. A
+With `at_once = true` the script runs in the update after the event, beside what she is doing: a sound, a face, a balloon, a
+light, a camera shot, a prop, an accessory, a gift and a counter take effect then, and an action it queues waits its turn. It
+is what a click on an object needs to be answered at any moment. She did not pick such a script, so `latest_is` and
+`repetition` do not see it.
+
+```lua
+{ type = "reaction", name = "my-mod:page", trigger = "poke", node = "bookRoot", script = "my-mod:open", at_once = true },
+```
+
+`when` is optional and is read when the script is about to run, with the facts `f` as a record's `when` has them. A
 false answer drops the reaction until its event happens again. A reaction can run while she sleeps, so guard a script
 that gets her up with `not f.sleeping`.
 
 `poke` happens when the player clicks her without dragging: a drag turns the camera, and a click on the open TV screen
-buys the offer instead. She answers when she is free, so a click during a long action is answered after it.
+buys the offer instead. Without `at_once` she answers when she is free, so a click during a long action is answered after it.
 
 ```lua
 data:extend {

@@ -14,7 +14,7 @@ use crate::supplier::{
     ChiyoMimiPredicates, History, Needs, RegistryCandidate, first_supplier, hour_of_day, second_supplier,
 };
 use crate::world::minute_of_hour;
-use openosaka_rules::declared::{FALLBACK, Rules, Selection};
+use openosaka_rules::declared::{FALLBACK, ReactionDef, Rules, Selection};
 
 /// Actor `+80`: the Osaka constructor passes `[4e59a0]` = 600.0f (`0042da1f`) to `00410e20`.
 const SUPPLIER_INTERVAL_SECONDS: f32 = 600.0;
@@ -206,14 +206,8 @@ impl Brain {
         while !self.pending.is_empty() {
             let index = self.pending.remove(0);
             let Some(reaction) = rules.reactions().get(index) else { continue };
-            if let Some(when) = &reaction.when {
-                let facts = self.facts(world, hour_of_day(world.seconds), false);
-                let held =
-                    with_facts(rules, &facts, rng, |call| holds(rules, "a reaction's `when`", when, call.table()))
-                        .map_err(ExpansionError::Script)?;
-                if !held {
-                    continue;
-                }
+            if !self.reaction_holds(reaction, world, rng)? {
+                continue;
             }
             if self.select(&reaction.script, world, controller, objects, rng, Origin::Game { offline: false })? {
                 self.reacting = Some(index);
@@ -221,6 +215,19 @@ impl Brain {
             }
         }
         Ok(false)
+    }
+
+    /// Whether the `when` of `reaction` holds now.
+    pub(super) fn reaction_holds(
+        &self,
+        reaction: &ReactionDef,
+        world: &World<'_>,
+        rng: &mut Rng,
+    ) -> Result<bool, ExpansionError> {
+        let Some(when) = &reaction.when else { return Ok(true) };
+        let (rules, facts) = (world.rules, self.facts(world, hour_of_day(world.seconds), false));
+        with_facts(rules, &facts, rng, |call| holds(rules, "a reaction's `when`", when, call.table()))
+            .map_err(ExpansionError::Script)
     }
 
     /// The event of the reaction at `index` happened: it waits for the queue to drain, once however often its event

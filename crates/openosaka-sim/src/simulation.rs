@@ -45,6 +45,7 @@ macro_rules! world_of {
 }
 
 mod accessories;
+mod beside;
 mod brain;
 pub use brain::{Brain, World};
 mod debug;
@@ -568,6 +569,9 @@ impl<'a> Simulation<'a> {
         // waits for the first to close. No script of the game asks for one while the other is up; a mod's can.
         let ending_requested = !self.shop.is_open() && std::mem::take(&mut self.brain.ending_started);
 
+        if !self.scripted_only && !offline {
+            self.run_reactions_at_once()?;
+        }
         let items = &self.items;
         let active = |key: &str| items.active(key);
         let worn = |key: &str| items.is_worn(key);

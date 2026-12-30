@@ -212,12 +212,8 @@ pub(crate) const KINDS: &[Kind] = &[
                 "For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor.",
             ),
             field("script", Shape::Name("script"), true, "The script to run."),
-            field(
-                "when",
-                CONDITION,
-                false,
-                "Read when she is about to queue the script: a false answer drops the reaction.",
-            ),
+            field("at_once", Shape::Boolean, false, "Run the script beside what she is doing, instead of after it."),
+            field("when", CONDITION, false, "Read when the script is about to run: a false answer drops the reaction."),
         ],
     },
     Kind {
@@ -900,7 +896,6 @@ pub(crate) const KINDS: &[Kind] = &[
                 false,
                 "For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor.",
             ),
-            field("when", CONDITION, false, "For an event: read as it happens. A false answer plays nothing."),
         ],
     },
     closed("alternative"),

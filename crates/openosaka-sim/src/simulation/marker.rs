@@ -1,15 +1,12 @@
 //! What happens at frames of the clips she plays: the `marker_script` rules, which follow a clip whatever action plays it,
 //! and the `events` of an action, resolved against the action objects of this world.
-use super::brain::decision;
-use super::{Simulation, SimulationError, World};
+use super::{Simulation, SimulationError};
 use crate::action::{Command, Name};
-use crate::callbacks::{CallbackEvent, CounterChange};
 use crate::controller::{ActionWitness, Objects};
 use crate::layer::Layers;
 use crate::predicate::{Circle, command_predicate};
 use crate::tables::Tables;
 use openosaka_rules::declared::{EventDef, Rules};
-use openosaka_rules::tokens;
 use std::sync::Arc;
 
 struct Marker<S> {
@@ -155,64 +152,18 @@ impl Simulation<'_> {
         if let Some((index, from, to)) = frame
             && let Some(mut markers) = self.marker_scripts.take()
         {
-            let items = &self.items;
-            let world = World {
-                seconds: self.clock.seconds,
-                date: self.date,
-                context_flag: self.context_flag,
-                active: &|key| items.active(key),
-                candidate_registry: &items.candidates,
-                chiyo_mimi: items.chiyo_mimi(),
-                worn: &|key| items.is_worn(key),
-                clothing: self.clothing,
-                action_origins: &self.origins,
-                layers: self.layers,
-                rules: &self.rules,
-            };
             let mut commands = std::mem::take(&mut markers.commands);
-            let mut counted = false;
-            markers.crossed(index, from, to, |event| {
-                let script = match event {
-                    EventDef::Script(script) => script,
-                    EventDef::Sound(name) => {
-                        if !offline && let Some(events) = &mut self.action_witnesses {
-                            events.push(ActionWitness::Sound { name: Name::audio_event(Arc::clone(name)) });
-                        }
-                        return Ok(());
+            markers.crossed(index, from, to, |event| match event {
+                EventDef::Script(script) => self.play_beside(script, &mut commands, offline),
+                EventDef::Sound(name) => {
+                    if !offline && let Some(events) = &mut self.action_witnesses {
+                        events.push(ActionWitness::Sound { name: Name::audio_event(Arc::clone(name)) });
                     }
-                };
-                commands.clear();
-                let actor = decision(&self.brain, &world, offline);
-                crate::script::ActionCall { rules: &self.rules, actor: &actor }.run(
-                    script,
-                    &mut self.rng,
-                    &mut commands,
-                )?;
-                for command in &commands {
-                    if let Some(key) = command.name.counter() {
-                        // At once, for the next event of this update to read.
-                        if !offline {
-                            counted |= self.brain.counters.change(key, CounterChange::of(command), self.date);
-                        }
-                    } else if let Some(event) = CallbackEvent::of_cue(command) {
-                        self.actor.callbacks.push(event);
-                    } else if command.name.is_audio_event() {
-                        if !offline && let Some(events) = &mut self.action_witnesses {
-                            events.push(ActionWitness::Sound { name: command.name.clone() });
-                        }
-                    } else if command.name == tokens::FACE {
-                        self.actor.show_face(command.params)?;
-                    } else {
-                        self.controller.push(command, &self.objects);
-                    }
+                    Ok(())
                 }
-                Ok::<(), SimulationError>(())
             })?;
             markers.commands = commands;
             self.marker_scripts = Some(markers);
-            if counted {
-                self.request_save();
-            }
         }
         Ok(())
     }
