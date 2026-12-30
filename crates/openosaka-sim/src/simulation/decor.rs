@@ -5,7 +5,7 @@ use super::{Simulation, SimulationError, World};
 use crate::choice::holds;
 use crate::script::with_condition_facts;
 use crate::supplier::hour_of_day;
-use openosaka_rules::declared::{Rules, WindDef};
+use openosaka_rules::declared::{AmbienceDef, Rules, WindDef};
 
 /// What the conditions answered last.
 pub(super) struct Decor {
@@ -83,10 +83,9 @@ impl Simulation<'_> {
         self.rules.winds().iter().zip(self.decor.blowing.iter().copied())
     }
 
-    /// Each loop of the mods as `(name, sound, whether it plays)`, in declaration order.
-    pub fn ambiences(&self) -> impl Iterator<Item = (&str, &str, bool)> {
-        let declared = self.rules.ambiences().iter().zip(&self.decor.playing);
-        declared.map(|(ambience, &playing)| (ambience.name.as_str(), ambience.sound.as_str(), playing))
+    /// Each loop of the mods with whether it plays now, in declaration order.
+    pub fn ambiences(&self) -> impl Iterator<Item = (&AmbienceDef, bool)> {
+        self.rules.ambiences().iter().zip(self.decor.playing.iter().copied())
     }
 
     /// Whether the decoration `<mod>:<slug>` is shown: what its condition answered last, or `true` when it has none.

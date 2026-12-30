@@ -107,6 +107,8 @@ data:extend {
   long as any sound. The build refuses a name that no sound has exactly, and the ending music.
 - The condition is read after every update, like a decoration's (see [Rules](Rules.md)): it draws nothing from the game,
   and `f.option` lets the player turn the sound off.
+- `fade` is how many milliseconds it takes to rise from nothing and to sink back (`fade = 1500`), so that rain does not
+  start and stop on a cut. A condition that turns true again while the loop sinks makes it rise from where it is.
 - The loop mixes with every other sound, holds still while the game is paused and follows the volume. `world_state`
   lists the loops that play under `ambiences`.
 

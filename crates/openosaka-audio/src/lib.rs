@@ -15,6 +15,7 @@
 //! stereo PCM (24 MiB), so it is not loaded with the cues: [`Audio::load_music`] decodes it on its own thread when
 //! the ending starts, [`Audio::play_music`] takes the result and [`Audio::unload_music`] frees it.
 mod content;
+mod fade;
 mod menu;
 mod output;
 mod pcm;
@@ -30,10 +31,12 @@ pub use content::{MusicSource, load_content_members};
 use openosaka_content::{ContentError, MUSIC_MEMBER, Member, cue_member};
 pub use output::{PULLED_CHANNELS, PULLED_RATE};
 
+use fade::Fading;
 use output::{Live, Output, State};
 pub(crate) use pcm::{I16_FULL_SCALE, Pcm16, require_cues, validate_member};
 use pcm::{Looping, prepare, prepare_all};
 use rodio::{Player, Source};
+use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use voice::{Track, Voice, VoiceRole};
@@ -532,19 +535,33 @@ impl Audio {
 
     /// Keeps the member `name` playing over and over under `slot` while `on`, and stops it otherwise. A frontend says
     /// so after every update: a loop that a mute, a `stop_all` or a reopened device dropped starts again, and an unknown
-    /// member plays nothing. A muted engine starts none; a paused one holds it with the other voices.
-    pub fn set_loop(&self, slot: usize, name: &str, on: bool) {
+    /// member plays nothing. A muted engine starts none; a paused one holds it with the other voices. It takes `fade`
+    /// to rise from nothing and as long to sink back; turned on again as it sinks, it rises from where it is.
+    pub fn set_loop(&self, slot: usize, name: &str, on: bool, fade: Duration) {
         let role = VoiceRole::Ambient(slot);
-        let playing = self.voices.borrow().iter().any(|voice| voice.role == role);
-        if !on {
-            if playing {
-                self.voices.borrow_mut().retain(|voice| voice.role != role);
+        let mut voices = self.voices.borrow_mut();
+        if let Some(voice) = voices.iter().find(|voice| voice.role == role) {
+            match &voice.switch {
+                Some(switch) if !voice.player.empty() => return switch.store(on, Ordering::Relaxed),
+                None if on => return,
+                _ => voices.retain(|voice| voice.role != role),
             }
-        } else if !playing
-            && !self.muted.get()
-            && let Some(buffer) = self.buffer(name)
+        }
+        drop(voices);
+        if !on || self.muted.get() {
+            return;
+        }
+        let Some(buffer) = self.buffer(name) else { return };
+        let held = self.paused.get();
+        if fade.is_zero() {
+            self.join(Looping(buffer), None, held, role);
+            return;
+        }
+        let (source, switch) = Fading::new(Looping(buffer), fade);
+        if self.join(source, None, held, role)
+            && let Some(voice) = self.voices.borrow_mut().last_mut()
         {
-            self.join(Looping(buffer), None, self.paused.get(), role);
+            voice.switch = Some(switch);
         }
     }
 
@@ -871,7 +888,7 @@ impl Audio {
         // The mixer reads the format of a queue as it takes it: an empty one would have the first 512 samples of a
         // stereo sound played as mono.
         mixer.add(queue);
-        voices.push(Voice { player, track, role });
+        voices.push(Voice { player, track, role, switch: None });
         true
     }
 }
@@ -1001,22 +1018,50 @@ mod tests {
     fn a_loop_plays_once_until_turned_off_and_comes_back_after_a_stop() {
         let audio = Audio::open_virtual(100, VoicePolicy::ReplacePrimary, members()).unwrap();
         let [first, second] = [CUES[0].1, CUES[1].1];
-        audio.set_loop(0, first, true);
-        audio.set_loop(0, first, true);
-        audio.set_loop(1, "no such member", true);
+        audio.set_loop(0, first, true, Duration::ZERO);
+        audio.set_loop(0, first, true, Duration::ZERO);
+        audio.set_loop(1, "no such member", true, Duration::ZERO);
         assert_eq!(audio.playing(), 1, "a loop starts once and an unknown member plays nothing");
-        audio.set_loop(1, second, true);
+        audio.set_loop(1, second, true, Duration::ZERO);
         assert!(audio.play_cue(first));
         assert!(audio.play_cue(first));
         assert_eq!(audio.playing(), 3, "a cue replaces a cue and leaves the loops");
         audio.stop_all();
-        audio.set_loop(0, first, true);
+        audio.set_loop(0, first, true, Duration::ZERO);
         assert_eq!(audio.playing(), 1);
-        audio.set_loop(0, first, false);
+        audio.set_loop(0, first, false, Duration::ZERO);
         assert_eq!(audio.playing(), 0);
         audio.set_muted(true, Instant::now());
-        audio.set_loop(0, first, true);
+        audio.set_loop(0, first, true, Duration::ZERO);
         assert_eq!(audio.playing(), 0, "a muted engine starts none");
+    }
+
+    /// A loop that is full at 0.5 and takes a second to rise or sink, heard a tenth of a second at a time.
+    #[test]
+    fn a_fading_loop_rises_sinks_and_ends() {
+        let mut all = members();
+        for member in &mut all {
+            member.sample_rate = PULLED_RATE;
+            member.samples = vec![16384; 100];
+        }
+        let name = CUES[0].1;
+        let audio = Audio::pulled(true, 100, VoicePolicy::Parallel, all).unwrap();
+        let mut heard = vec![0.0; PULLED_RATE as usize / 10 * usize::from(PULLED_CHANNELS)];
+        let mut tenths = |on: bool, count: usize| {
+            for _ in 0..count {
+                audio.set_loop(0, name, on, Duration::from_secs(1));
+                audio.pull(&mut heard);
+            }
+            *heard.last().unwrap()
+        };
+        let near = |got: f32, wanted: f32| (got - wanted).abs() < 0.02;
+        assert!(near(tenths(true, 5), 0.25), "half way up after half a second");
+        assert!(near(tenths(true, 10), 0.5), "full, and no louder");
+        assert!(near(tenths(false, 5), 0.25), "half way down");
+        assert!(near(tenths(true, 2), 0.35), "up again from where it was");
+        assert!(near(tenths(false, 9), 0.0));
+        assert_eq!(audio.playing(), 0, "a loop that sank to nothing is over");
+        assert!(near(tenths(true, 5), 0.25), "and starts again from nothing");
     }
 
     #[test]

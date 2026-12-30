@@ -1,6 +1,8 @@
 //! What plays on the output: a [`Voice`] is a player, and music also carries a [`Track`], the clock that says where the
 //! music would be had it never stopped.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use rodio::Player;
@@ -26,6 +28,8 @@ pub(crate) struct Voice {
     pub(crate) role: VoiceRole,
     /// `Some` for music: its position is kept by the clock, not by the player, which a muted engine drops.
     pub(crate) track: Option<Track>,
+    /// `Some` for a loop that fades: off, it sinks to nothing and ends by itself.
+    pub(crate) switch: Option<Arc<AtomicBool>>,
 }
 
 /// Where a track is: the time it has played, which runs while the game is not paused and is the same whether the

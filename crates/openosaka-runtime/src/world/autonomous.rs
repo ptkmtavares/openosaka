@@ -304,8 +304,9 @@ fn play_audio_events(_audio: &mut Audio<'_>, _events: &[AudioEvent<'_>]) {}
 #[cfg(feature = "audio")]
 fn play_ambiences(audio: &Audio<'_>, sim: &Simulation<'_>) {
     if let Some(engine) = &audio.engine {
-        for (slot, (_, sound, playing)) in sim.ambiences().enumerate() {
-            engine.set_loop(slot, sound, playing);
+        for (slot, (ambience, playing)) in sim.ambiences().enumerate() {
+            let fade = std::time::Duration::from_millis(ambience.fade.into());
+            engine.set_loop(slot, &ambience.sound, playing, fade);
         }
     }
 }

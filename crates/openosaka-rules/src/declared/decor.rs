@@ -24,6 +24,8 @@ pub struct AmbienceDef {
     pub name: String,
     /// The `sounds/` member that plays.
     pub sound: String,
+    /// The milliseconds it takes to rise from nothing and to sink back; zero starts and stops it at once.
+    pub fade: u32,
     /// It plays while this returns true; always when there is none. It takes the facts and draws nothing from the game.
     pub when: Option<RuleFunction>,
 }
@@ -90,10 +92,17 @@ impl Declared {
     }
 
     pub(super) fn declare_ambience(&mut self, prototype: &Prototype, what: &str) -> Result<(), ScriptError> {
+        /// The longest a loop may take to rise or sink, in milliseconds.
+        const MAX_FADE: f64 = 60_000.0;
         only_fields(&prototype.table, &registry::accepted("ambience"), what)?;
+        let fade = number(&prototype.table, "fade", what)?.unwrap_or(0.0);
+        if !(0.0..=MAX_FADE).contains(&fade) {
+            return Err(ScriptError::invalid(format!("{what}: `fade` is {fade}, from 0 to {MAX_FADE} milliseconds")));
+        }
         self.ambiences.push(AmbienceDef {
             name: prototype.name.clone(),
             sound: required_text(&prototype.table, "sound", what)?,
+            fade: fade as u32,
             when: rule_function(prototype, "when", what)?,
         });
         Ok(())

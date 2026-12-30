@@ -163,6 +163,13 @@ pub(crate) const KINDS: &[Kind] = &[
         fields: &[
             field("sound", Shape::Text, true, "The sound to loop, a file of the mod's `sounds/` without extension."),
             field("when", CONDITION, false, "It plays while this returns true; always when there is none."),
+            field(
+                "fade",
+                Shape::Number,
+                false,
+                "Milliseconds it takes to rise from nothing and to sink back, 0 to 60000. The default 0 starts and stops \
+                 it at once.",
+            ),
         ],
     },
     Kind {

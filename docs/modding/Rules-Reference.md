@@ -86,6 +86,7 @@ A sound that plays over and over, such as rain or a ticking clock, while its con
 |---|---|---|---|
 | `sound` | string | yes | The sound to loop, a file of the mod's `sounds/` without extension. |
 | `when` | `(f: Facts) -> boolean` | no | It plays while this returns true; always when there is none. |
+| `fade` | number | no | Milliseconds it takes to rise from nothing and to sink back, 0 to 60000. The default 0 starts and stops it at once. |
 
 ### `wind`
 

@@ -564,7 +564,7 @@ impl<'s> Session<'s> {
             script: sim.latest_script().map(str::to_owned),
             reaction: reaction.map(str::to_owned),
             waiting_reactions: waiting.map(str::to_owned).collect(),
-            ambiences: sim.ambiences().filter(|(.., on)| *on).map(|(name, ..)| name.to_owned()).collect(),
+            ambiences: sim.ambiences().filter(|(_, on)| *on).map(|(ambience, _)| ambience.name.clone()).collect(),
             winds: sim.winds().filter(|(_, on)| *on).map(|(wind, _)| wind.name.clone()).collect(),
             speech: sim.speech().map(str::to_owned),
             room_light: sim.room_light(),
