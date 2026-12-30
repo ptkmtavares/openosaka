@@ -900,6 +900,7 @@ pub(crate) const KINDS: &[Kind] = &[
                 false,
                 "For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor.",
             ),
+            field("when", CONDITION, false, "For an event: read as it happens. A false answer plays nothing."),
         ],
     },
     closed("alternative"),

@@ -83,6 +83,16 @@ The `trigger` field selects when it plays. Action and item names are case-sensit
   ([what gets the click](Rules.md#reactions)).
 - `manual`, with no selector fields. Queue it in a script with `a.sound("stand-tap:tap")`.
 
+Every trigger but `manual` takes a `when`, a condition like a decoration's (see [Rules](Rules.md)): it is read at the
+moment the event happens, and a false answer plays nothing. A click on the TV that is heard only at night:
+
+```lua
+data:extend {
+  { type = "audio_event", name = "my-mod:tv", sound = "tap", trigger = "poke", node = "tvRoot",
+    when = function(f) return f.hour >= 20 end },
+}
+```
+
 To play a sound at a point inside a clip, call a manual event from a
 [marker script](Animations.md#animation-markers).
 

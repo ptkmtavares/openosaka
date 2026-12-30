@@ -440,6 +440,7 @@ A sound played by a script or by a supported event.
 | `decor` | string | no | The qualified decoration name for a decor-cycle trigger. |
 | `clip` | string | no | The clip slug for a decor-cycle trigger. |
 | `node` | name of a scene node | no | For a poke: the scene node the player clicks, with what hangs under it. Without it, the actor. |
+| `when` | `(f: Facts) -> boolean` | no | For an event: read as it happens. A false answer plays nothing. |
 
 ## Facts and actor
 

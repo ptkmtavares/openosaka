@@ -299,3 +299,37 @@ fn a_click_on_an_object_runs_its_reaction_and_not_hers() {
         .expect("session");
     }
 }
+
+/// A sound is heard on its event only while its condition holds, at the moment of the event.
+#[test]
+#[ignore = "needs imported content (OPENOSAKA_CONTENT)"]
+fn a_sound_with_a_condition_is_heard_only_while_it_holds() {
+    const RULES: &str = r#"data:extend {
+  { type = "counter", name = "clicks:open", max = 1 },
+  { type = "script", name = "clicks:start", run = function(a) a.count("clicks:open", 1) end },
+  { type = "audio_event", name = "clicks:tv", sound = "tap", trigger = "poke", node = "tvRoot",
+    when = function(f) return f.count("clicks:open") == 1 end },
+  { type = "audio_event", name = "clicks:her", sound = "tap", trigger = "poke" },
+}"#;
+    let scratch = openosaka_testkit::Scratch::new("sound-condition");
+    let store = click_content(scratch.as_ref(), RULES, 1);
+    Session::with(&store, &SessionConfig::new(7), |session| {
+        session.command(Command::SetAutonomy(false)).expect("autonomy");
+        session.step(60)?;
+        let heard = |session: &mut Session<'_>, target: PokeTarget| {
+            session.drain_events();
+            session.command(Command::Poke(target)).expect("poke");
+            session.step(1).map(|_| {
+                session.drain_events().filter(|event| matches!(event.kind, EventKind::ModSound { .. })).count()
+            })
+        };
+        let tv = || PokeTarget::Node("tvRoot".into());
+        assert_eq!(heard(session, tv())?, 0, "the condition does not hold yet");
+        assert_eq!(heard(session, PokeTarget::Actor)?, 1, "a sound without one always plays");
+        run_script("clicks:start")(session);
+        session.step(30)?;
+        assert_eq!(heard(session, tv())?, 1, "at once, though she has not moved on");
+        Ok(())
+    })
+    .expect("session");
+}

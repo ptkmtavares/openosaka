@@ -11,7 +11,7 @@ pub enum SimulationError {
     Expansion(ExpansionError),
     /// The controller cannot run a queued command or capture an action root.
     Controller(ControllerError),
-    /// The condition of a decoration failed.
+    /// The condition of a decoration, a loop, a wind or a sound failed.
     Condition(ScriptError),
 }
 
@@ -20,7 +20,7 @@ impl std::fmt::Display for SimulationError {
         match self {
             Self::Expansion(error) => write!(f, "expanding a script: {error}"),
             Self::Controller(error) => write!(f, "running the controller: {error}"),
-            Self::Condition(error) => write!(f, "reading the condition of a decoration: {error}"),
+            Self::Condition(error) => write!(f, "reading a condition: {error}"),
         }
     }
 }
