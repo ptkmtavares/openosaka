@@ -432,6 +432,43 @@ fn a_room_light_lasts_its_time_and_refuses_values_out_of_range() {
     assert_eq!(sim.room_light(), Some([0.0; 3]));
 }
 
+/// `a.clock` moves the time of day when the queue reaches it and time goes on from there, a routine image keeps one that
+/// still waits, and a time that is none stops the script.
+#[test]
+fn a_script_moves_the_clock_in_command_order_and_refuses_a_time_that_is_none() {
+    let source = r#"data:extend {
+        { type = "script", name = "tako:late", run = function(a) a.emit("stand", "500t") a.clock(7, 30) a.emit("stand", "5000t") end },
+        { type = "script", name = "tako:hour", run = function(a) a.clock(24) end },
+        { type = "script", name = "tako:minute", run = function(a) a.clock(7, 60) end },
+        { type = "script", name = "tako:half", run = function(a) a.clock(7.5) end },
+    }"#;
+    let mods = [ModRules {
+        id: "tako".to_owned(),
+        files: vec![RuleFile { name: "tako/late.luau".to_owned(), source: source.to_owned() }],
+        ..ModRules::default()
+    }];
+    let ruleset = Ruleset::with_mods(&mods).expect("the mod's rules load");
+    let world = World { tables: Tables::of(&ruleset), ..World::new() };
+    let mut sim = world.simulation(3);
+    for key in ["tako:hour", "tako:minute", "tako:half"] {
+        let error = sim.run_script(key, true).unwrap_err().to_string();
+        assert!(error.contains("tako/late.luau") && error.contains("0 to 23"), "{key}: {error}");
+    }
+    sim.set_world_seconds(23.0 * 3600.0);
+    assert!(sim.run_script("tako:late", true).unwrap());
+    sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+    assert!(sim.world_seconds() >= 23.0 * 3600.0, "not before its turn");
+    let mut restored = world.simulation(3);
+    restored.restore_routine(&sim.routine_image().unwrap()).unwrap();
+    for sim in [&mut sim, &mut restored] {
+        for _ in 0..60 {
+            sim.step(INTERVAL_MS, ShopInput::default()).unwrap();
+        }
+        let past = sim.world_seconds() - 7.5 * 3600.0;
+        assert!((0.0..600.0).contains(&past), "{past} s past half past seven");
+    }
+}
+
 /// `a.screen` (or its `a.emit` form) runs a screen effect until its time runs out, a routine image keeps what is left of
 /// it, and a name or time out of range stops the script.
 #[test]

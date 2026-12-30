@@ -133,6 +133,13 @@ pub const ACTOR: &[Member] = &[
          `a.emit(\"roomlight\", r, g, b, ms)` queues the same.",
     ),
     member(
+        "clock",
+        "(hour: number, minute: number?) -> ()",
+        "Queues putting the room's clock on `hour`, 0 to 23, and `minute`, 0 to 59 and 0 when left out, in command order. \
+         The daylight is that hour's at once and time goes on from there. Hunger, sleepiness, money and the calendar date \
+         stay as they are.",
+    ),
+    member(
         "screen",
         "(effect: string, ms: number) -> ()",
         "Queues running the `screen_effect` over the room picture, below the interface, for `ms` milliseconds of the \

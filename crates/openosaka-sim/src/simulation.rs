@@ -652,6 +652,7 @@ impl<'a> Simulation<'a> {
             CallbackEvent::Speech { speech, ms } => return self.say(speech, *ms),
             CallbackEvent::Shot { name, ms } => return self.show_shot(name, *ms),
             CallbackEvent::RoomLight { color, ms } => return self.set_room_light(*color, *ms),
+            CallbackEvent::Clock { seconds } => return self.set_world_seconds(*seconds),
             CallbackEvent::Screen { name, ms } => return self.show_screen(name, *ms),
             CallbackEvent::Prop { element, shown } => return self.show_prop(element, *shown),
             CallbackEvent::PropPlay { element, clip } => return self.play_prop(element, *clip),

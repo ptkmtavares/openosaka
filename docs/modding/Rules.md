@@ -786,6 +786,24 @@ data:extend {
 - `a.emit("roomlight", r, g, b, ms)` queues the same.
 - `world_state` gives the colour that shows under `room_light`, or `null`, so a scenario can expect it.
 
+### The hour
+
+`a.clock(hour, minute)` in a script puts the room's clock on that time, `minute` being 0 when it is left out:
+
+```lua
+data:extend {
+  { type = "script", name = "tako:overslept", run = function(a)
+    a.emit("sleep", "3000t")
+    a.clock(11, 30)
+  end },
+}
+```
+
+- It takes effect in command order and does not wait. The daylight is that hour's at once, and time goes on from there:
+  `f.hour` and `f.minute` read the new time from the next update.
+- Only the clock moves. Hunger, sleepiness, money and the calendar date stay as they are, and a counter with
+  `reset = "wake"` still waits for her to wake.
+
 ### Screen effects
 
 A `screen_effect` rule names a shader of the mod that runs over the whole picture of the room while a script's

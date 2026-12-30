@@ -107,6 +107,11 @@ pub enum CallbackEvent {
         /// How long, in milliseconds.
         ms: f32,
     },
+    /// A script's `a.clock`. Not in the original.
+    Clock {
+        /// The second of the day it is from now on.
+        seconds: f32,
+    },
     /// A script's `a.give`. Not in the original.
     Gift {
         /// The item key.
@@ -167,6 +172,8 @@ impl CallbackEvent {
             Self::RoomLight { color: [at(0), at(1), at(2)], ms: at(3) }
         } else if let Some(effect) = name.screen_effect() {
             Self::Screen { name: Arc::clone(effect), ms: number() }
+        } else if name.is_clock() {
+            Self::Clock { seconds: number() }
         } else if let Some(key) = name.gift() {
             Self::Gift { key: Arc::clone(key) }
         } else {

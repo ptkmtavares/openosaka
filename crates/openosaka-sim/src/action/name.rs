@@ -32,12 +32,16 @@ enum Repr {
     RoomLight,
     /// A screen effect to run for the command's one parameter, in milliseconds.
     Screen(Arc<str>),
+    /// The room's clock put on the command's one parameter, in seconds of the day.
+    Clock,
 }
 
 /// The name of the command that multiplies the room's own light, which `a.emit` takes too.
 pub(crate) const ROOM_LIGHT: &str = "roomlight";
 /// The name of the command that runs a screen effect, which `a.emit` takes too.
 pub(crate) const SCREEN: &str = "screen";
+/// The text of the command that moves the room's clock, for errors and traces.
+const CLOCK: &str = "clock";
 
 impl Name {
     /// A literal, usable in a `const` table.
@@ -146,6 +150,16 @@ impl Name {
         }
     }
 
+    /// Puts the room's clock on the command's parameter.
+    pub(crate) const fn clock() -> Self {
+        Self(Repr::Clock)
+    }
+
+    /// Whether the name moves the clock.
+    pub(crate) fn is_clock(&self) -> bool {
+        matches!(self.0, Repr::Clock)
+    }
+
     /// Gives her the item `key`.
     pub(crate) fn give(key: impl Into<Arc<str>>) -> Self {
         Self(Repr::Gift(key.into()))
@@ -192,6 +206,7 @@ impl Name {
                 | Repr::Count(_)
                 | Repr::RoomLight
                 | Repr::Screen(_)
+                | Repr::Clock
         )
     }
 
@@ -211,6 +226,7 @@ impl Name {
             Repr::RoomLight => 10,
             Repr::Screen(_) => 11,
             Repr::PropPlay(_) => 12,
+            Repr::Clock => 13,
         }
     }
 
@@ -229,6 +245,7 @@ impl Name {
             | Repr::Count(text)
             | Repr::Screen(text) => text,
             Repr::RoomLight => ROOM_LIGHT,
+            Repr::Clock => CLOCK,
         }
     }
 }

@@ -141,6 +141,20 @@ impl ActionState<'_> {
         Ok(())
     }
 
+    /// Queues putting the room's clock on `hour`:`minute`.
+    fn clock(&self, hour: f64, minute: Option<f64>) -> mlua::Result<()> {
+        let minute = minute.unwrap_or(0.0);
+        let whole = |value: f64, end: f64| value.fract() == 0.0 && (0.0..end).contains(&value);
+        if !whole(hour, 24.0) || !whole(minute, 60.0) {
+            return Err(mlua::Error::runtime(format!(
+                "`a.clock({hour}, {minute})` takes a whole hour from 0 to 23 and a whole minute from 0 to 59"
+            )));
+        }
+        let params = Params::floats(&[(hour * 3600.0 + minute * 60.0) as f32]);
+        self.out.borrow_mut().push(Command { name: Name::clock(), params });
+        Ok(())
+    }
+
     /// `a.emit("roomlight", r, g, b, ms)`: the same four numbers, checked the same way.
     fn emit_roomlight(&self, arguments: &Arguments) -> mlua::Result<()> {
         match &arguments.list[..arguments.count] {
@@ -471,6 +485,7 @@ impl ActionApi {
             "roomlight",
             function(lua, &ambient, |state, (r, g, b, ms): (f64, f64, f64, f64)| state.roomlight([r, g, b], ms))?,
         )?;
+        a.set("clock", function(lua, &ambient, |state, (h, m): (f64, Option<f64>)| state.clock(h, m))?)?;
         a.set(
             "count",
             function(lua, &ambient, |state, (name, delta): (Word, Option<f64>)| match delta {
