@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
       # A prebuilt, checksum-verified binary. The site URL is fixed in book.toml, so the site needs no configure-pages step.
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: mdbook@0.5.4
       - name: Build the site
